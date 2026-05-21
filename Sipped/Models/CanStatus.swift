@@ -1,0 +1,25 @@
+import SwiftUI
+
+enum CanStatus: String, Codable, CaseIterable, Identifiable {
+    case drank = "Drank"
+    case bought = "Bought"
+    case wishlist = "Wishlist"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .drank: "checkmark.seal.fill"
+        case .bought: "cart.fill"
+        case .wishlist: "star.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .drank: .monsterGreen
+        case .bought: .orange
+        case .wishlist: .yellow
+        }
+    }
+}
