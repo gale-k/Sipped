@@ -27,99 +27,95 @@ struct CanFormView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    photoSection
-                } header: {
-                    Text("Photo").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    LabeledContent("Name") {
-                        TextField("Can name", text: $name)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("Details").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    TagPickerView(kind: .flavour, selectedTags: $flavourTags)
-                } header: {
-                    Text("Flavour Tags").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    TagPickerView(kind: .edition, selectedTags: $editionTags)
-                } header: {
-                    Text("Edition Tags").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    Picker("Status", selection: $status) {
-                        ForEach(CanStatus.allCases) { status in
-                            Text(status.rawValue).tag(status)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("Status").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    Toggle("Bought date", isOn: $hasDateBought)
-                    if hasDateBought {
-                        DatePicker("Bought", selection: $dateBought, displayedComponents: .date)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
+                        photoSection
                     }
 
-                    Toggle("Drank date", isOn: $hasDateDrank)
-                    if hasDateDrank {
-                        DatePicker("Drank", selection: $dateDrank, displayedComponents: .date)
-                    }
-                } header: {
-                    Text("Dates").foregroundStyle(Color.monsterGreen)
-                }
+                    formCard(title: "Details", systemImage: "text.cursor") {
+                        VStack(spacing: 14) {
+                            labeledField("Name") {
+                                TextField("Can name", text: $name)
+                                    .textFieldStyle(.roundedBorder)
+                            }
 
-                Section {
-                    HStack {
-                        StarRatingView(rating: $rating, size: 28)
-                        Spacer()
-                        if rating > 0 {
-                            Button("Clear") { rating = 0 }
-                                .font(.footnote)
-                                .foregroundStyle(Color.monsterGreen)
-                        }
-                    }
-                    .padding(.vertical, 8)
-                } header: {
-                    Text("Rating").foregroundStyle(Color.monsterGreen)
-                }
-
-                Section {
-                    TextField("Add notes…", text: $notes, axis: .vertical)
-                        .lineLimit(3...8)
-                        .padding(.vertical, 6)
-                } header: {
-                    Text("Notes").foregroundStyle(Color.monsterGreen)
-                }
-
-                if isEditing {
-                    Section {
-                        Button(role: .destructive, action: deleteCan) {
-                            HStack {
-                                Spacer()
-                                Label("Delete Can", systemImage: "trash")
-                                Spacer()
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Status")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Picker("Status", selection: $status) {
+                                    ForEach(CanStatus.allCases) { status in
+                                        Text(status.rawValue).tag(status)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
                             }
                         }
                     }
-                }
 
-                // Bottom breathing room so the last row never sits at the very edge
-                Section { Color.clear.frame(height: 1) }
-                    .listRowBackground(Color.clear)
+                    HStack(alignment: .top, spacing: 18) {
+                        formCard(title: "Flavour Tags", systemImage: "tag") {
+                            TagPickerView(kind: .flavour, selectedTags: $flavourTags)
+                        }
+
+                        formCard(title: "Edition Tags", systemImage: "sparkles") {
+                            TagPickerView(kind: .edition, selectedTags: $editionTags)
+                        }
+                    }
+
+                    HStack(alignment: .top, spacing: 18) {
+                        formCard(title: "Dates", systemImage: "calendar") {
+                            VStack(spacing: 14) {
+                                dateToggleRow(
+                                    title: "Bought",
+                                    isOn: $hasDateBought,
+                                    date: $dateBought
+                                )
+
+                                Divider()
+
+                                dateToggleRow(
+                                    title: "Drank",
+                                    isOn: $hasDateDrank,
+                                    date: $dateDrank
+                                )
+                            }
+                        }
+
+                        formCard(title: "Rating", systemImage: "star.fill") {
+                            HStack(spacing: 14) {
+                                StarRatingView(rating: $rating, size: 30)
+                                Spacer()
+                                if rating > 0 {
+                                    Button("Clear") { rating = 0 }
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(Color.monsterGreen)
+                                }
+                            }
+                            .frame(minHeight: 42)
+                        }
+                    }
+
+                    formCard(title: "Notes", systemImage: "note.text") {
+                        TextField("Add notes…", text: $notes, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(4...9)
+                    }
+
+                    if isEditing {
+                        formCard(title: "Danger Zone", systemImage: "trash") {
+                            Button(role: .destructive, action: deleteCan) {
+                                Label("Delete Can", systemImage: "trash")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 920)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.visible)
@@ -146,7 +142,55 @@ struct CanFormView: View {
             }
         }
         .tint(.monsterGreen)
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 640, idealHeight: 760)
+        .frame(minWidth: 760, idealWidth: 860, maxWidth: 980, minHeight: 700, idealHeight: 820)
+    }
+
+    private func formCard<Content: View>(
+        title: String,
+        systemImage: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: systemImage)
+                .font(.headline)
+                .foregroundStyle(Color.monsterGreen)
+
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func labeledField<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 120, alignment: .leading)
+
+            content()
+        }
+    }
+
+    private func dateToggleRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(title, isOn: isOn)
+                .font(.subheadline.weight(.semibold))
+
+            if isOn.wrappedValue {
+                DatePicker(title, selection: date, displayedComponents: .date)
+                    .labelsHidden()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
