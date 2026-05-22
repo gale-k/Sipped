@@ -9,6 +9,10 @@ struct CollectionView: View {
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
+    @State private var navigationPath: [Can] = []
+    @State private var isSelecting: Bool = false
+    @State private var selectedCanIDs: Set<PersistentIdentifier> = []
+    @State private var showingMassEdit: Bool = false
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
@@ -22,10 +26,18 @@ struct CollectionView: View {
         return filter.apply(to: result)
     }
 
+    private var selectedCount: Int {
+        selectedCanIDs.count
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 statusQuickBar
+
+                if isSelecting {
+                    selectionBanner
+                }
 
                 if filter.isActive {
                     activeFilterBanner
@@ -37,10 +49,7 @@ struct CollectionView: View {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 16) {
                             ForEach(filteredCans) { can in
-                                NavigationLink(value: can) {
-                                    CanGridItem(can: can)
-                                }
-                                .buttonStyle(.plain)
+                                canGridButton(for: can)
                             }
                         }
                         .padding(.horizontal)
@@ -52,25 +61,64 @@ struct CollectionView: View {
             .navigationTitle("Sipped")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingAdd = true
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(Color.monsterGreen)
+                    if isSelecting {
+                        Menu {
+                            Button {
+                                showingMassEdit = true
+                            } label: {
+                                Label("Mass Edit…", systemImage: "slider.horizontal.3")
+                            }
+                            .disabled(selectedCanIDs.isEmpty)
+
+                            Divider()
+
+                            ForEach(CanStatus.allCases) { status in
+                                Button {
+                                    bulkChangeStatus(to: status)
+                                } label: {
+                                    Label("Set \(status.rawValue)", systemImage: status.systemImage)
+                                }
+                            }
+                        } label: {
+                            Label("Actions", systemImage: "ellipsis.circle")
+                        }
+                        .disabled(selectedCanIDs.isEmpty)
+                    } else {
+                        Button {
+                            showingAdd = true
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(Color.monsterGreen)
+                        }
                     }
                 }
                 ToolbarItem(placement: .secondaryAction) {
-                    Button {
-                        showingFilters = true
-                    } label: {
-                        Label("Filter & Sort", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    if isSelecting {
+                        Button("Done", action: endSelection)
+                    } else {
+                        Button {
+                            showingFilters = true
+                        } label: {
+                            Label("Filter & Sort", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        }
+                    }
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    if !isSelecting && !filteredCans.isEmpty {
+                        Button(action: beginSelection) {
+                            Label("Select", systemImage: "checkmark.circle")
+                        }
                     }
                 }
             }
             .searchable(text: $searchText, prompt: "Search by name")
             .navigationDestination(for: Can.self) { can in
-                CanDetailView(can: can)
+                CanDetailView(
+                    can: can,
+                    cans: filteredCans,
+                    navigationPath: $navigationPath
+                )
             }
             .sheet(isPresented: $showingAdd) {
                 CanFormView()
@@ -78,25 +126,122 @@ struct CollectionView: View {
             .sheet(isPresented: $showingFilters) {
                 FilterSortSheet(filter: $filter)
             }
+            .sheet(isPresented: $showingMassEdit) {
+                let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+                MassEditSheet(selectedCans: selected)
+            }
             .sippedNavBarStyle()
         }
         .tint(.monsterGreen)
     }
 
+    private func canGridButton(for can: Can) -> some View {
+        Button {
+            if isSelecting {
+                toggleSelection(for: can)
+            } else {
+                navigationPath.append(can)
+            }
+        } label: {
+            CanGridItem(can: can)
+                .overlay(alignment: .topLeading) {
+                    if isSelecting {
+                        selectionIndicator(isSelected: selectedCanIDs.contains(can.persistentModelID))
+                            .padding(8)
+                    }
+                }
+                .overlay {
+                    if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(Color.monsterGreen, lineWidth: 3)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func selectionIndicator(isSelected: Bool) -> some View {
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.title3.weight(.bold))
+            .foregroundStyle(isSelected ? Color.monsterGreen : Color.white.opacity(0.85))
+            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+    }
+
+    private var selectionBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(Color.monsterGreen)
+            Text("\(selectedCount) selected")
+                .font(.footnote.weight(.medium))
+            Spacer()
+            Button("Clear") {
+                selectedCanIDs.removeAll()
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.monsterGreen)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(Color.monsterCard)
+    }
+
+    private func beginSelection() {
+        isSelecting = true
+    }
+
+    private func endSelection() {
+        isSelecting = false
+        selectedCanIDs.removeAll()
+    }
+
+    private func toggleSelection(for can: Can) {
+        if selectedCanIDs.contains(can.persistentModelID) {
+            selectedCanIDs.remove(can.persistentModelID)
+        } else {
+            selectedCanIDs.insert(can.persistentModelID)
+        }
+    }
+
+    private func bulkChangeStatus(to status: CanStatus) {
+        let selectedCans = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+        for can in selectedCans {
+            can.status = status
+            switch status {
+            case .drank:
+                if can.dateDrank == nil {
+                    can.dateDrank = .now
+                }
+                if can.buyAgain == nil {
+                    can.buyAgain = .unsure
+                }
+            case .bought, .wishlist:
+                can.rating = 0
+                can.buyAgain = nil
+                can.dateDrank = nil
+            }
+        }
+        endSelection()
+    }
+
     private var statusQuickBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                FilterChip(title: "All", count: cans.count, isSelected: filter.status == nil) {
-                    filter.status = nil
+                FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: cans.count, isSelected: filter.statuses.isEmpty) {
+                    filter.statuses.removeAll()
                 }
                 ForEach(CanStatus.allCases) { status in
                     FilterChip(
                         title: status.rawValue,
+                        systemImage: status.systemImage,
                         count: cans.filter { $0.status == status }.count,
-                        isSelected: filter.status == status,
+                        isSelected: filter.statuses.contains(status),
                         accent: status.tint
                     ) {
-                        filter.status = (filter.status == status) ? nil : status
+                        if filter.statuses.contains(status) {
+                            filter.statuses.remove(status)
+                        } else {
+                            filter.statuses.insert(status)
+                        }
                     }
                 }
             }
@@ -143,6 +288,7 @@ struct CollectionView: View {
 
 struct FilterChip: View {
     let title: String
+    let systemImage: String
     let count: Int
     let isSelected: Bool
     var accent: Color = .monsterGreen
@@ -151,6 +297,8 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.caption.weight(.bold))
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)

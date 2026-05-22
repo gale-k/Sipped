@@ -23,7 +23,7 @@ struct TagPickerView: View {
             if !selectedTags.isEmpty {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(selectedTags) { tag in
-                        TagChip(name: tag.name, isSelected: true, showsRemove: true) {
+                        TagChip(name: tag.name, tint: kind.tint, isSelected: true, showsRemove: true) {
                             removeTag(tag)
                         }
                     }
@@ -52,7 +52,7 @@ struct TagPickerView: View {
                     .foregroundStyle(.secondary)
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(unselectedTags) { tag in
-                        TagChip(name: tag.name, isSelected: false, showsRemove: false) {
+                        TagChip(name: tag.name, tint: kind.tint, isSelected: false, showsRemove: false) {
                             selectedTags.append(tag)
                         }
                     }
@@ -87,6 +87,7 @@ struct TagPickerView: View {
 
 struct TagChip: View {
     let name: String
+    let tint: Color
     let isSelected: Bool
     let showsRemove: Bool
     let onTap: () -> Void
@@ -104,13 +105,22 @@ struct TagChip: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
-                Capsule().fill(isSelected ? Color.monsterGreen : Color.monsterCard)
+                Capsule().fill(isSelected ? tint.opacity(0.22) : Color.monsterCard)
             )
-            .foregroundStyle(isSelected ? Color.black : Color.primary)
+            .foregroundStyle(isSelected ? tint : Color.primary)
             .overlay(
-                Capsule().stroke(isSelected ? Color.clear : Color.monsterGreen.opacity(0.35), lineWidth: 1)
+                Capsule().stroke(isSelected ? tint.opacity(0.75) : tint.opacity(0.35), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension TagKind {
+    var tint: Color {
+        switch self {
+        case .flavour: .flavourTag
+        case .edition: .editionTag
+        }
     }
 }

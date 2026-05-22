@@ -46,11 +46,32 @@ enum TagKind: String, Codable, CaseIterable, Identifiable {
 
 @Model
 final class Tag {
+    static let defaultCaffeineMilligrams = 160
+    static let defaultTaurineMilligrams = 2000
+
     var name: String
     var kind: TagKind
+    var caffeineMilligrams: Int?
+    var taurineMilligrams: Int?
+    var completionTotal: Int?
+    var flavourCans: [Can] = []
+    var editionCans: [Can] = []
 
-    init(name: String, kind: TagKind) {
+    init(name: String, kind: TagKind, caffeineMilligrams: Int? = nil, taurineMilligrams: Int? = nil, completionTotal: Int? = nil) {
         self.name = name
         self.kind = kind
+        self.caffeineMilligrams = caffeineMilligrams
+        self.taurineMilligrams = taurineMilligrams
+        self.completionTotal = completionTotal
+    }
+}
+
+extension Can {
+    var caffeineMilligrams: Int {
+        Int((Double(editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams) * displaySize.caffeineMultiplier).rounded())
+    }
+
+    var taurineMilligrams: Int {
+        Int((Double(editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams) * displaySize.caffeineMultiplier).rounded())
     }
 }

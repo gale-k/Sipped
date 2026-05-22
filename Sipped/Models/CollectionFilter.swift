@@ -35,49 +35,62 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
 }
 
 struct CollectionFilter: Equatable {
-    var status: CanStatus?
+    var statuses: Set<CanStatus> = []
+    var buyAgain: BuyAgain?
     var flavourTagIDs: Set<PersistentIdentifier> = []
     var editionTagIDs: Set<PersistentIdentifier> = []
+    var tagMatchAll: Bool = false
+    var shelfName: String?
     var minimumRating: Double = 0
-    var dateBoughtAfter: Date? = nil
     var dateDrankAfter: Date? = nil
     var sortOrder: CollectionSortOrder = .dateAddedNewest
 
     var isActive: Bool {
-        status != nil
+        !statuses.isEmpty
+            || buyAgain != nil
             || !flavourTagIDs.isEmpty
             || !editionTagIDs.isEmpty
+            || shelfName != nil
             || minimumRating > 0
-            || dateBoughtAfter != nil
             || dateDrankAfter != nil
     }
 
     var activeFilterCount: Int {
         var count = 0
-        if status != nil { count += 1 }
+        if !statuses.isEmpty { count += 1 }
+        if buyAgain != nil { count += 1 }
         if !flavourTagIDs.isEmpty { count += 1 }
         if !editionTagIDs.isEmpty { count += 1 }
+        if shelfName != nil { count += 1 }
         if minimumRating > 0 { count += 1 }
-        if dateBoughtAfter != nil { count += 1 }
         if dateDrankAfter != nil { count += 1 }
         return count
     }
 
     func apply(to cans: [Can]) -> [Can] {
         let filtered = cans.filter { can in
-            guard status == nil || can.status == status else { return false }
+            if !statuses.isEmpty, !statuses.contains(can.status) { return false }
+            guard buyAgain == nil || can.buyAgain == buyAgain else { return false }
             if !flavourTagIDs.isEmpty {
                 let ids = Set(can.flavourTags.map(\.persistentModelID))
-                if ids.isDisjoint(with: flavourTagIDs) { return false }
+                if tagMatchAll {
+                    if !flavourTagIDs.isSubset(of: ids) { return false }
+                } else {
+                    if ids.isDisjoint(with: flavourTagIDs) { return false }
+                }
             }
             if !editionTagIDs.isEmpty {
                 let ids = Set(can.editionTags.map(\.persistentModelID))
-                if ids.isDisjoint(with: editionTagIDs) { return false }
+                if tagMatchAll {
+                    if !editionTagIDs.isSubset(of: ids) { return false }
+                } else {
+                    if ids.isDisjoint(with: editionTagIDs) { return false }
+                }
+            }
+            if let shelfName, !can.displayShelfNames.contains(where: { $0.localizedCaseInsensitiveCompare(shelfName) == .orderedSame }) {
+                return false
             }
             if minimumRating > 0, can.rating < minimumRating { return false }
-            if let after = dateBoughtAfter {
-                guard let dateBought = can.dateBought, dateBought >= after else { return false }
-            }
             if let after = dateDrankAfter {
                 guard let dateDrank = can.dateDrank, dateDrank >= after else { return false }
             }

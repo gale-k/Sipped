@@ -18,4 +18,13 @@ extension View {
         self
         #endif
     }
+
+    @ViewBuilder
+    func sippedDecimalKeyboard() -> some View {
+        #if os(iOS)
+        self.keyboardType(.decimalPad)
+        #else
+        self
+        #endif
+    }
 }

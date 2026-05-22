@@ -9,6 +9,16 @@ struct RootView: View {
                     Label("Collection", systemImage: "square.grid.2x2.fill")
                 }
 
+            DrinkLogView()
+                .tabItem {
+                    Label("Log", systemImage: "calendar.badge.clock")
+                }
+
+            RandomDrinkView()
+                .tabItem {
+                    Label("Random", systemImage: "shuffle")
+                }
+
             StatsView()
                 .tabItem {
                     Label("Stats", systemImage: "chart.bar.xaxis")

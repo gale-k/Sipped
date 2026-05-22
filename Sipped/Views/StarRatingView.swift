@@ -11,7 +11,7 @@ struct StarRatingView: View {
             ForEach(1...maxRating, id: \.self) { star in
                 starImage(for: star)
                     .font(.system(size: size))
-                    .foregroundStyle(rating >= Double(star) - 0.5 ? Color.yellow : Color.secondary.opacity(0.5))
+                    .foregroundStyle(rating >= Double(star) - 0.5 ? Color.statYellow : Color.secondary.opacity(0.5))
                     .overlay {
                         HStack(spacing: 0) {
                             Color.clear
@@ -54,7 +54,7 @@ struct StarRatingDisplay: View {
             ForEach(1...maxRating, id: \.self) { star in
                 starImage(for: star)
                     .font(.system(size: size))
-                    .foregroundStyle(rating >= Double(star) - 0.5 ? Color.yellow : Color.secondary.opacity(0.45))
+                    .foregroundStyle(rating >= Double(star) - 0.5 ? Color.statYellow : Color.secondary.opacity(0.45))
             }
         }
     }

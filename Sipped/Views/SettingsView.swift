@@ -9,10 +9,61 @@ struct SettingsView: View {
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
+    @State private var exportFilename: String = "sipped-collection.zip"
     @State private var exportError: String?
     @State private var showingExporter: Bool = false
     @State private var showingImporter: Bool = false
     @State private var importMessage: ImportMessage?
+    @State private var selectedEditionID: PersistentIdentifier?
+    @State private var editingTagID: PersistentIdentifier?
+    @State private var editingTagName: String = ""
+    @State private var tagsExpanded: Bool = false
+    @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
+    @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
+
+    private var defaultSize: Binding<CanSize> {
+        Binding(
+            get: { CanSize(rawValue: defaultSizeRaw) ?? .ml500 },
+            set: { defaultSizeRaw = $0.rawValue }
+        )
+    }
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var contentPadding: CGFloat { horizontalSizeClass == .regular ? 28 : 18 }
+
+    private var selectedEditionAutoTotal: Int {
+        guard let edition = selectedEdition else { return 1 }
+        let inEdition = cans.filter { $0.editionTags.contains { $0.name == edition.name } }
+        return max(inEdition.count, 1)
+    }
+
+    private func completionTotalBinding() -> Binding<Int> {
+        Binding(
+            get: { selectedEdition?.completionTotal ?? selectedEditionAutoTotal },
+            set: { selectedEdition?.completionTotal = $0 }
+        )
+    }
+
+    private var editionTags: [Tag] {
+        tags
+            .filter { $0.kind == .edition }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var flavourTags: [Tag] {
+        tags
+            .filter { $0.kind == .flavour }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var selectedEdition: Tag? {
+        if let selectedEditionID,
+           let tag = editionTags.first(where: { $0.persistentModelID == selectedEditionID }) {
+            return tag
+        }
+        return editionTags.first
+    }
 
     private enum ImportMessage: Identifiable {
         case success(Int)
@@ -28,105 +79,189 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        Text("Cans")
-                        Spacer()
-                        Text("\(cans.count)").foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 10)
-                    HStack {
-                        Text("Tags")
-                        Spacer()
-                        Text("\(tags.count)").foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 10)
-                } header: {
-                    Text("Collection")
-                        .foregroundStyle(Color.monsterGreen)
-                        .padding(.bottom, 4)
-                }
-
-                Section {
-                    Button(action: generateExport) {
-                        Label("Generate ZIP Export", systemImage: "doc.zipper")
-                            .foregroundStyle(Color.monsterGreen)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 10)
-
-                    if let exportURL {
-                        ShareLink(
-                            item: exportURL,
-                            preview: SharePreview("Sipped Collection", image: Image(systemName: "bolt.fill"))
-                        ) {
-                            Label("Share ZIP Export", systemImage: "square.and.arrow.up")
-                                .foregroundStyle(Color.monsterGreen)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
+                        HStack(spacing: 14) {
+                            SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
+                            SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 10)
+                    }
 
+                    settingsCard(title: "Edition Nutrition", systemImage: "bolt.fill") {
+                        editionNutritionSettings
+                    }
+
+                    settingsCard(title: "Defaults", systemImage: "slider.horizontal.3") {
+                        HStack(spacing: 14) {
+                            Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "sterlingsign.circle.fill")
+                                        .font(.headline.weight(.semibold))
+                                        .foregroundStyle(Color.monsterGreen)
+                                        .frame(width: 34, height: 34)
+                                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Default cost")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text(String(format: "£%.2f", defaultEstimatedPrice))
+                                            .font(.title3.weight(.bold))
+                                    }
+                                }
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "cylinder.fill")
+                                        .font(.headline.weight(.semibold))
+                                        .foregroundStyle(Color.flavourTag)
+                                        .frame(width: 34, height: 34)
+                                        .background(Color.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Default size")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text(defaultSize.wrappedValue.rawValue)
+                                            .font(.title3.weight(.bold))
+                                    }
+                                }
+                                Picker("Default Size", selection: defaultSize) {
+                                    ForEach(CanSize.allCases) { size in
+                                        Text(size.rawValue).tag(size)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: tagsExpanded ? 14 : 0) {
                         Button {
-                            prepareFileExport(from: exportURL)
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                tagsExpanded.toggle()
+                            }
                         } label: {
-                            Label("Save ZIP to Files", systemImage: "folder")
-                                .foregroundStyle(Color.monsterGreen)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 6) {
+                                Label("Tags", systemImage: "tag.fill")
+                                    .font(.headline)
+                                    .foregroundStyle(Color.monsterGreen)
+                                Spacer()
+                                Text("\(tags.count)")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .rotationEffect(.degrees(tagsExpanded ? 0 : -90))
+                                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 10)
-                    }
-                } header: {
-                    Text("Export")
-                        .foregroundStyle(Color.monsterGreen)
-                        .padding(.bottom, 4)
-                } footer: {
-                    Text("Exports a zip containing collection data, dates, tags, ratings, notes, and image files.")
-                        .padding(.horizontal, 8)
-                        .padding(.top, 6)
-                }
+                        .buttonStyle(.plain)
 
-                Section {
-                    Button {
-                        showingImporter = true
-                    } label: {
-                        Label("Import from ZIP", systemImage: "square.and.arrow.down")
-                            .foregroundStyle(Color.monsterGreen)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if tagsExpanded {
+                            tagsManagementSection
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 10)
-                } header: {
-                    Text("Import")
-                        .foregroundStyle(Color.monsterGreen)
-                        .padding(.bottom, 4)
-                } footer: {
-                    Text("Imported cans are added to your collection. Tags are merged by name (case-insensitive).")
-                        .padding(.horizontal, 8)
-                        .padding(.top, 6)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
+                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
 
-                if let exportError {
-                    Section {
-                        Text(exportError)
-                            .foregroundStyle(.red)
-                            .font(.footnote)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 8)
+                    settingsCard(title: "Export", systemImage: "doc.zipper") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Create a portable zip backup with collection data, dates, tags, ratings, notes, and images.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Button(action: generateExport) {
+                                SettingsActionLabel(
+                                    title: "Generate ZIP Export",
+                                    subtitle: "Build a fresh backup from the current collection.",
+                                    systemImage: "doc.zipper"
+                                )
+                            }
+                            .buttonStyle(.plain)
+
+                            if let exportURL {
+                                ShareLink(
+                                    item: exportURL,
+                                    preview: SharePreview("Sipped Collection", image: Image(systemName: "bolt.fill"))
+                                ) {
+                                    SettingsActionLabel(
+                                        title: "Share ZIP Export",
+                                        subtitle: "Send the generated backup through the share sheet.",
+                                        systemImage: "square.and.arrow.up"
+                                    )
+                                }
+
+                                Button {
+                                    prepareFileExport(from: exportURL)
+                                } label: {
+                                    SettingsActionLabel(
+                                        title: "Save ZIP to Files",
+                                        subtitle: "Choose an exact location for the export.",
+                                        systemImage: "folder"
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    settingsCard(title: "Import", systemImage: "square.and.arrow.down") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Import a Sipped zip backup. Existing tags are reused by name, and imported cans are added to your collection.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Button {
+                                showingImporter = true
+                            } label: {
+                                SettingsActionLabel(
+                                    title: "Import from ZIP",
+                                    subtitle: "Select a backup file from Files.",
+                                    systemImage: "square.and.arrow.down"
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if let exportError {
+                        settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
+                            Text(exportError)
+                                .foregroundStyle(.red)
+                                .font(.footnote)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
+                .padding(contentPadding)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle("Settings")
             .fileExporter(
                 isPresented: $showingExporter,
                 document: exportDocument,
                 contentType: .sippedZip,
-                defaultFilename: "sipped-collection.zip"
+                defaultFilename: exportFilename
             ) { result in
                 if case .failure(let error) = result {
                     exportError = error.localizedDescription
@@ -155,11 +290,223 @@ struct SettingsView: View {
         .tint(.monsterGreen)
     }
 
+    @ViewBuilder
+    private var editionNutritionSettings: some View {
+        if editionTags.isEmpty {
+            Text("Add an Edition tag before setting custom caffeine and taurine values.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker(
+                    "Edition",
+                    selection: Binding<PersistentIdentifier?>(
+                        get: { selectedEditionID ?? editionTags.first?.persistentModelID },
+                        set: { selectedEditionID = $0 }
+                    )
+                ) {
+                    ForEach(editionTags) { tag in
+                        Text(tag.name).tag(Optional(tag.persistentModelID))
+                    }
+                }
+                .pickerStyle(.menu)
+
+                HStack(spacing: 14) {
+                    nutritionStepper(
+                        title: "Caffeine",
+                        systemImage: "bolt.fill",
+                        value: nutritionBinding(\.caffeineMilligrams, defaultValue: Tag.defaultCaffeineMilligrams),
+                        range: 0...500,
+                        step: 5
+                    )
+
+                    nutritionStepper(
+                        title: "Taurine",
+                        systemImage: "drop.fill",
+                        value: nutritionBinding(\.taurineMilligrams, defaultValue: Tag.defaultTaurineMilligrams),
+                        range: 0...3000,
+                        step: 50
+                    )
+                }
+
+                Divider()
+
+                HStack(spacing: 14) {
+                    nutritionStepper(
+                        title: "Completion Total",
+                        systemImage: "list.number",
+                        value: completionTotalBinding(),
+                        range: 1...999,
+                        step: 1,
+                        unit: ""
+                    )
+                    Spacer()
+                }
+
+                HStack(spacing: 6) {
+                    if selectedEdition?.completionTotal == nil {
+                        Image(systemName: "wand.and.stars")
+                            .font(.caption2)
+                        Text("Auto-detected from collection (\(selectedEditionAutoTotal) can\(selectedEditionAutoTotal == 1 ? "" : "s"))")
+                    } else {
+                        Image(systemName: "pencil.circle")
+                            .font(.caption2)
+                        Text("Custom total set")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                Button("Reset Selected Edition to Defaults") {
+                    selectedEdition?.caffeineMilligrams = nil
+                    selectedEdition?.taurineMilligrams = nil
+                    selectedEdition?.completionTotal = nil
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.monsterGreen)
+            }
+        }
+    }
+
+    private func nutritionBinding(_ keyPath: ReferenceWritableKeyPath<Tag, Int?>, defaultValue: Int) -> Binding<Int> {
+        Binding(
+            get: { selectedEdition?[keyPath: keyPath] ?? defaultValue },
+            set: { selectedEdition?[keyPath: keyPath] = $0 }
+        )
+    }
+
+    private func nutritionStepper(
+        title: String,
+        systemImage: String,
+        value: Binding<Int>,
+        range: ClosedRange<Int>,
+        step: Int,
+        unit: String = "mg"
+    ) -> some View {
+        Stepper(value: value, in: range, step: step) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(Color.monsterGreen)
+                    .frame(width: 34, height: 34)
+                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("\(value.wrappedValue)\(unit)")
+                        .font(.title3.weight(.bold))
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func settingsCard<Content: View>(
+        title: String,
+        systemImage: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: systemImage)
+                .font(.headline)
+                .foregroundStyle(Color.monsterGreen)
+
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var tagsManagementSection: some View {
+        if tags.isEmpty {
+            Text("No tags yet. Add edition and flavour tags when logging drinks.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                if !editionTags.isEmpty {
+                    tagGroup(title: "Edition Tags", systemImage: "sparkles", tags: editionTags)
+                }
+                if !flavourTags.isEmpty {
+                    if !editionTags.isEmpty { Divider() }
+                    tagGroup(title: "Flavour Tags", systemImage: "tag", tags: flavourTags)
+                }
+            }
+        }
+    }
+
+    private func tagGroup(title: String, systemImage: String, tags: [Tag]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ForEach(tags) { tag in
+                tagRow(for: tag)
+            }
+        }
+    }
+
+    private func tagRow(for tag: Tag) -> some View {
+        HStack(spacing: 10) {
+            if editingTagID == tag.persistentModelID {
+                TextField("Tag name", text: $editingTagName)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { commitRename(tag) }
+                Button("Done") { commitRename(tag) }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.monsterGreen)
+            } else {
+                Text(tag.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button {
+                    editingTagID = tag.persistentModelID
+                    editingTagName = tag.name
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Button(role: .destructive) {
+                    modelContext.delete(tag)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.footnote)
+                        .foregroundStyle(.red.opacity(0.7))
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func commitRename(_ tag: Tag) {
+        let trimmed = editingTagName.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty {
+            tag.name = trimmed
+        }
+        editingTagID = nil
+        editingTagName = ""
+    }
+
     private func generateExport() {
         do {
             let url = try CollectionExporter.writeExportFile(cans: cans)
             exportURL = url
-            prepareFileExport(from: url)
+            exportFilename = url.lastPathComponent
             exportError = nil
         } catch {
             exportError = error.localizedDescription
@@ -170,6 +517,7 @@ struct SettingsView: View {
     private func prepareFileExport(from url: URL) {
         do {
             exportDocument = ZipExportDocument(data: try Data(contentsOf: url))
+            exportFilename = url.lastPathComponent
             showingExporter = true
             exportError = nil
         } catch {
@@ -191,6 +539,73 @@ struct SettingsView: View {
         case .failure(let error):
             importMessage = .failure(error.localizedDescription)
         }
+    }
+}
+
+private struct SettingsMetricTile: View {
+    let label: String
+    let value: Int
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Color.monsterGreen)
+                .frame(width: 34, height: 34)
+                .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(value)")
+                    .font(.title2.weight(.bold))
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct SettingsActionLabel: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(Color.monsterGreen)
+                .frame(width: 36, height: 36)
+                .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
     }
 }
 

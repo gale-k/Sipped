@@ -11,24 +11,29 @@ struct CanFormView: View {
 
     @State private var name: String = ""
     @State private var status: CanStatus = .drank
+    @State private var buyAgain: BuyAgain = .unsure
     @State private var notes: String = ""
     @State private var rating: Double = 0
     @State private var photoData: Data? = nil
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
-    @State private var hasDateBought: Bool = false
-    @State private var dateBought: Date = .now
+    @State private var shelvesText: String = ""
+    @State private var contextText: String = ""
+    @State private var customPriceText: String = ""
+    @State private var temperature: DrinkTemperature = .cold
+    @State private var size: CanSize = Can.defaultSize
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
     @State private var hasLoadedFromCan: Bool = false
 
     private var isEditing: Bool { can != nil }
+    private var showsConsumedFields: Bool { status == .drank }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
                         photoSection
                     }
@@ -51,50 +56,86 @@ struct CanFormView: View {
                                 }
                                 .pickerStyle(.segmented)
                             }
+
+                            if showsConsumedFields {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Buy Again?")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    Picker("Buy Again", selection: $buyAgain) {
+                                        ForEach(BuyAgain.allCases) { option in
+                                            Label(option.shortLabel, systemImage: option.systemImage)
+                                                .tag(option)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                }
+
+                                HStack(spacing: 14) {
+                                    labeledMenu("Size", selection: $size) {
+                                        ForEach(CanSize.allCases) { size in
+                                            Text(size.rawValue).tag(size)
+                                        }
+                                    }
+
+                                    labeledMenu("Temp", selection: $temperature) {
+                                        ForEach(DrinkTemperature.allCases) { temperature in
+                                            Text(temperature.rawValue).tag(temperature)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    HStack(alignment: .top, spacing: 18) {
-                        formCard(title: "Flavour Tags", systemImage: "tag") {
-                            TagPickerView(kind: .flavour, selectedTags: $flavourTags)
-                        }
+                    formCard(title: "Shelves", systemImage: "books.vertical") {
+                        TextField("Gym drinks, tried at festivals…", text: $shelvesText)
+                            .textFieldStyle(.roundedBorder)
+                    }
 
+                    HStack(alignment: .top, spacing: 18) {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             TagPickerView(kind: .edition, selectedTags: $editionTags)
                         }
+
+                        formCard(title: "Flavour Tags", systemImage: "tag") {
+                            TagPickerView(kind: .flavour, selectedTags: $flavourTags)
+                        }
                     }
 
-                    HStack(alignment: .top, spacing: 18) {
-                        formCard(title: "Dates", systemImage: "calendar") {
-                            VStack(spacing: 14) {
+                    if showsConsumedFields {
+                        HStack(alignment: .top, spacing: 18) {
+                            formCard(title: "Dates", systemImage: "calendar") {
                                 dateToggleRow(
-                                    title: "Bought",
-                                    isOn: $hasDateBought,
-                                    date: $dateBought
-                                )
-
-                                Divider()
-
-                                dateToggleRow(
-                                    title: "Drank",
+                                    title: "I know when I drank it",
                                     isOn: $hasDateDrank,
                                     date: $dateDrank
                                 )
                             }
+
+                            formCard(title: "Rating", systemImage: "star.fill") {
+                                HStack(spacing: 14) {
+                                    StarRatingView(rating: $rating, size: 30)
+                                    Spacer()
+                                    if rating > 0 {
+                                        Button("Clear") { rating = 0 }
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(Color.monsterGreen)
+                                    }
+                                }
+                                .frame(minHeight: 42)
+                            }
                         }
 
-                        formCard(title: "Rating", systemImage: "star.fill") {
-                            HStack(spacing: 14) {
-                                StarRatingView(rating: $rating, size: 30)
-                                Spacer()
-                                if rating > 0 {
-                                    Button("Clear") { rating = 0 }
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(Color.monsterGreen)
-                                }
-                            }
-                            .frame(minHeight: 42)
+                        formCard(title: "Context", systemImage: "figure.walk") {
+                            TextField("Gaming, gym, work…", text: $contextText)
+                                .textFieldStyle(.roundedBorder)
                         }
+                    }
+
+                    formCard(title: "Price", systemImage: "sterlingsign.circle") {
+                        TextField("Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))", text: $customPriceText)
+                            .textFieldStyle(.roundedBorder)
                     }
 
                     formCard(title: "Notes", systemImage: "note.text") {
@@ -113,8 +154,8 @@ struct CanFormView: View {
                         }
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 920)
+                .padding(18)
+                .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -142,7 +183,7 @@ struct CanFormView: View {
             }
         }
         .tint(.monsterGreen)
-        .frame(minWidth: 760, idealWidth: 860, maxWidth: 980, minHeight: 700, idealHeight: 820)
+        .sippedFormSheetSize()
     }
 
     private func formCard<Content: View>(
@@ -180,6 +221,23 @@ struct CanFormView: View {
         }
     }
 
+    private func labeledMenu<Selection: Hashable, Content: View>(
+        _ title: String,
+        selection: Binding<Selection>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Picker(title, selection: selection) {
+                content()
+            }
+            .pickerStyle(.menu)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func dateToggleRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(title, isOn: isOn)
@@ -188,6 +246,10 @@ struct CanFormView: View {
             if isOn.wrappedValue {
                 DatePicker(title, selection: date, displayedComponents: .date)
                     .labelsHidden()
+            } else {
+                Text("Date unknown")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -200,7 +262,7 @@ struct CanFormView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity)
-                .frame(maxHeight: 220)
+                .frame(maxHeight: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         }
 
@@ -223,15 +285,17 @@ struct CanFormView: View {
         guard let can, !hasLoadedFromCan else { return }
         name = can.name
         status = can.status
+        buyAgain = can.buyAgain ?? .unsure
         notes = can.notes
         rating = can.rating
         photoData = can.photoData
         flavourTags = can.flavourTags
         editionTags = can.editionTags
-        if let existingDateBought = can.dateBought {
-            hasDateBought = true
-            dateBought = existingDateBought
-        }
+        shelvesText = can.displayShelfNames.joined(separator: ", ")
+        contextText = can.displayContextTags.joined(separator: ", ")
+        customPriceText = can.customPrice.map { String(format: "%.2f", $0) } ?? ""
+        temperature = can.temperature ?? .cold
+        size = can.displaySize
         if let existingDateDrank = can.dateDrank {
             hasDateDrank = true
             dateDrank = existingDateDrank
@@ -241,18 +305,12 @@ struct CanFormView: View {
 
     private func applyDateDefaults(for status: CanStatus) {
         switch status {
-        case .bought:
-            if !hasDateBought {
-                hasDateBought = true
-                dateBought = .now
-            }
         case .drank:
-            if !hasDateDrank {
-                hasDateDrank = true
-                dateDrank = .now
-            }
-        case .wishlist:
-            break
+            break // Unknown date is the default; user opts in by toggling
+        case .bought, .wishlist:
+            buyAgain = .unsure
+            rating = 0
+            hasDateDrank = false
         }
     }
 
@@ -270,29 +328,55 @@ struct CanFormView: View {
         if let can {
             can.name = trimmedName
             can.status = status
+            can.buyAgain = showsConsumedFields ? buyAgain : nil
             can.notes = notes
-            can.rating = rating
+            can.rating = showsConsumedFields ? rating : 0
             can.photoData = photoData
-            can.dateBought = hasDateBought ? dateBought : nil
-            can.dateDrank = hasDateDrank ? dateDrank : nil
+            can.dateBought = nil
+            can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
+            can.customPrice = parsedPrice
+            can.displayShelfNames = parsedList(from: shelvesText)
+            can.displayContextTags = showsConsumedFields ? parsedList(from: contextText) : []
+            can.temperature = showsConsumedFields ? temperature : nil
+            can.displaySize = size
             can.flavourTags = flavourTags
             can.editionTags = editionTags
         } else {
             let newCan = Can(
                 name: trimmedName,
                 status: status,
+                buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
-                rating: rating,
+                rating: showsConsumedFields ? rating : 0,
                 photoData: photoData,
                 dateAdded: .now,
-                dateBought: hasDateBought ? dateBought : nil,
-                dateDrank: hasDateDrank ? dateDrank : nil,
+                dateBought: nil,
+                dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
+                customPrice: parsedPrice,
+                shelfNames: parsedList(from: shelvesText),
+                contextTags: showsConsumedFields ? parsedList(from: contextText) : [],
+                temperature: showsConsumedFields ? temperature : nil,
+                size: size,
                 flavourTags: flavourTags,
                 editionTags: editionTags
             )
             modelContext.insert(newCan)
         }
         dismiss()
+    }
+
+    private var parsedPrice: Double? {
+        let trimmed = customPriceText
+            .replacingOccurrences(of: "£", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return Double(trimmed)
+    }
+
+    private func parsedList(from text: String) -> [String] {
+        text.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 
     private func deleteCan() {
@@ -303,5 +387,16 @@ struct CanFormView: View {
         DispatchQueue.main.async {
             onDelete?()
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func sippedFormSheetSize() -> some View {
+        #if os(macOS)
+        self.frame(width: 820, height: 620)
+        #else
+        self.frame(maxWidth: 820, maxHeight: 620)
+        #endif
     }
 }

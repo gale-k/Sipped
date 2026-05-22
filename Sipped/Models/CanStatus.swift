@@ -18,8 +18,8 @@ enum CanStatus: String, Codable, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .drank: .monsterGreen
-        case .bought: .orange
-        case .wishlist: .yellow
+        case .bought: .statOrange
+        case .wishlist: .statYellow
         }
     }
 }
