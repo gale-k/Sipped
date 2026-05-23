@@ -19,6 +19,10 @@ final class Can {
     var status: CanStatus
     var notes: String
     var rating: Double
+    var tasteRating: Double?
+    var canDesignRating: Double?
+    var chaosRating: Double?
+    var emotionalAttachmentRating: Double?
     @Attribute(.externalStorage) var photoData: Data?
     var dateAdded: Date
     var dateBought: Date?
@@ -43,6 +47,10 @@ final class Can {
         buyAgain: BuyAgain? = nil,
         notes: String = "",
         rating: Double = 0,
+        tasteRating: Double? = nil,
+        canDesignRating: Double? = nil,
+        chaosRating: Double? = nil,
+        emotionalAttachmentRating: Double? = nil,
         photoData: Data? = nil,
         dateAdded: Date = .now,
         dateBought: Date? = nil,
@@ -60,6 +68,10 @@ final class Can {
         self.buyAgain = buyAgain
         self.notes = notes
         self.rating = rating
+        self.tasteRating = tasteRating
+        self.canDesignRating = canDesignRating
+        self.chaosRating = chaosRating
+        self.emotionalAttachmentRating = emotionalAttachmentRating
         self.photoData = photoData
         self.dateAdded = dateAdded
         self.dateBought = dateBought
@@ -90,5 +102,25 @@ final class Can {
     var displaySize: CanSize {
         get { size ?? .ml500 }
         set { size = newValue }
+    }
+
+    var vibeRatings: [Double] {
+        [tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating]
+            .compactMap { $0 }
+            .filter { $0 > 0 }
+    }
+
+    var averageCatalogueRating: Double? {
+        let ratings = (rating > 0 ? [rating] : []) + vibeRatings
+        guard !ratings.isEmpty else { return nil }
+        return ratings.reduce(0, +) / Double(ratings.count)
+    }
+
+    func clearRatings() {
+        rating = 0
+        tasteRating = nil
+        canDesignRating = nil
+        chaosRating = nil
+        emotionalAttachmentRating = nil
     }
 }

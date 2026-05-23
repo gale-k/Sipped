@@ -14,6 +14,10 @@ struct CanFormView: View {
     @State private var buyAgain: BuyAgain = .unsure
     @State private var notes: String = ""
     @State private var rating: Double = 0
+    @State private var tasteRating: Double = 0
+    @State private var canDesignRating: Double = 0
+    @State private var chaosRating: Double = 0
+    @State private var emotionalAttachmentRating: Double = 0
     @State private var photoData: Data? = nil
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
@@ -127,17 +131,21 @@ struct CanFormView: View {
                         }
 
                         if showsConsumedFields {
-                            formCard(title: "Rating", systemImage: "star.fill") {
-                                HStack(spacing: 14) {
-                                    StarRatingView(rating: $rating, size: 30)
-                                    Spacer()
-                                    if rating > 0 {
-                                        Button("Clear") { rating = 0 }
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(Color.monsterGreen)
-                                    }
+                            formCard(title: "Ratings", systemImage: "star.fill") {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    ratingRow(title: "Main Rating", systemImage: "star.fill", rating: $rating)
+
+                                    Divider()
+
+                                    Text("Optional vibe ratings")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.monsterSecondaryText)
+
+                                    ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
+                                    ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
+                                    ratingRow(title: "Chaos Level", systemImage: "sparkles", rating: $chaosRating)
+                                    ratingRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: $emotionalAttachmentRating)
                                 }
-                                .frame(minHeight: 42)
                             }
                         }
                     }
@@ -271,6 +279,26 @@ struct CanFormView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func ratingRow(title: String, systemImage: String, rating: Binding<Double>) -> some View {
+        HStack(spacing: 12) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 160, alignment: .leading)
+
+            StarRatingView(rating: rating, size: 23, spacing: 4)
+
+            Spacer()
+
+            if rating.wrappedValue > 0 {
+                Button("Clear") { rating.wrappedValue = 0 }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.monsterGreen)
+            }
+        }
+        .frame(minHeight: 34)
+    }
+
     @ViewBuilder
     private var photoSection: some View {
         if let data = photoData, let image = Image(canPhotoData: data) {
@@ -304,6 +332,10 @@ struct CanFormView: View {
         buyAgain = can.buyAgain ?? .unsure
         notes = can.notes
         rating = can.rating
+        tasteRating = can.tasteRating ?? 0
+        canDesignRating = can.canDesignRating ?? 0
+        chaosRating = can.chaosRating ?? 0
+        emotionalAttachmentRating = can.emotionalAttachmentRating ?? 0
         photoData = can.photoData
         flavourTags = can.flavourTags
         editionTags = can.editionTags
@@ -326,7 +358,7 @@ struct CanFormView: View {
             break // Unknown date is the default; user opts in by toggling
         case .bought, .wishlist:
             buyAgain = .unsure
-            rating = 0
+            clearRatingFields()
             hasDateDrank = false
         }
     }
@@ -348,6 +380,10 @@ struct CanFormView: View {
             can.buyAgain = showsConsumedFields ? buyAgain : nil
             can.notes = notes
             can.rating = showsConsumedFields ? rating : 0
+            can.tasteRating = showsConsumedFields ? storedRating(tasteRating) : nil
+            can.canDesignRating = showsConsumedFields ? storedRating(canDesignRating) : nil
+            can.chaosRating = showsConsumedFields ? storedRating(chaosRating) : nil
+            can.emotionalAttachmentRating = showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil
             can.photoData = photoData
             can.dateAdded = dateAdded
             can.dateBought = nil
@@ -366,6 +402,10 @@ struct CanFormView: View {
                 buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
                 rating: showsConsumedFields ? rating : 0,
+                tasteRating: showsConsumedFields ? storedRating(tasteRating) : nil,
+                canDesignRating: showsConsumedFields ? storedRating(canDesignRating) : nil,
+                chaosRating: showsConsumedFields ? storedRating(chaosRating) : nil,
+                emotionalAttachmentRating: showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil,
                 photoData: photoData,
                 dateAdded: dateAdded,
                 dateBought: nil,
@@ -389,6 +429,18 @@ struct CanFormView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return Double(trimmed)
+    }
+
+    private func storedRating(_ rating: Double) -> Double? {
+        rating > 0 ? rating : nil
+    }
+
+    private func clearRatingFields() {
+        rating = 0
+        tasteRating = 0
+        canDesignRating = 0
+        chaosRating = 0
+        emotionalAttachmentRating = 0
     }
 
     private func parsedList(from text: String) -> [String] {

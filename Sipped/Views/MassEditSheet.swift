@@ -3,8 +3,12 @@ import SwiftData
 
 struct MassEditSheet: View {
     let selectedCans: [Can]
+    var onDelete: (() -> Void)?
+
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showingDeleteConfirmation = false
     @State private var changeStatus = false
     @State private var newStatus: CanStatus = .drank
 
@@ -81,6 +85,25 @@ struct MassEditSheet: View {
                         }
                         .pickerStyle(.segmented)
                     }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Danger Zone", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+
+                        Button(role: .destructive) {
+                            showingDeleteConfirmation = true
+                        } label: {
+                            Label("Delete Selected Cans", systemImage: "trash")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(14)
+                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                    )
                 }
                 .padding()
             }
@@ -100,6 +123,18 @@ struct MassEditSheet: View {
                     .disabled(!changeStatus && !changeSize && !changeCost && !changeBuyAgain && !changeTemperature)
                 }
             }
+        }
+        .confirmationDialog(
+            "Delete \(selectedCans.count) can\(selectedCans.count == 1 ? "" : "s")?",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Permanently", role: .destructive) {
+                deleteSelectedCans()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This cannot be undone.")
         }
         .tint(.monsterGreen)
     }
@@ -141,7 +176,7 @@ struct MassEditSheet: View {
                     if can.dateDrank == nil { can.dateDrank = .now }
                     if can.buyAgain == nil { can.buyAgain = .unsure }
                 case .bought, .wishlist:
-                    can.rating = 0
+                    can.clearRatings()
                     can.buyAgain = nil
                     can.dateDrank = nil
                 }
@@ -158,6 +193,16 @@ struct MassEditSheet: View {
             if changeTemperature {
                 can.temperature = newTemperature
             }
+        }
+    }
+
+    private func deleteSelectedCans() {
+        for can in selectedCans {
+            modelContext.delete(can)
+        }
+        dismiss()
+        DispatchQueue.main.async {
+            onDelete?()
         }
     }
 }

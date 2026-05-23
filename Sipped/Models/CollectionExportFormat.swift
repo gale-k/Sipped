@@ -42,6 +42,10 @@ struct CanExport: Codable {
     var status: String
     var buyAgain: String?
     var rating: Double
+    var tasteRating: Double?
+    var canDesignRating: Double?
+    var chaosRating: Double?
+    var emotionalAttachmentRating: Double?
     var notes: String
     var dateAdded: Date
     var dateBought: Date?
@@ -56,13 +60,16 @@ struct CanExport: Codable {
 
     // Support importing archives written with the old "varietyTags" key
     enum CodingKeys: String, CodingKey {
-        case name, flavourTags, editionTags, status, buyAgain, rating, notes
+        case name, flavourTags, editionTags, status, buyAgain, rating
+        case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
+        case notes
         case dateAdded, dateBought, dateDrank, customPrice, shelfNames, contextTags, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
     init(name: String, flavourTags: [String], editionTags: [String], status: String,
-         buyAgain: String?, rating: Double, notes: String, dateAdded: Date,
+         buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
+         chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, shelfNames: [String],
          contextTags: [String], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
         self.name = name
@@ -71,6 +78,10 @@ struct CanExport: Codable {
         self.status = status
         self.buyAgain = buyAgain
         self.rating = rating
+        self.tasteRating = tasteRating
+        self.canDesignRating = canDesignRating
+        self.chaosRating = chaosRating
+        self.emotionalAttachmentRating = emotionalAttachmentRating
         self.notes = notes
         self.dateAdded = dateAdded
         self.dateBought = dateBought
@@ -93,6 +104,10 @@ struct CanExport: Codable {
         status = try c.decode(String.self, forKey: .status)
         buyAgain = try c.decodeIfPresent(String.self, forKey: .buyAgain)
         rating = try c.decodeIfPresent(Double.self, forKey: .rating) ?? 0
+        tasteRating = try c.decodeIfPresent(Double.self, forKey: .tasteRating)
+        canDesignRating = try c.decodeIfPresent(Double.self, forKey: .canDesignRating)
+        chaosRating = try c.decodeIfPresent(Double.self, forKey: .chaosRating)
+        emotionalAttachmentRating = try c.decodeIfPresent(Double.self, forKey: .emotionalAttachmentRating)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         dateAdded = try c.decode(Date.self, forKey: .dateAdded)
         dateBought = try c.decodeIfPresent(Date.self, forKey: .dateBought)
@@ -114,6 +129,10 @@ struct CanExport: Codable {
         try c.encode(status, forKey: .status)
         try c.encodeIfPresent(buyAgain, forKey: .buyAgain)
         try c.encode(rating, forKey: .rating)
+        try c.encodeIfPresent(tasteRating, forKey: .tasteRating)
+        try c.encodeIfPresent(canDesignRating, forKey: .canDesignRating)
+        try c.encodeIfPresent(chaosRating, forKey: .chaosRating)
+        try c.encodeIfPresent(emotionalAttachmentRating, forKey: .emotionalAttachmentRating)
         try c.encode(notes, forKey: .notes)
         try c.encode(dateAdded, forKey: .dateAdded)
         try c.encodeIfPresent(dateBought, forKey: .dateBought)
@@ -138,6 +157,10 @@ enum CollectionExporter {
                 status: can.status.rawValue,
                 buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
                 rating: can.status == .drank ? can.rating : 0,
+                tasteRating: can.status == .drank ? can.tasteRating : nil,
+                canDesignRating: can.status == .drank ? can.canDesignRating : nil,
+                chaosRating: can.status == .drank ? can.chaosRating : nil,
+                emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
                 notes: can.notes,
                 dateAdded: can.dateAdded,
                 dateBought: nil,
@@ -151,7 +174,7 @@ enum CollectionExporter {
                 photoBase64: can.photoData.map { Data($0).base64EncodedString() }
             )
         }
-        let export = CollectionExport(version: 4, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
+        let export = CollectionExport(version: 5, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -177,6 +200,10 @@ enum CollectionExporter {
                 status: can.status.rawValue,
                 buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
                 rating: can.status == .drank ? can.rating : 0,
+                tasteRating: can.status == .drank ? can.tasteRating : nil,
+                canDesignRating: can.status == .drank ? can.canDesignRating : nil,
+                chaosRating: can.status == .drank ? can.chaosRating : nil,
+                emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
                 notes: can.notes,
                 dateAdded: can.dateAdded,
                 dateBought: nil,
@@ -191,7 +218,7 @@ enum CollectionExporter {
             )
         }
 
-        let export = CollectionExport(version: 4, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
+        let export = CollectionExport(version: 5, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -339,6 +366,10 @@ enum CollectionImporter {
                 buyAgain: buyAgain,
                 notes: canExport.notes,
                 rating: status == .drank ? canExport.rating : 0,
+                tasteRating: status == .drank ? canExport.tasteRating : nil,
+                canDesignRating: status == .drank ? canExport.canDesignRating : nil,
+                chaosRating: status == .drank ? canExport.chaosRating : nil,
+                emotionalAttachmentRating: status == .drank ? canExport.emotionalAttachmentRating : nil,
                 photoData: photoData,
                 dateAdded: canExport.dateAdded,
                 dateBought: nil,
@@ -455,6 +486,10 @@ enum CollectionImporter {
             buyAgain: status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil,
             notes: export.notes,
             rating: status == .drank ? export.rating : 0,
+            tasteRating: status == .drank ? export.tasteRating : nil,
+            canDesignRating: status == .drank ? export.canDesignRating : nil,
+            chaosRating: status == .drank ? export.chaosRating : nil,
+            emotionalAttachmentRating: status == .drank ? export.emotionalAttachmentRating : nil,
             photoData: photoData,
             dateAdded: export.dateAdded,
             dateBought: nil,
@@ -476,6 +511,10 @@ enum CollectionImporter {
         can.buyAgain = status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil
         can.notes = export.notes
         can.rating = status == .drank ? export.rating : 0
+        can.tasteRating = status == .drank ? export.tasteRating : nil
+        can.canDesignRating = status == .drank ? export.canDesignRating : nil
+        can.chaosRating = status == .drank ? export.chaosRating : nil
+        can.emotionalAttachmentRating = status == .drank ? export.emotionalAttachmentRating : nil
         can.photoData = photoData
         can.dateAdded = export.dateAdded
         can.dateBought = nil

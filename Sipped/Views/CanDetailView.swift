@@ -79,14 +79,30 @@ struct CanDetailView: View {
                     statusBadge
                     if can.status == .drank, can.buyAgain != nil { buyAgainBadge }
 
-                    if can.status == .drank, can.rating > 0 {
-                        StarRatingDisplay(rating: can.rating, size: 20, spacing: 4)
+                    if can.status == .drank, can.rating > 0 || can.averageCatalogueRating != nil {
+                        HStack(spacing: 10) {
+                            if can.rating > 0 {
+                                StarRatingDisplay(rating: can.rating, size: 20, spacing: 4)
+                                Text(String(format: "Main %.1f", can.rating))
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.statYellow)
+                            }
+                            if !can.vibeRatings.isEmpty, let average = can.averageCatalogueRating {
+                                Text(String(format: "Avg %.1f", average))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                            }
+                        }
                     }
                 }
 
                 tagsSection
 
                 infoCard
+
+                if can.status == .drank {
+                    ratingsCard
+                }
 
                 if !can.notes.isEmpty {
                     notesCard
@@ -267,6 +283,43 @@ struct CanDetailView: View {
         )
     }
 
+    private var ratingsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Catalogue Ratings", systemImage: "star.fill")
+                    .font(.headline)
+                    .foregroundStyle(Color.monsterGreen)
+                Spacer()
+                if !can.vibeRatings.isEmpty, let average = can.averageCatalogueRating {
+                    Text(String(format: "Average %.1f", average))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.statYellow)
+                }
+            }
+
+            VStack(spacing: 0) {
+                RatingDetailRow(title: "Main Rating", systemImage: "star.fill", rating: can.rating > 0 ? can.rating : nil)
+                divider
+                RatingDetailRow(title: "Taste", systemImage: "mouth.fill", rating: can.tasteRating)
+                divider
+                RatingDetailRow(title: "Can Design", systemImage: "paintpalette.fill", rating: can.canDesignRating)
+                divider
+                RatingDetailRow(title: "Chaos Level", systemImage: "sparkles", rating: can.chaosRating)
+                divider
+                RatingDetailRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: can.emotionalAttachmentRating)
+            }
+            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color.monsterCard)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+        )
+    }
+
     private var divider: some View {
         Rectangle()
             .fill(Color.monsterDivider)
@@ -409,6 +462,34 @@ private struct DetailPairRow: View {
                 .font(.subheadline.weight(.semibold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+    }
+}
+
+private struct RatingDetailRow: View {
+    let title: String
+    let systemImage: String
+    let rating: Double?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+
+            Spacer()
+
+            if let rating, rating > 0 {
+                StarRatingDisplay(rating: rating, size: 13, spacing: 1)
+                Text(String(format: "%.1f", rating))
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+            } else {
+                Text("Not rated")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
+        }
         .padding()
     }
 }

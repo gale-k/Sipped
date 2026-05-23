@@ -128,7 +128,9 @@ struct CollectionView: View {
             }
             .sheet(isPresented: $showingMassEdit) {
                 let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
-                MassEditSheet(selectedCans: selected)
+                MassEditSheet(selectedCans: selected) {
+                    endSelection()
+                }
             }
             .sippedNavBarStyle()
         }
@@ -215,7 +217,7 @@ struct CollectionView: View {
                     can.buyAgain = .unsure
                 }
             case .bought, .wishlist:
-                can.rating = 0
+                can.clearRatings()
                 can.buyAgain = nil
                 can.dateDrank = nil
             }
