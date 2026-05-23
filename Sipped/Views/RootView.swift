@@ -38,13 +38,9 @@ struct RootView: View {
                 .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
                 .tag(3)
 
-            AchievementsView()
-                .tabItem { Label("Achievements", systemImage: "rosette") }
-                .tag(4)
-
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                .tag(5)
+                .tag(4)
         }
         .tint(.monsterGreen)
     }

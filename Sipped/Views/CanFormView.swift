@@ -23,6 +23,7 @@ struct CanFormView: View {
     @State private var customPriceText: String = ""
     @State private var temperature: DrinkTemperature = .cold
     @State private var size: CanSize = Can.defaultSize
+    @State private var dateAdded: Date = .now
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
     @State private var hasLoadedFromCan: Bool = false
@@ -103,16 +104,29 @@ struct CanFormView: View {
                         }
                     }
 
-                    if showsConsumedFields {
-                        HStack(alignment: .top, spacing: 18) {
-                            formCard(title: "Dates", systemImage: "calendar") {
-                                dateToggleRow(
-                                    title: "I know when I drank it",
-                                    isOn: $hasDateDrank,
-                                    date: $dateDrank
-                                )
-                            }
+                    HStack(alignment: .top, spacing: 18) {
+                        formCard(title: "Dates", systemImage: "calendar") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Date Added")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    DatePicker("Date Added", selection: $dateAdded, displayedComponents: .date)
+                                        .labelsHidden()
+                                }
 
+                                if showsConsumedFields {
+                                    Divider()
+                                    dateToggleRow(
+                                        title: "I know when I drank it",
+                                        isOn: $hasDateDrank,
+                                        date: $dateDrank
+                                    )
+                                }
+                            }
+                        }
+
+                        if showsConsumedFields {
                             formCard(title: "Rating", systemImage: "star.fill") {
                                 HStack(spacing: 14) {
                                     StarRatingView(rating: $rating, size: 30)
@@ -126,7 +140,9 @@ struct CanFormView: View {
                                 .frame(minHeight: 42)
                             }
                         }
+                    }
 
+                    if showsConsumedFields {
                         formCard(title: "Context", systemImage: "figure.walk") {
                             TextField("Gaming, gym, work…", text: $contextText)
                                 .textFieldStyle(.roundedBorder)
@@ -296,6 +312,7 @@ struct CanFormView: View {
         customPriceText = can.customPrice.map { String(format: "%.2f", $0) } ?? ""
         temperature = can.temperature ?? .cold
         size = can.displaySize
+        dateAdded = can.dateAdded
         if let existingDateDrank = can.dateDrank {
             hasDateDrank = true
             dateDrank = existingDateDrank
@@ -332,6 +349,7 @@ struct CanFormView: View {
             can.notes = notes
             can.rating = showsConsumedFields ? rating : 0
             can.photoData = photoData
+            can.dateAdded = dateAdded
             can.dateBought = nil
             can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
             can.customPrice = parsedPrice
@@ -349,7 +367,7 @@ struct CanFormView: View {
                 notes: notes,
                 rating: showsConsumedFields ? rating : 0,
                 photoData: photoData,
-                dateAdded: .now,
+                dateAdded: dateAdded,
                 dateBought: nil,
                 dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
                 customPrice: parsedPrice,

@@ -32,6 +32,7 @@ struct TagNutritionExport: Codable {
     var kind: String
     var caffeineMilligrams: Int?
     var taurineMilligrams: Int?
+    var completionTotal: Int?
 }
 
 struct CanExport: Codable {
@@ -227,13 +228,28 @@ enum CollectionExporter {
                     name: tag.name,
                     kind: tag.kind.rawValue,
                     caffeineMilligrams: tag.caffeineMilligrams,
-                    taurineMilligrams: tag.taurineMilligrams
+                    taurineMilligrams: tag.taurineMilligrams,
+                    completionTotal: tag.completionTotal
                 )
             )
         }
 
         return nutrition.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+}
+
+struct ImportDuplicateItem: Identifiable {
+    let id = UUID()
+    let existing: Can
+    let incoming: CanExport
+    let photoData: Data?
+}
+
+struct ImportAnalysis: Identifiable {
+    let id = UUID()
+    let export: CollectionExport
+    let newCans: [(CanExport, Data?)]
+    let duplicates: [ImportDuplicateItem]
 }
 
 enum CollectionImporter {
@@ -252,7 +268,7 @@ enum CollectionImporter {
     }
 
     @discardableResult
-    static func importFile(at url: URL, context: ModelContext, existingTags: [Tag]) throws -> Int {
+    static func importFile(at url: URL, context: ModelContext, existingTags: [Tag], existingCans: [Can] = []) throws -> Int {
         let data: Data
         do { data = try Data(contentsOf: url) }
         catch { throw ImportError.unreadableFile }
@@ -282,6 +298,8 @@ enum CollectionImporter {
         do { export = try decoder.decode(CollectionExport.self, from: exportData) }
         catch { throw ImportError.invalidFormat(error.localizedDescription) }
 
+        let existingCanKeys = Set(existingCans.map { canKey($0.name, $0.dateAdded) })
+
         var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:]]
         for tag in existingTags {
             tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
@@ -302,10 +320,13 @@ enum CollectionImporter {
             if kind == .edition {
                 tag.caffeineMilligrams = nutrition.caffeineMilligrams
                 tag.taurineMilligrams = nutrition.taurineMilligrams
+                tag.completionTotal = nutrition.completionTotal
             }
         }
 
+        var imported = 0
         for canExport in export.cans {
+            guard !existingCanKeys.contains(canKey(canExport.name, canExport.dateAdded)) else { continue }
             let flavourTags = canExport.flavourTags.map { findOrCreateTag(name: $0, kind: .flavour) }
             let editionTags = canExport.editionTags.map { findOrCreateTag(name: $0, kind: .edition) }
             let status = CanStatus(rawValue: canExport.status) ?? .drank
@@ -331,8 +352,145 @@ enum CollectionImporter {
                 editionTags: editionTags
             )
             context.insert(can)
+            imported += 1
         }
-        return export.cans.count
+        return imported
+    }
+
+    static func analyze(at url: URL, existingCans: [Can]) throws -> ImportAnalysis {
+        let data: Data
+        do { data = try Data(contentsOf: url) }
+        catch { throw ImportError.unreadableFile }
+
+        let archiveDataByName: [String: Data]
+        let exportData: Data
+        if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame {
+            do {
+                archiveDataByName = try StoredZipArchive.readEntries(from: data)
+                guard let jsonData = archiveDataByName["collection.json"] else {
+                    throw ImportError.missingCollectionJSON
+                }
+                exportData = jsonData
+            } catch let error as ImportError {
+                throw error
+            } catch {
+                throw ImportError.invalidFormat(error.localizedDescription)
+            }
+        } else {
+            archiveDataByName = [:]
+            exportData = data
+        }
+
+        let export: CollectionExport
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do { export = try decoder.decode(CollectionExport.self, from: exportData) }
+        catch { throw ImportError.invalidFormat(error.localizedDescription) }
+
+        var existingCanMap: [String: Can] = [:]
+        for can in existingCans {
+            existingCanMap[canKey(can.name, can.dateAdded)] = can
+        }
+
+        var newCans: [(CanExport, Data?)] = []
+        var duplicates: [ImportDuplicateItem] = []
+        for canExport in export.cans {
+            let photoData: Data? = canExport.photoFilename.flatMap { archiveDataByName[$0] }
+                ?? canExport.photoBase64.flatMap { Data(base64Encoded: $0) }
+            if let existing = existingCanMap[canKey(canExport.name, canExport.dateAdded)] {
+                duplicates.append(ImportDuplicateItem(existing: existing, incoming: canExport, photoData: photoData))
+            } else {
+                newCans.append((canExport, photoData))
+            }
+        }
+
+        return ImportAnalysis(export: export, newCans: newCans, duplicates: duplicates)
+    }
+
+    @discardableResult
+    static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) -> Int {
+        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:]]
+        for tag in existingTags {
+            tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
+        }
+
+        func findOrCreateTag(name: String, kind: TagKind) -> Tag {
+            let key = name.lowercased()
+            if let existing = tagCache[kind]?[key] { return existing }
+            let tag = Tag(name: name, kind: kind)
+            context.insert(tag)
+            tagCache[kind, default: [:]][key] = tag
+            return tag
+        }
+
+        for nutrition in analysis.export.tagNutrition {
+            let kind = TagKind(rawValue: nutrition.kind) ?? .edition
+            let tag = findOrCreateTag(name: nutrition.name, kind: kind)
+            if kind == .edition {
+                tag.caffeineMilligrams = nutrition.caffeineMilligrams
+                tag.taurineMilligrams = nutrition.taurineMilligrams
+                tag.completionTotal = nutrition.completionTotal
+            }
+        }
+
+        var count = 0
+        for (canExport, photoData) in analysis.newCans {
+            context.insert(buildCan(canExport, photoData: photoData, tagResolver: { findOrCreateTag(name: $0, kind: $1) }))
+            count += 1
+        }
+
+        for item in analysis.duplicates where replacingIDs.contains(item.id) {
+            applyExport(item.incoming, photoData: item.photoData, to: item.existing, tagResolver: { findOrCreateTag(name: $0, kind: $1) })
+            count += 1
+        }
+
+        return count
+    }
+
+    private static func buildCan(_ export: CanExport, photoData: Data?, tagResolver: (String, TagKind) -> Tag) -> Can {
+        let status = CanStatus(rawValue: export.status) ?? .drank
+        return Can(
+            name: export.name,
+            status: status,
+            buyAgain: status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil,
+            notes: export.notes,
+            rating: status == .drank ? export.rating : 0,
+            photoData: photoData,
+            dateAdded: export.dateAdded,
+            dateBought: nil,
+            dateDrank: status == .drank ? export.dateDrank : nil,
+            customPrice: export.customPrice,
+            shelfNames: export.shelfNames,
+            contextTags: status == .drank ? export.contextTags : [],
+            temperature: status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
+            size: export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
+            flavourTags: export.flavourTags.map { tagResolver($0, .flavour) },
+            editionTags: export.editionTags.map { tagResolver($0, .edition) }
+        )
+    }
+
+    private static func applyExport(_ export: CanExport, photoData: Data?, to can: Can, tagResolver: (String, TagKind) -> Tag) {
+        let status = CanStatus(rawValue: export.status) ?? .drank
+        can.name = export.name
+        can.status = status
+        can.buyAgain = status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil
+        can.notes = export.notes
+        can.rating = status == .drank ? export.rating : 0
+        can.photoData = photoData
+        can.dateAdded = export.dateAdded
+        can.dateBought = nil
+        can.dateDrank = status == .drank ? export.dateDrank : nil
+        can.customPrice = export.customPrice
+        can.displayShelfNames = export.shelfNames
+        can.displayContextTags = status == .drank ? export.contextTags : []
+        can.temperature = status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil
+        can.displaySize = export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500
+        can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }
+        can.editionTags = export.editionTags.map { tagResolver($0, .edition) }
+    }
+
+    private static func canKey(_ name: String, _ date: Date) -> String {
+        "\(name)|\(Int(date.timeIntervalSince1970))"
     }
 }
 

@@ -17,10 +17,12 @@ struct StatsView: View {
     @State private var comparisonCanBID: PersistentIdentifier?
     @State private var calendarSelectedDay: Date? = nil
     @State private var calendarYear: Int = Calendar.current.component(.year, from: .now)
+    @State private var selectedRatingValue: Double?
 
     private static let allTagSelection = "All"
 
     @Binding var navigationPath: [Can]
+    @State private var showingAchievements: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -59,6 +61,18 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("Stats")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showingAchievements = true
+                    } label: {
+                        Image(systemName: "rosette")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingAchievements) {
+                AchievementsView()
+            }
             .sippedNavBarStyle()
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(can: can, cans: filteredCans, navigationPath: $navigationPath)
@@ -162,12 +176,28 @@ struct StatsView: View {
 
     private var growthTimeline: [GrowthPoint] {
         let sorted = filteredCans
-            .map { can in (can: can, date: relevantDate(can)) }
-            .sorted { $0.date < $1.date }
-        return sorted.enumerated().map { idx, pair in
-            GrowthPoint(id: idx, date: pair.date, count: idx + 1)
+            .filter { $0.status == .bought }
+            .sorted { $0.dateAdded < $1.dateAdded }
+        return sorted.enumerated().map { idx, can in
+            GrowthPoint(id: idx, date: can.dateAdded, count: idx + 1)
         }
     }
+
+    private var drankGrowthTimeline: [GrowthPoint] {
+        let sorted = filteredCans
+            .filter { $0.status == .drank }
+            .compactMap { can -> (Can, Date)? in
+                guard let date = can.dateDrank else { return nil }
+                return (can, date)
+            }
+            .sorted { $0.1 < $1.1 }
+        return sorted.enumerated().map { idx, pair in
+            GrowthPoint(id: 10000 + idx, date: pair.1, count: idx + 1)
+        }
+    }
+
+    private var showDrankLine: Bool { !drankGrowthTimeline.isEmpty }
+    private var showBoughtLine: Bool { !growthTimeline.isEmpty }
 
     private var ratingHistogram: [RatingBucket] {
         let rated = drankCansForStats.filter { $0.rating > 0 }
@@ -177,8 +207,9 @@ struct StatsView: View {
     }
 
     private var timelineBoundaries: [TimelineBoundary] {
-        guard let firstDate = growthTimeline.first?.date,
-              let lastDate = growthTimeline.last?.date else { return [] }
+        let allDates = (growthTimeline + drankGrowthTimeline).map(\.date)
+        guard let firstDate = allDates.min(),
+              let lastDate = allDates.max() else { return [] }
         let calendar = Calendar.current
         var boundaries: [TimelineBoundary] = []
         var comps = calendar.dateComponents([.year, .month], from: firstDate)
@@ -267,6 +298,18 @@ struct StatsView: View {
                 }
                 return tags.contains { $0.name == category }
             }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var snappedRatingSelection: Double? {
+        guard let v = selectedRatingValue else { return nil }
+        let snapped = round(v * 2) / 2
+        return ratingHistogram.contains { $0.rating == snapped && $0.count > 0 } ? snapped : nil
+    }
+
+    private func cans(ratedAt rating: Double) -> [Can] {
+        drankCansForStats
+            .filter { $0.rating == rating }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -741,52 +784,60 @@ struct StatsView: View {
 
     private var ratingHistogramCard: some View {
         StatsCard(title: "Rating Breakdown") {
+            Chart(ratingHistogram) { bucket in
+                BarMark(
+                    x: .value("Rating", bucket.rating),
+                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count)),
+                    width: .fixed(22)
+                )
+                .foregroundStyle(Color.statYellow.gradient)
+                .cornerRadius(4)
+                .opacity(snappedRatingSelection == nil || snappedRatingSelection == bucket.rating ? 1.0 : 0.35)
+                .annotation(position: .top, alignment: .center) {
+                    if bucket.count > 0 {
+                        Text("\(bucket.count)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.primary)
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text("\(Int(v))★")
+                                .font(.caption)
+                                .foregroundStyle(Color.primary.opacity(0.75))
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel()
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .font(.caption)
+                }
+            }
+            .chartXScale(domain: 0.0...5.5)
+            .chartXSelection(value: $selectedRatingValue)
+            .frame(height: 160)
+
             if ratingHistogram.allSatisfy({ $0.count == 0 }) {
                 Text("No rated drinks in current filter.")
                     .font(.subheadline)
                     .foregroundStyle(Color.monsterSecondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-            } else {
-                Chart(ratingHistogram) { bucket in
-                    BarMark(
-                        x: .value("Rating", bucket.rating),
-                        y: .value("Count", bucket.count)
-                    )
-                    .foregroundStyle(Color.statYellow.gradient)
-                    .cornerRadius(4)
-                    .annotation(position: .top, alignment: .center) {
-                        if bucket.count > 0 {
-                            Text("\(bucket.count)")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.primary)
-                        }
-                    }
-                }
-                .chartXAxis {
-                    AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
-                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                        AxisTick().foregroundStyle(Color.primary.opacity(0.35))
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text("\(Int(v))★")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.primary.opacity(0.75))
-                            }
-                        }
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                        AxisTick().foregroundStyle(Color.primary.opacity(0.35))
-                        AxisValueLabel()
-                            .foregroundStyle(Color.primary.opacity(0.75))
-                            .font(.caption)
-                    }
-                }
-                .chartXScale(domain: 0.0...5.5)
-                .frame(height: 160)
+                    .padding(.top, 4)
+            } else if let snapped = snappedRatingSelection {
+                CategoryDrinksPopover(
+                    title: String(format: "%.1f★", snapped),
+                    cans: cans(ratedAt: snapped)
+                )
             }
         }
     }
@@ -900,7 +951,7 @@ struct StatsView: View {
     }
 
     private var flavourChartCard: some View {
-        StatsCard(title: "Cans per Flavour") {
+        StatsCard(title: "Cans per Flavour", initiallyCollapsed: true) {
             Chart(flavourBreakdown) { bucket in
                 BarMark(
                     x: .value("Count", bucket.count),
@@ -938,7 +989,7 @@ struct StatsView: View {
     }
 
     private var flavourRatingChartCard: some View {
-        StatsCard(title: "Rating per Flavour") {
+        StatsCard(title: "Rating per Flavour", initiallyCollapsed: true) {
             if flavourRatingBreakdown.isEmpty {
                 Text("No rated drank drinks match the current filters.")
                     .font(.subheadline)
@@ -986,38 +1037,55 @@ struct StatsView: View {
 
     private var timelineChartCard: some View {
         StatsCard(title: "Collection Growth") {
-            Chart {
-                ForEach(growthTimeline) { point in
-                    AreaMark(
-                        x: .value("Date", point.date),
-                        y: .value("Cans", point.count)
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [Color.pink.opacity(0.38), Color.pink.opacity(0.0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .interpolationMethod(.monotone)
+            HStack(spacing: 14) {
+                if showBoughtLine {
+                    Label("Bought", systemImage: "circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.statOrange)
+                }
+                if showDrankLine {
+                    Label("Drank", systemImage: "circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterGreen)
+                }
+                Spacer()
+            }
 
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("Cans", point.count)
-                    )
-                    .foregroundStyle(Color.pink)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    .interpolationMethod(.monotone)
+            Chart {
+                if showBoughtLine {
+                    ForEach(growthTimeline) { point in
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value("Cans", point.count),
+                            series: .value("Type", "Bought")
+                        )
+                        .foregroundStyle(by: .value("Type", "Bought"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .interpolationMethod(.monotone)
+                    }
+                }
+
+                if showDrankLine {
+                    ForEach(drankGrowthTimeline) { point in
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value("Cans", point.count),
+                            series: .value("Type", "Drank")
+                        )
+                        .foregroundStyle(by: .value("Type", "Drank"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .interpolationMethod(.monotone)
+                    }
                 }
 
                 ForEach(timelineBoundaries) { boundary in
                     RuleMark(x: .value("Boundary", boundary.date))
-                        .foregroundStyle(boundary.isYear ? Color.statOrange.opacity(0.45) : Color.primary.opacity(0.1))
+                        .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.35) : Color.primary.opacity(0.1))
                         .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
                         .annotation(position: .top, alignment: .center, spacing: 2) {
                             Text(boundary.label)
                                 .font(.caption2.weight(boundary.isYear ? .bold : .regular))
-                                .foregroundStyle(boundary.isYear ? Color.statOrange : Color.monsterSecondaryText.opacity(0.8))
+                                .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.55) : Color.monsterSecondaryText.opacity(0.8))
                         }
                 }
 
@@ -1027,9 +1095,10 @@ struct StatsView: View {
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                 }
             }
+            .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.monsterGreen])
+            .chartLegend(.hidden)
             .chartXAxis { dateXAxis() }
             .chartYAxis { countYAxis() }
-            .chartXAxisLabel("Date Drank", position: .bottom, alignment: .center)
             .chartYAxisLabel("Cans", position: .leading)
             .chartXSelection(value: $selectedGrowthDate)
             .frame(height: 220)
@@ -1531,8 +1600,16 @@ private struct CalendarDayPopover: View {
 
 private struct StatsCard<Content: View>: View {
     let title: String
+    var initiallyCollapsed: Bool = false
     @ViewBuilder var content: () -> Content
     @State private var isCollapsed: Bool = false
+
+    init(title: String, initiallyCollapsed: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.initiallyCollapsed = initiallyCollapsed
+        self._isCollapsed = State(initialValue: initiallyCollapsed)
+        self.content = content
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: isCollapsed ? 0 : 12) {

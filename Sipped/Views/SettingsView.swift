@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var exportError: String?
     @State private var showingExporter: Bool = false
     @State private var showingImporter: Bool = false
+    @State private var pendingImport: ImportAnalysis?
     @State private var importMessage: ImportMessage?
     @State private var selectedEditionID: PersistentIdentifier?
     @State private var editingTagID: PersistentIdentifier?
@@ -62,12 +63,13 @@ struct SettingsView: View {
     }
 
     private enum ImportMessage: Identifiable {
-        case success(Int)
+        case success(added: Int, replaced: Int, skipped: Int)
         case failure(String)
 
         var id: String {
             switch self {
-            case .success(let n): "success-\(n)"
+            case .success(let added, let replaced, let skipped):
+                "success-\(added)-\(replaced)-\(skipped)"
             case .failure(let s): "failure-\(s)"
             }
         }
@@ -89,7 +91,7 @@ struct SettingsView: View {
                     }
 
                     settingsCard(title: "Defaults", systemImage: "slider.horizontal.3") {
-                        HStack(alignment: .top, spacing: 14) {
+                        VStack(spacing: 14) {
                             Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sterlingsign.circle.fill")
@@ -108,7 +110,7 @@ struct SettingsView: View {
                                 }
                             }
                             .padding(14)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity)
                             .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
 
                             VStack(alignment: .leading, spacing: 8) {
@@ -134,7 +136,7 @@ struct SettingsView: View {
                                 .pickerStyle(.segmented)
                             }
                             .padding(14)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity)
                             .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
                         }
                     }
@@ -221,7 +223,7 @@ struct SettingsView: View {
 
                     settingsCard(title: "Import", systemImage: "square.and.arrow.down") {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Import a Sipped zip backup. Existing tags are reused by name, and imported cans are added to your collection.")
+                            Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -266,12 +268,23 @@ struct SettingsView: View {
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sippedZip, .json]) { result in
                 handleImport(result)
             }
+            .sheet(item: $pendingImport) { analysis in
+                ImportDuplicateResolutionView(
+                    analysis: analysis,
+                    onCancel: {
+                        pendingImport = nil
+                    },
+                    onImport: { replacingIDs in
+                        completeImport(analysis, replacingIDs: replacingIDs)
+                    }
+                )
+            }
             .alert(item: $importMessage) { message in
                 switch message {
-                case .success(let count):
+                case .success(let added, let replaced, let skipped):
                     return Alert(
                         title: Text("Import complete"),
-                        message: Text("Imported \(count) can\(count == 1 ? "" : "s")."),
+                        message: Text(importSummary(added: added, replaced: replaced, skipped: skipped)),
                         dismissButton: .default(Text("OK"))
                     )
                 case .failure(let detail):
@@ -307,7 +320,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
 
-                HStack(alignment: .top, spacing: 14) {
+                VStack(spacing: 14) {
                     nutritionStepper(
                         title: "Caffeine",
                         systemImage: "bolt.fill",
@@ -524,14 +537,39 @@ struct SettingsView: View {
             let accessGranted = url.startAccessingSecurityScopedResource()
             defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
             do {
-                let count = try CollectionImporter.importFile(at: url, context: modelContext, existingTags: tags)
-                importMessage = .success(count)
+                let analysis = try CollectionImporter.analyze(at: url, existingCans: cans)
+                if analysis.duplicates.isEmpty {
+                    completeImport(analysis, replacingIDs: [])
+                } else {
+                    pendingImport = analysis
+                }
             } catch {
                 importMessage = .failure(error.localizedDescription)
             }
         case .failure(let error):
             importMessage = .failure(error.localizedDescription)
         }
+    }
+
+    private func completeImport(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>) {
+        CollectionImporter.execute(
+            analysis,
+            replacingIDs: replacingIDs,
+            context: modelContext,
+            existingTags: tags
+        )
+        pendingImport = nil
+        importMessage = .success(
+            added: analysis.newCans.count,
+            replaced: replacingIDs.count,
+            skipped: analysis.duplicates.count - replacingIDs.count
+        )
+    }
+
+    private func importSummary(added: Int, replaced: Int, skipped: Int) -> String {
+        let addedText = "Added \(added) new can\(added == 1 ? "" : "s")."
+        guard replaced > 0 || skipped > 0 else { return addedText }
+        return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
     }
 }
 
@@ -599,6 +637,182 @@ private struct SettingsActionLabel: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(Color.primary.opacity(0.06), lineWidth: 1)
         )
+    }
+}
+
+private enum ImportDuplicateDecision: String, CaseIterable, Identifiable {
+    case skip = "Skip"
+    case replace = "Replace"
+
+    var id: String { rawValue }
+}
+
+private struct ImportDuplicateResolutionView: View {
+    let analysis: ImportAnalysis
+    let onCancel: () -> Void
+    let onImport: (Set<UUID>) -> Void
+
+    @State private var replacingIDs: Set<UUID> = []
+
+    private var replacementCount: Int { replacingIDs.count }
+    private var skippedCount: Int { analysis.duplicates.count - replacementCount }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Choose what to do with each matching can.")
+                            .font(.headline)
+                        Text("\(analysis.newCans.count) new can\(analysis.newCans.count == 1 ? "" : "s") will be added automatically. Duplicates match an existing can by name and date added.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+
+                    HStack {
+                        Button("Skip All") {
+                            replacingIDs.removeAll()
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("Replace All") {
+                            replacingIDs = Set(analysis.duplicates.map(\.id))
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Text("\(replacementCount) replace, \(skippedCount) skip")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                    }
+
+                    ForEach(analysis.duplicates) { duplicate in
+                        ImportDuplicateRow(
+                            duplicate: duplicate,
+                            decision: duplicateDecision(for: duplicate)
+                        )
+                    }
+                }
+                .padding()
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.monsterBackground.ignoresSafeArea())
+            .navigationTitle("Resolve Duplicates")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import") {
+                        onImport(replacingIDs)
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .tint(.monsterGreen)
+    }
+
+    private func duplicateDecision(for duplicate: ImportDuplicateItem) -> Binding<ImportDuplicateDecision> {
+        Binding(
+            get: {
+                replacingIDs.contains(duplicate.id) ? .replace : .skip
+            },
+            set: { decision in
+                switch decision {
+                case .skip:
+                    replacingIDs.remove(duplicate.id)
+                case .replace:
+                    replacingIDs.insert(duplicate.id)
+                }
+            }
+        )
+    }
+}
+
+private struct ImportDuplicateRow: View {
+    let duplicate: ImportDuplicateItem
+    @Binding var decision: ImportDuplicateDecision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(duplicate.incoming.name)
+                    .font(.headline)
+                Text("Added \(duplicate.incoming.dateAdded.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                ImportCanSummary(
+                    title: "Existing",
+                    status: duplicate.existing.status.rawValue,
+                    rating: duplicate.existing.rating,
+                    size: duplicate.existing.displaySize.rawValue,
+                    tags: (duplicate.existing.editionTags + duplicate.existing.flavourTags).map(\.name)
+                )
+                ImportCanSummary(
+                    title: "Imported",
+                    status: duplicate.incoming.status,
+                    rating: duplicate.incoming.rating,
+                    size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
+                    tags: duplicate.incoming.editionTags + duplicate.incoming.flavourTags
+                )
+            }
+
+            Picker("Duplicate Action", selection: $decision) {
+                ForEach(ImportDuplicateDecision.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(14)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(decision == .replace ? Color.monsterGreen.opacity(0.5) : Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
+private struct ImportCanSummary: View {
+    let title: String
+    let status: String
+    let rating: Double
+    let size: String
+    let tags: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterGreen)
+            Text(status)
+                .font(.subheadline.weight(.semibold))
+            Text(size)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if rating > 0 {
+                StarRatingDisplay(rating: rating, size: 10, spacing: 1)
+            }
+            if !tags.isEmpty {
+                Text(tags.joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+        .padding(10)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
