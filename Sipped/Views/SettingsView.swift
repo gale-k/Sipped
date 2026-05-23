@@ -28,10 +28,6 @@ struct SettingsView: View {
         )
     }
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    private var contentPadding: CGFloat { horizontalSizeClass == .regular ? 28 : 18 }
-
     private var selectedEditionAutoTotal: Int {
         guard let edition = selectedEdition else { return 1 }
         let inEdition = cans.filter { $0.editionTags.contains { $0.name == edition.name } }
@@ -82,7 +78,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
-                        HStack(spacing: 14) {
+                        HStack(alignment: .top, spacing: 14) {
                             SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
                             SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
                         }
@@ -93,7 +89,7 @@ struct SettingsView: View {
                     }
 
                     settingsCard(title: "Defaults", systemImage: "slider.horizontal.3") {
-                        HStack(spacing: 14) {
+                        HStack(alignment: .top, spacing: 14) {
                             Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sterlingsign.circle.fill")
@@ -252,7 +248,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .padding(contentPadding)
+                .padding(28)
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
             }
@@ -311,7 +307,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
 
-                HStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 14) {
                     nutritionStepper(
                         title: "Caffeine",
                         systemImage: "bolt.fill",
@@ -331,17 +327,14 @@ struct SettingsView: View {
 
                 Divider()
 
-                HStack(spacing: 14) {
-                    nutritionStepper(
-                        title: "Completion Total",
-                        systemImage: "list.number",
-                        value: completionTotalBinding(),
-                        range: 1...999,
-                        step: 1,
-                        unit: ""
-                    )
-                    Spacer()
-                }
+                nutritionStepper(
+                    title: "Completion Total",
+                    systemImage: "list.number",
+                    value: completionTotalBinding(),
+                    range: 1...999,
+                    step: 1,
+                    unit: ""
+                )
 
                 HStack(spacing: 6) {
                     if selectedEdition?.completionTotal == nil {
@@ -401,7 +394,7 @@ struct SettingsView: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
@@ -566,7 +559,7 @@ private struct SettingsMetricTile: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 }

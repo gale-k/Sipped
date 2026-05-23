@@ -204,7 +204,11 @@ enum CollectionExporter {
 
     static func writeExportFile(cans: [Can]) throws -> URL {
         let data = try makeZipData(cans: cans)
-        let timestamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        let timestamp = formatter.string(from: .now)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("sipped-collection-\(timestamp).zip")
         try data.write(to: url, options: .atomic)

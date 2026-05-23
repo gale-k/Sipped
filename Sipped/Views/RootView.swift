@@ -2,32 +2,49 @@ import SwiftUI
 import SwiftData
 
 struct RootView: View {
+    @State private var selectedTab: Int = 0
+    @State private var collectionPath: [Can] = []
+    @State private var logPath: [Can] = []
+    @State private var randomPath: [Can] = []
+    @State private var statsPath: [Can] = []
+
     var body: some View {
-        TabView {
-            CollectionView()
-                .tabItem {
-                    Label("Collection", systemImage: "square.grid.2x2.fill")
+        TabView(selection: Binding(
+            get: { selectedTab },
+            set: { newTab in
+                switch newTab {
+                case 0: collectionPath = []
+                case 1: logPath = []
+                case 2: randomPath = []
+                case 3: statsPath = []
+                default: break
                 }
+                selectedTab = newTab
+            }
+        )) {
+            CollectionView(navigationPath: $collectionPath)
+                .tabItem { Label("Collection", systemImage: "square.grid.2x2.fill") }
+                .tag(0)
 
-            DrinkLogView()
-                .tabItem {
-                    Label("Log", systemImage: "calendar.badge.clock")
-                }
+            DrinkLogView(navigationPath: $logPath)
+                .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
+                .tag(1)
 
-            RandomDrinkView()
-                .tabItem {
-                    Label("Random", systemImage: "shuffle")
-                }
+            RandomDrinkView(navigationPath: $randomPath)
+                .tabItem { Label("Random", systemImage: "shuffle") }
+                .tag(2)
 
-            StatsView()
-                .tabItem {
-                    Label("Stats", systemImage: "chart.bar.xaxis")
-                }
+            StatsView(navigationPath: $statsPath)
+                .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
+                .tag(3)
+
+            AchievementsView()
+                .tabItem { Label("Achievements", systemImage: "rosette") }
+                .tag(4)
 
             SettingsView()
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
-                }
+                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                .tag(5)
         }
         .tint(.monsterGreen)
     }

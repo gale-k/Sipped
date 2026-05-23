@@ -10,17 +10,20 @@ struct StatsView: View {
     @State private var selectedEditionName: String = Self.allTagSelection
     @State private var selectedFlavourName: String = Self.allTagSelection
     @State private var selectedGrowthDate: Date?
-    @State private var selectedEditionCategory: String?
     @State private var selectedFlavourCategory: String?
     @State private var selectedRatingFlavourCategory: String?
     @State private var selectedStatusAngle: Int?
     @State private var comparisonCanAID: PersistentIdentifier?
     @State private var comparisonCanBID: PersistentIdentifier?
+    @State private var calendarSelectedDay: Date? = nil
+    @State private var calendarYear: Int = Calendar.current.component(.year, from: .now)
 
     private static let allTagSelection = "All"
 
+    @Binding var navigationPath: [Can]
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             ZStack {
                 Color.monsterBackground.ignoresSafeArea()
 
@@ -32,20 +35,24 @@ struct StatsView: View {
                             statsFilters
                             summaryCard
                             ratingHighlightsCard
-                            yearReviewCard
+                            if selectedStatus == nil || selectedStatus == .drank {
+                                yearReviewCard
+                            }
                             if selectedStatus == nil {
                                 statusChartCard
                             }
-                            drinkingCalendarCard
+                            if selectedStatus == nil || selectedStatus == .drank {
+                                drinkingCalendarCard
+                            }
                             editionCompletionCard
-                            editionChartCard
                             flavourChartCard
-                            flavourRatingChartCard
-                            ratingHistogramCard
-                            headToHeadCard
-                            monthlyReportCard
+                            if selectedStatus == nil || selectedStatus == .drank {
+                                flavourRatingChartCard
+                                ratingHistogramCard
+                                headToHeadCard
+                                monthlyReportCard
+                            }
                             timelineChartCard
-                            achievementsCard
                         }
                         .padding()
                     }
@@ -53,6 +60,9 @@ struct StatsView: View {
             }
             .navigationTitle("Stats")
             .sippedNavBarStyle()
+            .navigationDestination(for: Can.self) { can in
+                CanDetailView(can: can, cans: filteredCans, navigationPath: $navigationPath)
+            }
         }
         .tint(.monsterGreen)
     }
@@ -104,15 +114,11 @@ struct StatsView: View {
     private var flavourTagCount: Int { Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count }
     private var editionTagCount: Int { Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count }
     private var totalCaffeineMilligrams: Int {
-        filteredCans
-            .filter { $0.status == .drank }
-            .reduce(0) { $0 + $1.caffeineMilligrams }
+        filteredCans.reduce(0) { $0 + $1.caffeineMilligrams }
     }
 
     private var totalTaurineMilligrams: Int {
-        filteredCans
-            .filter { $0.status == .drank }
-            .reduce(0) { $0 + $1.taurineMilligrams }
+        filteredCans.reduce(0) { $0 + $1.taurineMilligrams }
     }
     private var isShowingAllStats: Bool {
         selectedStatus == nil
@@ -126,10 +132,6 @@ struct StatsView: View {
         }
     }
 
-    private var editionBreakdown: [CategoryBucket] {
-        bucket(by: \.editionTags)
-    }
-
     private var flavourBreakdown: [CategoryBucket] {
         bucket(by: \.flavourTags)
     }
@@ -139,7 +141,7 @@ struct StatsView: View {
     }
 
     private var flavourRatingBreakdown: [AverageRatingBucket] {
-        averageRatingBuckets(by: \.flavourTags, color: .flavourRating)
+        averageRatingBuckets(by: \.flavourTags, color: .flavourTag)
     }
 
     private var topEditionRating: AverageRatingBucket? {
@@ -160,10 +162,10 @@ struct StatsView: View {
 
     private var growthTimeline: [GrowthPoint] {
         let sorted = filteredCans
-            .compactMap { can in can.dateDrank.map { (can: can, dateDrank: $0) } }
-            .sorted { $0.dateDrank < $1.dateDrank }
-        return sorted.enumerated().map { idx, can in
-            GrowthPoint(id: idx, date: can.dateDrank, count: idx + 1)
+            .map { can in (can: can, date: relevantDate(can)) }
+            .sorted { $0.date < $1.date }
+        return sorted.enumerated().map { idx, pair in
+            GrowthPoint(id: idx, date: pair.date, count: idx + 1)
         }
     }
 
@@ -199,27 +201,6 @@ struct StatsView: View {
         return growthTimeline.min {
             abs($0.date.timeIntervalSince(selectedGrowthDate)) < abs($1.date.timeIntervalSince(selectedGrowthDate))
         }
-    }
-
-    private var achievements: [Achievement] {
-        makeAchievements()
-            .sorted { lhs, rhs in
-                switch (lhs.unlockedAt, rhs.unlockedAt) {
-                case let (lhsDate?, rhsDate?):
-                    if lhsDate == rhsDate { return lhs.name < rhs.name }
-                    return lhsDate > rhsDate
-                case (_?, nil):
-                    return true
-                case (nil, _?):
-                    return false
-                case (nil, nil):
-                    return lhs.name < rhs.name
-                }
-            }
-    }
-
-    private var unlockedAchievementCount: Int {
-        achievements.filter(\.isUnlocked).count
     }
 
     private func bucket(by keyPath: KeyPath<Can, [Tag]>) -> [CategoryBucket] {
@@ -277,7 +258,7 @@ struct StatsView: View {
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
-    private func drinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [String] {
+    private func drinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [Can] {
         filteredCans
             .filter { can in
                 let tags = can[keyPath: keyPath]
@@ -286,19 +267,17 @@ struct StatsView: View {
                 }
                 return tags.contains { $0.name == category }
             }
-            .map(\.name)
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func ratedDrinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [String] {
+    private func ratedDrinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [Can] {
         filteredCans
             .filter { can in
                 can.status == .drank
                     && can.rating > 0
                     && can[keyPath: keyPath].contains { $0.name == category }
             }
-            .map(\.name)
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private func formattedMilligrams(_ milligrams: Int) -> String {
@@ -313,7 +292,7 @@ struct StatsView: View {
         return editionNames.map { editionName in
             let tag = allTags.first { $0.name == editionName && $0.kind == .edition }
             let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
-            let tried = cansInEdition.filter { $0.status == .drank }.count
+            let tried = cansInEdition.filter { $0.status == (selectedStatus ?? .drank) }.count
             let total: Int
             if let custom = tag?.completionTotal {
                 total = max(custom, tried)
@@ -429,443 +408,12 @@ struct StatsView: View {
         return nil
     }
 
-    private func makeAchievements() -> [Achievement] {
-        let drankCans = cans.filter { $0.status == .drank }
-        let ratedCans = drankCans.filter { $0.rating > 0 }
-        let drankDates = drankCans.compactMap(\.dateDrank).map { Calendar.current.startOfDay(for: $0) }
-        let uniqueDrankDates = Array(Set(drankDates)).sorted()
-        let uniqueTagCount = Set(allTags.map(\.persistentModelID)).count
-        let boughtCount = cans.filter { $0.status == .bought }.count
-        let totalCaffeine = drankCans.reduce(0) { $0 + $1.caffeineMilligrams }
-        let totalSpend = cans.reduce(0) { $0 + $1.estimatedPrice }
-        let collectionEvidenceDate = cans.map(\.dateAdded).max()
-        let drankEvidenceDate = latestEvidenceDate(for: drankCans)
 
-        return [
-            Achievement(
-                name: "First Sip",
-                description: "Add your first Drank drink.",
-                systemImage: "cup.and.saucer.fill",
-                unlockedAt: nthDate(from: drankCans, threshold: 1, date: \.dateDrank)
-            ),
-            Achievement(
-                name: "Brand New",
-                description: "Add your very first drink to the collection.",
-                systemImage: "plus.circle.fill",
-                unlockedAt: nthDate(from: cans, threshold: 1, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Collector",
-                description: "Add 10 drinks to your collection.",
-                systemImage: "square.grid.2x2.fill",
-                unlockedAt: nthDate(from: cans, threshold: 10, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Hoarder",
-                description: "Add 50 drinks to your collection.",
-                systemImage: "shippingbox.fill",
-                unlockedAt: nthDate(from: cans, threshold: 50, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Flavour Explorer",
-                description: "Try 10 different Flavour tags.",
-                systemImage: "tag.fill",
-                unlockedAt: drankTagThresholdDate(from: drankCans, threshold: 10, keyPath: \.flavourTags)
-            ),
-            Achievement(
-                name: "Flavour Master",
-                description: "Try 25 different Flavour tags.",
-                systemImage: "tag.fill",
-                unlockedAt: drankTagThresholdDate(from: drankCans, threshold: 25, keyPath: \.flavourTags)
-            ),
-            Achievement(
-                name: "Edition Hunter",
-                description: "Collect drinks across 5 different Edition tags.",
-                systemImage: "sparkles",
-                unlockedAt: uniqueTagThresholdDate(from: cans, threshold: 5, keyPath: \.editionTags)
-            ),
-            Achievement(
-                name: "Picky Drinker",
-                description: "Rate a drink 1 star.",
-                systemImage: "star.leadinghalf.filled",
-                unlockedAt: firstEvidenceDate(in: ratedCans.filter { $0.rating <= 1 })
-            ),
-            Achievement(
-                name: "Zero Stars",
-                description: "Mark at least one drink with Buy Again: No.",
-                systemImage: BuyAgain.no.systemImage,
-                unlockedAt: firstEvidenceDate(in: cans.filter { $0.buyAgain == .no })
-            ),
-            Achievement(
-                name: "Top Shelf",
-                description: "Rate a drink 5 stars.",
-                systemImage: "star.fill",
-                unlockedAt: firstEvidenceDate(in: ratedCans.filter { $0.rating >= 5 })
-            ),
-            Achievement(
-                name: "Critic",
-                description: "Rate 10 drinks.",
-                systemImage: "text.bubble.fill",
-                unlockedAt: nthDate(from: ratedCans, threshold: 10, date: \.dateDrank)
-            ),
-            Achievement(
-                name: "Wishful Thinking",
-                description: "Add 5 drinks to your Wishlist.",
-                systemImage: CanStatus.wishlist.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.status == .wishlist }, threshold: 5, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Window Shopper",
-                description: "Add 10 drinks to Wishlist.",
-                systemImage: CanStatus.wishlist.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.status == .wishlist }, threshold: 10, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "On a Mission",
-                description: "Have 10 drinks in Bought status at once.",
-                systemImage: CanStatus.bought.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.status == .bought }, threshold: 10, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "The Completionist",
-                description: "Have zero drinks in Bought status and at least 1 Drank.",
-                systemImage: "checkmark.seal.fill",
-                unlockedAt: boughtCount == 0 && !drankCans.isEmpty ? drankEvidenceDate : nil
-            ),
-            Achievement(
-                name: "Dedicated",
-                description: "Have at least one drank date in each of 4 consecutive calendar weeks.",
-                systemImage: "calendar",
-                unlockedAt: consecutiveWeekDate(uniqueDrankDates, minimumWeeks: 4)
-            ),
-            Achievement(
-                name: "Taking a Break",
-                description: "Have a 7-day gap between two consecutive drank dates.",
-                systemImage: "pause.circle.fill",
-                unlockedAt: drankDateGapDate(uniqueDrankDates, minimumGapDays: 7)
-            ),
-            Achievement(
-                name: "Century",
-                description: "Log 100 total Drank drinks.",
-                systemImage: "number.circle.fill",
-                unlockedAt: nthDate(from: drankCans, threshold: 100, date: \.dateDrank)
-            ),
-            Achievement(
-                name: "Caffeine Addict",
-                description: "Accumulate 10,000mg total caffeine from Drank drinks.",
-                systemImage: "bolt.fill",
-                unlockedAt: totalCaffeine >= 10_000 ? cumulativeCaffeineDate(drankCans, threshold: 10_000) : nil
-            ),
-            Achievement(
-                name: "Sugar Rush",
-                description: "Accumulate 50,000mg total caffeine across all Drank drinks.",
-                systemImage: "bolt.fill",
-                unlockedAt: totalCaffeine >= 50_000 ? cumulativeCaffeineDate(drankCans, threshold: 50_000) : nil
-            ),
-            Achievement(
-                name: "Loyal Customer",
-                description: "Mark 10 drinks with Buy Again: Yes.",
-                systemImage: BuyAgain.yes.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .yes }, threshold: 10, date: \.dateDrank)
-            ),
-            Achievement(
-                name: "On the Fence",
-                description: "Mark 5 drinks with Buy Again: Unsure.",
-                systemImage: BuyAgain.unsure.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .unsure }, threshold: 5, date: \.dateDrank)
-            ),
-            Achievement(
-                name: "Shutterbug",
-                description: "Attach a photo to 10 drinks.",
-                systemImage: "camera.fill",
-                unlockedAt: nthDate(from: cans.filter { $0.photoData != nil }, threshold: 10, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Wordsmith",
-                description: "Add notes to 10 drinks.",
-                systemImage: "note.text",
-                unlockedAt: nthDate(from: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, threshold: 10, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Weekend Warrior",
-                description: "Log drinks on both Saturday and Sunday of the same weekend.",
-                systemImage: "calendar.day.timeline.left",
-                unlockedAt: weekendWarriorDate(uniqueDrankDates)
-            ),
-            Achievement(
-                name: "Monday Motivation",
-                description: "Log any drink on a Monday.",
-                systemImage: "calendar.badge.clock",
-                unlockedAt: weekdayDrankDate(uniqueDrankDates, weekday: 2)
-            ),
-            Achievement(
-                name: "The Librarian",
-                description: "Create 20 unique tags.",
-                systemImage: "books.vertical.fill",
-                unlockedAt: uniqueTagCount >= 20 ? collectionEvidenceDate : nil
-            ),
-            Achievement(
-                name: "Tag Team",
-                description: "Add both an edition and a flavour tag to a single drink.",
-                systemImage: "tag.circle.fill",
-                unlockedAt: cans.filter { !$0.editionTags.isEmpty && !$0.flavourTags.isEmpty }.map(\.dateAdded).min()
-            ),
-            Achievement(
-                name: "Variety Pack",
-                description: "Have drinks from 10 different edition tags in your collection.",
-                systemImage: "sparkles",
-                unlockedAt: uniqueTagThresholdDate(from: cans, threshold: 10, keyPath: \.editionTags)
-            ),
-            Achievement(
-                name: "One of Each",
-                description: "Have at least one drink in all three statuses at the same time.",
-                systemImage: "circle.grid.3x3.fill",
-                unlockedAt: CanStatus.allCases.allSatisfy({ status in cans.contains { $0.status == status } }) ? collectionEvidenceDate : nil
-            ),
-            Achievement(
-                name: "New Year, New Can",
-                description: "Log a drink on January 1st of any year.",
-                systemImage: "party.popper.fill",
-                unlockedAt: newYearDrankDate(uniqueDrankDates)
-            ),
-            Achievement(
-                name: "The Historian",
-                description: "Have drank dates spanning more than 365 days apart.",
-                systemImage: "clock.fill",
-                unlockedAt: historianDate(uniqueDrankDates)
-            ),
-            Achievement(
-                name: "Globetrotter",
-                description: "Log a drink with a note mentioning a country.",
-                systemImage: "globe.europe.africa.fill",
-                unlockedAt: firstEvidenceDate(in: drankCans.filter { mentionsCountry($0.notes) })
-            ),
-            Achievement(
-                name: "Size Queen",
-                description: "Log a 500ml and a 250ml of the same flavour.",
-                systemImage: "ruler.fill",
-                unlockedAt: sizeQueenDate(drankCans)
-            ),
-            Achievement(
-                name: "No Notes No Problem",
-                description: "Have 20 drinks with zero notes.",
-                systemImage: "text.badge.xmark",
-                unlockedAt: nthDate(from: cans.filter { $0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, threshold: 20, date: \.dateAdded)
-            ),
-            Achievement(
-                name: "Big Spender",
-                description: "Accumulate £100 estimated total spend.",
-                systemImage: "sterlingsign.circle.fill",
-                unlockedAt: totalSpend >= 100 ? cumulativeSpendDate(cans, threshold: 100) : nil
-            )
-        ]
+    private func relevantDate(_ can: Can) -> Date {
+        if can.status == .drank, let dateDrank = can.dateDrank { return dateDrank }
+        return can.dateAdded
     }
 
-    private func drankDateOrAdded(_ can: Can) -> Date {
-        can.dateDrank ?? can.dateAdded
-    }
-
-    private func firstEvidenceDate(in cans: [Can]) -> Date? {
-        cans.compactMap(\.dateDrank).min()
-    }
-
-    private func latestEvidenceDate(for cans: [Can]) -> Date? {
-        cans.map(drankDateOrAdded).max()
-    }
-
-    private func nthDate(from cans: [Can], threshold: Int, date: (Can) -> Date) -> Date? {
-        let dates = cans.map(date).sorted()
-        guard dates.count >= threshold else { return nil }
-        return dates[threshold - 1]
-    }
-
-    private func nthDate(from cans: [Can], threshold: Int, date: (Can) -> Date?) -> Date? {
-        let dates = cans.compactMap(date).sorted()
-        guard dates.count >= threshold else { return nil }
-        return dates[threshold - 1]
-    }
-
-    private func consecutiveDrankDate(_ dates: [Date], minimumStreak: Int) -> Date? {
-        guard dates.count >= minimumStreak else { return nil }
-        var streak = 1
-        for index in dates.indices.dropFirst() {
-            let dayDelta = Calendar.current.dateComponents([.day], from: dates[index - 1], to: dates[index]).day ?? 0
-            if dayDelta == 1 {
-                streak += 1
-                if streak >= minimumStreak { return dates[index] }
-            } else if dayDelta > 1 {
-                streak = 1
-            }
-        }
-        return nil
-    }
-
-    private func drankDateGapDate(_ dates: [Date], minimumGapDays: Int) -> Date? {
-        guard dates.count >= 2 else { return nil }
-        for index in dates.indices.dropFirst() {
-            let dayDelta = Calendar.current.dateComponents([.day], from: dates[index - 1], to: dates[index]).day ?? 0
-            if dayDelta >= minimumGapDays { return dates[index] }
-        }
-        return nil
-    }
-
-    private func uniqueTagThresholdDate(from cans: [Can], threshold: Int, keyPath: KeyPath<Can, [Tag]>) -> Date? {
-        var seenIDs: Set<PersistentIdentifier> = []
-        let sortedCans = cans.sorted { drankDateOrAdded($0) < drankDateOrAdded($1) }
-
-        for can in sortedCans {
-            for tag in can[keyPath: keyPath] {
-                seenIDs.insert(tag.persistentModelID)
-            }
-            if seenIDs.count >= threshold {
-                return drankDateOrAdded(can)
-            }
-        }
-
-        return nil
-    }
-
-    private func drankTagThresholdDate(from cans: [Can], threshold: Int, keyPath: KeyPath<Can, [Tag]>) -> Date? {
-        var seenIDs: Set<PersistentIdentifier> = []
-        let sortedCans = cans.compactMap { c -> (Can, Date)? in
-            guard let d = c.dateDrank else { return nil }
-            return (c, d)
-        }.sorted { $0.1 < $1.1 }
-        for (can, drankDate) in sortedCans {
-            for tag in can[keyPath: keyPath] {
-                seenIDs.insert(tag.persistentModelID)
-            }
-            if seenIDs.count >= threshold { return drankDate }
-        }
-        return nil
-    }
-
-    private func cumulativeCaffeineDate(_ cans: [Can], threshold: Int) -> Date? {
-        var total = 0
-        let sorted = cans.compactMap { c -> (Can, Date)? in
-            guard let d = c.dateDrank else { return nil }
-            return (c, d)
-        }.sorted { $0.1 < $1.1 }
-        for (can, drankDate) in sorted {
-            total += can.caffeineMilligrams
-            if total >= threshold { return drankDate }
-        }
-        return nil
-    }
-
-    private func sameDayDrankDate(_ cans: [Can], threshold: Int) -> Date? {
-        let groupedDates = Dictionary(grouping: cans.compactMap(\.dateDrank)) { Calendar.current.startOfDay(for: $0) }
-        return groupedDates.values
-            .compactMap { dates in
-                let sortedDates = dates.sorted()
-                guard sortedDates.count >= threshold else { return nil }
-                return sortedDates[threshold - 1]
-            }
-            .min()
-    }
-
-    private func weekendWarriorDate(_ dates: [Date]) -> Date? {
-        let calendar = Calendar.current
-        let sundayStarts = Set(
-            dates
-                .filter { calendar.component(.weekday, from: $0) == 1 }
-                .map { calendar.startOfDay(for: $0) }
-        )
-
-        return dates.first { date in
-            guard calendar.component(.weekday, from: date) == 7,
-                  let sunday = calendar.date(byAdding: .day, value: 1, to: date) else {
-                return false
-            }
-            return sundayStarts.contains(calendar.startOfDay(for: sunday))
-        }
-        .flatMap { calendar.date(byAdding: .day, value: 1, to: $0) }
-    }
-
-    private func weekdayDrankDate(_ dates: [Date], weekday: Int) -> Date? {
-        dates.first { Calendar.current.component(.weekday, from: $0) == weekday }
-    }
-
-    private func newYearDrankDate(_ dates: [Date]) -> Date? {
-        dates.first { date in
-            let components = Calendar.current.dateComponents([.month, .day], from: date)
-            return components.month == 1 && components.day == 1
-        }
-    }
-
-    private func historianDate(_ dates: [Date]) -> Date? {
-        guard let firstDate = dates.first else { return nil }
-        return dates.first { date in
-            (Calendar.current.dateComponents([.day], from: firstDate, to: date).day ?? 0) > 365
-        }
-    }
-
-    private func consecutiveWeekDate(_ dates: [Date], minimumWeeks: Int) -> Date? {
-        let calendar = Calendar.current
-        let weeks = Dictionary(grouping: dates) { date in
-            let components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-            return WeekKey(year: components.yearForWeekOfYear ?? 0, week: components.weekOfYear ?? 0)
-        }
-        .map { key, dates in
-            WeekDrankDate(key: key, date: dates.min() ?? .distantPast)
-        }
-        .sorted { $0.key.absoluteIndex < $1.key.absoluteIndex }
-
-        guard weeks.count >= minimumWeeks else { return nil }
-
-        var streak = 1
-        for index in weeks.indices.dropFirst() {
-            if weeks[index].key.absoluteIndex == weeks[index - 1].key.absoluteIndex + 1 {
-                streak += 1
-                if streak >= minimumWeeks {
-                    return weeks[index].date
-                }
-            } else if weeks[index].key.absoluteIndex > weeks[index - 1].key.absoluteIndex + 1 {
-                streak = 1
-            }
-        }
-        return nil
-    }
-
-    private func cumulativeSpendDate(_ cans: [Can], threshold: Double) -> Date? {
-        var total = 0.0
-        for can in cans.sorted(by: { $0.dateAdded < $1.dateAdded }) {
-            total += can.estimatedPrice
-            if total >= threshold {
-                return can.dateAdded
-            }
-        }
-        return nil
-    }
-
-    private func sizeQueenDate(_ cans: [Can]) -> Date? {
-        var sizesByFlavour: [PersistentIdentifier: Set<CanSize>] = [:]
-        var latestDateByFlavour: [PersistentIdentifier: Date] = [:]
-        let sorted = cans.compactMap { c -> (Can, Date)? in
-            guard let d = c.dateDrank else { return nil }
-            return (c, d)
-        }.sorted { $0.1 < $1.1 }
-        for (can, drankDate) in sorted {
-            for tag in can.flavourTags {
-                sizesByFlavour[tag.persistentModelID, default: []].insert(can.displaySize)
-                latestDateByFlavour[tag.persistentModelID] = drankDate
-                if sizesByFlavour[tag.persistentModelID]?.isSuperset(of: [.ml250, .ml500]) == true {
-                    return latestDateByFlavour[tag.persistentModelID]
-                }
-            }
-        }
-        return nil
-    }
-
-    private func mentionsCountry(_ notes: String) -> Bool {
-        let lowercased = notes.lowercased()
-        let countries = [
-            "france", "spain", "italy", "germany", "portugal", "netherlands", "belgium",
-            "ireland", "scotland", "wales", "england", "usa", "america", "canada",
-            "japan", "china", "korea", "australia", "new zealand", "mexico", "brazil"
-        ]
-        return countries.contains { lowercased.contains($0) }
-    }
 
     // MARK: - Cards
 
@@ -935,7 +483,7 @@ struct StatsView: View {
                 .padding(.top, 4)
             }
 
-            if selectedStatus != .bought && selectedStatus != .wishlist {
+            if selectedStatus != .wishlist {
                 HStack(spacing: 10) {
                     MeasurementStat(
                         label: "Caffeine",
@@ -1041,62 +589,130 @@ struct StatsView: View {
 
     private var drinkingCalendarCard: some View {
         let calendar = Calendar.current
+        let currentYear = calendar.component(.year, from: .now)
         let today = calendar.startOfDay(for: .now)
-        let rawStart = calendar.date(byAdding: .day, value: -119, to: today) ?? today
-        // Snap back to Monday so every column is Mon→Sun and rows match the weekday labels
-        let weekday = calendar.component(.weekday, from: rawStart) // 1=Sun, 2=Mon…7=Sat
+
+        let yearStart = calendar.date(from: DateComponents(year: calendarYear, month: 1, day: 1)) ?? today
+        let yearEnd = calendarYear >= currentYear
+            ? today
+            : (calendar.date(from: DateComponents(year: calendarYear, month: 12, day: 31)) ?? today)
+
+        // Snap back to Monday so every column is Mon→Sun
+        let weekday = calendar.component(.weekday, from: yearStart)
         let offsetToMonday = -((weekday - 2 + 7) % 7)
-        let start = calendar.date(byAdding: .day, value: offsetToMonday, to: rawStart) ?? rawStart
-        let totalDays = (calendar.dateComponents([.day], from: start, to: today).day ?? 119) + 1
+        let start = calendar.date(byAdding: .day, value: offsetToMonday, to: yearStart) ?? yearStart
+        let totalDays = max((calendar.dateComponents([.day], from: start, to: yearEnd).day ?? 364) + 1, 1)
         let days = (0..<totalDays).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
         let weeks = stride(from: 0, to: days.count, by: 7).map { startIndex in
             Array(days[startIndex..<min(startIndex + 7, days.count)])
         }
+
         let counts = Dictionary(grouping: drankCansForStats.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) }) { $0 }
             .mapValues(\.count)
+        let cansByDate: [Date: [Can]] = drankCansForStats.reduce(into: [:]) { dict, can in
+            guard let date = can.dateDrank else { return }
+            dict[calendar.startOfDay(for: date), default: []].append(can)
+        }
+
+        let earliestYear = drankCansForStats.compactMap(\.dateDrank)
+            .map { calendar.component(.year, from: $0) }
+            .min() ?? currentYear
 
         return StatsCard(title: "Drinking Calendar") {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("")
-                        .font(.caption2)
-                        .frame(height: 14)
-                    let weekdayLabels = ["M", "T", "W", "T", "F", "S", "S"]
-                    ForEach(weekdayLabels.indices, id: \.self) { index in
-                        Text(weekdayLabels[index])
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
-                            .frame(width: 12, height: 12)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button {
+                        calendarSelectedDay = nil
+                        calendarYear -= 1
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(calendarYear > earliestYear ? Color.monsterGreen : Color.monsterSecondaryText)
                     }
+                    .disabled(calendarYear <= earliestYear)
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Text(verbatim: String(calendarYear))
+                        .font(.subheadline.weight(.bold))
+
+                    Spacer()
+
+                    Button {
+                        calendarSelectedDay = nil
+                        calendarYear += 1
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(calendarYear < currentYear ? Color.monsterGreen : Color.monsterSecondaryText)
+                    }
+                    .disabled(calendarYear >= currentYear)
+                    .buttonStyle(.plain)
                 }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 4) {
-                            ForEach(weeks.indices, id: \.self) { index in
-                                let week = weeks[index]
-                                Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
-                                    .frame(width: 12, height: 14, alignment: .leading)
-                            }
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text("")
+                            .font(.caption2)
+                            .frame(height: 14)
+                        let weekdayLabels = ["M", "T", "W", "T", "F", "S", "S"]
+                        ForEach(weekdayLabels.indices, id: \.self) { index in
+                            Text(weekdayLabels[index])
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.monsterSecondaryText)
+                                .frame(width: 12, height: 12)
                         }
+                    }
 
-                        HStack(alignment: .top, spacing: 4) {
-                            ForEach(weeks.indices, id: \.self) { index in
-                                VStack(spacing: 4) {
-                                    ForEach(weeks[index], id: \.self) { day in
-                                        let count = counts[calendar.startOfDay(for: day), default: 0]
-                                        RoundedRectangle(cornerRadius: 3)
-                                            .fill(heatmapColor(for: count))
-                                            .frame(width: 12, height: 12)
-                                            .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) drinks")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                ForEach(weeks.indices, id: \.self) { index in
+                                    let week = weeks[index]
+                                    Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .frame(width: 12, height: 14, alignment: .leading)
+                                }
+                            }
+
+                            HStack(alignment: .top, spacing: 4) {
+                                ForEach(weeks.indices, id: \.self) { index in
+                                    VStack(spacing: 4) {
+                                        ForEach(weeks[index], id: \.self) { day in
+                                            let dayStart = calendar.startOfDay(for: day)
+                                            let count = counts[dayStart, default: 0]
+                                            let isOutOfRange = dayStart < yearStart || dayStart > today
+                                            RoundedRectangle(cornerRadius: 3)
+                                                .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
+                                                .frame(width: 12, height: 12)
+                                                .onTapGesture {
+                                                    if count > 0 {
+                                                        calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
+                                                    }
+                                                }
+                                                .popover(isPresented: Binding(
+                                                    get: { calendarSelectedDay == dayStart },
+                                                    set: { if !$0 { calendarSelectedDay = nil } }
+                                                )) {
+                                                    CalendarDayPopover(
+                                                        date: dayStart,
+                                                        cans: cansByDate[dayStart] ?? [],
+                                                        onSelectCan: { can in
+                                                            calendarSelectedDay = nil
+                                                            navigationPath.append(can)
+                                                        }
+                                                    )
+                                                }
+                                                .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) drink\(count == 1 ? "" : "s")")
+                                        }
                                     }
                                 }
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
                 }
             }
         }
@@ -1186,8 +802,14 @@ struct StatsView: View {
                 if let first = comparisonCan(for: comparisonCanAID),
                    let second = comparisonCan(for: comparisonCanBID) {
                     HStack(alignment: .top, spacing: 12) {
-                        ComparisonDrinkCard(can: first)
-                        ComparisonDrinkCard(can: second)
+                        NavigationLink(value: first) {
+                            ComparisonDrinkCard(can: first)
+                        }
+                        .buttonStyle(.plain)
+                        NavigationLink(value: second) {
+                            ComparisonDrinkCard(can: second)
+                        }
+                        .buttonStyle(.plain)
                     }
                 } else {
                     Text("Pick two drinks to compare rating, dates, tags, size, and price.")
@@ -1220,6 +842,21 @@ struct StatsView: View {
                     .padding(10)
                     .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
                 }
+
+                NavigationLink(destination: MonthlyBreakdownView()) {
+                    HStack {
+                        Text("View full breakdown")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.monsterGreen)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.monsterGreen.opacity(0.7))
+                    }
+                    .padding(10)
+                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -1262,44 +899,6 @@ struct StatsView: View {
         }
     }
 
-    private var editionChartCard: some View {
-        StatsCard(title: "Cans per Edition") {
-            Chart(editionBreakdown) { bucket in
-                BarMark(
-                    x: .value("Count", bucket.count),
-                    y: .value("Edition", bucket.category)
-                )
-                .foregroundStyle(Color.editionTag.gradient)
-                .cornerRadius(4)
-                .annotation(position: .trailing) {
-                    Text("\(bucket.count)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .padding(.leading, 2)
-                }
-
-                if selectedEditionCategory == bucket.category {
-                    RuleMark(y: .value("Edition", bucket.category))
-                        .foregroundStyle(Color.primary.opacity(0.45))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
-                }
-            }
-            .chartXAxis { countXAxis() }
-            .chartYAxis { categoryYAxis() }
-            .chartXAxisLabel("Number of Cans", position: .bottom, alignment: .center)
-            .chartPlotStyle { $0.padding(.trailing, 24) }
-            .chartYSelection(value: $selectedEditionCategory)
-            .frame(height: chartHeight(for: editionBreakdown.count))
-
-            if let selectedEditionCategory {
-                CategoryDrinksPopover(
-                    title: selectedEditionCategory,
-                    drinks: drinks(in: selectedEditionCategory, by: \.editionTags)
-                )
-            }
-        }
-    }
-
     private var flavourChartCard: some View {
         StatsCard(title: "Cans per Flavour") {
             Chart(flavourBreakdown) { bucket in
@@ -1332,7 +931,7 @@ struct StatsView: View {
             if let selectedFlavourCategory {
                 CategoryDrinksPopover(
                     title: selectedFlavourCategory,
-                    drinks: drinks(in: selectedFlavourCategory, by: \.flavourTags)
+                    cans: drinks(in: selectedFlavourCategory, by: \.flavourTags)
                 )
             }
         }
@@ -1378,7 +977,7 @@ struct StatsView: View {
                 if let selectedRatingFlavourCategory {
                     CategoryDrinksPopover(
                         title: selectedRatingFlavourCategory,
-                        drinks: ratedDrinks(in: selectedRatingFlavourCategory, by: \.flavourTags)
+                        cans: ratedDrinks(in: selectedRatingFlavourCategory, by: \.flavourTags)
                     )
                 }
             }
@@ -1501,25 +1100,6 @@ struct StatsView: View {
         }
     }
 
-    private var achievementsCard: some View {
-        StatsCard(title: "Achievements") {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "rosette")
-                        .foregroundStyle(Color.monsterGreen)
-                    Text("\(unlockedAchievementCount) of \(achievements.count) unlocked")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                }
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
-                    ForEach(achievements) { achievement in
-                        AchievementTile(achievement: achievement)
-                    }
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Supporting types
@@ -1588,29 +1168,6 @@ private struct TimelineBoundary: Identifiable {
     var id: Date { date }
 }
 
-private struct Achievement: Identifiable {
-    let name: String
-    let description: String
-    let systemImage: String
-    let unlockedAt: Date?
-    var isUnlocked: Bool { unlockedAt != nil }
-    var id: String { name }
-}
-
-private struct WeekKey: Hashable {
-    let year: Int
-    let week: Int
-
-    var absoluteIndex: Int {
-        year * 53 + week
-    }
-}
-
-private struct WeekDrankDate {
-    let key: WeekKey
-    let date: Date
-}
-
 private struct TimelineSelectionSummary: View {
     let point: GrowthPoint?
 
@@ -1659,10 +1216,13 @@ private struct StatusDrilldownPopover: View {
 
                 if !cans.isEmpty {
                     Divider().opacity(0.4)
-                    ForEach(cans.prefix(5).map(\.name), id: \.self) { name in
-                        Text(name)
-                            .lineLimit(1)
-                            .foregroundStyle(.secondary)
+                    ForEach(Array(cans.prefix(5))) { can in
+                        NavigationLink(value: can) {
+                            Text(can.name)
+                                .lineLimit(1)
+                                .foregroundStyle(Color.monsterGreen)
+                        }
+                        .buttonStyle(.plain)
                     }
                     if cans.count > 5 {
                         Text("+ \(cans.count - 5) more")
@@ -1684,20 +1244,24 @@ private struct StatusDrilldownPopover: View {
 
 private struct CategoryDrinksPopover: View {
     let title: String
-    let drinks: [String]
+    let cans: [Can]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .fontWeight(.bold)
 
-            ForEach(drinks.prefix(6), id: \.self) { drink in
-                Text(drink)
-                    .lineLimit(1)
+            ForEach(Array(cans.prefix(6))) { can in
+                NavigationLink(value: can) {
+                    Text(can.name)
+                        .lineLimit(1)
+                        .foregroundStyle(Color.monsterGreen)
+                }
+                .buttonStyle(.plain)
             }
 
-            if drinks.count > 6 {
-                Text("+ \(drinks.count - 6) more")
+            if cans.count > 6 {
+                Text("+ \(cans.count - 6) more")
                     .foregroundStyle(.secondary)
             }
         }
@@ -1873,7 +1437,7 @@ private struct YearReviewShareCard: View {
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Color.monsterGreen)
                 Spacer()
-                Text("\(summary.year)")
+                Text(verbatim: String(summary.year))
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white.opacity(0.75))
             }
@@ -1929,47 +1493,39 @@ private struct YearReviewShareCard: View {
     }
 }
 
-private struct AchievementTile: View {
-    let achievement: Achievement
+private struct CalendarDayPopover: View {
+    let date: Date
+    let cans: [Can]
+    let onSelectCan: (Can) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: achievement.systemImage)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(achievement.isUnlocked ? Color.monsterGreen : Color.secondary)
-                .frame(width: 34, height: 34)
-                .background(
-                    (achievement.isUnlocked ? Color.monsterGreen : Color.secondary).opacity(0.14),
-                    in: RoundedRectangle(cornerRadius: 8)
-                )
+        VStack(alignment: .leading, spacing: 10) {
+            Text(date.formatted(date: .abbreviated, time: .omitted))
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(achievement.name)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(achievement.isUnlocked ? Color.primary : Color.secondary)
-                Text(achievement.description)
-                    .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
-                    .lineLimit(2)
-                if let unlockedAt = achievement.unlockedAt {
-                    Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterGreen)
-                } else {
-                    Text("Locked")
-                        .font(.caption2.weight(.semibold))
-                        .hidden()
+            ForEach(cans, id: \.persistentModelID) { can in
+                Button {
+                    onSelectCan(can)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color.monsterGreen)
+                        Text(can.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        if can.rating > 0 {
+                            Spacer()
+                            StarRatingDisplay(rating: can.rating, size: 10, spacing: 2)
+                        }
+                    }
                 }
+                .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 112, maxHeight: 112, alignment: .leading)
-        .background(Color.monsterCardElevated.opacity(achievement.isUnlocked ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.25) : Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .padding(14)
+        .presentationCompactAdaptation(.popover)
     }
 }
 
@@ -2017,7 +1573,133 @@ private struct StatsCard<Content: View>: View {
     }
 }
 
+private struct MonthlyBreakdownView: View {
+    @Query private var allCans: [Can]
+
+    private struct MonthSection: Identifiable {
+        let monthDate: Date
+        let label: String
+        let cans: [Can]
+        let averageRating: Double
+        let topFlavour: String?
+        var id: Date { monthDate }
+    }
+
+    private var sections: [MonthSection] {
+        let calendar = Calendar.current
+        let drankCans = allCans.filter { $0.status == .drank }
+        let grouped = Dictionary(grouping: drankCans) { can in
+            calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start
+                ?? calendar.startOfDay(for: can.dateAdded)
+        }
+        return grouped.map { monthStart, monthCans in
+            let ratings = monthCans.map(\.rating).filter { $0 > 0 }
+            let avg = ratings.isEmpty ? 0.0 : ratings.reduce(0, +) / Double(ratings.count)
+            var flavourCounts: [String: Int] = [:]
+            for can in monthCans {
+                for tag in can.flavourTags { flavourCounts[tag.name, default: 0] += 1 }
+            }
+            let topFlavour = flavourCounts.max(by: { $0.value < $1.value })?.key
+            return MonthSection(
+                monthDate: monthStart,
+                label: monthStart.formatted(.dateTime.month(.wide).year()),
+                cans: monthCans.sorted { ($0.dateDrank ?? $0.dateAdded) > ($1.dateDrank ?? $1.dateAdded) },
+                averageRating: avg,
+                topFlavour: topFlavour
+            )
+        }
+        .sorted { $0.monthDate > $1.monthDate }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                ForEach(sections) { section in
+                    monthCard(for: section)
+                }
+            }
+            .padding()
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Monthly Breakdown")
+        .sippedInlineNavigationTitle()
+        .background(Color.monsterBackground.ignoresSafeArea())
+    }
+
+    private func monthCard(for section: MonthSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(section.label)
+                        .font(.headline.weight(.bold))
+                    HStack(spacing: 10) {
+                        Label {
+                            Text(verbatim: "\(section.cans.count) can\(section.cans.count == 1 ? "" : "s")")
+                        } icon: {
+                            Image(systemName: "bolt.fill")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterGreen)
+                        if section.averageRating > 0 {
+                            StarRatingDisplay(rating: section.averageRating, size: 10, spacing: 1)
+                        }
+                    }
+                }
+                Spacer()
+                if let topFlavour = section.topFlavour {
+                    Text(topFlavour)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.flavourTag, in: Capsule())
+                }
+            }
+
+            Divider()
+
+            VStack(spacing: 6) {
+                ForEach(section.cans, id: \.persistentModelID) { can in
+                    NavigationLink(value: can) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(can.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if let date = can.dateDrank {
+                                    Text(date.formatted(.dateTime.day().month(.abbreviated)))
+                                        .font(.caption)
+                                        .foregroundStyle(Color.monsterSecondaryText)
+                                }
+                            }
+                            Spacer()
+                            if can.rating > 0 {
+                                StarRatingDisplay(rating: can.rating, size: 10, spacing: 1)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.monsterSecondaryText)
+                        }
+                        .padding(10)
+                        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
 #Preview {
-    StatsView()
+    @Previewable @State var path: [Can] = []
+    StatsView(navigationPath: $path)
         .modelContainer(for: Can.self, inMemory: true)
 }

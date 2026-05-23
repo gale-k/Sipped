@@ -3,7 +3,7 @@ import SwiftData
 
 struct DrinkLogView: View {
     @Query private var cans: [Can]
-    @State private var navigationPath: [Can] = []
+    @Binding var navigationPath: [Can]
 
     private var loggedDrinks: [Can] {
         cans
@@ -212,6 +212,7 @@ private struct DrinkTimelineEntry: View {
 }
 
 #Preview {
-    DrinkLogView()
+    @Previewable @State var path: [Can] = []
+    DrinkLogView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
 }

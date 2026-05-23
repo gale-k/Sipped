@@ -6,7 +6,7 @@ struct RandomDrinkView: View {
 
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingFilters: Bool = false
-    @State private var navigationPath: [Can] = []
+    @Binding var navigationPath: [Can]
 
     private var matchingCans: [Can] {
         filter.apply(to: cans)
@@ -193,6 +193,7 @@ struct RandomDrinkView: View {
 }
 
 #Preview {
-    RandomDrinkView()
+    @Previewable @State var path: [Can] = []
+    RandomDrinkView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
 }

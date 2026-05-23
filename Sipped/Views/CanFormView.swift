@@ -388,6 +388,7 @@ struct CanFormView: View {
             onDelete?()
         }
     }
+
 }
 
 private extension View {
@@ -396,7 +397,7 @@ private extension View {
         #if os(macOS)
         self.frame(width: 820, height: 620)
         #else
-        self.frame(maxWidth: 820, maxHeight: 620)
+        self
         #endif
     }
 }

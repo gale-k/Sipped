@@ -9,7 +9,7 @@ struct CollectionView: View {
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
-    @State private var navigationPath: [Can] = []
+    @Binding var navigationPath: [Can]
     @State private var isSelecting: Bool = false
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
@@ -238,9 +238,9 @@ struct CollectionView: View {
                         accent: status.tint
                     ) {
                         if filter.statuses.contains(status) {
-                            filter.statuses.remove(status)
+                            filter.statuses.removeAll()
                         } else {
-                            filter.statuses.insert(status)
+                            filter.statuses = [status]
                         }
                     }
                 }
@@ -328,6 +328,7 @@ struct FilterChip: View {
 }
 
 #Preview {
-    CollectionView()
+    @Previewable @State var path: [Can] = []
+    CollectionView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
 }
