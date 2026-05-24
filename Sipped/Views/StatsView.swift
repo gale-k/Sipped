@@ -1,6 +1,9 @@
 import SwiftUI
 import SwiftData
 import Charts
+#if canImport(AppKit)
+import AppKit
+#endif
 
 struct StatsView: View {
     @Query private var cans: [Can]
@@ -18,12 +21,12 @@ struct StatsView: View {
     @State private var calendarSelectedDay: Date? = nil
     @State private var calendarYear: Int = Calendar.current.component(.year, from: .now)
     @State private var selectedRatingValue: Double?
-    @State private var selectedSillyDrinkID: PersistentIdentifier?
+    @State private var selectedSillyDrinkKey: String?
+    @State private var selectedSillyScatterKey: String?
 
     private static let allTagSelection = "All"
 
     @Binding var navigationPath: [Can]
-    @State private var showingAchievements: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -52,28 +55,32 @@ struct StatsView: View {
                             if selectedStatus == nil || selectedStatus == .drank {
                                 flavourRatingChartCard
                                 ratingHistogramCard
-                                sillyStatsCard
                                 headToHeadCard
                                 monthlyReportCard
                             }
                             timelineChartCard
                         }
                         .padding()
+                        .frame(maxWidth: .infinity)
                     }
                 }
             }
             .navigationTitle("Stats")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingAchievements = true
+                    NavigationLink {
+                        sillyStatsPage
+                    } label: {
+                        Image(systemName: "party.popper.fill")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        AchievementsView()
                     } label: {
                         Image(systemName: "rosette")
                     }
                 }
-            }
-            .sheet(isPresented: $showingAchievements) {
-                AchievementsView()
             }
             .sippedNavBarStyle()
             .navigationDestination(for: Can.self) { can in
@@ -136,6 +143,37 @@ struct StatsView: View {
     private var totalTaurineMilligrams: Int {
         filteredCans.reduce(0) { $0 + $1.taurineMilligrams }
     }
+    private var totalSugarGrams: Int {
+        filteredCans.reduce(0) { $0 + $1.sugarGrams }
+    }
+    private var nutritionAndSpendStats: [MeasurementStatItem] {
+        [
+            MeasurementStatItem(
+                label: "Caffeine",
+                systemImage: "bolt.fill",
+                value: formattedMilligrams(totalCaffeineMilligrams),
+                color: .statRed
+            ),
+            MeasurementStatItem(
+                label: "Taurine",
+                systemImage: "drop.fill",
+                value: formattedMilligrams(totalTaurineMilligrams),
+                color: .flavourTag
+            ),
+            MeasurementStatItem(
+                label: "Sugar",
+                systemImage: "cube.fill",
+                value: formattedGrams(totalSugarGrams),
+                color: .statYellow
+            ),
+            MeasurementStatItem(
+                label: "Spent",
+                systemImage: "sterlingsign.circle.fill",
+                value: String(format: "£%.2f", totalEstimatedSpend),
+                color: .flavourRating
+            )
+        ]
+    }
     private var isShowingAllStats: Bool {
         selectedStatus == nil
             && selectedEditionName == Self.allTagSelection
@@ -180,9 +218,10 @@ struct StatsView: View {
         let sorted = filteredCans
             .filter { $0.status == .bought || $0.status == .drank }
             .sorted { $0.dateAdded < $1.dateAdded }
-        return sorted.enumerated().map { idx, can in
-            GrowthPoint(id: idx, date: can.dateAdded, count: idx + 1)
+        let points = sorted.enumerated().map { idx, can in
+            GrowthPoint(id: "bought-\(idx)", date: can.dateAdded, count: idx + 1)
         }
+        return timelineWithBaseline(points, prefix: "bought")
     }
 
     private var drankGrowthTimeline: [GrowthPoint] {
@@ -193,9 +232,10 @@ struct StatsView: View {
                 return (can, date)
             }
             .sorted { $0.1 < $1.1 }
-        return sorted.enumerated().map { idx, pair in
-            GrowthPoint(id: 10000 + idx, date: pair.1, count: idx + 1)
+        let points = sorted.enumerated().map { idx, pair in
+            GrowthPoint(id: "drank-\(idx)", date: pair.1, count: idx + 1)
         }
+        return timelineWithBaseline(points, prefix: "drank")
     }
 
     private var showDrankLine: Bool { !drankGrowthTimeline.isEmpty }
@@ -205,6 +245,19 @@ struct StatsView: View {
         let rated = drankCansForStats.filter { $0.rating > 0 }
         return stride(from: 0.5, through: 5.0, by: 0.5).map { r in
             RatingBucket(rating: r, count: rated.filter { $0.rating == r }.count)
+        }
+    }
+
+    private var sillyRatingComparison: [DualRatingBucket] {
+        let cans = sillyRatedCans
+        return stride(from: 0.5, through: 5.0, by: 0.5).flatMap { r -> [DualRatingBucket] in
+            let normalCount = cans.filter { $0.rating == r }.count
+            let sillyCount = cans.compactMap { sillyAverage(for: $0) }
+                .filter { round($0 * 2) / 2 == r }.count
+            return [
+                DualRatingBucket(rating: r, series: "Rating", count: normalCount),
+                DualRatingBucket(rating: r, series: "Silly Avg", count: sillyCount)
+            ]
         }
     }
 
@@ -239,6 +292,27 @@ struct StatsView: View {
             boughtCount: growthTimeline.last { $0.date <= point.date }?.count ?? 0,
             drankCount: drankGrowthTimeline.last { $0.date <= point.date }?.count ?? 0
         )
+    }
+
+    private var timelineBaselineDate: Date? {
+        let boughtFirst = filteredCans
+            .filter { $0.status == .bought || $0.status == .drank }
+            .map(\.dateAdded)
+            .min()
+        let drankFirst = filteredCans
+            .filter { $0.status == .drank }
+            .compactMap(\.dateDrank)
+            .min()
+
+        return [boughtFirst, drankFirst].compactMap { $0 }.min()
+    }
+
+    private func timelineWithBaseline(_ points: [GrowthPoint], prefix: String) -> [GrowthPoint] {
+        guard let baseline = timelineBaselineDate else { return points }
+        if let first = points.first, first.date <= baseline, first.count == 0 {
+            return points
+        }
+        return [GrowthPoint(id: "\(prefix)-baseline", date: baseline, count: 0)] + points
     }
 
     private func bucket(by keyPath: KeyPath<Can, [Tag]>) -> [CategoryBucket] {
@@ -338,6 +412,14 @@ struct StatsView: View {
         return "\(milligrams)mg"
     }
 
+    private func formattedGrams(_ grams: Int) -> String {
+        if grams >= 1000 {
+            let kilograms = Double(grams) / 1000.0
+            return kilograms == floor(kilograms) ? "\(Int(kilograms))kg" : String(format: "%.1fkg", kilograms)
+        }
+        return "\(grams)g"
+    }
+
     private var editionCompletionRows: [EditionCompletionRow] {
         return editionNames.map { editionName in
             let tag = allTags.first { $0.name == editionName && $0.kind == .edition }
@@ -399,8 +481,13 @@ struct StatsView: View {
         sillyRatedCans.compactMap { can in
             guard let taste = can.tasteRating,
                   let chaos = can.chaosRating else { return nil }
-            return SillyScatterPoint(can: can, taste: taste, chaos: chaos)
+            return SillyScatterPoint(id: sillyKey(for: can), can: can, taste: taste, chaos: chaos)
         }
+    }
+
+    private var selectedSillyScatterPoint: SillyScatterPoint? {
+        guard let selectedSillyScatterKey else { return nil }
+        return sillyScatterRows.first { $0.id == selectedSillyScatterKey }
     }
 
     private var sillyCategoryAverages: [SillyCategoryAverage] {
@@ -429,8 +516,8 @@ struct StatsView: View {
     }
 
     private var sillySelectedCan: Can? {
-        if let selectedSillyDrinkID,
-           let selected = sillyRatedCans.first(where: { $0.persistentModelID == selectedSillyDrinkID }) {
+        if let selectedSillyDrinkKey,
+           let selected = sillyRatedCans.first(where: { sillyKey(for: $0) == selectedSillyDrinkKey }) {
             return selected
         }
         return topSillyAverageRows.first?.can
@@ -438,18 +525,24 @@ struct StatsView: View {
 
     private var sillyHighlights: [SillyHighlight] {
         [
-            SillyHighlight(title: "Highest Taste", systemImage: "mouth.fill", can: highestCan(for: \.tasteRating), value: highestCan(for: \.tasteRating)?.tasteRating, color: .statYellow, unlockPrompt: "Rate at least one drank drink for Taste."),
-            SillyHighlight(title: "Best Can Design", systemImage: "paintpalette.fill", can: highestCan(for: \.canDesignRating), value: highestCan(for: \.canDesignRating)?.canDesignRating, color: .flavourTag, unlockPrompt: "Rate at least one drank drink for Can Design."),
-            SillyHighlight(title: "Highest Chaos", systemImage: "sparkles", can: highestCan(for: \.chaosRating), value: highestCan(for: \.chaosRating)?.chaosRating, color: .statRed, unlockPrompt: "Give a drank drink a Chaos Level rating."),
-            SillyHighlight(title: "Most Attached", systemImage: "heart.fill", can: highestCan(for: \.emotionalAttachmentRating), value: highestCan(for: \.emotionalAttachmentRating)?.emotionalAttachmentRating, color: .statOrange, unlockPrompt: "Rate emotional attachment for a drank drink."),
-            SillyHighlight(title: "Highest Silly Avg", systemImage: "star.circle.fill", can: topSillyAverageRows.first?.can, value: topSillyAverageRows.first?.score, color: .monsterGreen, unlockPrompt: "Add one or more vibe ratings to a drank drink."),
-            SillyHighlight(title: "Biggest Betrayal", systemImage: "hand.thumbsdown.fill", can: biggestBetrayal, value: biggestBetrayal?.tasteRating, color: .statRed, unlockPrompt: "Find a drink with Taste 4+ and Wouldn't Buy Again."),
-            SillyHighlight(title: "Most Mid But Loved", systemImage: "heart.text.square.fill", can: mostMidButLoved, value: mostMidButLoved?.emotionalAttachmentRating, color: .editionTag, unlockPrompt: "Rate a drink Taste 2-3.5 and Emotional Attachment 4+."),
-            SillyHighlight(title: "Most Chaotic Favourite", systemImage: "bolt.heart.fill", can: mostChaoticFavourite, value: mostChaoticFavourite?.chaosRating, color: .statOrange, unlockPrompt: "Mark a drink as a favourite or main rating 4+, then give it Chaos."),
-            SillyHighlight(title: "Prettiest Drink", systemImage: "camera.macro", can: highestCan(for: \.canDesignRating), value: highestCan(for: \.canDesignRating)?.canDesignRating, color: .flavourTag, unlockPrompt: "Rate at least one drank drink for Can Design."),
-            SillyHighlight(title: "Certified Banger", systemImage: "checkmark.seal.fill", can: certifiedBanger, value: certifiedBanger.flatMap { sillyAverage(for: $0) }, color: .monsterGreen, unlockPrompt: "Get a drink to an average silly score of 4.5+."),
-            SillyHighlight(title: "Beautiful Mistake", systemImage: "exclamationmark.heart.fill", can: biggestBetrayal, value: biggestBetrayal?.tasteRating, color: .statYellow, unlockPrompt: "Rate Taste 4+ on a drink you Wouldn't Buy Again."),
-            SillyHighlight(title: "Evidence Bag", systemImage: "archivebox.fill", can: evidenceBag, value: evidenceBag.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Log a drink with an average silly score of 2.0 or lower.")
+            SillyHighlight(title: "Highest Taste", systemImage: "mouth.fill", can: highestCan(for: \.tasteRating), value: highestCan(for: \.tasteRating)?.tasteRating, color: .statYellow, unlockPrompt: "Rate at least one drank drink for Taste.", criteria: "Highest Taste rating among drank drinks"),
+            SillyHighlight(title: "Best Can Design", systemImage: "paintpalette.fill", can: highestCan(for: \.canDesignRating), value: highestCan(for: \.canDesignRating)?.canDesignRating, color: .flavourTag, unlockPrompt: "Rate at least one drank drink for Can Design.", criteria: "Highest Can Design rating among drank drinks"),
+            SillyHighlight(title: "Highest Chaos", systemImage: "sparkles", can: highestCan(for: \.chaosRating), value: highestCan(for: \.chaosRating)?.chaosRating, color: .statRed, unlockPrompt: "Give a drank drink a Chaos Level rating.", criteria: "Highest Chaos Level rating among drank drinks"),
+            SillyHighlight(title: "Most Attached", systemImage: "heart.fill", can: highestCan(for: \.emotionalAttachmentRating), value: highestCan(for: \.emotionalAttachmentRating)?.emotionalAttachmentRating, color: .statOrange, unlockPrompt: "Rate emotional attachment for a drank drink.", criteria: "Highest Emotional Attachment rating among drank drinks"),
+            SillyHighlight(title: "Highest Silly Avg", systemImage: "star.circle.fill", can: topSillyAverageRows.first?.can, value: topSillyAverageRows.first?.score, color: .monsterGreen, unlockPrompt: "Add one or more vibe ratings to a drank drink.", criteria: "Highest average across all vibe ratings"),
+            SillyHighlight(title: "Biggest Betrayal", systemImage: "hand.thumbsdown.fill", can: biggestBetrayal, value: biggestBetrayal?.tasteRating, color: .editionTag, unlockPrompt: "Find a drink with Taste 4+ and Wouldn't Buy Again.", criteria: "Taste 4+, Wouldn't Buy Again"),
+            SillyHighlight(title: "Certified Banger", systemImage: "checkmark.seal.fill", can: certifiedBanger, value: certifiedBanger.flatMap { sillyAverage(for: $0) }, color: .statMint, unlockPrompt: "Get a drink to an average silly score of 4.5+.", criteria: "Silly average 4.5 or higher"),
+            SillyHighlight(title: "Evidence Bag", systemImage: "archivebox.fill", can: evidenceBag, value: evidenceBag.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Log a drink with an average silly score of 2.0 or lower.", criteria: "Silly average 2.0 or lower"),
+            SillyHighlight(title: "Delicious Menace", systemImage: "flame.fill", can: deliciousMenace, value: deliciousMenace.map { (($0.tasteRating ?? 0) + ($0.chaosRating ?? 0)) / 2 }, color: .statOrange, unlockPrompt: "Find a drink that tastes good and causes narrative problems.", criteria: "Taste 4+, Chaos 4+"),
+            SillyHighlight(title: "Pretty Privilege", systemImage: "wand.and.stars", can: prettyPrivilege, value: prettyPrivilege?.canDesignRating, color: .editionTag, unlockPrompt: "Rate a gorgeous drink that does not fully deserve its confidence.", criteria: "Can Design 4+, Taste 3 or lower"),
+            SillyHighlight(title: "Stockholm Syndrome Can", systemImage: "heart.slash.fill", can: stockholmSyndromeCan, value: stockholmSyndromeCan?.emotionalAttachmentRating, color: .flavourRating, unlockPrompt: "Find a drink you do not like but somehow love.", criteria: "Taste 2 or lower, Emotional Attachment 4+"),
+            SillyHighlight(title: "The Safe Choice", systemImage: "shield.fill", can: theSafeChoice, value: theSafeChoice.flatMap { sillyAverage(for: $0) }, color: .statMint, unlockPrompt: "Find a reliable little guy.", criteria: "Would Buy Again, Chaos 2 or lower"),
+            SillyHighlight(title: "Can Crimes", systemImage: "exclamationmark.triangle.fill", can: canCrimes, value: canCrimes?.canDesignRating, color: .statRed, unlockPrompt: "Rate a drink with a visually criminal can.", criteria: "Lowest Can Design rating among drank drinks"),
+            SillyHighlight(title: "Main Character Juice", systemImage: "crown.fill", can: mainCharacterJuice, value: mainCharacterJuice?.emotionalAttachmentRating, color: .statYellow, unlockPrompt: "Find a drink with protagonist energy.", criteria: "Emotional Attachment 4+, Would Buy Again"),
+            SillyHighlight(title: "The Beige Threat", systemImage: "minus.circle.fill", can: beigeThreeat, value: beigeThreeat.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Rate a drink that is aggressively fine.", criteria: "Silly average closest to 3.0"),
+            SillyHighlight(title: "Collector's Curse", systemImage: "key.fill", can: collectorsCurse, value: collectorsCurse?.tasteRating, color: .flavourTag, unlockPrompt: "Find a rare drink that unfortunately tastes like regret.", criteria: "Edition tag, Taste 2 or lower"),
+            SillyHighlight(title: "Shelf Royalty", systemImage: "trophy.fill", can: shelfRoyalty, value: shelfRoyalty?.canDesignRating, color: .monsterGreen, unlockPrompt: "Find a drink that belongs on display.", criteria: "Can Design 4+, Edition tag"),
+            SillyHighlight(title: "Goblin Tax", systemImage: "sterlingsign.circle.fill", can: goblinTax, value: goblinTax.flatMap { sillyAverage(for: $0) }, color: .flavourRating, unlockPrompt: "Log a pricey disappointment.", criteria: "Silly average 2.5 or lower, highest logged price")
         ]
     }
 
@@ -458,26 +551,6 @@ struct StatsView: View {
             .filter { ($0.tasteRating ?? 0) >= 4 && $0.buyAgain == .no }
             .sorted { ($0.tasteRating ?? 0) > ($1.tasteRating ?? 0) }
             .first
-    }
-
-    private var mostMidButLoved: Can? {
-        sillyRatedCans
-            .filter {
-                let taste = $0.tasteRating ?? 0
-                return taste >= 2 && taste <= 3.5 && ($0.emotionalAttachmentRating ?? 0) >= 4
-            }
-            .sorted {
-                if ($0.emotionalAttachmentRating ?? 0) == ($1.emotionalAttachmentRating ?? 0) {
-                    return ($0.tasteRating ?? 0) < ($1.tasteRating ?? 0)
-                }
-                return ($0.emotionalAttachmentRating ?? 0) > ($1.emotionalAttachmentRating ?? 0)
-            }
-            .first
-    }
-
-    private var mostChaoticFavourite: Can? {
-        let favourites = sillyRatedCans.filter { $0.buyAgain == .yes || $0.rating >= 4 }
-        return favourites.max { ($0.chaosRating ?? 0) < ($1.chaosRating ?? 0) }
     }
 
     private var certifiedBanger: Can? {
@@ -490,6 +563,71 @@ struct StatsView: View {
             .filter { $0.score <= 2 }
             .sorted { $0.score < $1.score }
             .first?.can
+    }
+
+    private var deliciousMenace: Can? {
+        sillyRatedCans
+            .filter { ($0.tasteRating ?? 0) >= 4 && ($0.chaosRating ?? 0) >= 4 }
+            .max { (($0.tasteRating ?? 0) + ($0.chaosRating ?? 0)) < (($1.tasteRating ?? 0) + ($1.chaosRating ?? 0)) }
+    }
+
+    private var prettyPrivilege: Can? {
+        sillyRatedCans
+            .filter { ($0.canDesignRating ?? 0) >= 4 && ($0.tasteRating ?? 5) <= 3 }
+            .max { ($0.canDesignRating ?? 0) < ($1.canDesignRating ?? 0) }
+    }
+
+    private var stockholmSyndromeCan: Can? {
+        sillyRatedCans
+            .filter { ($0.tasteRating ?? 5) <= 2 && ($0.emotionalAttachmentRating ?? 0) >= 4 }
+            .max { ($0.emotionalAttachmentRating ?? 0) < ($1.emotionalAttachmentRating ?? 0) }
+    }
+
+    private var theSafeChoice: Can? {
+        sillyRatedCans
+            .filter { $0.buyAgain == .yes && ($0.chaosRating ?? 0) <= 2 }
+            .max { $0.rating < $1.rating }
+    }
+
+    private var canCrimes: Can? {
+        sillyRatedCans
+            .filter { $0.canDesignRating != nil }
+            .min { ($0.canDesignRating ?? 5) < ($1.canDesignRating ?? 5) }
+    }
+
+    private var mainCharacterJuice: Can? {
+        sillyRatedCans
+            .filter { ($0.emotionalAttachmentRating ?? 0) >= 4 && $0.buyAgain == .yes }
+            .max { ($0.emotionalAttachmentRating ?? 0) < ($1.emotionalAttachmentRating ?? 0) }
+    }
+
+    private var beigeThreeat: Can? {
+        sillyRatedCans
+            .compactMap { can -> (Can, Double)? in sillyAverage(for: can).map { (can, $0) } }
+            .min { abs($0.1 - 3.0) < abs($1.1 - 3.0) }
+            .map { $0.0 }
+    }
+
+    private var collectorsCurse: Can? {
+        sillyRatedCans
+            .filter { !$0.editionTags.isEmpty && $0.tasteRating != nil && ($0.tasteRating ?? 5) <= 2 }
+            .min { ($0.tasteRating ?? 5) < ($1.tasteRating ?? 5) }
+    }
+
+    private var shelfRoyalty: Can? {
+        sillyRatedCans
+            .filter { ($0.canDesignRating ?? 0) >= 4 && !$0.editionTags.isEmpty }
+            .max { ($0.canDesignRating ?? 0) < ($1.canDesignRating ?? 0) }
+    }
+
+    private var goblinTax: Can? {
+        sillyRatedCans
+            .filter {
+                let ratings = $0.vibeRatings
+                guard !ratings.isEmpty else { return false }
+                return ratings.reduce(0, +) / Double(ratings.count) <= 2.5
+            }
+            .max { $0.estimatedPrice < $1.estimatedPrice }
     }
 
     private func highestCan(for keyPath: KeyPath<Can, Double?>) -> Can? {
@@ -513,11 +651,38 @@ struct StatsView: View {
         return ratings.reduce(0, +) / Double(ratings.count)
     }
 
+    private func sillyKey(for can: Can) -> String {
+        "\(can.name)|\(can.dateAdded.timeIntervalSinceReferenceDate)|\(can.dateDrank?.timeIntervalSinceReferenceDate ?? 0)"
+    }
+
     private func sillyScoreSort(_ lhs: SillyDrinkScore, _ rhs: SillyDrinkScore) -> Bool {
         if lhs.score == rhs.score {
             return lhs.can.name.localizedCaseInsensitiveCompare(rhs.can.name) == .orderedAscending
         }
         return lhs.score > rhs.score
+    }
+
+    private func nearestScatterKey(
+        at location: CGPoint,
+        proxy: ChartProxy,
+        geometry: GeometryProxy
+    ) -> String? {
+        guard let plotFrame = proxy.plotFrame else { return nil }
+        let origin = geometry[plotFrame].origin
+        let plotLocation = CGPoint(x: location.x - origin.x, y: location.y - origin.y)
+        let plotSize = proxy.plotSize
+        guard plotLocation.x >= 0,
+              plotLocation.y >= 0,
+              plotLocation.x <= plotSize.width,
+              plotLocation.y <= plotSize.height,
+              let values: (Double, Double) = proxy.value(at: plotLocation, as: (Double, Double).self) else {
+            return nil
+        }
+        return sillyScatterRows.min {
+            let lhsDistance = pow($0.taste - values.0, 2) + pow($0.chaos - values.1, 2)
+            let rhsDistance = pow($1.taste - values.0, 2) + pow($1.chaos - values.1, 2)
+            return lhsDistance < rhsDistance
+        }?.id
     }
 
     private func mostCommonTagName(in cans: [Can], keyPath: KeyPath<Can, [Tag]>) -> String? {
@@ -584,6 +749,26 @@ struct StatsView: View {
     private func yearReviewImage(_ summary: YearReviewSummary) -> Image? {
         let renderer = ImageRenderer(
             content: YearReviewShareCard(summary: summary)
+                .frame(width: 420, height: 560)
+        )
+        renderer.scale = 3
+
+        #if canImport(UIKit)
+        if let image = renderer.uiImage {
+            return Image(uiImage: image)
+        }
+        #elseif canImport(AppKit)
+        if let image = renderer.nsImage {
+            return Image(nsImage: image)
+        }
+        #endif
+
+        return nil
+    }
+
+    private func sillyScorecardImage(for can: Can, average: Double?) -> Image? {
+        let renderer = ImageRenderer(
+            content: SillyScoreShareCard(can: can, average: average)
                 .frame(width: 420, height: 560)
         )
         renderer.scale = 3
@@ -677,26 +862,7 @@ struct StatsView: View {
             }
 
             if selectedStatus != .wishlist {
-                HStack(spacing: 10) {
-                    MeasurementStat(
-                        label: "Caffeine",
-                        systemImage: "bolt.fill",
-                        value: formattedMilligrams(totalCaffeineMilligrams),
-                        color: .statRed
-                    )
-                    MeasurementStat(
-                        label: "Taurine",
-                        systemImage: "drop.fill",
-                        value: formattedMilligrams(totalTaurineMilligrams),
-                        color: .flavourTag
-                    )
-                    MeasurementStat(
-                        label: "Spent",
-                        systemImage: "sterlingsign.circle.fill",
-                        value: String(format: "£%.2f", totalEstimatedSpend),
-                        color: .flavourRating
-                    )
-                }
+                MeasurementStatGrid(items: nutritionAndSpendStats)
             }
 
             HStack(spacing: 10) {
@@ -992,113 +1158,268 @@ struct StatsView: View {
         }
     }
 
-    private var sillyStatsCard: some View {
-        StatsCard(title: "Silly Stats", initiallyCollapsed: true) {
-            if sillyRatedCans.isEmpty {
+    private var sillyRatingBreakdownCard: some View {
+        StatsCard(title: "Rating Breakdown") {
+            Chart(sillyRatingComparison) { bucket in
+                BarMark(
+                    x: .value("Rating", bucket.rating),
+                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count))
+                )
+                .foregroundStyle(by: .value("Series", bucket.series))
+                .position(by: .value("Series", bucket.series), span: .fixed(10))
+                .cornerRadius(3)
+            }
+            .chartForegroundStyleScale([
+                "Rating": Color.statYellow,
+                "Silly Avg": Color.monsterGreen
+            ])
+            .chartXAxis {
+                AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text("\(Int(v))★")
+                                .font(.caption)
+                                .foregroundStyle(Color.primary.opacity(0.75))
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel()
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .font(.caption)
+                }
+            }
+            .chartXScale(domain: 0.0...5.5)
+            .chartLegend(position: .bottom, alignment: .center)
+            .frame(height: 160)
+        }
+    }
+
+    private var sillyStatsPage: some View {
+        ScrollView {
+            sillyStatsContent
+                .padding()
+                .frame(maxWidth: .infinity)
+        }
+        .background(Color.monsterBackground.ignoresSafeArea())
+        .navigationTitle("Silly Stats")
+        .sippedNavBarStyle()
+        .tint(.monsterGreen)
+    }
+
+    @ViewBuilder
+    private var sillyStatsContent: some View {
+        if sillyRatedCans.isEmpty {
+            StatsCard(title: "Silly Stats") {
                 Text("No silly ratings yet. Add taste, design, chaos, or emotional attachment ratings to unlock this section.")
                     .font(.subheadline)
                     .foregroundStyle(Color.monsterSecondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
-            } else {
-                VStack(alignment: .leading, spacing: 18) {
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                StatsCard(title: "Silly Awards") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                         ForEach(sillyHighlights) { highlight in
                             SillyHighlightCard(highlight: highlight)
                         }
                     }
+                }
 
-                    if !topSillyAverageRows.isEmpty {
-                        sillyBarChart(
-                            title: "Top 5 by Average Silly Score",
-                            rows: topSillyAverageRows,
-                            color: .monsterGreen
-                        )
-                    }
+                sillyRatingBreakdownCard
 
-                    if !topCanDesignRows.isEmpty {
-                        sillyBarChart(
-                            title: "Top 5 by Can Design",
-                            rows: topCanDesignRows,
-                            color: .flavourTag
-                        )
-                    }
-
-                    if !sillyScatterRows.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Taste vs Chaos")
-                                .font(.subheadline.weight(.bold))
-                            Chart(sillyScatterRows) { point in
-                                PointMark(
-                                    x: .value("Taste", point.taste),
-                                    y: .value("Chaos", point.chaos)
-                                )
-                                .foregroundStyle(Color.statRed.gradient)
-                                .symbolSize(80)
-                                .annotation(position: .top, alignment: .center) {
-                                    Text(point.can.name)
-                                        .font(.caption2.weight(.semibold))
-                                        .lineLimit(1)
-                                        .foregroundStyle(Color.monsterSecondaryText)
-                                }
-                            }
-                            .chartXAxis { ratingXAxis() }
-                            .chartYAxis { ratingXAxis() }
-                            .chartXScale(domain: 0...5)
-                            .chartYScale(domain: 0...5)
-                            .frame(height: 240)
+                StatsCard(title: "Silly Charts") {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if !topSillyAverageRows.isEmpty {
+                            sillyBarChart(
+                                title: "Top 5 by Average Silly Score",
+                                rows: topSillyAverageRows,
+                                color: .monsterGreen
+                            )
                         }
-                    }
 
-                    if !sillyCategoryAverages.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Category Silly Averages")
-                                .font(.subheadline.weight(.bold))
-                            Chart(sillyCategoryAverages) { bucket in
-                                BarMark(
-                                    x: .value("Average", bucket.average),
-                                    y: .value("Category", bucket.category)
-                                )
-                                .foregroundStyle(by: .value("Metric", bucket.metric))
-                                .position(by: .value("Metric", bucket.metric))
-                                .cornerRadius(4)
-                            }
-                            .chartForegroundStyleScale([
-                                "Taste": Color.statYellow,
-                                "Chaos": Color.statRed,
-                                "Design": Color.flavourTag
-                            ])
-                            .chartXAxis { ratingXAxis() }
-                            .chartYAxis { categoryYAxis() }
-                            .chartXScale(domain: 0...5)
-                            .chartLegend(position: .bottom, alignment: .center)
-                            .frame(height: chartHeight(for: Set(sillyCategoryAverages.map(\.category)).count))
+                        if !topCanDesignRows.isEmpty {
+                            sillyBarChart(
+                                title: "Top 5 by Can Design",
+                                rows: topCanDesignRows,
+                                color: .flavourTag
+                            )
                         }
-                    }
 
-                    if let sillySelectedCan {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Silly Scorecard")
+                        if !sillyScatterRows.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Taste vs Chaos")
                                     .font(.subheadline.weight(.bold))
-                                Spacer()
-                                Picker("Drink", selection: Binding(
-                                    get: { sillySelectedCan.persistentModelID },
-                                    set: { selectedSillyDrinkID = $0 }
-                                )) {
-                                    ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
-                                        Text(can.name).tag(can.persistentModelID)
+                                Chart(sillyScatterRows) { point in
+                                    PointMark(
+                                        x: .value("Taste", point.taste),
+                                        y: .value("Chaos", point.chaos)
+                                    )
+                                    .foregroundStyle(by: .value("Buy Again", point.buyAgainLabel))
+                                    .symbolSize(selectedSillyScatterPoint?.id == point.id ? 140 : 80)
+                                    .opacity(selectedSillyScatterPoint == nil || selectedSillyScatterPoint?.id == point.id ? 1.0 : 0.3)
+
+                                    if selectedSillyScatterPoint?.id == point.id {
+                                        RuleMark(
+                                            x: .value("Selected Taste", point.taste),
+                                            yStart: .value("Chaos Start", 0),
+                                            yEnd: .value("Chaos End", point.chaos)
+                                        )
+                                        .foregroundStyle(Color.primary.opacity(0.25))
+                                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                                     }
                                 }
-                                .pickerStyle(.menu)
-                                .labelsHidden()
-                            }
+                                .chartForegroundStyleScale([
+                                    "Yes": Color.monsterGreen,
+                                    "No": Color.statRed,
+                                    "Unsure": Color.statOrange
+                                ])
+                                .chartLegend(position: .bottom, alignment: .center)
+                                .chartXAxis { ratingXAxis() }
+                                .chartYAxis { ratingXAxis() }
+                                .chartXScale(domain: 0...5)
+                                .chartYScale(domain: 0...5)
+                                .chartOverlay { proxy in
+                                    GeometryReader { geometry in
+                                        Rectangle()
+                                            .fill(Color.clear)
+                                            .contentShape(Rectangle())
+                                            .gesture(
+                                                SpatialTapGesture()
+                                                    .onEnded { value in
+                                                        let tappedKey = nearestScatterKey(at: value.location, proxy: proxy, geometry: geometry)
+                                                        if tappedKey == selectedSillyScatterKey {
+                                                            selectedSillyScatterKey = nil
+                                                        } else {
+                                                            selectedSillyScatterKey = tappedKey
+                                                        }
+                                                    }
+                                            )
+                                    }
+                                }
+                                .frame(height: 240)
 
-                            SillyScoreGrid(can: sillySelectedCan, average: sillyAverage(for: sillySelectedCan))
+                                Group {
+                                    if let point = selectedSillyScatterPoint {
+                                        HStack(spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(point.can.name)
+                                                    .font(.subheadline.weight(.bold))
+                                                    .lineLimit(2)
+                                                HStack(spacing: 6) {
+                                                    Label(String(format: "%.1f", point.taste), systemImage: "mouth.fill")
+                                                        .foregroundStyle(Color.statYellow)
+                                                    Label(String(format: "%.1f", point.chaos), systemImage: "sparkles")
+                                                        .foregroundStyle(Color.statRed)
+                                                    Text(point.buyAgainLabel)
+                                                        .foregroundStyle(Color.monsterSecondaryText)
+                                                }
+                                                .font(.caption.weight(.medium))
+                                            }
+                                            .layoutPriority(1)
+                                            Spacer(minLength: 8)
+                                            Button {
+                                                selectedSillyScatterKey = nil
+                                            } label: {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .foregroundStyle(Color.monsterSecondaryText)
+                                                    .imageScale(.medium)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(10)
+                                        .frame(maxWidth: .infinity)
+                                        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                                        )
+                                        .transition(.opacity.combined(with: .move(edge: .top)))
+                                    } else {
+                                        Text("Tap a point to identify the drink")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.monsterSecondaryText)
+                                            .frame(maxWidth: .infinity)
+                                            .transition(.opacity)
+                                    }
+                                }
+                            }
+                            .animation(.easeInOut(duration: 0.15), value: selectedSillyScatterKey)
+                        }
+
+                        if !sillyCategoryAverages.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Category Silly Averages")
+                                    .font(.subheadline.weight(.bold))
+                                Chart(sillyCategoryAverages) { bucket in
+                                    BarMark(
+                                        x: .value("Average", bucket.average),
+                                        y: .value("Category", bucket.category)
+                                    )
+                                    .foregroundStyle(by: .value("Metric", bucket.metric))
+                                    .position(by: .value("Metric", bucket.metric))
+                                    .cornerRadius(4)
+                                }
+                                .chartForegroundStyleScale([
+                                    "Taste": Color.statYellow,
+                                    "Chaos": Color.statRed,
+                                    "Design": Color.flavourTag
+                                ])
+                                .chartXAxis { ratingXAxis() }
+                                .chartYAxis { categoryYAxis() }
+                                .chartXScale(domain: 0...5)
+                                .chartLegend(position: .bottom, alignment: .center)
+                                .frame(height: chartHeight(for: Set(sillyCategoryAverages.map(\.category)).count))
+                            }
+                        }
+
+                        if let sillySelectedCan {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text("Silly Scorecard")
+                                        .font(.subheadline.weight(.bold))
+                                    Spacer()
+                                    if let image = sillyScorecardImage(for: sillySelectedCan, average: sillyAverage(for: sillySelectedCan)) {
+                                        ShareLink(
+                                            item: image,
+                                            preview: SharePreview("\(sillySelectedCan.name) Silly Scorecard", image: image)
+                                        ) {
+                                            Image(systemName: "square.and.arrow.up")
+                                        }
+                                        .foregroundStyle(Color.monsterGreen)
+                                    }
+                                    Menu {
+                                        ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
+                                            Button {
+                                                selectedSillyDrinkKey = sillyKey(for: can)
+                                            } label: {
+                                                if sillyKey(for: can) == sillyKey(for: sillySelectedCan) {
+                                                    Label(can.name, systemImage: "checkmark")
+                                                } else {
+                                                    Text(can.name)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        Label(sillySelectedCan.name, systemImage: "chevron.up.chevron.down")
+                                            .labelStyle(.titleAndIcon)
+                                    }
+                                }
+
+                                SillyScoreGrid(can: sillySelectedCan, average: sillyAverage(for: sillySelectedCan))
+                            }
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -1501,10 +1822,11 @@ private struct SillyDrinkScore: Identifiable {
 }
 
 private struct SillyScatterPoint: Identifiable {
+    let id: String
     let can: Can
     let taste: Double
     let chaos: Double
-    var id: PersistentIdentifier { can.persistentModelID }
+    var buyAgainLabel: String { can.buyAgain?.shortLabel ?? "Unsure" }
 }
 
 private struct SillyCategoryAverage: Identifiable {
@@ -1522,7 +1844,9 @@ private struct SillyHighlight: Identifiable {
     let value: Double?
     let color: Color
     let unlockPrompt: String
+    let criteria: String
     var id: String { title }
+    var tooltip: String { "\(unlockPrompt)\n[\(criteria)]" }
 }
 
 private struct YearReviewSummary {
@@ -1535,7 +1859,7 @@ private struct YearReviewSummary {
 }
 
 private struct GrowthPoint: Identifiable {
-    let id: Int
+    let id: String
     let date: Date
     let count: Int
 }
@@ -1550,6 +1874,13 @@ private struct RatingBucket: Identifiable {
     let rating: Double
     let count: Int
     var id: Double { rating }
+}
+
+private struct DualRatingBucket: Identifiable {
+    let rating: Double
+    let series: String
+    let count: Int
+    var id: String { "\(rating)-\(series)" }
 }
 
 private struct TimelineBoundary: Identifiable {
@@ -1715,7 +2046,7 @@ private struct MeasurementStat: View {
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
         }
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 150, maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
@@ -1724,6 +2055,52 @@ private struct MeasurementStat: View {
         )
     }
 }
+
+private struct MeasurementStatGrid: View {
+    let items: [MeasurementStatItem]
+    private let twoColumns = [
+        GridItem(.flexible(minimum: 150), spacing: 10),
+        GridItem(.flexible(minimum: 150), spacing: 10)
+    ]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                statCards
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 10) {
+                statCards
+            }
+
+            VStack(spacing: 10) {
+                statCards
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var statCards: some View {
+        ForEach(items) { item in
+            MeasurementStat(
+                label: item.label,
+                systemImage: item.systemImage,
+                value: item.value,
+                color: item.color
+            )
+        }
+    }
+}
+
+private struct MeasurementStatItem: Identifiable {
+    let label: String
+    let systemImage: String
+    let value: String
+    let color: Color
+    var id: String { label }
+}
+
 
 private struct TopRatingCard: View {
     let title: String
@@ -1810,6 +2187,7 @@ private struct SillyHighlightCard: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(highlight.color.opacity(0.28), lineWidth: 1)
         )
+        .help(highlight.tooltip)
     }
 }
 
@@ -1978,6 +2356,92 @@ private struct YearReviewShareCard: View {
         }
         .padding(14)
         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct SillyScoreShareCard: View {
+    let can: Can
+    let average: Double?
+
+    private var rows: [SillyScoreMetric] {
+        [
+            SillyScoreMetric(title: "Taste", systemImage: "mouth.fill", value: can.tasteRating, color: .statYellow),
+            SillyScoreMetric(title: "Can Design", systemImage: "paintpalette.fill", value: can.canDesignRating, color: .flavourTag),
+            SillyScoreMetric(title: "Chaos", systemImage: "sparkles", value: can.chaosRating, color: .statRed),
+            SillyScoreMetric(title: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, color: .statOrange),
+            SillyScoreMetric(title: "Silly Avg", systemImage: "star.circle.fill", value: average, color: .monsterGreen)
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Label("Sipped", systemImage: "bolt.fill")
+                    .font(.title2.weight(.heavy))
+                    .foregroundStyle(Color.monsterGreen)
+                Spacer()
+                Text("Silly Stats")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(can.name)
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                Text("Silly Scorecard")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+            }
+
+            VStack(spacing: 12) {
+                ForEach(rows) { row in
+                    HStack(spacing: 12) {
+                        Image(systemName: row.systemImage)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(row.color)
+                            .frame(width: 36, height: 36)
+                            .background(row.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.title)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.62))
+                            if let value = row.value {
+                                StarRatingDisplay(rating: value, size: 14, spacing: 2)
+                            } else {
+                                Text("Not rated")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.72))
+                            }
+                        }
+
+                        Spacer()
+
+                        Text(row.value.map { String(format: "%.1f", $0) } ?? "-")
+                            .font(.title2.weight(.heavy))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(14)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+
+            Spacer()
+        }
+        .padding(28)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(red: 0.08, green: 0.10, blue: 0.09),
+                    Color(red: 0.13, green: 0.18, blue: 0.14)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
     }
 }
 

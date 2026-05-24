@@ -302,7 +302,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var editionNutritionSettings: some View {
         if editionTags.isEmpty {
-            Text("Add an Edition tag before setting custom caffeine and taurine values.")
+            Text("Add an Edition tag before setting custom caffeine, taurine, and sugar values.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } else {
@@ -336,6 +336,15 @@ struct SettingsView: View {
                         range: 0...3000,
                         step: 50
                     )
+
+                    nutritionStepper(
+                        title: "Sugar",
+                        systemImage: "cube.fill",
+                        value: nutritionBinding(\.sugarGrams, defaultValue: Tag.defaultSugarGrams),
+                        range: 0...100,
+                        step: 1,
+                        unit: "g"
+                    )
                 }
 
                 Divider()
@@ -366,6 +375,7 @@ struct SettingsView: View {
                 Button("Reset Selected Edition to Defaults") {
                     selectedEdition?.caffeineMilligrams = nil
                     selectedEdition?.taurineMilligrams = nil
+                    selectedEdition?.sugarGrams = nil
                     selectedEdition?.completionTotal = nil
                 }
                 .font(.footnote.weight(.semibold))

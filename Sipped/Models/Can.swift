@@ -28,6 +28,7 @@ final class Can {
     var dateBought: Date?
     var dateDrank: Date?
     var customPrice: Double?
+    var customSugarGrams: Int?
     var shelfNames: [String]?
     var contextTags: [String]?
     var temperature: DrinkTemperature?
@@ -56,6 +57,7 @@ final class Can {
         dateBought: Date? = nil,
         dateDrank: Date? = nil,
         customPrice: Double? = nil,
+        customSugarGrams: Int? = nil,
         shelfNames: [String] = [],
         contextTags: [String] = [],
         temperature: DrinkTemperature? = nil,
@@ -77,6 +79,7 @@ final class Can {
         self.dateBought = dateBought
         self.dateDrank = dateDrank
         self.customPrice = customPrice
+        self.customSugarGrams = customSugarGrams
         self.shelfNames = shelfNames
         self.contextTags = contextTags
         self.temperature = temperature

@@ -32,6 +32,7 @@ struct TagNutritionExport: Codable {
     var kind: String
     var caffeineMilligrams: Int?
     var taurineMilligrams: Int?
+    var sugarGrams: Int?
     var completionTotal: Int?
 }
 
@@ -51,6 +52,7 @@ struct CanExport: Codable {
     var dateBought: Date?
     var dateDrank: Date?
     var customPrice: Double?
+    var customSugarGrams: Int?
     var shelfNames: [String]
     var contextTags: [String]
     var temperature: String?
@@ -63,14 +65,14 @@ struct CanExport: Codable {
         case name, flavourTags, editionTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes
-        case dateAdded, dateBought, dateDrank, customPrice, shelfNames, contextTags, temperature, size, photoFilename, photoBase64
+        case dateAdded, dateBought, dateDrank, customPrice, customSugarGrams, shelfNames, contextTags, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
     init(name: String, flavourTags: [String], editionTags: [String], status: String,
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
-         dateBought: Date?, dateDrank: Date?, customPrice: Double?, shelfNames: [String],
+         dateBought: Date?, dateDrank: Date?, customPrice: Double?, customSugarGrams: Int?, shelfNames: [String],
          contextTags: [String], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
         self.name = name
         self.flavourTags = flavourTags
@@ -87,6 +89,7 @@ struct CanExport: Codable {
         self.dateBought = dateBought
         self.dateDrank = dateDrank
         self.customPrice = customPrice
+        self.customSugarGrams = customSugarGrams
         self.shelfNames = shelfNames
         self.contextTags = contextTags
         self.temperature = temperature
@@ -113,6 +116,7 @@ struct CanExport: Codable {
         dateBought = try c.decodeIfPresent(Date.self, forKey: .dateBought)
         dateDrank = try c.decodeIfPresent(Date.self, forKey: .dateDrank)
         customPrice = try c.decodeIfPresent(Double.self, forKey: .customPrice)
+        customSugarGrams = try c.decodeIfPresent(Int.self, forKey: .customSugarGrams)
         shelfNames = try c.decodeIfPresent([String].self, forKey: .shelfNames) ?? []
         contextTags = try c.decodeIfPresent([String].self, forKey: .contextTags) ?? []
         temperature = try c.decodeIfPresent(String.self, forKey: .temperature)
@@ -138,6 +142,7 @@ struct CanExport: Codable {
         try c.encodeIfPresent(dateBought, forKey: .dateBought)
         try c.encodeIfPresent(dateDrank, forKey: .dateDrank)
         try c.encodeIfPresent(customPrice, forKey: .customPrice)
+        try c.encodeIfPresent(customSugarGrams, forKey: .customSugarGrams)
         try c.encode(shelfNames, forKey: .shelfNames)
         try c.encode(contextTags, forKey: .contextTags)
         try c.encodeIfPresent(temperature, forKey: .temperature)
@@ -166,6 +171,7 @@ enum CollectionExporter {
                 dateBought: nil,
                 dateDrank: can.status == .drank ? can.dateDrank : nil,
                 customPrice: can.customPrice,
+                customSugarGrams: can.customSugarGrams,
                 shelfNames: can.displayShelfNames,
                 contextTags: can.status == .drank ? can.displayContextTags : [],
                 temperature: can.status == .drank ? can.temperature?.rawValue : nil,
@@ -174,7 +180,7 @@ enum CollectionExporter {
                 photoBase64: can.photoData.map { Data($0).base64EncodedString() }
             )
         }
-        let export = CollectionExport(version: 5, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
+        let export = CollectionExport(version: 6, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -209,6 +215,7 @@ enum CollectionExporter {
                 dateBought: nil,
                 dateDrank: can.status == .drank ? can.dateDrank : nil,
                 customPrice: can.customPrice,
+                customSugarGrams: can.customSugarGrams,
                 shelfNames: can.displayShelfNames,
                 contextTags: can.status == .drank ? can.displayContextTags : [],
                 temperature: can.status == .drank ? can.temperature?.rawValue : nil,
@@ -218,7 +225,7 @@ enum CollectionExporter {
             )
         }
 
-        let export = CollectionExport(version: 5, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
+        let export = CollectionExport(version: 6, exportDate: .now, cans: exportCans, tagNutrition: tagNutrition(from: cans))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -256,6 +263,7 @@ enum CollectionExporter {
                     kind: tag.kind.rawValue,
                     caffeineMilligrams: tag.caffeineMilligrams,
                     taurineMilligrams: tag.taurineMilligrams,
+                    sugarGrams: tag.sugarGrams,
                     completionTotal: tag.completionTotal
                 )
             )
@@ -347,6 +355,7 @@ enum CollectionImporter {
             if kind == .edition {
                 tag.caffeineMilligrams = nutrition.caffeineMilligrams
                 tag.taurineMilligrams = nutrition.taurineMilligrams
+                tag.sugarGrams = nutrition.sugarGrams
                 tag.completionTotal = nutrition.completionTotal
             }
         }
@@ -375,6 +384,7 @@ enum CollectionImporter {
                 dateBought: nil,
                 dateDrank: status == .drank ? canExport.dateDrank : nil,
                 customPrice: canExport.customPrice,
+                customSugarGrams: canExport.customSugarGrams,
                 shelfNames: canExport.shelfNames,
                 contextTags: status == .drank ? canExport.contextTags : [],
                 temperature: status == .drank ? canExport.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
@@ -460,6 +470,7 @@ enum CollectionImporter {
             if kind == .edition {
                 tag.caffeineMilligrams = nutrition.caffeineMilligrams
                 tag.taurineMilligrams = nutrition.taurineMilligrams
+                tag.sugarGrams = nutrition.sugarGrams
                 tag.completionTotal = nutrition.completionTotal
             }
         }
@@ -495,6 +506,7 @@ enum CollectionImporter {
             dateBought: nil,
             dateDrank: status == .drank ? export.dateDrank : nil,
             customPrice: export.customPrice,
+            customSugarGrams: export.customSugarGrams,
             shelfNames: export.shelfNames,
             contextTags: status == .drank ? export.contextTags : [],
             temperature: status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
@@ -520,6 +532,7 @@ enum CollectionImporter {
         can.dateBought = nil
         can.dateDrank = status == .drank ? export.dateDrank : nil
         can.customPrice = export.customPrice
+        can.customSugarGrams = export.customSugarGrams
         can.displayShelfNames = export.shelfNames
         can.displayContextTags = status == .drank ? export.contextTags : []
         can.temperature = status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil

@@ -48,20 +48,30 @@ enum TagKind: String, Codable, CaseIterable, Identifiable {
 final class Tag {
     static let defaultCaffeineMilligrams = 160
     static let defaultTaurineMilligrams = 2000
+    static let defaultSugarGrams = 55
 
     var name: String
     var kind: TagKind
     var caffeineMilligrams: Int?
     var taurineMilligrams: Int?
+    var sugarGrams: Int?
     var completionTotal: Int?
     var flavourCans: [Can] = []
     var editionCans: [Can] = []
 
-    init(name: String, kind: TagKind, caffeineMilligrams: Int? = nil, taurineMilligrams: Int? = nil, completionTotal: Int? = nil) {
+    init(
+        name: String,
+        kind: TagKind,
+        caffeineMilligrams: Int? = nil,
+        taurineMilligrams: Int? = nil,
+        sugarGrams: Int? = nil,
+        completionTotal: Int? = nil
+    ) {
         self.name = name
         self.kind = kind
         self.caffeineMilligrams = caffeineMilligrams
         self.taurineMilligrams = taurineMilligrams
+        self.sugarGrams = sugarGrams
         self.completionTotal = completionTotal
     }
 }
@@ -73,5 +83,9 @@ extension Can {
 
     var taurineMilligrams: Int {
         Int((Double(editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams) * displaySize.caffeineMultiplier).rounded())
+    }
+
+    var sugarGrams: Int {
+        customSugarGrams ?? Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * displaySize.caffeineMultiplier).rounded())
     }
 }

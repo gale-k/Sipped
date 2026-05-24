@@ -256,6 +256,8 @@ struct CanDetailView: View {
                     leftLabel: "Caffeine", leftValue: "\(can.caffeineMilligrams)mg",
                     rightLabel: "Taurine", rightValue: "\(can.taurineMilligrams)mg"
                 )
+                divider
+                DetailRow(label: "Sugar", value: "\(can.sugarGrams)g")
             }
             divider
             DetailPairRow(
