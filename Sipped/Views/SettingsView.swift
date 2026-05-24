@@ -19,6 +19,8 @@ struct SettingsView: View {
     @State private var editingTagID: PersistentIdentifier?
     @State private var editingTagName: String = ""
     @State private var tagsExpanded: Bool = false
+    @State private var tagPendingDeletionID: PersistentIdentifier?
+    @State private var showingTagDeleteConfirmation: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
 
@@ -33,6 +35,11 @@ struct SettingsView: View {
         guard let edition = selectedEdition else { return 1 }
         let inEdition = cans.filter { $0.editionTags.contains { $0.name == edition.name } }
         return max(inEdition.count, 1)
+    }
+
+    private var tagPendingDeletion: Tag? {
+        guard let tagPendingDeletionID else { return nil }
+        return tags.first { $0.persistentModelID == tagPendingDeletionID }
     }
 
     private func completionTotalBinding() -> Binding<Int> {
@@ -295,6 +302,18 @@ struct SettingsView: View {
                     )
                 }
             }
+            .confirmationDialog(
+                "Delete \(tagPendingDeletion?.name ?? "this tag")?",
+                isPresented: $showingTagDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Tag", role: .destructive) {
+                    deletePendingTag()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes the tag from settings and from any drinks using it.")
+            }
         }
         .tint(.monsterGreen)
     }
@@ -496,7 +515,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Button(role: .destructive) {
-                    modelContext.delete(tag)
+                    tagPendingDeletionID = tag.persistentModelID
+                    showingTagDeleteConfirmation = true
                 } label: {
                     Image(systemName: "trash")
                         .font(.footnote)
@@ -507,6 +527,12 @@ struct SettingsView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func deletePendingTag() {
+        guard let tag = tagPendingDeletion else { return }
+        modelContext.delete(tag)
+        tagPendingDeletionID = nil
     }
 
     private func commitRename(_ tag: Tag) {

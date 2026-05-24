@@ -32,6 +32,8 @@ struct CanFormView: View {
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
     @State private var hasLoadedFromCan: Bool = false
+    @State private var showingDeleteCanConfirmation = false
+    @State private var showingRemovePhotoConfirmation = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -188,7 +190,9 @@ struct CanFormView: View {
 
                     if isEditing {
                         formCard(title: "Danger Zone", systemImage: "trash") {
-                            Button(role: .destructive, action: deleteCan) {
+                            Button(role: .destructive) {
+                                showingDeleteCanConfirmation = true
+                            } label: {
                                 Label("Delete Can", systemImage: "trash")
                                     .frame(maxWidth: .infinity)
                             }
@@ -222,6 +226,31 @@ struct CanFormView: View {
             }
             .onChange(of: selectedItem) { _, newValue in
                 Task { await loadSelectedImage(newValue) }
+            }
+            .confirmationDialog(
+                "Delete this can?",
+                isPresented: $showingDeleteCanConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Can", role: .destructive) {
+                    deleteCan()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently removes the can from your collection.")
+            }
+            .confirmationDialog(
+                "Remove this photo?",
+                isPresented: $showingRemovePhotoConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Remove Photo", role: .destructive) {
+                    photoData = nil
+                    selectedItem = nil
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes the photo from this can.")
             }
         }
         .tint(.monsterGreen)
@@ -337,8 +366,7 @@ struct CanFormView: View {
 
         if photoData != nil {
             Button(role: .destructive) {
-                photoData = nil
-                selectedItem = nil
+                showingRemovePhotoConfirmation = true
             } label: {
                 Label("Remove Photo", systemImage: "trash")
             }
