@@ -12,18 +12,21 @@ struct FilterSortSheet: View {
     @State private var workingFilter: CollectionFilter
     @State private var flavourExpanded: Bool
     @State private var editionExpanded: Bool
+    @State private var specialExpanded: Bool
 
     init(filter: Binding<CollectionFilter>, showsSort: Bool = true) {
         self._filter = filter
         self._workingFilter = State(initialValue: filter.wrappedValue)
         self._flavourExpanded = State(initialValue: !filter.wrappedValue.flavourTagIDs.isEmpty)
         self._editionExpanded = State(initialValue: !filter.wrappedValue.editionTagIDs.isEmpty)
+        self._specialExpanded = State(initialValue: !filter.wrappedValue.specialTagIDs.isEmpty)
         self.showsSort = showsSort
     }
 
     private var flavourTags: [Tag] { allTags.filter { $0.kind == .flavour } }
     private var editionTags: [Tag] { allTags.filter { $0.kind == .edition } }
-    private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty }
+    private var specialTags: [Tag] { allTags.filter { $0.kind == .special } }
+    private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty || !specialTags.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -177,7 +180,19 @@ struct FilterSortSheet: View {
                         isExpanded: $editionExpanded
                     )
                 }
-                if !flavourTags.isEmpty && !editionTags.isEmpty {
+                if !specialTags.isEmpty && !editionTags.isEmpty {
+                    Divider().opacity(0.4)
+                }
+                if !specialTags.isEmpty {
+                    tagDisclosure(
+                        title: "Special",
+                        systemImage: "seal.fill",
+                        tags: specialTags,
+                        selectedIDs: $workingFilter.specialTagIDs,
+                        isExpanded: $specialExpanded
+                    )
+                }
+                if !flavourTags.isEmpty && (!editionTags.isEmpty || !specialTags.isEmpty) {
                     Divider().opacity(0.4)
                 }
                 if !flavourTags.isEmpty {

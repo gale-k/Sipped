@@ -18,6 +18,15 @@ struct TagPickerView: View {
         return availableTags.filter { !selectedIDs.contains($0.persistentModelID) }
     }
 
+    private var suggestedTagNames: [String] {
+        kind == .special ? ["Special", "Limited", "Discontinued"] : []
+    }
+
+    private var uncreatedSuggestedTagNames: [String] {
+        let knownNames = Set((availableTags + selectedTags).map { $0.name.lowercased() })
+        return suggestedTagNames.filter { !knownNames.contains($0.lowercased()) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !selectedTags.isEmpty {
@@ -58,6 +67,19 @@ struct TagPickerView: View {
                     }
                 }
             }
+
+            if !uncreatedSuggestedTagNames.isEmpty {
+                Text("Suggestions")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(uncreatedSuggestedTagNames, id: \.self) { name in
+                        TagChip(name: name, tint: kind.tint, isSelected: false, showsRemove: false) {
+                            addTag(named: name)
+                        }
+                    }
+                }
+            }
         }
         .padding(.vertical, 4)
     }
@@ -65,7 +87,13 @@ struct TagPickerView: View {
     private func addTypedTag() {
         let trimmed = newTagName.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        addTag(named: trimmed)
+        newTagName = ""
+    }
 
+    private func addTag(named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
         if let existing = allTags.first(where: {
             $0.kind == kind && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
@@ -77,7 +105,6 @@ struct TagPickerView: View {
             modelContext.insert(tag)
             selectedTags.append(tag)
         }
-        newTagName = ""
     }
 
     private func removeTag(_ tag: Tag) {
@@ -121,6 +148,7 @@ extension TagKind {
         switch self {
         case .flavour: .flavourTag
         case .edition: .editionTag
+        case .special: .statOrange
         }
     }
 }

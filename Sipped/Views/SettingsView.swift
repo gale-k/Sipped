@@ -21,6 +21,8 @@ struct SettingsView: View {
     @State private var tagsExpanded: Bool = false
     @State private var tagPendingDeletionID: PersistentIdentifier?
     @State private var showingTagDeleteConfirmation: Bool = false
+    @State private var showingCollectionDeleteWarning: Bool = false
+    @State private var showingCollectionDeleteFinalConfirmation: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
 
@@ -58,6 +60,12 @@ struct SettingsView: View {
     private var flavourTags: [Tag] {
         tags
             .filter { $0.kind == .flavour }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var specialTags: [Tag] {
+        tags
+            .filter { $0.kind == .special }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -256,6 +264,8 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+
+                    dangerZoneCard
                 }
                 .padding(28)
                 .frame(maxWidth: 680)
@@ -312,7 +322,41 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes the tag from settings and from any drinks using it.")
+                if let tag = tagPendingDeletion {
+                    Text("This removes the tag from settings and from \(drinkUsageText(for: tag)) using it.")
+                } else {
+                    Text("This removes the tag from settings and from any drinks using it.")
+                }
+            }
+            .confirmationDialog(
+                "Delete your whole collection?",
+                isPresented: $showingCollectionDeleteWarning,
+                titleVisibility: .visible
+            ) {
+                Button("Export ZIP Backup First") {
+                    exportCollectionBeforeDeletion()
+                }
+                Button("Continue to Delete", role: .destructive) {
+                    showingCollectionDeleteFinalConfirmation = true
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This will remove \(collectionDeleteSummary). Export first if there is any chance you might want this collection back.")
+            }
+            .confirmationDialog(
+                "Final warning",
+                isPresented: $showingCollectionDeleteFinalConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Entire Collection", role: .destructive) {
+                    deleteEntireCollection()
+                }
+                Button("Export ZIP Backup First") {
+                    exportCollectionBeforeDeletion()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values.")
             }
         }
         .tint(.monsterGreen)
@@ -464,7 +508,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var tagsManagementSection: some View {
         if tags.isEmpty {
-            Text("No tags yet. Add edition and flavour tags when logging drinks.")
+            Text("No tags yet. Add edition, special, and flavour tags when logging drinks.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } else {
@@ -472,8 +516,12 @@ struct SettingsView: View {
                 if !editionTags.isEmpty {
                     tagGroup(title: "Edition Tags", systemImage: "sparkles", tags: editionTags)
                 }
-                if !flavourTags.isEmpty {
+                if !specialTags.isEmpty {
                     if !editionTags.isEmpty { Divider() }
+                    tagGroup(title: "Special Tags", systemImage: "seal.fill", tags: specialTags)
+                }
+                if !flavourTags.isEmpty {
+                    if !editionTags.isEmpty || !specialTags.isEmpty { Divider() }
                     tagGroup(title: "Flavour Tags", systemImage: "tag", tags: flavourTags)
                 }
             }
@@ -492,6 +540,39 @@ struct SettingsView: View {
         }
     }
 
+    private var dangerZoneCard: some View {
+        settingsCard(title: "Danger Zone", systemImage: "exclamationmark.triangle.fill") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Delete your entire Sipped collection from this device.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Text("This removes every drink and tag, including photos, ratings, dates, notes, shelves, contexts, and custom values. Export a ZIP backup first unless you are absolutely sure.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(role: .destructive) {
+                    showingCollectionDeleteWarning = true
+                } label: {
+                    SettingsActionLabel(
+                        title: "Delete Entire Collection",
+                        subtitle: collectionDeleteSummary,
+                        systemImage: "trash.fill"
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(cans.isEmpty && tags.isEmpty)
+            }
+        }
+    }
+
+    private var collectionDeleteSummary: String {
+        let canText = cans.count == 1 ? "1 drink" : "\(cans.count) drinks"
+        let tagText = tags.count == 1 ? "1 tag" : "\(tags.count) tags"
+        return "\(canText) and \(tagText)"
+    }
+
     private func tagRow(for tag: Tag) -> some View {
         HStack(spacing: 10) {
             if editingTagID == tag.persistentModelID {
@@ -502,9 +583,14 @@ struct SettingsView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.monsterGreen)
             } else {
-                Text(tag.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tag.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text(drinkUsageText(for: tag))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
                 Spacer()
                 Button {
                     editingTagID = tag.persistentModelID
@@ -529,10 +615,90 @@ struct SettingsView: View {
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    private func drinkUsageCount(for tag: Tag) -> Int {
+        switch tag.kind {
+        case .edition:
+            cans.filter { can in
+                can.editionTags.contains { $0.persistentModelID == tag.persistentModelID }
+            }.count
+        case .special:
+            cans.filter { can in
+                can.specialTags.contains { $0.persistentModelID == tag.persistentModelID }
+            }.count
+        case .flavour:
+            cans.filter { can in
+                can.flavourTags.contains { $0.persistentModelID == tag.persistentModelID }
+            }.count
+        }
+    }
+
+    private func drinkUsageText(for tag: Tag) -> String {
+        let count = drinkUsageCount(for: tag)
+        return count == 1 ? "1 drink" : "\(count) drinks"
+    }
+
     private func deletePendingTag() {
         guard let tag = tagPendingDeletion else { return }
         modelContext.delete(tag)
         tagPendingDeletionID = nil
+    }
+
+    private func exportCollectionBeforeDeletion() {
+        generateExport()
+        if let exportURL {
+            prepareFileExport(from: exportURL)
+        }
+    }
+
+    private func deleteEntireCollection() {
+        do {
+            let cansToDelete = try modelContext.fetch(FetchDescriptor<Can>())
+            let tagsToDelete = try modelContext.fetch(FetchDescriptor<Tag>())
+
+            for can in cansToDelete {
+                resolveCanFaults(can)
+                can.photoData = nil
+                can.flavourTags.removeAll()
+                can.editionTags.removeAll()
+                can.specialTags.removeAll()
+            }
+
+            for can in cansToDelete {
+                modelContext.delete(can)
+            }
+            for tag in tagsToDelete {
+                modelContext.delete(tag)
+            }
+            try modelContext.save()
+            exportURL = nil
+            exportDocument = nil
+            tagPendingDeletionID = nil
+            selectedEditionID = nil
+            exportError = nil
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    private func resolveCanFaults(_ can: Can) {
+        _ = can.name
+        _ = can.status
+        _ = can.notes
+        _ = can.rating
+        _ = can.tasteRating
+        _ = can.canDesignRating
+        _ = can.chaosRating
+        _ = can.emotionalAttachmentRating
+        _ = can.dateAdded
+        _ = can.dateBought
+        _ = can.dateDrank
+        _ = can.customPrice
+        _ = can.customSugarGrams
+        _ = can.shelfNames
+        _ = can.contextTags
+        _ = can.temperature
+        _ = can.size
+        _ = can.buyAgain
     }
 
     private func commitRename(_ tag: Tag) {
@@ -792,14 +958,14 @@ private struct ImportDuplicateRow: View {
                     status: duplicate.existing.status.rawValue,
                     rating: duplicate.existing.rating,
                     size: duplicate.existing.displaySize.rawValue,
-                    tags: (duplicate.existing.editionTags + duplicate.existing.flavourTags).map(\.name)
+                    tags: (duplicate.existing.editionTags + duplicate.existing.specialTags + duplicate.existing.flavourTags).map(\.name)
                 )
                 ImportCanSummary(
                     title: "Imported",
                     status: duplicate.incoming.status,
                     rating: duplicate.incoming.rating,
                     size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
-                    tags: duplicate.incoming.editionTags + duplicate.incoming.flavourTags
+                    tags: duplicate.incoming.editionTags + duplicate.incoming.specialTags + duplicate.incoming.flavourTags
                 )
             }
 

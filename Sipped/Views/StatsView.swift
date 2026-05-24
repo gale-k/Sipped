@@ -11,6 +11,7 @@ struct StatsView: View {
 
     @State private var selectedStatus: CanStatus?
     @State private var selectedEditionName: String = Self.allTagSelection
+    @State private var selectedSpecialName: String = Self.allTagSelection
     @State private var selectedFlavourName: String = Self.allTagSelection
     @State private var selectedGrowthDate: Date?
     @State private var selectedFlavourCategory: String?
@@ -121,6 +122,10 @@ struct StatsView: View {
                !can.editionTags.contains(where: { $0.name == selectedEditionName }) {
                 return false
             }
+            if selectedSpecialName != Self.allTagSelection,
+               !can.specialTags.contains(where: { $0.name == selectedSpecialName }) {
+                return false
+            }
             return true
         }
     }
@@ -133,11 +138,16 @@ struct StatsView: View {
         tagNames(for: .edition)
     }
 
+    private var specialNames: [String] {
+        tagNames(for: .special)
+    }
+
     private var drankCount: Int { filteredCans.filter { $0.status == .drank }.count }
     private var boughtCount: Int { filteredCans.filter { $0.status == .bought }.count }
     private var wishlistCount: Int { filteredCans.filter { $0.status == .wishlist }.count }
     private var flavourTagCount: Int { Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count }
     private var editionTagCount: Int { Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count }
+    private var specialTagCount: Int { Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
     private var totalCaffeineMilligrams: Int {
         filteredCans.reduce(0) { $0 + $1.caffeineMilligrams }
     }
@@ -179,6 +189,7 @@ struct StatsView: View {
     private var isShowingAllStats: Bool {
         selectedStatus == nil
             && selectedEditionName == Self.allTagSelection
+            && selectedSpecialName == Self.allTagSelection
             && selectedFlavourName == Self.allTagSelection
     }
 
@@ -924,6 +935,15 @@ struct StatsView: View {
                     }
                 }
 
+                if !specialNames.isEmpty {
+                    Picker("Special", selection: $selectedSpecialName) {
+                        Label("All Special", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
+                        ForEach(specialNames, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                }
+
                 if !flavourNames.isEmpty {
                     Picker("Flavour", selection: $selectedFlavourName) {
                         Label("All Flavours", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
@@ -976,6 +996,7 @@ struct StatsView: View {
 
             HStack(spacing: 10) {
                 SummaryStat(label: "Edition Tags", systemImage: "sparkles", count: editionTagCount, color: .editionTag)
+                SummaryStat(label: "Special Tags", systemImage: "seal.fill", count: specialTagCount, color: .statOrange)
                 SummaryStat(label: "Flavour Tags", systemImage: "tag", count: flavourTagCount, color: .statMint)
             }
         }
@@ -2598,7 +2619,7 @@ private struct ComparisonDrinkCard: View {
             Text(String(format: "£%.2f", can.estimatedPrice))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterGreen)
-            Text((can.editionTags + can.flavourTags).map(\.name).joined(separator: ", "))
+            Text((can.editionTags + can.specialTags + can.flavourTags).map(\.name).joined(separator: ", "))
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
                 .lineLimit(3)

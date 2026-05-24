@@ -207,22 +207,16 @@ struct AchievementsView: View {
                 unlockedAt: drankDateGapDate(uniqueDrankDates, minimumGapDays: 7)
             ),
             Achievement(
-                name: "Century",
-                description: "Log 100 total Drank drinks.",
-                systemImage: "number.circle.fill",
-                unlockedAt: nthDate(from: drankCans, threshold: 100, date: \.dateDrank)
-            ),
-            Achievement(
                 name: "Caffeine Addict",
-                description: "Accumulate 10,000mg total caffeine from Drank drinks.",
+                description: "Accumulate 5,000mg total caffeine from Drank drinks.",
                 systemImage: "bolt.fill",
-                unlockedAt: totalCaffeine >= 10_000 ? cumulativeCaffeineDate(drankCans, threshold: 10_000) : nil
+                unlockedAt: totalCaffeine >= 5_000 ? cumulativeCaffeineDate(drankCans, threshold: 5_000) : nil
             ),
             Achievement(
                 name: "Sugar Rush",
-                description: "Accumulate 5kg total sugar across all Drank drinks.",
+                description: "Accumulate 2.5kg total sugar across all Drank drinks.",
                 systemImage: "cube.fill",
-                unlockedAt: totalSugar >= 5_000 ? cumulativeSugarDate(drankCans, threshold: 5_000) : nil
+                unlockedAt: totalSugar >= 2_500 ? cumulativeSugarDate(drankCans, threshold: 2_500) : nil
             ),
             Achievement(
                 name: "Sweet Receipt",
@@ -340,7 +334,7 @@ struct AchievementsView: View {
             ),
             Achievement(
                 name: "Size Queen",
-                description: "Log a 500ml and a 250ml of the same flavour.",
+                description: "Log two unique can sizes.",
                 systemImage: "ruler.fill",
                 unlockedAt: sizeQueenDate(drankCans)
             ),
@@ -434,18 +428,13 @@ struct AchievementsView: View {
                 unlockedAt: nthDate(from: cans, threshold: 25, date: relevantDate)
             ),
             Achievement(
-                name: "The Archive",
-                description: "Add 100 drinks to your collection.",
-                systemImage: "building.columns.fill",
-                unlockedAt: nthDate(from: cans, threshold: 100, date: relevantDate)
-            ),
-            Achievement(
                 name: "Import Goblin",
                 description: "Add 5 drinks with an Import tag.",
                 systemImage: "airplane.arrival",
                 unlockedAt: nthDate(
                     from: cans.filter { can in
                         can.editionTags.contains { $0.name.localizedCaseInsensitiveCompare("Import") == .orderedSame } ||
+                        can.specialTags.contains { $0.name.localizedCaseInsensitiveCompare("Import") == .orderedSame } ||
                         can.flavourTags.contains { $0.name.localizedCaseInsensitiveCompare("Import") == .orderedSame }
                     },
                     threshold: 5, date: relevantDate
@@ -458,6 +447,7 @@ struct AchievementsView: View {
                 unlockedAt: nthDate(
                     from: cans.filter { can in
                         can.editionTags.contains { $0.name.range(of: "limited", options: .caseInsensitive) != nil } ||
+                        can.specialTags.contains { $0.name.range(of: "limited", options: .caseInsensitive) != nil } ||
                         can.flavourTags.contains { $0.name.range(of: "limited", options: .caseInsensitive) != nil }
                     },
                     threshold: 5, date: relevantDate
@@ -469,6 +459,7 @@ struct AchievementsView: View {
                 systemImage: "clock.badge.xmark",
                 unlockedAt: cans.filter { can in
                     can.editionTags.contains { $0.name.localizedCaseInsensitiveCompare("Discontinued") == .orderedSame } ||
+                    can.specialTags.contains { $0.name.localizedCaseInsensitiveCompare("Discontinued") == .orderedSame } ||
                     can.flavourTags.contains { $0.name.localizedCaseInsensitiveCompare("Discontinued") == .orderedSame }
                 }.map(relevantDate).min()
             ),
@@ -482,7 +473,7 @@ struct AchievementsView: View {
                 name: "Overclassified",
                 description: "Add 5 or more tags to a single drink.",
                 systemImage: "tag.fill",
-                unlockedAt: cans.filter { $0.editionTags.count + $0.flavourTags.count >= 5 }.map(relevantDate).min()
+                unlockedAt: cans.filter { $0.editionTags.count + $0.specialTags.count + $0.flavourTags.count >= 5 }.map(relevantDate).min()
             ),
             Achievement(
                 name: "Essayist",
@@ -504,12 +495,6 @@ struct AchievementsView: View {
                 description: "Log a drink with a specific Drank date.",
                 systemImage: "checkmark.circle.fill",
                 unlockedAt: firstEvidenceDate(in: drankCans.filter { $0.dateDrank != nil })
-            ),
-            Achievement(
-                name: "Too Powerful",
-                description: "Have 25 drinks in Bought status at once.",
-                systemImage: "shippingbox.fill",
-                unlockedAt: nthDate(from: cans.filter { $0.status == .bought }, threshold: 25, date: \.dateAdded)
             ),
             Achievement(
                 name: "Receipt Keeper",
@@ -679,19 +664,15 @@ struct AchievementsView: View {
     }
 
     private func sizeQueenDate(_ cans: [Can]) -> Date? {
-        var sizesByFlavour: [PersistentIdentifier: Set<CanSize>] = [:]
-        var latestDateByFlavour: [PersistentIdentifier: Date] = [:]
+        var seenSizes: Set<CanSize> = []
         let sorted = cans.compactMap { c -> (Can, Date)? in
             guard let d = c.dateDrank else { return nil }
             return (c, d)
         }.sorted { $0.1 < $1.1 }
         for (can, drankDate) in sorted {
-            for tag in can.flavourTags {
-                sizesByFlavour[tag.persistentModelID, default: []].insert(can.displaySize)
-                latestDateByFlavour[tag.persistentModelID] = drankDate
-                if sizesByFlavour[tag.persistentModelID]?.isSuperset(of: [.ml250, .ml500]) == true {
-                    return latestDateByFlavour[tag.persistentModelID]
-                }
+            seenSizes.insert(can.displaySize)
+            if seenSizes.count >= 2 {
+                return drankDate
             }
         }
         return nil

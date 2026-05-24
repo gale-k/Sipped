@@ -81,7 +81,7 @@ struct CanGridItem: View {
     }
 
     private var visibleTags: [Tag] {
-        Array((can.editionTags + can.flavourTags).prefix(2))
+        Array((can.editionTags + can.specialTags + can.flavourTags).prefix(2))
     }
 
     private var firstTagShownAsSubtitle: Bool {
@@ -91,7 +91,7 @@ struct CanGridItem: View {
     @ViewBuilder
     private var tagSummary: some View {
         let summaryTags = firstTagShownAsSubtitle ? Array(visibleTags.dropFirst()) : visibleTags
-        let extraCount = can.flavourTags.count + can.editionTags.count - visibleTags.count
+        let extraCount = can.flavourTags.count + can.editionTags.count + can.specialTags.count - visibleTags.count
         HStack(spacing: 4) {
             ForEach(summaryTags) { tag in
                 Text(tag.name)

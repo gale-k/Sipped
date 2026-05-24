@@ -40,6 +40,7 @@ struct CanExport: Codable {
     var name: String
     var flavourTags: [String]
     var editionTags: [String]
+    var specialTags: [String]
     var status: String
     var buyAgain: String?
     var rating: Double
@@ -62,14 +63,14 @@ struct CanExport: Codable {
 
     // Support importing archives written with the old "varietyTags" key
     enum CodingKeys: String, CodingKey {
-        case name, flavourTags, editionTags, status, buyAgain, rating
+        case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes
         case dateAdded, dateBought, dateDrank, customPrice, customSugarGrams, shelfNames, contextTags, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
-    init(name: String, flavourTags: [String], editionTags: [String], status: String,
+    init(name: String, flavourTags: [String], editionTags: [String], specialTags: [String], status: String,
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customSugarGrams: Int?, shelfNames: [String],
@@ -77,6 +78,7 @@ struct CanExport: Codable {
         self.name = name
         self.flavourTags = flavourTags
         self.editionTags = editionTags
+        self.specialTags = specialTags
         self.status = status
         self.buyAgain = buyAgain
         self.rating = rating
@@ -104,6 +106,7 @@ struct CanExport: Codable {
         flavourTags = try c.decodeIfPresent([String].self, forKey: .flavourTags) ?? []
         editionTags = try c.decodeIfPresent([String].self, forKey: .editionTags)
             ?? (try c.decodeIfPresent([String].self, forKey: .legacyVarietyTags) ?? [])
+        specialTags = try c.decodeIfPresent([String].self, forKey: .specialTags) ?? []
         status = try c.decode(String.self, forKey: .status)
         buyAgain = try c.decodeIfPresent(String.self, forKey: .buyAgain)
         rating = try c.decodeIfPresent(Double.self, forKey: .rating) ?? 0
@@ -130,6 +133,7 @@ struct CanExport: Codable {
         try c.encode(name, forKey: .name)
         try c.encode(flavourTags, forKey: .flavourTags)
         try c.encode(editionTags, forKey: .editionTags)
+        try c.encode(specialTags, forKey: .specialTags)
         try c.encode(status, forKey: .status)
         try c.encodeIfPresent(buyAgain, forKey: .buyAgain)
         try c.encode(rating, forKey: .rating)
@@ -159,6 +163,7 @@ enum CollectionExporter {
                 name: can.name,
                 flavourTags: can.flavourTags.map(\.name),
                 editionTags: can.editionTags.map(\.name),
+                specialTags: can.specialTags.map(\.name),
                 status: can.status.rawValue,
                 buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
                 rating: can.status == .drank ? can.rating : 0,
@@ -203,6 +208,7 @@ enum CollectionExporter {
                 name: can.name,
                 flavourTags: can.flavourTags.map(\.name),
                 editionTags: can.editionTags.map(\.name),
+                specialTags: can.specialTags.map(\.name),
                 status: can.status.rawValue,
                 buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
                 rating: can.status == .drank ? can.rating : 0,
@@ -335,7 +341,7 @@ enum CollectionImporter {
 
         let existingCanKeys = Set(existingCans.map { canKey($0.name, $0.dateAdded) })
 
-        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:]]
+        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:], .special: [:]]
         for tag in existingTags {
             tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
         }
@@ -365,6 +371,7 @@ enum CollectionImporter {
             guard !existingCanKeys.contains(canKey(canExport.name, canExport.dateAdded)) else { continue }
             let flavourTags = canExport.flavourTags.map { findOrCreateTag(name: $0, kind: .flavour) }
             let editionTags = canExport.editionTags.map { findOrCreateTag(name: $0, kind: .edition) }
+            let specialTags = canExport.specialTags.map { findOrCreateTag(name: $0, kind: .special) }
             let status = CanStatus(rawValue: canExport.status) ?? .drank
             let photoData: Data? = canExport.photoFilename.flatMap { archiveDataByName[$0] }
                 ?? canExport.photoBase64.flatMap { Data(base64Encoded: $0) }
@@ -390,7 +397,8 @@ enum CollectionImporter {
                 temperature: status == .drank ? canExport.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
                 size: canExport.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
                 flavourTags: flavourTags,
-                editionTags: editionTags
+                editionTags: editionTags,
+                specialTags: specialTags
             )
             context.insert(can)
             imported += 1
@@ -450,7 +458,7 @@ enum CollectionImporter {
 
     @discardableResult
     static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) -> Int {
-        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:]]
+        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:], .special: [:]]
         for tag in existingTags {
             tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
         }
@@ -512,7 +520,8 @@ enum CollectionImporter {
             temperature: status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
             size: export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour) },
-            editionTags: export.editionTags.map { tagResolver($0, .edition) }
+            editionTags: export.editionTags.map { tagResolver($0, .edition) },
+            specialTags: export.specialTags.map { tagResolver($0, .special) }
         )
     }
 
@@ -539,6 +548,7 @@ enum CollectionImporter {
         can.displaySize = export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500
         can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }
         can.editionTags = export.editionTags.map { tagResolver($0, .edition) }
+        can.specialTags = export.specialTags.map { tagResolver($0, .special) }
     }
 
     private static func canKey(_ name: String, _ date: Date) -> String {

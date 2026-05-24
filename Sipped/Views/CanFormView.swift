@@ -22,6 +22,7 @@ struct CanFormView: View {
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
+    @State private var specialTags: [Tag] = []
     @State private var customPriceText: String = ""
     @State private var customSugarText: String = ""
     @State private var temperature: DrinkTemperature = .cold
@@ -104,6 +105,9 @@ struct CanFormView: View {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             TagPickerView(kind: .edition, selectedTags: $editionTags)
                         }
+                        formCard(title: "Special Tags", systemImage: "seal.fill") {
+                            TagPickerView(kind: .special, selectedTags: $specialTags)
+                        }
                         formCard(title: "Flavour Tags", systemImage: "tag") {
                             TagPickerView(kind: .flavour, selectedTags: $flavourTags)
                         }
@@ -111,6 +115,9 @@ struct CanFormView: View {
                         HStack(alignment: .top, spacing: 18) {
                             formCard(title: "Edition Tags", systemImage: "sparkles") {
                                 TagPickerView(kind: .edition, selectedTags: $editionTags)
+                            }
+                            formCard(title: "Special Tags", systemImage: "seal.fill") {
+                                TagPickerView(kind: .special, selectedTags: $specialTags)
                             }
                             formCard(title: "Flavour Tags", systemImage: "tag") {
                                 TagPickerView(kind: .flavour, selectedTags: $flavourTags)
@@ -373,6 +380,7 @@ struct CanFormView: View {
         photoData = can.photoData
         flavourTags = can.flavourTags
         editionTags = can.editionTags
+        specialTags = can.specialTags
         customPriceText = can.customPrice.map { String(format: "%.2f", $0) } ?? ""
         customSugarText = can.customSugarGrams.map(String.init) ?? ""
         temperature = can.temperature ?? .cold
@@ -427,6 +435,7 @@ struct CanFormView: View {
             can.displaySize = size
             can.flavourTags = flavourTags
             can.editionTags = editionTags
+            can.specialTags = specialTags
         } else {
             let newCan = Can(
                 name: trimmedName,
@@ -447,7 +456,8 @@ struct CanFormView: View {
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
                 flavourTags: flavourTags,
-                editionTags: editionTags
+                editionTags: editionTags,
+                specialTags: specialTags
             )
             modelContext.insert(newCan)
         }

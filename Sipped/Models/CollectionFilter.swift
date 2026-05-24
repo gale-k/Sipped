@@ -39,6 +39,7 @@ struct CollectionFilter: Equatable {
     var buyAgain: BuyAgain?
     var flavourTagIDs: Set<PersistentIdentifier> = []
     var editionTagIDs: Set<PersistentIdentifier> = []
+    var specialTagIDs: Set<PersistentIdentifier> = []
     var tagMatchAll: Bool = false
     var minimumRating: Double = 0
     var dateDrankAfter: Date? = nil
@@ -49,6 +50,7 @@ struct CollectionFilter: Equatable {
             || buyAgain != nil
             || !flavourTagIDs.isEmpty
             || !editionTagIDs.isEmpty
+            || !specialTagIDs.isEmpty
             || minimumRating > 0
             || dateDrankAfter != nil
     }
@@ -59,6 +61,7 @@ struct CollectionFilter: Equatable {
         if buyAgain != nil { count += 1 }
         if !flavourTagIDs.isEmpty { count += 1 }
         if !editionTagIDs.isEmpty { count += 1 }
+        if !specialTagIDs.isEmpty { count += 1 }
         if minimumRating > 0 { count += 1 }
         if dateDrankAfter != nil { count += 1 }
         return count
@@ -82,6 +85,14 @@ struct CollectionFilter: Equatable {
                     if !editionTagIDs.isSubset(of: ids) { return false }
                 } else {
                     if ids.isDisjoint(with: editionTagIDs) { return false }
+                }
+            }
+            if !specialTagIDs.isEmpty {
+                let ids = Set(can.specialTags.map(\.persistentModelID))
+                if tagMatchAll {
+                    if !specialTagIDs.isSubset(of: ids) { return false }
+                } else {
+                    if ids.isDisjoint(with: specialTagIDs) { return false }
                 }
             }
             if minimumRating > 0, can.rating < minimumRating { return false }

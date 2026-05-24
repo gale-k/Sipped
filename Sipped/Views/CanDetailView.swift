@@ -21,18 +21,18 @@ struct CanDetailView: View {
     }
 
     private var nextCan: Can? {
-        guard let currentIndex, currentIndex < cans.index(before: cans.endIndex) else { return nil }
+        guard let currentIndex, currentIndex + 1 < cans.endIndex else { return nil }
         return cans[currentIndex + 1]
     }
 
     private var similarDrinks: [Can] {
-        let tagIDs = Set((can.editionTags + can.flavourTags).map(\.persistentModelID))
+        let tagIDs = Set((can.editionTags + can.specialTags + can.flavourTags).map(\.persistentModelID))
         guard !tagIDs.isEmpty else { return [] }
 
         return allCans
             .compactMap { other -> (Can, Int)? in
                 guard other.persistentModelID != can.persistentModelID else { return nil }
-                let otherTagIDs = Set((other.editionTags + other.flavourTags).map(\.persistentModelID))
+                let otherTagIDs = Set((other.editionTags + other.specialTags + other.flavourTags).map(\.persistentModelID))
                 let overlap = otherTagIDs.intersection(tagIDs).count
                 guard overlap > 0 else { return nil }
                 return (other, overlap)
@@ -341,16 +341,24 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var tagsSection: some View {
-        if !can.flavourTags.isEmpty && !can.editionTags.isEmpty {
+        let groups = tagGroups
+        if groups.count > 1 {
             HStack(alignment: .top, spacing: 12) {
-                tagsCard(title: "Edition", tags: can.editionTags)
-                tagsCard(title: "Flavour", tags: can.flavourTags)
+                ForEach(groups, id: \.title) { group in
+                    tagsCard(title: group.title, tags: group.tags)
+                }
             }
-        } else if !can.editionTags.isEmpty {
-            tagsCard(title: "Edition", tags: can.editionTags)
-        } else if !can.flavourTags.isEmpty {
-            tagsCard(title: "Flavour", tags: can.flavourTags)
+        } else if let group = groups.first {
+            tagsCard(title: group.title, tags: group.tags)
         }
+    }
+
+    private var tagGroups: [(title: String, tags: [Tag])] {
+        [
+            ("Edition", can.editionTags),
+            ("Special", can.specialTags),
+            ("Flavour", can.flavourTags)
+        ].filter { !$0.tags.isEmpty }
     }
 
     private func tagsCard(title: String, tags: [Tag]) -> some View {
@@ -495,7 +503,7 @@ private struct SimilarDrinkCard: View {
     private let photoSize: CGFloat = 112
 
     private var firstTag: Tag? {
-        (can.editionTags + can.flavourTags).first
+        (can.editionTags + can.specialTags + can.flavourTags).first
     }
 
     var body: some View {
@@ -548,7 +556,7 @@ private struct DrinkShareCardView: View {
     let can: Can
 
     private var visibleTags: [Tag] {
-        Array((can.editionTags + can.flavourTags).prefix(6))
+        Array((can.editionTags + can.specialTags + can.flavourTags).prefix(6))
     }
 
     private var notesSnippet: String? {

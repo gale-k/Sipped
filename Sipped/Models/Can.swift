@@ -42,6 +42,9 @@ final class Can {
     @Relationship(deleteRule: .nullify, inverse: \Tag.editionCans)
     var editionTags: [Tag] = []
 
+    @Relationship(deleteRule: .nullify, inverse: \Tag.specialCans)
+    var specialTags: [Tag] = []
+
     init(
         name: String = "",
         status: CanStatus = .drank,
@@ -63,7 +66,8 @@ final class Can {
         temperature: DrinkTemperature? = nil,
         size: CanSize = .ml500,
         flavourTags: [Tag] = [],
-        editionTags: [Tag] = []
+        editionTags: [Tag] = [],
+        specialTags: [Tag] = []
     ) {
         self.name = name
         self.status = status
@@ -86,6 +90,7 @@ final class Can {
         self.size = size
         self.flavourTags = flavourTags
         self.editionTags = editionTags
+        self.specialTags = specialTags
     }
 
     var estimatedPrice: Double {

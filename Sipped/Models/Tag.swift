@@ -4,6 +4,7 @@ import SwiftData
 enum TagKind: String, Codable, CaseIterable, Identifiable {
     case flavour = "flavour"
     case edition = "edition"
+    case special = "special"
 
     var id: String { rawValue }
 
@@ -16,6 +17,8 @@ enum TagKind: String, Codable, CaseIterable, Identifiable {
             self = .flavour
         case Self.edition.rawValue, "variety":
             self = .edition
+        case Self.special.rawValue:
+            self = .special
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -33,6 +36,7 @@ enum TagKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .flavour: "Flavour"
         case .edition: "Edition"
+        case .special: "Special"
         }
     }
 
@@ -40,6 +44,7 @@ enum TagKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .flavour: "Flavours"
         case .edition: "Editions"
+        case .special: "Special"
         }
     }
 }
@@ -58,6 +63,7 @@ final class Tag {
     var completionTotal: Int?
     var flavourCans: [Can] = []
     var editionCans: [Can] = []
+    var specialCans: [Can] = []
 
     init(
         name: String,

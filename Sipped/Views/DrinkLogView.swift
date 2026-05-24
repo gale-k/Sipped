@@ -19,17 +19,17 @@ struct DrinkLogView: View {
                 if loggedDrinks.isEmpty {
                     emptyState
                 } else {
+                    let drinks = loggedDrinks
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(loggedDrinks.indices, id: \.self) { index in
-                                let can = loggedDrinks[index]
+                            ForEach(Array(drinks.enumerated()), id: \.element.persistentModelID) { index, can in
                                 Button {
                                     navigationPath.append(can)
                                 } label: {
                                     DrinkTimelineEntry(
                                         can: can,
-                                        isFirst: index == loggedDrinks.startIndex,
-                                        isLast: index == loggedDrinks.index(before: loggedDrinks.endIndex)
+                                        isFirst: index == drinks.startIndex,
+                                        isLast: index == drinks.index(before: drinks.endIndex)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -74,7 +74,7 @@ private struct DrinkTimelineEntry: View {
     let isLast: Bool
 
     private var visibleTags: [Tag] {
-        Array((can.editionTags + can.flavourTags).prefix(4))
+        Array((can.editionTags + can.specialTags + can.flavourTags).prefix(4))
     }
 
     var body: some View {
@@ -200,7 +200,7 @@ private struct DrinkTimelineEntry: View {
                         .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
                 }
 
-                let extraCount = can.flavourTags.count + can.editionTags.count - visibleTags.count
+                let extraCount = can.flavourTags.count + can.editionTags.count + can.specialTags.count - visibleTags.count
                 if extraCount > 0 {
                     Text("+\(extraCount)")
                         .font(.caption2.weight(.semibold))
