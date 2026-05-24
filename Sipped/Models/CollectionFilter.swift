@@ -40,7 +40,6 @@ struct CollectionFilter: Equatable {
     var flavourTagIDs: Set<PersistentIdentifier> = []
     var editionTagIDs: Set<PersistentIdentifier> = []
     var tagMatchAll: Bool = false
-    var shelfName: String?
     var minimumRating: Double = 0
     var dateDrankAfter: Date? = nil
     var sortOrder: CollectionSortOrder = .dateAddedNewest
@@ -50,7 +49,6 @@ struct CollectionFilter: Equatable {
             || buyAgain != nil
             || !flavourTagIDs.isEmpty
             || !editionTagIDs.isEmpty
-            || shelfName != nil
             || minimumRating > 0
             || dateDrankAfter != nil
     }
@@ -61,7 +59,6 @@ struct CollectionFilter: Equatable {
         if buyAgain != nil { count += 1 }
         if !flavourTagIDs.isEmpty { count += 1 }
         if !editionTagIDs.isEmpty { count += 1 }
-        if shelfName != nil { count += 1 }
         if minimumRating > 0 { count += 1 }
         if dateDrankAfter != nil { count += 1 }
         return count
@@ -86,9 +83,6 @@ struct CollectionFilter: Equatable {
                 } else {
                     if ids.isDisjoint(with: editionTagIDs) { return false }
                 }
-            }
-            if let shelfName, !can.displayShelfNames.contains(where: { $0.localizedCaseInsensitiveCompare(shelfName) == .orderedSame }) {
-                return false
             }
             if minimumRating > 0, can.rating < minimumRating { return false }
             if let after = dateDrankAfter {

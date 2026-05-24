@@ -22,8 +22,6 @@ struct CanFormView: View {
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
-    @State private var shelvesText: String = ""
-    @State private var contextText: String = ""
     @State private var customPriceText: String = ""
     @State private var customSugarText: String = ""
     @State private var temperature: DrinkTemperature = .cold
@@ -375,8 +373,6 @@ struct CanFormView: View {
         photoData = can.photoData
         flavourTags = can.flavourTags
         editionTags = can.editionTags
-        shelvesText = can.displayShelfNames.joined(separator: ", ")
-        contextText = can.displayContextTags.joined(separator: ", ")
         customPriceText = can.customPrice.map { String(format: "%.2f", $0) } ?? ""
         customSugarText = can.customSugarGrams.map(String.init) ?? ""
         temperature = can.temperature ?? .cold
@@ -427,8 +423,6 @@ struct CanFormView: View {
             can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
             can.customPrice = parsedPrice
             can.customSugarGrams = parsedSugarGrams
-            can.displayShelfNames = parsedList(from: shelvesText)
-            can.displayContextTags = showsConsumedFields ? parsedList(from: contextText) : []
             can.temperature = showsConsumedFields ? temperature : nil
             can.displaySize = size
             can.flavourTags = flavourTags
@@ -450,8 +444,6 @@ struct CanFormView: View {
                 dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
                 customPrice: parsedPrice,
                 customSugarGrams: parsedSugarGrams,
-                shelfNames: parsedList(from: shelvesText),
-                contextTags: showsConsumedFields ? parsedList(from: contextText) : [],
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
                 flavourTags: flavourTags,
@@ -488,12 +480,6 @@ struct CanFormView: View {
         canDesignRating = 0
         chaosRating = 0
         emotionalAttachmentRating = 0
-    }
-
-    private func parsedList(from text: String) -> [String] {
-        text.split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
     }
 
     private func deleteCan() {

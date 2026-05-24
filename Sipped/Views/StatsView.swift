@@ -592,12 +592,18 @@ struct StatsView: View {
     }
 
     private var sillyHighlights: [SillyHighlight] {
-        [
-            SillyHighlight(title: "Highest Taste", systemImage: "mouth.fill", can: highestCan(for: \.tasteRating), value: highestCan(for: \.tasteRating)?.tasteRating, color: .statYellow, unlockPrompt: "Rate at least one drank drink for Taste.", criteria: "Highest Taste rating among drank drinks"),
-            SillyHighlight(title: "Best Can Design", systemImage: "paintpalette.fill", can: highestCan(for: \.canDesignRating), value: highestCan(for: \.canDesignRating)?.canDesignRating, color: .flavourTag, unlockPrompt: "Rate at least one drank drink for Can Design.", criteria: "Highest Can Design rating among drank drinks"),
-            SillyHighlight(title: "Highest Chaos", systemImage: "sparkles", can: highestCan(for: \.chaosRating), value: highestCan(for: \.chaosRating)?.chaosRating, color: .statRed, unlockPrompt: "Give a drank drink a Chaos Level rating.", criteria: "Highest Chaos Level rating among drank drinks"),
-            SillyHighlight(title: "Most Attached", systemImage: "heart.fill", can: highestCan(for: \.emotionalAttachmentRating), value: highestCan(for: \.emotionalAttachmentRating)?.emotionalAttachmentRating, color: .statOrange, unlockPrompt: "Rate emotional attachment for a drank drink.", criteria: "Highest Emotional Attachment rating among drank drinks"),
-            SillyHighlight(title: "Highest Silly Avg", systemImage: "star.circle.fill", can: topSillyAverageRows.first?.can, value: topSillyAverageRows.first?.score, color: .monsterGreen, unlockPrompt: "Add one or more vibe ratings to a drank drink.", criteria: "Highest average across all vibe ratings"),
+        let highestTaste = highestCan(for: \.tasteRating)
+        let highestDesign = highestCan(for: \.canDesignRating)
+        let highestChaos = highestCan(for: \.chaosRating)
+        let mostAttached = highestCan(for: \.emotionalAttachmentRating)
+        let topSillyAverage = topSillyAverageRows.first
+
+        return [
+            SillyHighlight(title: "Highest Taste", systemImage: "mouth.fill", can: highestTaste, value: highestTaste?.tasteRating, color: .statYellow, unlockPrompt: "Rate at least one drank drink for Taste.", criteria: "Highest Taste rating among drank drinks"),
+            SillyHighlight(title: "Best Can Design", systemImage: "paintpalette.fill", can: highestDesign, value: highestDesign?.canDesignRating, color: .flavourTag, unlockPrompt: "Rate at least one drank drink for Can Design.", criteria: "Highest Can Design rating among drank drinks"),
+            SillyHighlight(title: "Highest Chaos", systemImage: "sparkles", can: highestChaos, value: highestChaos?.chaosRating, color: .statRed, unlockPrompt: "Give a drank drink a Chaos Level rating.", criteria: "Highest Chaos Level rating among drank drinks"),
+            SillyHighlight(title: "Most Attached", systemImage: "heart.fill", can: mostAttached, value: mostAttached?.emotionalAttachmentRating, color: .statOrange, unlockPrompt: "Rate emotional attachment for a drank drink.", criteria: "Highest Emotional Attachment rating among drank drinks"),
+            SillyHighlight(title: "Highest Silly Avg", systemImage: "star.circle.fill", can: topSillyAverage?.can, value: topSillyAverage?.score, color: .monsterGreen, unlockPrompt: "Add one or more vibe ratings to a drank drink.", criteria: "Highest average across all vibe ratings"),
             SillyHighlight(title: "Biggest Betrayal", systemImage: "hand.thumbsdown.fill", can: biggestBetrayal, value: biggestBetrayal?.tasteRating, color: .editionTag, unlockPrompt: "Find a drink with Taste 4+ and Wouldn't Buy Again.", criteria: "Taste 4+, Wouldn't Buy Again"),
             SillyHighlight(title: "Certified Banger", systemImage: "checkmark.seal.fill", can: certifiedBanger, value: certifiedBanger.flatMap { sillyAverage(for: $0) }, color: .statMint, unlockPrompt: "Get a drink to an average silly score of 4.5+.", criteria: "Silly average 4.5 or higher"),
             SillyHighlight(title: "Evidence Bag", systemImage: "archivebox.fill", can: evidenceBag, value: evidenceBag.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Log a drink with an average silly score of 2.0 or lower.", criteria: "Silly average 2.0 or lower"),
@@ -607,7 +613,7 @@ struct StatsView: View {
             SillyHighlight(title: "The Safe Choice", systemImage: "shield.fill", can: theSafeChoice, value: theSafeChoice.flatMap { sillyAverage(for: $0) }, color: .statMint, unlockPrompt: "Find a reliable little guy.", criteria: "Would Buy Again, Chaos 2 or lower"),
             SillyHighlight(title: "Can Crimes", systemImage: "exclamationmark.triangle.fill", can: canCrimes, value: canCrimes?.canDesignRating, color: .statRed, unlockPrompt: "Rate a drink with a visually criminal can.", criteria: "Lowest Can Design rating among drank drinks"),
             SillyHighlight(title: "Main Character Juice", systemImage: "crown.fill", can: mainCharacterJuice, value: mainCharacterJuice?.emotionalAttachmentRating, color: .statYellow, unlockPrompt: "Find a drink with protagonist energy.", criteria: "Emotional Attachment 4+, Would Buy Again"),
-            SillyHighlight(title: "The Beige Threat", systemImage: "minus.circle.fill", can: beigeThreeat, value: beigeThreeat.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Rate a drink that is aggressively fine.", criteria: "Silly average closest to 3.0"),
+            SillyHighlight(title: "The Beige Threat", systemImage: "minus.circle.fill", can: beigeThreat, value: beigeThreat.flatMap { sillyAverage(for: $0) }, color: .monsterSecondaryText, unlockPrompt: "Rate a drink that is aggressively fine.", criteria: "Silly average closest to 3.0"),
             SillyHighlight(title: "Collector's Curse", systemImage: "key.fill", can: collectorsCurse, value: collectorsCurse?.tasteRating, color: .flavourTag, unlockPrompt: "Find a rare drink that unfortunately tastes like regret.", criteria: "Edition tag, Taste 2 or lower"),
             SillyHighlight(title: "Shelf Royalty", systemImage: "trophy.fill", can: shelfRoyalty, value: shelfRoyalty?.canDesignRating, color: .monsterGreen, unlockPrompt: "Find a drink that belongs on display.", criteria: "Can Design 4+, Edition tag"),
             SillyHighlight(title: "Goblin Tax", systemImage: "sterlingsign.circle.fill", can: goblinTax, value: goblinTax.flatMap { sillyAverage(for: $0) }, color: .flavourRating, unlockPrompt: "Log a pricey disappointment.", criteria: "Silly average 2.5 or lower, highest logged price")
@@ -674,7 +680,7 @@ struct StatsView: View {
             .max { ($0.emotionalAttachmentRating ?? 0) < ($1.emotionalAttachmentRating ?? 0) }
     }
 
-    private var beigeThreeat: Can? {
+    private var beigeThreat: Can? {
         sillyRatedCans
             .compactMap { can -> (Can, Double)? in sillyAverage(for: can).map { (can, $0) } }
             .min { abs($0.1 - 3.0) < abs($1.1 - 3.0) }
