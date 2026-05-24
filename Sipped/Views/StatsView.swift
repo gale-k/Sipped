@@ -21,6 +21,8 @@ struct StatsView: View {
     @State private var calendarSelectedDay: Date? = nil
     @State private var calendarYear: Int = Calendar.current.component(.year, from: .now)
     @State private var selectedRatingValue: Double?
+    @State private var selectedSillyRatingLabel: String?
+    @State private var selectedSillyHighlightID: String?
     @State private var selectedSillyDrinkKey: String?
     @State private var selectedSillyScatterKey: String?
 
@@ -187,7 +189,7 @@ struct StatsView: View {
     }
 
     private var flavourBreakdown: [CategoryBucket] {
-        bucket(by: \.flavourTags)
+        Array(bucket(by: \.flavourTags).prefix(5))
     }
 
     private var editionRatingBreakdown: [AverageRatingBucket] {
@@ -195,7 +197,7 @@ struct StatsView: View {
     }
 
     private var flavourRatingBreakdown: [AverageRatingBucket] {
-        averageRatingBuckets(by: \.flavourTags, color: .flavourTag)
+        Array(averageRatingBuckets(by: \.flavourTags, color: .flavourTag).prefix(5))
     }
 
     private var topEditionRating: AverageRatingBucket? {
@@ -251,14 +253,41 @@ struct StatsView: View {
     private var sillyRatingComparison: [DualRatingBucket] {
         let cans = sillyRatedCans
         return stride(from: 0.5, through: 5.0, by: 0.5).flatMap { r -> [DualRatingBucket] in
+            let label = String(format: "%.1f★", r)
             let normalCount = cans.filter { $0.rating == r }.count
             let sillyCount = cans.compactMap { sillyAverage(for: $0) }
                 .filter { round($0 * 2) / 2 == r }.count
             return [
-                DualRatingBucket(rating: r, series: "Rating", count: normalCount),
-                DualRatingBucket(rating: r, series: "Silly Avg", count: sillyCount)
+                DualRatingBucket(rating: r, ratingLabel: label, series: "Rating", count: normalCount),
+                DualRatingBucket(rating: r, ratingLabel: label, series: "Silly Avg", count: sillyCount)
             ]
         }
+    }
+
+    private var selectedSillyRatingBreakdown: SillyRatingBreakdownDetails? {
+        guard
+            let selectedSillyRatingLabel,
+            let rating = Self.ratingValue(from: selectedSillyRatingLabel)
+        else { return nil }
+
+        let mainRatings = sillyRatedCans
+            .filter { $0.rating == rating }
+            .map { SillyRatingDrinkValue(can: $0, value: $0.rating, valueLabel: Self.formattedRating($0.rating)) }
+            .sorted { $0.can.name.localizedCaseInsensitiveCompare($1.can.name) == .orderedAscending }
+
+        let sillyAverages = sillyRatedCans
+            .compactMap { can -> SillyRatingDrinkValue? in
+                guard let average = sillyAverage(for: can), round(average * 2) / 2 == rating else { return nil }
+                return SillyRatingDrinkValue(can: can, value: average, valueLabel: Self.formattedRating(average))
+            }
+            .sorted { $0.can.name.localizedCaseInsensitiveCompare($1.can.name) == .orderedAscending }
+
+        guard !mainRatings.isEmpty || !sillyAverages.isEmpty else { return nil }
+        return SillyRatingBreakdownDetails(
+            ratingLabel: selectedSillyRatingLabel,
+            mainRatings: mainRatings,
+            sillyAverages: sillyAverages
+        )
     }
 
     private var timelineBoundaries: [TimelineBoundary] {
@@ -394,6 +423,45 @@ struct StatsView: View {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    private func sillyRatingBreakdownOpacity(for bucket: DualRatingBucket) -> Double {
+        let baseOpacity = bucket.count == 0 ? 0.35 : 1.0
+        guard let selectedSillyRatingLabel else { return baseOpacity }
+        return selectedSillyRatingLabel == bucket.ratingLabel ? baseOpacity : 0.22
+    }
+
+    private func updateSelectedSillyRatingLabel(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let plotFrame = proxy.plotFrame else {
+            selectedSillyRatingLabel = nil
+            return
+        }
+
+        let frame = geometry[plotFrame]
+        guard frame.contains(location) else {
+            selectedSillyRatingLabel = nil
+            return
+        }
+
+        let plotLocation = CGPoint(x: location.x - frame.origin.x, y: location.y - frame.origin.y)
+        guard
+            let label = proxy.value(atX: plotLocation.x, as: String.self),
+            sillyRatingComparison.contains(where: { $0.ratingLabel == label && $0.count > 0 })
+        else {
+            selectedSillyRatingLabel = nil
+            return
+        }
+
+        selectedSillyRatingLabel = label
+    }
+
+    private static func ratingValue(from label: String) -> Double? {
+        Double(label.replacingOccurrences(of: "★", with: ""))
+    }
+
+    private static func formattedRating(_ rating: Double) -> String {
+        let rounded = (rating * 100).rounded() / 100
+        return rounded.formatted(.number.precision(.fractionLength(rounded.truncatingRemainder(dividingBy: 1) == 0 ? 1 : 2)))
+    }
+
     private func ratedDrinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [Can] {
         filteredCans
             .filter { can in
@@ -494,7 +562,7 @@ struct StatsView: View {
         var values: [String: (taste: [Double], chaos: [Double], design: [Double])] = [:]
 
         for can in sillyRatedCans {
-            let categories = can.flavourTags.isEmpty ? ["Unspecified"] : can.flavourTags.map(\.name)
+            let categories = can.editionTags.isEmpty ? ["Unspecified"] : can.editionTags.map(\.name)
             for category in categories {
                 if let taste = can.tasteRating { values[category, default: ([], [], [])].taste.append(taste) }
                 if let chaos = can.chaosRating { values[category, default: ([], [], [])].chaos.append(chaos) }
@@ -544,6 +612,11 @@ struct StatsView: View {
             SillyHighlight(title: "Shelf Royalty", systemImage: "trophy.fill", can: shelfRoyalty, value: shelfRoyalty?.canDesignRating, color: .monsterGreen, unlockPrompt: "Find a drink that belongs on display.", criteria: "Can Design 4+, Edition tag"),
             SillyHighlight(title: "Goblin Tax", systemImage: "sterlingsign.circle.fill", can: goblinTax, value: goblinTax.flatMap { sillyAverage(for: $0) }, color: .flavourRating, unlockPrompt: "Log a pricey disappointment.", criteria: "Silly average 2.5 or lower, highest logged price")
         ]
+    }
+
+    private var selectedSillyHighlight: SillyHighlight? {
+        guard let selectedSillyHighlightID else { return nil }
+        return sillyHighlights.first { $0.id == selectedSillyHighlightID }
     }
 
     private var biggestBetrayal: Can? {
@@ -1162,30 +1235,33 @@ struct StatsView: View {
         StatsCard(title: "Rating Breakdown") {
             Chart(sillyRatingComparison) { bucket in
                 BarMark(
-                    x: .value("Rating", bucket.rating),
-                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count))
+                    x: .value("Rating", bucket.ratingLabel),
+                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count)),
+                    width: .fixed(12)
                 )
                 .foregroundStyle(by: .value("Series", bucket.series))
-                .position(by: .value("Series", bucket.series), span: .fixed(10))
+                .position(by: .value("Series", bucket.series))
                 .cornerRadius(3)
+                .opacity(sillyRatingBreakdownOpacity(for: bucket))
             }
             .chartForegroundStyleScale([
                 "Rating": Color.statYellow,
                 "Silly Avg": Color.monsterGreen
             ])
             .chartXAxis {
-                AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
+                AxisMarks(values: ["1.0★", "2.0★", "3.0★", "4.0★", "5.0★"]) { value in
                     AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                     AxisTick().foregroundStyle(Color.primary.opacity(0.35))
                     AxisValueLabel {
-                        if let v = value.as(Double.self) {
-                            Text("\(Int(v))★")
+                        if let label = value.as(String.self) {
+                            Text(label.replacingOccurrences(of: ".0", with: ""))
                                 .font(.caption)
                                 .foregroundStyle(Color.primary.opacity(0.75))
                         }
                     }
                 }
             }
+            .chartXScale(domain: stride(from: 0.5, through: 5.0, by: 0.5).map { String(format: "%.1f★", $0) })
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                     AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
@@ -1195,9 +1271,28 @@ struct StatsView: View {
                         .font(.caption)
                 }
             }
-            .chartXScale(domain: 0.0...5.5)
             .chartLegend(position: .bottom, alignment: .center)
+            .chartXSelection(value: $selectedSillyRatingLabel)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                updateSelectedSillyRatingLabel(at: location, proxy: proxy, geometry: geometry)
+                            case .ended:
+                                selectedSillyRatingLabel = nil
+                            }
+                        }
+                }
+            }
             .frame(height: 160)
+
+            if let selectedSillyRatingBreakdown {
+                SillyRatingBreakdownPopover(details: selectedSillyRatingBreakdown)
+            }
         }
     }
 
@@ -1228,8 +1323,23 @@ struct StatsView: View {
                 StatsCard(title: "Silly Awards") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                         ForEach(sillyHighlights) { highlight in
-                            SillyHighlightCard(highlight: highlight)
+                            SillyHighlightCard(
+                                highlight: highlight,
+                                isSelected: selectedSillyHighlightID == highlight.id
+                            ) {
+                                selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
+                            }
                         }
+                    }
+
+                    if let selectedSillyHighlight {
+                        SillyHighlightInfoPanel(highlight: selectedSillyHighlight)
+                    } else {
+                        Text("Click an award to see how to unlock it or why it was chosen.")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
                     }
                 }
 
@@ -1356,7 +1466,7 @@ struct StatsView: View {
 
                         if !sillyCategoryAverages.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("Category Silly Averages")
+                                Text("Edition Silly Averages")
                                     .font(.subheadline.weight(.bold))
                                 Chart(sillyCategoryAverages) { bucket in
                                     BarMark(
@@ -1846,7 +1956,6 @@ private struct SillyHighlight: Identifiable {
     let unlockPrompt: String
     let criteria: String
     var id: String { title }
-    var tooltip: String { "\(unlockPrompt)\n[\(criteria)]" }
 }
 
 private struct YearReviewSummary {
@@ -1878,9 +1987,23 @@ private struct RatingBucket: Identifiable {
 
 private struct DualRatingBucket: Identifiable {
     let rating: Double
+    let ratingLabel: String
     let series: String
     let count: Int
     var id: String { "\(rating)-\(series)" }
+}
+
+private struct SillyRatingDrinkValue: Identifiable {
+    let can: Can
+    let value: Double
+    let valueLabel: String
+    var id: String { "\(can.persistentModelID)-\(valueLabel)" }
+}
+
+private struct SillyRatingBreakdownDetails {
+    let ratingLabel: String
+    let mainRatings: [SillyRatingDrinkValue]
+    let sillyAverages: [SillyRatingDrinkValue]
 }
 
 private struct TimelineBoundary: Identifiable {
@@ -1997,6 +2120,59 @@ private struct CategoryDrinksPopover: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
+    }
+}
+
+private struct SillyRatingBreakdownPopover: View {
+    let details: SillyRatingBreakdownDetails
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(details.ratingLabel)
+                .fontWeight(.bold)
+
+            ratingSection(title: "Rating", values: details.mainRatings, color: Color.statYellow)
+            ratingSection(title: "Silly Avg", values: details.sillyAverages, color: Color.monsterGreen)
+        }
+        .font(.caption)
+        .padding(8)
+        .frame(maxWidth: 280, alignment: .leading)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func ratingSection(title: String, values: [SillyRatingDrinkValue], color: Color) -> some View {
+        if !values.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(color)
+
+                ForEach(Array(values.prefix(6))) { value in
+                    NavigationLink(value: value.can) {
+                        HStack(spacing: 8) {
+                            Text(value.can.name)
+                                .lineLimit(1)
+                                .foregroundStyle(Color.monsterGreen)
+                            Spacer(minLength: 8)
+                            Text(value.valueLabel)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if values.count > 6 {
+                    Text("+ \(values.count - 6) more")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 
@@ -2144,50 +2320,85 @@ private struct TopRatingCard: View {
 
 private struct SillyHighlightCard: View {
     let highlight: SillyHighlight
+    let isSelected: Bool
+    let onSelect: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: highlight.systemImage)
-                    .foregroundStyle(highlight.color)
-                Text(highlight.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
-                Spacer()
-            }
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: highlight.systemImage)
+                        .foregroundStyle(highlight.color)
+                    Text(highlight.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    Spacer()
+                }
 
-            if let can = highlight.can {
-                NavigationLink(value: can) {
+                if let can = highlight.can {
                     Text(can.name)
                         .font(.subheadline.weight(.bold))
                         .lineLimit(2)
                         .foregroundStyle(.primary)
-                }
-                .buttonStyle(.plain)
 
-                if let value = highlight.value {
-                    HStack(spacing: 6) {
-                        StarRatingDisplay(rating: value, size: 11, spacing: 1)
-                        Text(String(format: "%.1f", value))
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(highlight.color)
+                    if let value = highlight.value {
+                        HStack(spacing: 6) {
+                            StarRatingDisplay(rating: value, size: 11, spacing: 1)
+                            Text(String(format: "%.1f", value))
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(highlight.color)
+                        }
                     }
+                } else {
+                    Text(highlight.unlockPrompt)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Text(highlight.unlockPrompt)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            .padding(12)
+            .background(highlight.color.opacity(isSelected ? 0.18 : 0.10), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(highlight.color.opacity(isSelected ? 0.65 : 0.28), lineWidth: isSelected ? 2 : 1)
+            )
         }
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-        .padding(12)
-        .background(highlight.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+        .buttonStyle(.plain)
+        .accessibilityLabel(highlight.title)
+        .accessibilityHint("Shows award details below the awards grid")
+    }
+}
+
+private struct SillyHighlightInfoPanel: View {
+    let highlight: SillyHighlight
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: highlight.systemImage)
+                    .foregroundStyle(highlight.color)
+                Text(highlight.title)
+                    .font(.subheadline.weight(.bold))
+                Spacer()
+            }
+
+            Text(highlight.unlockPrompt)
+                .foregroundStyle(Color.monsterSecondaryText)
+
+            Text("Criteria: \(highlight.criteria)")
+                .fontWeight(.semibold)
+                .foregroundStyle(highlight.color)
+        }
+        .font(.caption)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(highlight.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 10)
                 .stroke(highlight.color.opacity(0.28), lineWidth: 1)
         )
-        .help(highlight.tooltip)
+        .padding(.top, 4)
     }
 }
 

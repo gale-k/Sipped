@@ -268,14 +268,6 @@ struct CanDetailView: View {
                 divider
                 DetailRow(label: "Temperature", value: temperature.rawValue)
             }
-            if !can.displayShelfNames.isEmpty {
-                divider
-                DetailRow(label: "Shelves", value: can.displayShelfNames.joined(separator: ", "))
-            }
-            if !can.displayContextTags.isEmpty {
-                divider
-                DetailRow(label: "Context", value: can.displayContextTags.joined(separator: ", "))
-            }
         }
         .background(Color.monsterCard)
         .clipShape(RoundedRectangle(cornerRadius: 18))

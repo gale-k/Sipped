@@ -102,11 +102,6 @@ struct CanFormView: View {
                         }
                     }
 
-                    formCard(title: "Shelves", systemImage: "books.vertical") {
-                        TextField("Gym drinks, tried at festivals…", text: $shelvesText)
-                            .textFieldStyle(.roundedBorder)
-                    }
-
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             TagPickerView(kind: .edition, selectedTags: $editionTags)
@@ -162,13 +157,6 @@ struct CanFormView: View {
                                 ratingRow(title: "Chaos Level", systemImage: "sparkles", rating: $chaosRating)
                                 ratingRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: $emotionalAttachmentRating)
                             }
-                        }
-                    }
-
-                    if showsConsumedFields {
-                        formCard(title: "Context", systemImage: "figure.walk") {
-                            TextField("Gaming, gym, work…", text: $contextText)
-                                .textFieldStyle(.roundedBorder)
                         }
                     }
 

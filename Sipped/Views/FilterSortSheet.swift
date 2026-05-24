@@ -23,10 +23,6 @@ struct FilterSortSheet: View {
 
     private var flavourTags: [Tag] { allTags.filter { $0.kind == .flavour } }
     private var editionTags: [Tag] { allTags.filter { $0.kind == .edition } }
-    private var shelfNames: [String] {
-        Array(Set(cans.flatMap(\.displayShelfNames)))
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
     private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty }
 
     var body: some View {
@@ -36,7 +32,6 @@ struct FilterSortSheet: View {
                     if hasTags { matchModeCard }
                     if showsSort { sortCard }
                     detailsCard
-                    if !shelfNames.isEmpty { shelvesCard }
                     if hasTags { tagsCard }
                     datesCard
                 }
@@ -169,21 +164,6 @@ struct FilterSortSheet: View {
     }
 
     // MARK: - Tags
-
-    private var shelvesCard: some View {
-        filterCard(title: "Shelves", systemImage: "books.vertical") {
-            FlowLayout(spacing: 6, lineSpacing: 6) {
-                OptionChip(label: "Any", systemImage: "square.grid.2x2.fill", isSelected: workingFilter.shelfName == nil) {
-                    workingFilter.shelfName = nil
-                }
-                ForEach(shelfNames, id: \.self) { shelfName in
-                    OptionChip(label: shelfName, systemImage: "books.vertical", isSelected: workingFilter.shelfName == shelfName) {
-                        workingFilter.shelfName = workingFilter.shelfName == shelfName ? nil : shelfName
-                    }
-                }
-            }
-        }
-    }
 
     private var tagsCard: some View {
         filterCard(title: "Tags", systemImage: "tag") {
