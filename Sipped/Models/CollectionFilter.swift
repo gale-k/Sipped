@@ -4,6 +4,10 @@ import SwiftData
 enum CollectionSortOrder: String, CaseIterable, Identifiable {
     case dateAddedNewest
     case dateAddedOldest
+    case dateDrankNewest
+    case dateDrankOldest
+    case dateBoughtNewest
+    case dateBoughtOldest
     case nameAZ
     case nameZA
     case ratingHighest
@@ -13,8 +17,12 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .dateAddedNewest: "Newest first"
-        case .dateAddedOldest: "Oldest first"
+        case .dateAddedNewest: "Date Added (Newest)"
+        case .dateAddedOldest: "Date Added (Oldest)"
+        case .dateDrankNewest: "Date Drank (Newest)"
+        case .dateDrankOldest: "Date Drank (Oldest)"
+        case .dateBoughtNewest: "Date Bought (Newest)"
+        case .dateBoughtOldest: "Date Bought (Oldest)"
         case .nameAZ: "Name (A–Z)"
         case .nameZA: "Name (Z–A)"
         case .ratingHighest: "Highest rated"
@@ -26,10 +34,34 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
         switch self {
         case .dateAddedNewest: return cans.sorted { $0.dateAdded > $1.dateAdded }
         case .dateAddedOldest: return cans.sorted { $0.dateAdded < $1.dateAdded }
+        case .dateDrankNewest: return sortByOptionalDate(cans, keyPath: \.dateDrank, newestFirst: true)
+        case .dateDrankOldest: return sortByOptionalDate(cans, keyPath: \.dateDrank, newestFirst: false)
+        case .dateBoughtNewest: return sortByOptionalDate(cans, keyPath: \.dateBought, newestFirst: true)
+        case .dateBoughtOldest: return sortByOptionalDate(cans, keyPath: \.dateBought, newestFirst: false)
         case .nameAZ: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .nameZA: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
         case .ratingHighest: return cans.sorted { $0.rating > $1.rating }
         case .ratingLowest: return cans.sorted { $0.rating < $1.rating }
+        }
+    }
+
+    private func sortByOptionalDate(_ cans: [Can], keyPath: KeyPath<Can, Date?>, newestFirst: Bool) -> [Can] {
+        cans.sorted { lhs, rhs in
+            let lhsDate = lhs[keyPath: keyPath]
+            let rhsDate = rhs[keyPath: keyPath]
+            switch (lhsDate, rhsDate) {
+            case let (lhsDate?, rhsDate?):
+                if lhsDate == rhsDate {
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+                return newestFirst ? lhsDate > rhsDate : lhsDate < rhsDate
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
         }
     }
 }

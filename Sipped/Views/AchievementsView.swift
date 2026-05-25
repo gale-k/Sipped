@@ -99,7 +99,8 @@ struct AchievementsView: View {
         let totalCaffeine = drankCans.reduce(0) { $0 + $1.caffeineMilligrams }
         let totalSugar = drankCans.reduce(0) { $0 + $1.sugarGrams }
         let zeroSugarCans = cans.filter { $0.sugarGrams == 0 }
-        let totalSpend = cans.reduce(0) { $0 + $1.estimatedPrice }
+        let purchasedCans = cans.filter { $0.status != .wishlist }
+        let totalSpend = purchasedCans.reduce(0) { $0 + $1.estimatedPrice }
         let collectionEvidenceDate = cans.map(relevantDate).max()
         let drankEvidenceDate = latestEvidenceDate(for: drankCans)
 
@@ -348,7 +349,7 @@ struct AchievementsView: View {
                 name: "Big Spender",
                 description: "Accumulate £100 estimated total spend.",
                 systemImage: "sterlingsign.circle.fill",
-                unlockedAt: totalSpend >= 100 ? cumulativeSpendDate(cans, threshold: 100) : nil
+                unlockedAt: totalSpend >= 100 ? cumulativeSpendDate(purchasedCans, threshold: 100) : nil
             ),
             Achievement(
                 name: "Harsh Critic",

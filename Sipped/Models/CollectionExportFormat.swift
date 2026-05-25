@@ -247,8 +247,8 @@ enum CollectionExporter {
         let data = try makeZipData(cans: cans)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        formatter.timeZone = .current
+        formatter.dateFormat = "dd-MM-yyyy-HHmm"
         let timestamp = formatter.string(from: .now)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("sipped-collection-\(timestamp).zip")

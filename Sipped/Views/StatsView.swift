@@ -224,7 +224,9 @@ struct StatsView: View {
     }
 
     private var totalEstimatedSpend: Double {
-        filteredCans.reduce(0) { $0 + $1.estimatedPrice }
+        filteredCans
+            .filter { $0.status != .wishlist }
+            .reduce(0) { $0 + $1.estimatedPrice }
     }
 
     private var growthTimeline: [GrowthPoint] {
