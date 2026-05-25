@@ -2,11 +2,21 @@ import SwiftUI
 import SwiftData
 
 struct AchievementsView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
-    private let achievementColumns = [
-        GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 12)
-    ]
+    private var achievementColumns: [GridItem] {
+        if horizontalSizeClass == .compact {
+            return [
+                GridItem(.flexible(minimum: 120), spacing: 12),
+                GridItem(.flexible(minimum: 120), spacing: 12)
+            ]
+        }
+
+        return [
+            GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 12)
+        ]
+    }
 
     var body: some View {
         ZStack {
