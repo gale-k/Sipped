@@ -6,13 +6,13 @@ struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
-    var can: Can?
-    var onDelete: (() -> Void)?
+    let can: Can?
+    let onDelete: (() -> Void)?
 
-    @State private var name: String = ""
+    @State private var textDraft: CanFormTextDraft
+    @State private var isSaveDisabled: Bool
     @State private var status: CanStatus = .drank
     @State private var buyAgain: BuyAgain = .unsure
-    @State private var notes: String = ""
     @State private var rating: Double = 0
     @State private var tasteRating: Double = 0
     @State private var canDesignRating: Double = 0
@@ -23,14 +23,11 @@ struct CanFormView: View {
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
     @State private var specialTags: [Tag] = []
-    @State private var customPriceText: String = ""
-    @State private var customSugarText: String = ""
     @State private var temperature: DrinkTemperature = .cold
     @State private var size: CanSize = Can.defaultSize
     @State private var dateAdded: Date = .now
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
-    @State private var hasLoadedFromCan: Bool = false
     @State private var showingDeleteCanConfirmation = false
     @State private var showingRemovePhotoConfirmation = false
 
@@ -41,6 +38,30 @@ struct CanFormView: View {
     private var showsConsumedFields: Bool { status == .drank }
     private var defaultSugarGramsForCurrentSelection: Int {
         Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * size.caffeineMultiplier).rounded())
+    }
+
+    init(can: Can? = nil, onDelete: (() -> Void)? = nil) {
+        self.can = can
+        self.onDelete = onDelete
+
+        _textDraft = State(initialValue: CanFormTextDraft(can: can))
+        _isSaveDisabled = State(initialValue: (can?.name ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+        _status = State(initialValue: can?.status ?? .drank)
+        _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
+        _rating = State(initialValue: can?.rating ?? 0)
+        _tasteRating = State(initialValue: can?.tasteRating ?? 0)
+        _canDesignRating = State(initialValue: can?.canDesignRating ?? 0)
+        _chaosRating = State(initialValue: can?.chaosRating ?? 0)
+        _emotionalAttachmentRating = State(initialValue: can?.emotionalAttachmentRating ?? 0)
+        _photoData = State(initialValue: can?.photoData)
+        _flavourTags = State(initialValue: can?.flavourTags ?? [])
+        _editionTags = State(initialValue: can?.editionTags ?? [])
+        _specialTags = State(initialValue: can?.specialTags ?? [])
+        _temperature = State(initialValue: can?.temperature ?? .cold)
+        _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
+        _dateAdded = State(initialValue: can?.dateAdded ?? .now)
+        _hasDateDrank = State(initialValue: can?.dateDrank != nil)
+        _dateDrank = State(initialValue: can?.dateDrank ?? .now)
     }
 
     var body: some View {
@@ -54,8 +75,11 @@ struct CanFormView: View {
                     formCard(title: "Details", systemImage: "text.cursor") {
                         VStack(spacing: 14) {
                             labeledField("Name") {
-                                TextField("Can name", text: $name)
-                                    .textFieldStyle(.roundedBorder)
+                                DraftNameField(draft: textDraft) { isEmpty in
+                                    if isSaveDisabled != isEmpty {
+                                        isSaveDisabled = isEmpty
+                                    }
+                                }
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
@@ -166,19 +190,24 @@ struct CanFormView: View {
                     }
 
                     formCard(title: "Price", systemImage: "sterlingsign.circle") {
-                        TextField("Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))", text: $customPriceText)
-                            .textFieldStyle(.roundedBorder)
+                        DraftTextField(
+                            placeholder: "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
+                            initialText: textDraft.customPriceText
+                        ) { textDraft.customPriceText = $0 }
                     }
 
                     formCard(title: "Sugar", systemImage: "cube.fill") {
-                        TextField("Default \(defaultSugarGramsForCurrentSelection)g", text: $customSugarText)
-                            .textFieldStyle(.roundedBorder)
+                        DraftTextField(
+                            placeholder: "Default \(defaultSugarGramsForCurrentSelection)g",
+                            initialText: textDraft.customSugarText
+                        ) { textDraft.customSugarText = $0 }
                     }
 
                     formCard(title: "Notes", systemImage: "note.text") {
-                        TextField("Add notes…", text: $notes, axis: .vertical)
-                            .textFieldStyle(.roundedBorder)
-                            .lineLimit(4...9)
+                        DraftNotesField(
+                            placeholder: "Add notes…",
+                            initialText: textDraft.notes
+                        ) { textDraft.notes = $0 }
                     }
 
                     if isEditing {
@@ -210,10 +239,9 @@ struct CanFormView: View {
                     Button("Save", action: save)
                         .foregroundStyle(Color.monsterGreen)
                         .fontWeight(.bold)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(isSaveDisabled)
                 }
             }
-            .onAppear(perform: loadFromCanIfNeeded)
             .onChange(of: status) { _, newStatus in
                 applyDateDefaults(for: newStatus)
             }
@@ -366,33 +394,6 @@ struct CanFormView: View {
         }
     }
 
-    private func loadFromCanIfNeeded() {
-        guard let can, !hasLoadedFromCan else { return }
-        name = can.name
-        status = can.status
-        buyAgain = can.buyAgain ?? .unsure
-        notes = can.notes
-        rating = can.rating
-        tasteRating = can.tasteRating ?? 0
-        canDesignRating = can.canDesignRating ?? 0
-        chaosRating = can.chaosRating ?? 0
-        emotionalAttachmentRating = can.emotionalAttachmentRating ?? 0
-        photoData = can.photoData
-        flavourTags = can.flavourTags
-        editionTags = can.editionTags
-        specialTags = can.specialTags
-        customPriceText = can.customPrice.map { String(format: "%.2f", $0) } ?? ""
-        customSugarText = can.customSugarGrams.map(String.init) ?? ""
-        temperature = can.temperature ?? .cold
-        size = can.displaySize
-        dateAdded = can.dateAdded
-        if let existingDateDrank = can.dateDrank {
-            hasDateDrank = true
-            dateDrank = existingDateDrank
-        }
-        hasLoadedFromCan = true
-    }
-
     private func applyDateDefaults(for status: CanStatus) {
         switch status {
         case .drank:
@@ -412,14 +413,14 @@ struct CanFormView: View {
     }
 
     private func save() {
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let trimmedName = textDraft.name.trimmingCharacters(in: .whitespaces)
         guard !trimmedName.isEmpty else { return }
 
         if let can {
             can.name = trimmedName
             can.status = status
             can.buyAgain = showsConsumedFields ? buyAgain : nil
-            can.notes = notes
+            can.notes = textDraft.notes
             can.rating = showsConsumedFields ? rating : 0
             can.tasteRating = showsConsumedFields ? storedRating(tasteRating) : nil
             can.canDesignRating = showsConsumedFields ? storedRating(canDesignRating) : nil
@@ -441,7 +442,7 @@ struct CanFormView: View {
                 name: trimmedName,
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
-                notes: notes,
+                notes: textDraft.notes,
                 rating: showsConsumedFields ? rating : 0,
                 tasteRating: showsConsumedFields ? storedRating(tasteRating) : nil,
                 canDesignRating: showsConsumedFields ? storedRating(canDesignRating) : nil,
@@ -465,7 +466,7 @@ struct CanFormView: View {
     }
 
     private var parsedPrice: Double? {
-        let trimmed = customPriceText
+        let trimmed = textDraft.customPriceText
             .replacingOccurrences(of: "£", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -473,7 +474,7 @@ struct CanFormView: View {
     }
 
     private var parsedSugarGrams: Int? {
-        let trimmed = customSugarText
+        let trimmed = textDraft.customSugarText
             .replacingOccurrences(of: "g", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -502,6 +503,91 @@ struct CanFormView: View {
         }
     }
 
+}
+
+private final class CanFormTextDraft {
+    var name: String
+    var notes: String
+    var customPriceText: String
+    var customSugarText: String
+
+    init(can: Can?) {
+        self.name = can?.name ?? ""
+        self.notes = can?.notes ?? ""
+        self.customPriceText = can?.customPrice.map { String(format: "%.2f", $0) } ?? ""
+        self.customSugarText = can?.customSugarGrams.map(String.init) ?? ""
+    }
+}
+
+private struct DraftNameField: View {
+    let draft: CanFormTextDraft
+    let onEmptyChanged: (Bool) -> Void
+
+    @State private var text: String
+    @State private var lastIsEmpty: Bool
+
+    init(draft: CanFormTextDraft, onEmptyChanged: @escaping (Bool) -> Void) {
+        self.draft = draft
+        self.onEmptyChanged = onEmptyChanged
+        self._text = State(initialValue: draft.name)
+        self._lastIsEmpty = State(initialValue: draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    var body: some View {
+        TextField("Can name", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .onChange(of: text) { _, newValue in
+                draft.name = newValue
+                let isEmpty = newValue.trimmingCharacters(in: .whitespaces).isEmpty
+                if isEmpty != lastIsEmpty {
+                    lastIsEmpty = isEmpty
+                    onEmptyChanged(isEmpty)
+                }
+            }
+    }
+}
+
+private struct DraftTextField: View {
+    let placeholder: String
+    let onChange: (String) -> Void
+
+    @State private var text: String
+
+    init(placeholder: String, initialText: String, onChange: @escaping (String) -> Void) {
+        self.placeholder = placeholder
+        self.onChange = onChange
+        self._text = State(initialValue: initialText)
+    }
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .onChange(of: text) { _, newValue in
+                onChange(newValue)
+            }
+    }
+}
+
+private struct DraftNotesField: View {
+    let placeholder: String
+    let onChange: (String) -> Void
+
+    @State private var text: String
+
+    init(placeholder: String, initialText: String, onChange: @escaping (String) -> Void) {
+        self.placeholder = placeholder
+        self.onChange = onChange
+        self._text = State(initialValue: initialText)
+    }
+
+    var body: some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(4...9)
+            .onChange(of: text) { _, newValue in
+                onChange(newValue)
+            }
+    }
 }
 
 private extension View {

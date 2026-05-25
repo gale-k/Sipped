@@ -68,3 +68,17 @@ extension Color {
         #endif
     }
 }
+
+extension View {
+    func sippedCardStyle(
+        cornerRadius: CGFloat = 18,
+        fill: Color = .monsterCard,
+        stroke: Color = Color.primary.opacity(0.08)
+    ) -> some View {
+        background(fill, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(stroke, lineWidth: 1)
+            )
+    }
+}

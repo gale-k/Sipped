@@ -31,6 +31,8 @@ struct CollectionView: View {
     }
 
     var body: some View {
+        let visibleCans = filteredCans
+
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 statusQuickBar
@@ -43,12 +45,12 @@ struct CollectionView: View {
                     activeFilterBanner
                 }
 
-                if filteredCans.isEmpty {
+                if visibleCans.isEmpty {
                     emptyState
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(filteredCans) { can in
+                            ForEach(visibleCans) { can in
                                 canGridButton(for: can)
                             }
                         }
@@ -105,7 +107,7 @@ struct CollectionView: View {
                     }
                 }
                 ToolbarItem(placement: .secondaryAction) {
-                    if !isSelecting && !filteredCans.isEmpty {
+                    if !isSelecting && !visibleCans.isEmpty {
                         Button(action: beginSelection) {
                             Label("Select", systemImage: "checkmark.circle")
                         }
@@ -116,7 +118,7 @@ struct CollectionView: View {
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(
                     can: can,
-                    cans: filteredCans,
+                    cans: visibleCans,
                     navigationPath: $navigationPath
                 )
             }

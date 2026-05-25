@@ -10,10 +10,7 @@ struct CanDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var allCans: [Can]
     @State private var showingEdit: Bool = false
-
-    private var currentIndex: Int? {
-        cans.firstIndex { $0.persistentModelID == can.persistentModelID }
-    }
+    @State private var shareCardImage: Image?
 
     private var previousCan: Can? {
         guard let currentIndex, currentIndex > 0 else { return nil }
@@ -45,7 +42,12 @@ struct CanDetailView: View {
             .map(\.0)
     }
 
-    private var shareCardImage: Image? {
+    private func refreshShareCardImage() async {
+        await Task.yield()
+        shareCardImage = makeShareCardImage()
+    }
+
+    private func makeShareCardImage() -> Image? {
         let card = DrinkShareCardView(can: can)
             .frame(width: 420, height: 640)
         let renderer = ImageRenderer(content: card)
@@ -62,6 +64,10 @@ struct CanDetailView: View {
         #endif
 
         return nil
+    }
+
+    private var currentIndex: Int? {
+        cans.firstIndex { $0.persistentModelID == can.persistentModelID }
     }
 
     var body: some View {
@@ -135,7 +141,12 @@ struct CanDetailView: View {
                 .fontWeight(.semibold)
             }
         }
-        .sheet(isPresented: $showingEdit) {
+        .task {
+            await refreshShareCardImage()
+        }
+        .sheet(isPresented: $showingEdit, onDismiss: {
+            Task { await refreshShareCardImage() }
+        }) {
             CanFormView(can: can) {
                 dismiss()
             }
@@ -269,12 +280,7 @@ struct CanDetailView: View {
                 DetailRow(label: "Temperature", value: temperature.rawValue)
             }
         }
-        .background(Color.monsterCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
-        )
+        .sippedCardStyle(stroke: Color.white.opacity(0.06))
     }
 
     private var ratingsCard: some View {
@@ -306,12 +312,7 @@ struct CanDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.monsterCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
-        )
+        .sippedCardStyle(stroke: Color.white.opacity(0.06))
     }
 
     private var divider: some View {
@@ -331,12 +332,7 @@ struct CanDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.monsterCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
-        )
+        .sippedCardStyle(stroke: Color.white.opacity(0.06))
     }
 
     @ViewBuilder
@@ -380,12 +376,7 @@ struct CanDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.monsterCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
-        )
+        .sippedCardStyle(stroke: Color.white.opacity(0.06))
     }
 
     @ViewBuilder
@@ -413,12 +404,7 @@ struct CanDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .background(Color.monsterCard)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.white.opacity(0.06), lineWidth: 1)
-            )
+            .sippedCardStyle(stroke: Color.white.opacity(0.06))
         }
     }
 }

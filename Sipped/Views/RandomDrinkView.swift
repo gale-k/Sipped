@@ -12,17 +12,19 @@ struct RandomDrinkView: View {
         filter.apply(to: cans)
     }
 
-    private var matchCountText: String {
-        "\(matchingCans.count) match\(matchingCans.count == 1 ? "" : "es")"
+    private func matchCountText(for count: Int) -> String {
+        "\(count) match\(count == 1 ? "" : "es")"
     }
 
     var body: some View {
+        let matches = matchingCans
+
         NavigationStack(path: $navigationPath) {
             ScrollView {
-                VStack(spacing: 18) {
-                    randomPickerCard
-                    filterSummaryCard
-                    matchingPreview
+                LazyVStack(spacing: 18) {
+                    randomPickerCard(matches: matches)
+                    filterSummaryCard(matchCount: matches.count)
+                    matchingPreview(matches: matches)
                 }
                 .padding()
                 .frame(maxWidth: 640)
@@ -41,7 +43,7 @@ struct RandomDrinkView: View {
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(
                     can: can,
-                    cans: matchingCans,
+                    cans: matches,
                     navigationPath: $navigationPath
                 )
             }
@@ -53,7 +55,7 @@ struct RandomDrinkView: View {
         .tint(.monsterGreen)
     }
 
-    private var randomPickerCard: some View {
+    private func randomPickerCard(matches: [Can]) -> some View {
         VStack(spacing: 16) {
             Image(systemName: "shuffle.circle.fill")
                 .font(.system(size: 72, weight: .bold))
@@ -76,9 +78,9 @@ struct RandomDrinkView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .tint(.monsterGreen)
-            .disabled(matchingCans.isEmpty)
+            .disabled(matches.isEmpty)
 
-            if matchingCans.isEmpty {
+            if matches.isEmpty {
                 Text(cans.isEmpty ? "Add cans before using random." : "No drinks match these filters.")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -86,17 +88,13 @@ struct RandomDrinkView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(20)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .sippedCardStyle()
     }
 
-    private var filterSummaryCard: some View {
+    private func filterSummaryCard(matchCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Label(matchCountText, systemImage: "line.3.horizontal.decrease.circle")
+                Label(matchCountText(for: matchCount), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.headline)
                     .foregroundStyle(Color.monsterGreen)
                 Spacer()
@@ -130,22 +128,20 @@ struct RandomDrinkView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .sippedCardStyle()
     }
 
     @ViewBuilder
-    private var matchingPreview: some View {
-        if !matchingCans.isEmpty {
+    private func matchingPreview(matches: [Can]) -> some View {
+        if !matches.isEmpty {
+            let previewCans = Array(matches.prefix(6))
+
             VStack(alignment: .leading, spacing: 12) {
                 Text("Possible Picks")
                     .font(.headline)
                     .foregroundStyle(Color.monsterGreen)
 
-                ForEach(matchingCans.prefix(6)) { can in
+                ForEach(previewCans) { can in
                     Button {
                         navigationPath.append(can)
                     } label: {
@@ -171,18 +167,14 @@ struct RandomDrinkView: View {
                     }
                     .buttonStyle(.plain)
 
-                    if can.persistentModelID != matchingCans.prefix(6).last?.persistentModelID {
+                    if can.persistentModelID != previewCans.last?.persistentModelID {
                         Divider().opacity(0.4)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
+            .sippedCardStyle()
         }
     }
 
