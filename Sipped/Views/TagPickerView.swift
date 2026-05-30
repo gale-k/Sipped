@@ -55,7 +55,7 @@ struct TagPickerView: View {
                     .disabled(newTagName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
-            if !unselectedTags.isEmpty {
+            if !unselectedTags.isEmpty || !uncreatedSuggestedTagNames.isEmpty {
                 Text("Tap to add")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -65,14 +65,6 @@ struct TagPickerView: View {
                             selectedTags.append(tag)
                         }
                     }
-                }
-            }
-
-            if !uncreatedSuggestedTagNames.isEmpty {
-                Text("Suggestions")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(uncreatedSuggestedTagNames, id: \.self) { name in
                         TagChip(name: name, tint: kind.tint, isSelected: false, showsRemove: false) {
                             addTag(named: name)
