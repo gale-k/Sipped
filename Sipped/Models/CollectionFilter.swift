@@ -34,10 +34,10 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
         switch self {
         case .dateAddedNewest: return cans.sorted { $0.dateAdded > $1.dateAdded }
         case .dateAddedOldest: return cans.sorted { $0.dateAdded < $1.dateAdded }
-        case .dateDrankNewest: return sortByOptionalDate(cans, keyPath: \.dateDrank, newestFirst: true)
-        case .dateDrankOldest: return sortByOptionalDate(cans, keyPath: \.dateDrank, newestFirst: false)
-        case .dateBoughtNewest: return sortByOptionalDate(cans, keyPath: \.dateBought, newestFirst: true)
-        case .dateBoughtOldest: return sortByOptionalDate(cans, keyPath: \.dateBought, newestFirst: false)
+        case .dateDrankNewest: return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: true)
+        case .dateDrankOldest: return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: false)
+        case .dateBoughtNewest: return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: true)
+        case .dateBoughtOldest: return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: false)
         case .nameAZ: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .nameZA: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
         case .ratingHighest: return cans.sorted { $0.rating > $1.rating }
@@ -45,10 +45,10 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
         }
     }
 
-    private func sortByOptionalDate(_ cans: [Can], keyPath: KeyPath<Can, Date?>, newestFirst: Bool) -> [Can] {
+    private func sortByOptionalDate(_ cans: [Can], date: (Can) -> Date?, newestFirst: Bool) -> [Can] {
         cans.sorted { lhs, rhs in
-            let lhsDate = lhs[keyPath: keyPath]
-            let rhsDate = rhs[keyPath: keyPath]
+            let lhsDate = date(lhs)
+            let rhsDate = date(rhs)
             switch (lhsDate, rhsDate) {
             case let (lhsDate?, rhsDate?):
                 if lhsDate == rhsDate {
@@ -75,7 +75,7 @@ struct CollectionFilter: Equatable {
     var tagMatchAll: Bool = false
     var minimumRating: Double = 0
     var dateDrankAfter: Date? = nil
-    var sortOrder: CollectionSortOrder = .dateAddedNewest
+    var sortOrder: CollectionSortOrder = .dateDrankNewest
 
     var isActive: Bool {
         !statuses.isEmpty

@@ -135,6 +135,9 @@ struct CollectionView: View {
                 }
             }
             .sippedNavBarStyle()
+            .task {
+                normalizeDateBoughtDefaults()
+            }
         }
         .tint(.monsterGreen)
     }
@@ -206,21 +209,46 @@ struct CollectionView: View {
         }
     }
 
+    private func normalizeDateBoughtDefaults() {
+        var didChange = false
+        for can in cans {
+            let previousDateBought = can.dateBought
+            can.normalizeDateBought()
+            if can.dateBought != previousDateBought {
+                didChange = true
+            }
+        }
+        if didChange {
+            try? modelContext.save()
+        }
+    }
+
     private func bulkChangeStatus(to status: CanStatus) {
         let selectedCans = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
         for can in selectedCans {
             can.status = status
             switch status {
             case .drank:
+                if can.dateBought == nil {
+                    can.dateBought = can.dateAdded
+                }
                 if can.dateDrank == nil {
                     can.dateDrank = .now
                 }
                 if can.buyAgain == nil {
                     can.buyAgain = .unsure
                 }
-            case .bought, .wishlist:
+            case .bought:
                 can.clearRatings()
                 can.buyAgain = nil
+                can.dateDrank = nil
+                if can.dateBought == nil {
+                    can.dateBought = can.dateAdded
+                }
+            case .wishlist:
+                can.clearRatings()
+                can.buyAgain = nil
+                can.dateBought = nil
                 can.dateDrank = nil
             }
         }

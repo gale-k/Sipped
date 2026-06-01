@@ -112,6 +112,18 @@ final class Can {
         set { size = newValue }
     }
 
+    var displayDateBought: Date? {
+        status == .wishlist ? nil : dateBought ?? dateAdded
+    }
+
+    func normalizeDateBought() {
+        if status == .wishlist {
+            dateBought = nil
+        } else if dateBought == nil {
+            dateBought = dateAdded
+        }
+    }
+
     var vibeRatings: [Double] {
         [tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating]
             .compactMap { $0 }

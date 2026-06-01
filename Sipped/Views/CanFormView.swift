@@ -26,6 +26,7 @@ struct CanFormView: View {
     @State private var temperature: DrinkTemperature = .cold
     @State private var size: CanSize = Can.defaultSize
     @State private var dateAdded: Date = .now
+    @State private var dateBought: Date = .now
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
     @State private var showingDeleteCanConfirmation = false
@@ -35,6 +36,7 @@ struct CanFormView: View {
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
     private var isEditing: Bool { can != nil }
+    private var showsBoughtFields: Bool { status != .wishlist }
     private var showsConsumedFields: Bool { status == .drank }
     private var defaultSugarGramsForCurrentSelection: Int {
         Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * size.caffeineMultiplier).rounded())
@@ -60,6 +62,7 @@ struct CanFormView: View {
         _temperature = State(initialValue: can?.temperature ?? .cold)
         _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
+        _dateBought = State(initialValue: can?.displayDateBought ?? can?.dateAdded ?? .now)
         _hasDateDrank = State(initialValue: can?.dateDrank != nil)
         _dateDrank = State(initialValue: can?.dateDrank ?? .now)
     }
@@ -159,6 +162,17 @@ struct CanFormView: View {
                                     .labelsHidden()
                             }
 
+                            if showsBoughtFields {
+                                Divider()
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Date Bought")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    DatePicker("Date Bought", selection: $dateBought, displayedComponents: .date)
+                                        .labelsHidden()
+                                }
+                            }
+
                             if showsConsumedFields {
                                 Divider()
                                 dateToggleRow(
@@ -244,6 +258,11 @@ struct CanFormView: View {
             }
             .onChange(of: status) { _, newStatus in
                 applyDateDefaults(for: newStatus)
+            }
+            .onChange(of: dateAdded) { oldDate, newDate in
+                if Calendar.current.isDate(dateBought, inSameDayAs: oldDate) {
+                    dateBought = newDate
+                }
             }
             .onChange(of: selectedItem) { _, newValue in
                 Task { await loadSelectedImage(newValue) }
@@ -397,8 +416,12 @@ struct CanFormView: View {
     private func applyDateDefaults(for status: CanStatus) {
         switch status {
         case .drank:
-            break // Unknown date is the default; user opts in by toggling
-        case .bought, .wishlist:
+            break // Unknown drank date is the default; user opts in by toggling
+        case .bought:
+            buyAgain = .unsure
+            clearRatingFields()
+            hasDateDrank = false
+        case .wishlist:
             buyAgain = .unsure
             clearRatingFields()
             hasDateDrank = false
@@ -428,7 +451,7 @@ struct CanFormView: View {
             can.emotionalAttachmentRating = showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil
             can.photoData = photoData
             can.dateAdded = dateAdded
-            can.dateBought = nil
+            can.dateBought = showsBoughtFields ? dateBought : nil
             can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
             can.customPrice = parsedPrice
             can.customSugarGrams = parsedSugarGrams
@@ -450,7 +473,7 @@ struct CanFormView: View {
                 emotionalAttachmentRating: showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil,
                 photoData: photoData,
                 dateAdded: dateAdded,
-                dateBought: nil,
+                dateBought: showsBoughtFields ? dateBought : nil,
                 dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
                 customPrice: parsedPrice,
                 customSugarGrams: parsedSugarGrams,

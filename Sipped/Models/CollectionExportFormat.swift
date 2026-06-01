@@ -173,7 +173,7 @@ enum CollectionExporter {
                 emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
                 notes: can.notes,
                 dateAdded: can.dateAdded,
-                dateBought: nil,
+                dateBought: exportDateBought(for: can),
                 dateDrank: can.status == .drank ? can.dateDrank : nil,
                 customPrice: can.customPrice,
                 customSugarGrams: can.customSugarGrams,
@@ -218,7 +218,7 @@ enum CollectionExporter {
                 emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
                 notes: can.notes,
                 dateAdded: can.dateAdded,
-                dateBought: nil,
+                dateBought: exportDateBought(for: can),
                 dateDrank: can.status == .drank ? can.dateDrank : nil,
                 customPrice: can.customPrice,
                 customSugarGrams: can.customSugarGrams,
@@ -254,6 +254,10 @@ enum CollectionExporter {
             .appendingPathComponent("sipped-collection-\(timestamp).zip")
         try data.write(to: url, options: .atomic)
         return url
+    }
+
+    private static func exportDateBought(for can: Can) -> Date? {
+        can.displayDateBought
     }
 
     private static func tagNutrition(from cans: [Can]) -> [TagNutritionExport] {
@@ -388,7 +392,7 @@ enum CollectionImporter {
                 emotionalAttachmentRating: status == .drank ? canExport.emotionalAttachmentRating : nil,
                 photoData: photoData,
                 dateAdded: canExport.dateAdded,
-                dateBought: nil,
+                dateBought: importDateBought(from: canExport, status: status),
                 dateDrank: status == .drank ? canExport.dateDrank : nil,
                 customPrice: canExport.customPrice,
                 customSugarGrams: canExport.customSugarGrams,
@@ -511,7 +515,7 @@ enum CollectionImporter {
             emotionalAttachmentRating: status == .drank ? export.emotionalAttachmentRating : nil,
             photoData: photoData,
             dateAdded: export.dateAdded,
-            dateBought: nil,
+            dateBought: importDateBought(from: export, status: status),
             dateDrank: status == .drank ? export.dateDrank : nil,
             customPrice: export.customPrice,
             customSugarGrams: export.customSugarGrams,
@@ -538,7 +542,7 @@ enum CollectionImporter {
         can.emotionalAttachmentRating = status == .drank ? export.emotionalAttachmentRating : nil
         can.photoData = photoData
         can.dateAdded = export.dateAdded
-        can.dateBought = nil
+        can.dateBought = importDateBought(from: export, status: status)
         can.dateDrank = status == .drank ? export.dateDrank : nil
         can.customPrice = export.customPrice
         can.customSugarGrams = export.customSugarGrams
@@ -549,6 +553,10 @@ enum CollectionImporter {
         can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }
         can.editionTags = export.editionTags.map { tagResolver($0, .edition) }
         can.specialTags = export.specialTags.map { tagResolver($0, .special) }
+    }
+
+    private static func importDateBought(from export: CanExport, status: CanStatus) -> Date? {
+        status == .wishlist ? nil : export.dateBought ?? export.dateAdded
     }
 
     private static func canKey(_ name: String, _ date: Date) -> String {

@@ -35,3 +35,4 @@ struct SippedApp: App {
         .modelContainer(sharedModelContainer)
     }
 }
+

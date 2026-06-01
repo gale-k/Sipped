@@ -257,11 +257,17 @@ struct CanDetailView: View {
 
     private var infoCard: some View {
         VStack(spacing: 0) {
-            DetailPairRow(
-                leftLabel: "Added", leftValue: can.dateAdded.formatted(date: .abbreviated, time: .omitted),
-                rightLabel: "Drank", rightValue: can.dateDrank?.formatted(date: .abbreviated, time: .omitted) ?? "—"
-            )
+            if let dateBought = can.displayDateBought {
+                DetailPairRow(
+                    leftLabel: "Added", leftValue: can.dateAdded.formatted(date: .abbreviated, time: .omitted),
+                    rightLabel: "Bought", rightValue: dateBought.formatted(date: .abbreviated, time: .omitted)
+                )
+            } else {
+                DetailRow(label: "Added", value: can.dateAdded.formatted(date: .abbreviated, time: .omitted))
+            }
             if can.status == .drank {
+                divider
+                DetailRow(label: "Drank", value: can.dateDrank?.formatted(date: .abbreviated, time: .omitted) ?? "—")
                 divider
                 DetailPairRow(
                     leftLabel: "Caffeine", leftValue: "\(can.caffeineMilligrams)mg",

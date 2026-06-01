@@ -24,9 +24,36 @@ struct MassEditSheet: View {
     @State private var changeTemperature = false
     @State private var newTemperature: DrinkTemperature = .cold
 
+    @State private var addTags = false
+    @State private var selectedEditionTags: [Tag] = []
+    @State private var selectedSpecialTags: [Tag] = []
+    @State private var selectedFlavourTags: [Tag] = []
+
+    @State private var changeDates = false
+    @State private var changeDateAdded = false
+    @State private var newDateAdded: Date = .now
+    @State private var changeDateBought = false
+    @State private var newDateBought: Date = .now
+    @State private var changeDateDrank = false
+    @State private var newDateDrank: Date = .now
+
     private var parsedCost: Double? {
         let clean = newCostText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "£", with: "")
         return Double(clean)
+    }
+
+    private var hasSelectedTags: Bool {
+        !selectedEditionTags.isEmpty || !selectedSpecialTags.isEmpty || !selectedFlavourTags.isEmpty
+    }
+
+    private var canApplyChanges: Bool {
+        changeStatus
+            || changeSize
+            || changeCost
+            || changeBuyAgain
+            || changeTemperature
+            || (addTags && hasSelectedTags)
+            || (changeDates && (changeDateAdded || changeDateBought || changeDateDrank))
     }
 
     var body: some View {
@@ -46,6 +73,28 @@ struct MassEditSheet: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                    }
+
+                    massEditRow(title: "Add Tags", systemImage: "tag.fill", isOn: $addTags) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            tagEditSection(title: "Edition", kind: .edition, selectedTags: $selectedEditionTags)
+                            tagEditSection(title: "Special", kind: .special, selectedTags: $selectedSpecialTags)
+                            tagEditSection(title: "Flavour", kind: .flavour, selectedTags: $selectedFlavourTags)
+                        }
+                    }
+
+                    massEditRow(title: "Edit Dates", systemImage: "calendar", isOn: $changeDates) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            dateEditRow(title: "Date Added", isOn: $changeDateAdded, date: $newDateAdded)
+                            dateEditRow(title: "Date Bought", isOn: $changeDateBought, date: $newDateBought)
+                            Text("Date Bought applies to Bought and Drank cans only.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            dateEditRow(title: "Date Drank", isOn: $changeDateDrank, date: $newDateDrank)
+                            Text("Date Drank applies to Drank cans only.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     massEditRow(title: "Size", systemImage: "cylinder.fill", isOn: $changeSize) {
@@ -120,7 +169,7 @@ struct MassEditSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(!changeStatus && !changeSize && !changeCost && !changeBuyAgain && !changeTemperature)
+                    .disabled(!canApplyChanges)
                 }
             }
         }
@@ -167,17 +216,48 @@ struct MassEditSheet: View {
         .animation(.easeInOut(duration: 0.18), value: isOn.wrappedValue)
     }
 
+    private func tagEditSection(title: String, kind: TagKind, selectedTags: Binding<[Tag]>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            TagPickerView(kind: kind, selectedTags: selectedTags)
+        }
+    }
+
+    private func dateEditRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(title, isOn: isOn)
+                .font(.subheadline.weight(.semibold))
+                .tint(.monsterGreen)
+
+            if isOn.wrappedValue {
+                DatePicker(title, selection: date, displayedComponents: .date)
+                    .labelsHidden()
+            }
+        }
+        .padding(10)
+        .background(Color.monsterBackground, in: RoundedRectangle(cornerRadius: 10))
+    }
+
     private func applyChanges() {
         for can in selectedCans {
             if changeStatus {
                 can.status = newStatus
                 switch newStatus {
                 case .drank:
+                    if can.dateBought == nil { can.dateBought = can.dateAdded }
                     if can.dateDrank == nil { can.dateDrank = .now }
                     if can.buyAgain == nil { can.buyAgain = .unsure }
-                case .bought, .wishlist:
+                case .bought:
                     can.clearRatings()
                     can.buyAgain = nil
+                    can.dateDrank = nil
+                    if can.dateBought == nil { can.dateBought = can.dateAdded }
+                case .wishlist:
+                    can.clearRatings()
+                    can.buyAgain = nil
+                    can.dateBought = nil
                     can.dateDrank = nil
                 }
             }
@@ -193,6 +273,31 @@ struct MassEditSheet: View {
             if changeTemperature {
                 can.temperature = newTemperature
             }
+            if addTags {
+                append(selectedEditionTags, to: &can.editionTags)
+                append(selectedSpecialTags, to: &can.specialTags)
+                append(selectedFlavourTags, to: &can.flavourTags)
+            }
+            if changeDates {
+                if changeDateAdded {
+                    can.dateAdded = newDateAdded
+                    if can.dateBought == nil, can.status != .wishlist {
+                        can.dateBought = newDateAdded
+                    }
+                }
+                if changeDateBought, can.status != .wishlist {
+                    can.dateBought = newDateBought
+                }
+                if changeDateDrank, can.status == .drank {
+                    can.dateDrank = newDateDrank
+                }
+            }
+        }
+    }
+
+    private func append(_ tags: [Tag], to existingTags: inout [Tag]) {
+        for tag in tags where !existingTags.contains(where: { $0.persistentModelID == tag.persistentModelID }) {
+            existingTags.append(tag)
         }
     }
 

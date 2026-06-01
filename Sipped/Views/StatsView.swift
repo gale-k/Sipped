@@ -834,12 +834,8 @@ struct StatsView: View {
     }
 
     private func heatmapColor(for count: Int) -> Color {
-        switch count {
-        case 0: return Color.monsterCardElevated
-        case 1: return Color.flavourTag.opacity(0.35)
-        case 2: return Color.flavourTag.opacity(0.65)
-        default: return Color.flavourTag
-        }
+        guard count > 0 else { return Color.monsterCardElevated }
+        return Color.flavourTag.opacity(min(0.25 + (Double(count) * 0.18), 1.0))
     }
 
     private func monthAxisLabel(for date: Date?, previous: Date?) -> String {
@@ -1103,18 +1099,19 @@ struct StatsView: View {
             Array(days[startIndex..<min(startIndex + 7, days.count)])
         }
 
-        let counts = Dictionary(grouping: drankCansForStats.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) }) { $0 }
-            .mapValues(\.count)
         let cansByDate: [Date: [Can]] = drankCansForStats.reduce(into: [:]) { dict, can in
             guard let date = can.dateDrank else { return }
             dict[calendar.startOfDay(for: date), default: []].append(can)
+        }
+        let counts = cansByDate.mapValues { cans in
+            Set(cans.map(\.persistentModelID)).count
         }
 
         let earliestYear = drankCansForStats.compactMap(\.dateDrank)
             .map { calendar.component(.year, from: $0) }
             .min() ?? currentYear
 
-        return StatsCard(title: "Drinking Calendar") {
+        return StatsCard(title: "Sip Happens Calendar") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Button {
@@ -1201,7 +1198,7 @@ struct StatsView: View {
                                                         }
                                                     )
                                                 }
-                                                .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) drink\(count == 1 ? "" : "s")")
+                                                .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
                                         }
                                     }
                                 }
