@@ -43,6 +43,8 @@ struct FilterSortSheet: View {
                 .frame(maxWidth: 600)
                 .frame(maxWidth: .infinity)
             }
+            // Keep the sheet's scroll area aligned with the selected theme instead of the default surface.
+            .background(Color.monsterBackground.ignoresSafeArea())
             .navigationTitle("Filter & Sort")
             .sippedInlineNavigationTitle()
             .toolbar {

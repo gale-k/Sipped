@@ -1,8 +1,17 @@
 import SwiftUI
 import SwiftData
+#if os(iOS)
+import UIKit
+#endif
 
 @main
 struct SippedApp: App {
+    #if os(iOS)
+    init() {
+        configureNavigationBarTitleAppearance()
+    }
+    #endif
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([Can.self, Tag.self])
 
@@ -34,5 +43,16 @@ struct SippedApp: App {
         }
         .modelContainer(sharedModelContainer)
     }
-}
 
+    #if os(iOS)
+    private func configureNavigationBarTitleAppearance() {
+        // Keep compact navigation bars readable after moving main screens to inline titles.
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 20, weight: .bold)
+        ]
+        UINavigationBar.appearance().titleTextAttributes = titleAttributes
+        UINavigationBar.appearance().scrollEdgeAppearance?.titleTextAttributes = titleAttributes
+        UINavigationBar.appearance().compactAppearance?.titleTextAttributes = titleAttributes
+    }
+    #endif
+}

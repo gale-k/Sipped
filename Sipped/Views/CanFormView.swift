@@ -240,6 +240,8 @@ struct CanFormView: View {
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
             }
+            // Paint the entire form surface so the selected theme shows behind every section.
+            .background(Color.monsterBackground.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.visible)
             .navigationTitle(isEditing ? "Edit Can" : "New Can")

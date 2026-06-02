@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct SippedNavigationTitle: View {
+    let title: String
+
+    var body: some View {
+        // Shared by the top-level tabs so their compact navigation titles stay visually consistent.
+        Text(title)
+            .font(.system(size: 20, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+}
+
 extension View {
     @ViewBuilder
     func sippedNavBarStyle() -> some View {

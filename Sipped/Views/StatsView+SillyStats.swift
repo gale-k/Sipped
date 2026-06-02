@@ -1,0 +1,692 @@
+import SwiftUI
+import SwiftData
+import Charts
+
+extension StatsView {
+    // Silly stats are a separate section with their own chart interactions and share-card helpers.
+    var sillyRatingBreakdownCard: some View {
+        StatsCard(title: "Rating Breakdown") {
+            Chart(sillyRatingComparison) { bucket in
+                BarMark(
+                    x: .value("Rating", bucket.ratingLabel),
+                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count)),
+                    width: .fixed(12)
+                )
+                .foregroundStyle(by: .value("Series", bucket.series))
+                .position(by: .value("Series", bucket.series))
+                .cornerRadius(3)
+                .opacity(sillyRatingBreakdownOpacity(for: bucket))
+            }
+            .chartForegroundStyleScale([
+                "Rating": Color.statYellow,
+                "Silly Avg": Color.monsterGreen
+            ])
+            .chartXAxis {
+                AxisMarks(values: ["1.0★", "2.0★", "3.0★", "4.0★", "5.0★"]) { value in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(label.replacingOccurrences(of: ".0", with: ""))
+                                .font(.caption)
+                                .foregroundStyle(Color.primary.opacity(0.75))
+                        }
+                    }
+                }
+            }
+            .chartXScale(domain: Self.ratingBreakdownValues.map { String(format: "%.1f★", $0) })
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisValueLabel()
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .font(.caption)
+                }
+            }
+            .chartLegend(position: .bottom, alignment: .center)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    updateSelectedSillyRatingLabel(at: value.location, proxy: proxy, geometry: geometry)
+                                }
+                        )
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                updateSelectedSillyRatingLabel(at: location, proxy: proxy, geometry: geometry)
+                            case .ended:
+                                selectedSillyRatingLabel = nil
+                            }
+                        }
+                }
+            }
+            .frame(height: 160)
+
+            if let selectedSillyRatingBreakdown {
+                SillyRatingBreakdownPopover(details: selectedSillyRatingBreakdown)
+            }
+        }
+    }
+
+    var sillyStatsPage: some View {
+        ScrollView {
+            sillyStatsContent
+                .padding()
+                .frame(maxWidth: .infinity)
+        }
+        .background(Color.monsterBackground.ignoresSafeArea())
+        .navigationTitle("Silly Stats")
+        .sippedInlineNavigationTitle()
+        .sippedNavBarStyle()
+        .tint(.monsterGreen)
+    }
+
+    @ViewBuilder
+    var sillyStatsContent: some View {
+        if sillyRatedCans.isEmpty {
+            StatsCard(title: "Silly Stats") {
+                Text("No silly ratings yet. Add taste, design, chaos, or emotional attachment ratings to unlock this section.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+            }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                StatsCard(title: "Silly Awards") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
+                        ForEach(sillyHighlights) { highlight in
+                            SillyHighlightCard(
+                                highlight: highlight,
+                                isSelected: selectedSillyHighlightID == highlight.id
+                            ) {
+                                selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
+                            }
+                        }
+                    }
+
+                    if let selectedSillyHighlight {
+                        SillyHighlightInfoPanel(highlight: selectedSillyHighlight)
+                    } else {
+                        Text("Click an award to see how to unlock it or why it was chosen.")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    }
+                }
+
+                sillyRatingBreakdownCard
+                ratingVsSillyAverageCard
+                sillyTopChartsCard
+                tasteVsChaosCard
+                editionSillyAveragesCard
+                sillyScorecardCard
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    var sillyTopChartsCard: some View {
+        if !topSillyAverageRows.isEmpty || !topCanDesignRows.isEmpty {
+            StatsCard(title: "Silly Charts") {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !topSillyAverageRows.isEmpty {
+                        sillyBarChart(
+                            title: "Top 5 by Average Silly Score",
+                            rows: topSillyAverageRows,
+                            color: .monsterGreen
+                        )
+                    }
+
+                    if !topCanDesignRows.isEmpty {
+                        sillyBarChart(
+                            title: "Top 5 by Can Design",
+                            rows: topCanDesignRows,
+                            color: .flavourTag
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    var tasteVsChaosCard: some View {
+        if !sillyScatterRows.isEmpty {
+            StatsCard(title: "Taste vs Chaos") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Chart(sillyScatterRows) { point in
+                        PointMark(
+                            x: .value("Taste", point.taste),
+                            y: .value("Chaos", point.chaos)
+                        )
+                        .foregroundStyle(by: .value("Buy Again", point.buyAgainLabel))
+                        .symbolSize(selectedSillyScatterPoint?.id == point.id ? 140 : 80)
+                        .opacity(selectedSillyScatterPoint == nil || selectedSillyScatterPoint?.id == point.id ? 1.0 : 0.3)
+
+                        if selectedSillyScatterPoint?.id == point.id {
+                            RuleMark(
+                                x: .value("Selected Taste", point.taste),
+                                yStart: .value("Chaos Start", 0),
+                                yEnd: .value("Chaos End", point.chaos)
+                            )
+                            .foregroundStyle(Color.primary.opacity(0.25))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                        }
+                    }
+                    .chartForegroundStyleScale([
+                        "Yes": Color.monsterGreen,
+                        "No": Color.statRed,
+                        "Unsure": Color.statOrange
+                    ])
+                    .chartLegend(position: .bottom, alignment: .center)
+                    .chartXAxisLabel(position: .bottom, alignment: .center) {
+                        Text("Taste")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.statYellow)
+                    }
+                    .chartYAxisLabel(position: .leading, alignment: .center) {
+                        Text("Chaos")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.statRed)
+                    }
+                    .chartXAxis { ratingXAxis() }
+                    .chartYAxis { ratingXAxis() }
+                    .chartXScale(domain: 0...5)
+                    .chartYScale(domain: 0...5)
+                    .chartOverlay { proxy in
+                        GeometryReader { geometry in
+                            Rectangle()
+                                .fill(Color.clear)
+                                .contentShape(Rectangle())
+                                .gesture(
+                                    SpatialTapGesture()
+                                        .onEnded { value in
+                                            let tappedKey = nearestScatterKey(at: value.location, proxy: proxy, geometry: geometry)
+                                            selectedSillyScatterKey = tappedKey == selectedSillyScatterKey ? nil : tappedKey
+                                        }
+                                )
+                        }
+                    }
+                    .frame(height: 240)
+
+                    Group {
+                        if let point = selectedSillyScatterPoint {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(point.can.name)
+                                        .font(.subheadline.weight(.bold))
+                                        .lineLimit(2)
+                                    HStack(spacing: 6) {
+                                        Label(String(format: "%.1f", point.taste), systemImage: "mouth.fill")
+                                            .foregroundStyle(Color.statYellow)
+                                        Label(String(format: "%.1f", point.chaos), systemImage: "sparkles")
+                                            .foregroundStyle(Color.statRed)
+                                        Text(point.buyAgainLabel)
+                                            .foregroundStyle(Color.monsterSecondaryText)
+                                    }
+                                    .font(.caption.weight(.medium))
+                                }
+                                .layoutPriority(1)
+                                Spacer(minLength: 8)
+                                Button {
+                                    selectedSillyScatterKey = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .imageScale(.medium)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                            )
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        } else {
+                            Text("Tap a point to identify the drink")
+                                .font(.caption)
+                                .foregroundStyle(Color.monsterSecondaryText)
+                                .frame(maxWidth: .infinity)
+                                .transition(.opacity)
+                        }
+                    }
+                }
+                .animation(.easeInOut(duration: 0.15), value: selectedSillyScatterKey)
+            }
+        }
+    }
+
+    @ViewBuilder
+    var editionSillyAveragesCard: some View {
+        if !sillyCategoryAverages.isEmpty {
+            StatsCard(title: "Edition Silly Avg") {
+                Chart(sillyCategoryAverages) { bucket in
+                    BarMark(
+                        x: .value("Average", bucket.average),
+                        y: .value("Category", bucket.category)
+                    )
+                    .foregroundStyle(by: .value("Metric", bucket.metric))
+                    .position(by: .value("Metric", bucket.metric))
+                    .cornerRadius(4)
+                }
+                .chartForegroundStyleScale([
+                    "Taste": Color.statYellow,
+                    "Chaos": Color.statRed,
+                    "Design": Color.flavourTag,
+                    "Attachment": Color.statOrange
+                ])
+                .chartXAxis { ratingXAxis() }
+                .chartYAxis { categoryYAxis() }
+                .chartXScale(domain: 0...5)
+                .chartLegend(position: .bottom, alignment: .center)
+                .frame(height: chartHeight(for: Set(sillyCategoryAverages.map(\.category)).count))
+            }
+        }
+    }
+
+    @ViewBuilder
+    var ratingVsSillyAverageCard: some View {
+        if !ratingVsSillyAverageRows.isEmpty {
+            StatsCard(title: "Rating vs Silly Avg", initiallyCollapsed: true) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Compare each drink's main rating with its average silly score.")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+                        Spacer(minLength: 8)
+                        if let image = ratingVsSillyAverageImage() {
+                            ShareLink(
+                                item: image,
+                                preview: SharePreview("Rating vs Silly Avg", image: image)
+                            ) {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .foregroundStyle(Color.monsterGreen)
+                        }
+                    }
+
+                    ratingVsSillyAverageChart()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    var sillyScorecardCard: some View {
+        if let sillySelectedCan {
+            StatsCard(title: "Silly Scoreboard") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Spacer()
+                        if let image = sillyScorecardImage(for: sillySelectedCan, average: sillyAverage(for: sillySelectedCan)) {
+                            ShareLink(
+                                item: image,
+                                preview: SharePreview("\(sillySelectedCan.name) Silly Scorecard", image: image)
+                            ) {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .foregroundStyle(Color.monsterGreen)
+                        }
+                        Menu {
+                            ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
+                                Button {
+                                    selectedSillyDrinkKey = sillyKey(for: can)
+                                } label: {
+                                    if sillyKey(for: can) == sillyKey(for: sillySelectedCan) {
+                                        Label(can.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(can.name)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(sillySelectedCan.name, systemImage: "chevron.up.chevron.down")
+                                .labelStyle(.titleAndIcon)
+                        }
+                    }
+
+                    SillyScoreGrid(can: sillySelectedCan, average: sillyAverage(for: sillySelectedCan))
+                }
+            }
+        }
+    }
+
+    func sillyBarChart(title: String, rows: [SillyDrinkScore], color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+            Chart(rows) { row in
+                BarMark(
+                    x: .value("Score", row.score),
+                    y: .value("Drink", row.can.name)
+                )
+                .foregroundStyle(color.gradient)
+                .cornerRadius(4)
+                .annotation(position: .trailing) {
+                    Text(String(format: "%.1f", row.score))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                }
+            }
+            .chartXAxis { ratingXAxis() }
+            .chartYAxis { categoryYAxis() }
+            .chartXScale(domain: 0...5)
+            .chartPlotStyle { $0.padding(.trailing, 26) }
+            .frame(height: chartHeight(for: rows.count))
+        }
+    }
+
+    func ratingVsSillyAverageChart(showsTitle: Bool = false) -> some View {
+        let drinkCount = Set(ratingVsSillyAverageRows.map { $0.can.persistentModelID }).count
+
+        return VStack(alignment: .leading, spacing: 10) {
+            if showsTitle {
+                Text("Rating vs Silly Avg")
+                    .font(.subheadline.weight(.bold))
+            }
+
+            Chart(ratingVsSillyAverageRows) { row in
+                BarMark(
+                    x: .value("Score", row.score),
+                    y: .value("Drink", row.can.name),
+                    height: .fixed(8)
+                )
+                .foregroundStyle(by: .value("Score Type", row.series))
+                .position(by: .value("Score Type", row.series))
+                .cornerRadius(3)
+                .annotation(position: .trailing) {
+                    Text(String(format: "%.1f", row.score))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.primary)
+                }
+            }
+            .chartForegroundStyleScale([
+                "Rating": Color.statYellow,
+                "Silly Avg": Color.monsterGreen
+            ])
+            .chartXAxis { ratingXAxis() }
+            .chartYAxis { categoryYAxis() }
+            .chartXScale(domain: 0...5)
+            .chartLegend(position: .bottom, alignment: .center)
+            .chartPlotStyle { $0.padding(.trailing, 26) }
+            .frame(height: chartHeight(for: drinkCount))
+        }
+    }
+
+    var headToHeadCard: some View {
+        StatsCard(title: "Head to Head") {
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    comparisonPicker(title: "Drink A", selection: $comparisonCanAID)
+                    comparisonPicker(title: "Drink B", selection: $comparisonCanBID)
+                }
+
+                if let first = comparisonCan(for: comparisonCanAID),
+                   let second = comparisonCan(for: comparisonCanBID) {
+                    HStack(alignment: .top, spacing: 12) {
+                        NavigationLink(value: first) {
+                            ComparisonDrinkCard(can: first)
+                        }
+                        .buttonStyle(.plain)
+                        NavigationLink(value: second) {
+                            ComparisonDrinkCard(can: second)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    Text("Pick two drinks to compare rating, dates, tags, size, and price.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    var monthlyReportCard: some View {
+        StatsCard(title: "Monthly Report Card") {
+            VStack(spacing: 10) {
+                ForEach(monthlyReportRows) { row in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.month)
+                                .font(.subheadline.weight(.bold))
+                            Text("\(row.count) can\(row.count == 1 ? "" : "s")")
+                                .font(.caption)
+                                .foregroundStyle(Color.monsterSecondaryText)
+                        }
+                        Spacer()
+                        StarRatingDisplay(rating: row.averageRating, size: 12, spacing: 1)
+                        Text("\(row.newFlavours) new flavours")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.flavourTag)
+                    }
+                    .padding(10)
+                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                NavigationLink(destination: MonthlyBreakdownView()) {
+                    HStack {
+                        Text("View full breakdown")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.monsterGreen)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.monsterGreen.opacity(0.7))
+                    }
+                    .padding(10)
+                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    var statusChartCard: some View {
+        StatsCard(title: "Status Breakdown") {
+            Chart(statusBreakdown) { bucket in
+                SectorMark(
+                    angle: .value("Count", bucket.count),
+                    innerRadius: .ratio(0.58),
+                    angularInset: 2
+                )
+                .cornerRadius(4)
+                .foregroundStyle(by: .value("Status", bucket.status.rawValue))
+                .opacity(selectedStatusBucket == nil || selectedStatusBucket?.status == bucket.status ? 1 : 0.4)
+                .annotation(position: .overlay) {
+                    if bucket.count > 0 {
+                        Text("\(bucket.count)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.black)
+                    }
+                }
+            }
+            .chartForegroundStyleScale([
+                CanStatus.drank.rawValue: Color.monsterGreen,
+                CanStatus.bought.rawValue: Color.statOrange,
+                CanStatus.wishlist.rawValue: Color.statYellow
+            ])
+            .chartLegend(position: .bottom, alignment: .center, spacing: 12)
+            .chartAngleSelection(value: $selectedStatusAngle)
+            .frame(height: 260)
+
+            if let bucket = selectedStatusBucket {
+                StatusDrilldownPopover(
+                    bucket: bucket,
+                    cans: filteredCans.filter { $0.status == bucket.status }
+                )
+                .transition(.opacity)
+            }
+        }
+    }
+
+    var flavourChartCard: some View {
+        StatsCard(title: "Cans per Flavour", initiallyCollapsed: true) {
+            Chart(flavourBreakdown) { bucket in
+                BarMark(
+                    x: .value("Count", bucket.count),
+                    y: .value("Flavour", bucket.category)
+                )
+                .foregroundStyle(Color.flavourTag.gradient)
+                .cornerRadius(4)
+                .annotation(position: .trailing) {
+                    Text("\(bucket.count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .padding(.leading, 2)
+                }
+
+                if selectedFlavourCategory == bucket.category {
+                    RuleMark(y: .value("Flavour", bucket.category))
+                        .foregroundStyle(Color.primary.opacity(0.45))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                }
+            }
+            .chartXAxis { countXAxis() }
+            .chartYAxis { categoryYAxis() }
+            .chartXAxisLabel("Number of Cans", position: .bottom, alignment: .center)
+            .chartPlotStyle { $0.padding(.trailing, 24) }
+            .chartYSelection(value: $selectedFlavourCategory)
+            .frame(height: chartHeight(for: flavourBreakdown.count))
+
+            if let selectedFlavourCategory {
+                CategoryDrinksPopover(
+                    title: selectedFlavourCategory,
+                    cans: drinks(in: selectedFlavourCategory, by: \.flavourTags)
+                )
+            }
+        }
+    }
+
+    var flavourRatingChartCard: some View {
+        StatsCard(title: "Rating per Flavour", initiallyCollapsed: true) {
+            if flavourRatingBreakdown.isEmpty {
+                Text("No rated drank drinks match the current filters.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+            } else {
+                Chart(flavourRatingBreakdown) { bucket in
+                    BarMark(
+                        x: .value("Average Rating", bucket.average),
+                        y: .value("Flavour", bucket.category)
+                    )
+                    .foregroundStyle(Color.flavourRating.gradient)
+                    .cornerRadius(4)
+                    .annotation(position: .trailing) {
+                        Text(String(format: "%.1f", bucket.average))
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .padding(.leading, 2)
+                    }
+
+                    if selectedRatingFlavourCategory == bucket.category {
+                        RuleMark(y: .value("Flavour", bucket.category))
+                            .foregroundStyle(Color.primary.opacity(0.45))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                    }
+                }
+                .chartXAxis { ratingXAxis() }
+                .chartYAxis { categoryYAxis() }
+                .chartXAxisLabel("Average Rating", position: .bottom, alignment: .center)
+                .chartXScale(domain: 0...5)
+                .chartPlotStyle { $0.padding(.trailing, 24) }
+                .chartYSelection(value: $selectedRatingFlavourCategory)
+                .frame(height: chartHeight(for: flavourRatingBreakdown.count))
+
+                if let selectedRatingFlavourCategory {
+                    CategoryDrinksPopover(
+                        title: selectedRatingFlavourCategory,
+                        cans: ratedDrinks(in: selectedRatingFlavourCategory, by: \.flavourTags)
+                    )
+                }
+            }
+        }
+    }
+
+    var timelineChartCard: some View {
+        StatsCard(title: "Collection Growth") {
+            HStack(spacing: 14) {
+                if showBoughtLine {
+                    Label("Bought", systemImage: "circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.statOrange)
+                }
+                if showDrankLine {
+                    Label("Drank", systemImage: "circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterGreen)
+                }
+                Spacer()
+            }
+
+            Chart {
+                if showBoughtLine {
+                    ForEach(growthTimeline) { point in
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value("Cans", point.count),
+                            series: .value("Type", "Bought")
+                        )
+                        .foregroundStyle(by: .value("Type", "Bought"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .interpolationMethod(.monotone)
+                    }
+                }
+
+                if showDrankLine {
+                    ForEach(drankGrowthTimeline) { point in
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value("Cans", point.count),
+                            series: .value("Type", "Drank")
+                        )
+                        .foregroundStyle(by: .value("Type", "Drank"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .interpolationMethod(.monotone)
+                    }
+                }
+
+                ForEach(timelineBoundaries) { boundary in
+                    RuleMark(x: .value("Boundary", boundary.date))
+                        .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.35) : Color.primary.opacity(0.1))
+                        .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
+                        .annotation(position: .top, alignment: .center, spacing: 2) {
+                            Text(boundary.label)
+                                .font(.caption2.weight(boundary.isYear ? .bold : .regular))
+                                .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.55) : Color.monsterSecondaryText.opacity(0.8))
+                        }
+                }
+
+                if let selectedTimelineSummary {
+                    RuleMark(x: .value("Selected date", selectedTimelineSummary.date))
+                        .foregroundStyle(Color.primary.opacity(0.5))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                }
+            }
+            .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.monsterGreen])
+            .chartLegend(.hidden)
+            .chartXAxis { dateXAxis() }
+            .chartYAxis { countYAxis() }
+            .chartYAxisLabel("Cans", position: .leading)
+            .chartXSelection(value: $selectedGrowthDate)
+            .frame(height: 220)
+
+            TimelineSelectionSummary(selection: selectedTimelineSummary)
+        }
+    }
+}

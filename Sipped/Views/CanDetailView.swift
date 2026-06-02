@@ -120,6 +120,8 @@ struct CanDetailView: View {
             }
             .padding()
         }
+        // The detail page needs a themed root surface so the window background does not leak through.
+        .background(Color.monsterBackground.ignoresSafeArea())
         .sippedInlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

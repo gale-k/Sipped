@@ -2,11 +2,16 @@ import SwiftUI
 import SwiftData
 
 struct RootView: View {
+    @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @State private var selectedTab: Int = 0
     @State private var collectionPath: [Can] = []
     @State private var logPath: [Can] = []
     @State private var randomPath: [Can] = []
     @State private var statsPath: [Can] = []
+
+    private var appearanceMode: SippedAppearanceMode {
+        SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
 
     var body: some View {
         TabView(selection: Binding(
@@ -43,6 +48,8 @@ struct RootView: View {
                 .tag(4)
         }
         .tint(.monsterGreen)
+        // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
+        .preferredColorScheme(appearanceMode.colorScheme)
     }
 }
 

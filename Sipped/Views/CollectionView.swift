@@ -58,60 +58,24 @@ struct CollectionView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 24)
                     }
+                    .background(Color.monsterBackground)
                 }
             }
+            // Paint the full collection surface so themed backgrounds show behind bars, grids, and empty states.
+            .background(Color.monsterBackground.ignoresSafeArea())
             .navigationTitle("Sipped")
+            .sippedInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if isSelecting {
-                        Menu {
-                            Button {
-                                showingMassEdit = true
-                            } label: {
-                                Label("Mass Edit…", systemImage: "slider.horizontal.3")
-                            }
-                            .disabled(selectedCanIDs.isEmpty)
-
-                            Divider()
-
-                            ForEach(CanStatus.allCases) { status in
-                                Button {
-                                    bulkChangeStatus(to: status)
-                                } label: {
-                                    Label("Set \(status.rawValue)", systemImage: status.systemImage)
-                                }
-                            }
-                        } label: {
-                            Label("Actions", systemImage: "ellipsis.circle")
-                        }
-                        .disabled(selectedCanIDs.isEmpty)
-                    } else {
-                        Button {
-                            showingAdd = true
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color.monsterGreen)
-                        }
-                    }
+                ToolbarItem(placement: sippedCollectionLeadingToolbarPlacement) {
+                    collectionLeadingToolbarAction
                 }
-                ToolbarItem(placement: .secondaryAction) {
-                    if isSelecting {
-                        Button("Done", action: endSelection)
-                    } else {
-                        Button {
-                            showingFilters = true
-                        } label: {
-                            Label("Filter & Sort", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        }
-                    }
+
+                ToolbarItem(placement: .principal) {
+                    SippedNavigationTitle(title: "Sipped")
                 }
-                ToolbarItem(placement: .secondaryAction) {
-                    if !isSelecting && !visibleCans.isEmpty {
-                        Button(action: beginSelection) {
-                            Label("Select", systemImage: "checkmark.circle")
-                        }
-                    }
+
+                ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
+                    collectionTrailingToolbarActions(visibleCans: visibleCans)
                 }
             }
             .searchable(text: $searchText, prompt: "Search by name")
@@ -140,6 +104,65 @@ struct CollectionView: View {
             }
         }
         .tint(.monsterGreen)
+    }
+
+    @ViewBuilder
+    private var collectionLeadingToolbarAction: some View {
+        if !isSelecting {
+            Button {
+                showingAdd = true
+            } label: {
+                Label("Add Can", systemImage: "plus.circle.fill")
+                    .labelStyle(.iconOnly)
+            }
+            .accessibilityLabel("Add Can")
+        }
+    }
+
+    @ViewBuilder
+    private func collectionTrailingToolbarActions(visibleCans: [Can]) -> some View {
+        if isSelecting {
+            // Group selection actions on the trailing side so the centered title keeps its own stable space.
+            Menu {
+                Button {
+                    showingMassEdit = true
+                } label: {
+                    Label("Mass Edit…", systemImage: "slider.horizontal.3")
+                }
+                .disabled(selectedCanIDs.isEmpty)
+
+                Divider()
+
+                ForEach(CanStatus.allCases) { status in
+                    Button {
+                        bulkChangeStatus(to: status)
+                    } label: {
+                        Label("Set \(status.rawValue)", systemImage: status.systemImage)
+                    }
+                }
+            } label: {
+                Label("Actions", systemImage: "ellipsis.circle")
+            }
+            .disabled(selectedCanIDs.isEmpty)
+
+            Button("Done", action: endSelection)
+        } else {
+            Button {
+                showingFilters = true
+            } label: {
+                Label("Filter & Sort", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .labelStyle(.iconOnly)
+            }
+            .accessibilityLabel("Filter and Sort")
+
+            if !visibleCans.isEmpty {
+                Button(action: beginSelection) {
+                    Label("Select", systemImage: "checkmark.circle")
+                        .labelStyle(.iconOnly)
+                }
+                .accessibilityLabel("Select Cans")
+            }
+        }
     }
 
     private func canGridButton(for can: Can) -> some View {
@@ -357,6 +380,22 @@ struct FilterChip: View {
             )
         }
     }
+}
+
+private var sippedCollectionLeadingToolbarPlacement: ToolbarItemPlacement {
+    #if os(iOS)
+    .topBarLeading
+    #else
+    .navigation
+    #endif
+}
+
+private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
+    #if os(iOS)
+    .topBarTrailing
+    #else
+    .primaryAction
+    #endif
 }
 
 #Preview {

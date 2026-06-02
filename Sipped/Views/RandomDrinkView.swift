@@ -30,8 +30,15 @@ struct RandomDrinkView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
+            // Paint the full random picker surface so the selected theme shows behind every card.
+            .background(Color.monsterBackground.ignoresSafeArea())
             .navigationTitle("Random")
+            .sippedInlineNavigationTitle()
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    SippedNavigationTitle(title: "Random")
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showingFilters = true

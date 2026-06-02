@@ -52,6 +52,7 @@ struct AchievementsView: View {
             }
         }
         .navigationTitle("Achievements")
+        .sippedInlineNavigationTitle()
         .sippedNavBarStyle()
         .tint(.monsterGreen)
     }

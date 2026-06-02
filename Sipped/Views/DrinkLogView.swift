@@ -40,6 +40,12 @@ struct DrinkLogView: View {
                 }
             }
             .navigationTitle("Drink Log")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    SippedNavigationTitle(title: "Drink Log")
+                }
+            }
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(
                     can: can,
