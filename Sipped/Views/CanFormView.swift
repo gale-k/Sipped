@@ -9,8 +9,10 @@ struct CanFormView: View {
     let can: Can?
     let onDelete: (() -> Void)?
 
-    @State private var textDraft: CanFormTextDraft
-    @State private var isSaveDisabled: Bool
+    @State private var name: String
+    @State private var notes: String
+    @State private var customPriceText: String
+    @State private var customSugarText: String
     @State private var status: CanStatus = .drank
     @State private var buyAgain: BuyAgain = .unsure
     @State private var rating: Double = 0
@@ -31,6 +33,7 @@ struct CanFormView: View {
     @State private var dateDrank: Date = .now
     @State private var showingDeleteCanConfirmation = false
     @State private var showingRemovePhotoConfirmation = false
+    @FocusState private var focusedField: Field?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -41,13 +44,27 @@ struct CanFormView: View {
     private var defaultSugarGramsForCurrentSelection: Int {
         Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * size.caffeineMultiplier).rounded())
     }
+    private var isSaveDisabled: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private enum Field: Hashable {
+        case name
+        case customPrice
+        case customSugar
+        case notes
+    }
 
     init(can: Can? = nil, onDelete: (() -> Void)? = nil) {
         self.can = can
         self.onDelete = onDelete
 
-        _textDraft = State(initialValue: CanFormTextDraft(can: can))
-        _isSaveDisabled = State(initialValue: (can?.name ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+        // Keep form text in simple value-state bindings so SwiftUI can maintain
+        // a stable text-input session while the sheet updates around the field.
+        _name = State(initialValue: can?.name ?? "")
+        _notes = State(initialValue: can?.notes ?? "")
+        _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
+        _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
         _status = State(initialValue: can?.status ?? .drank)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
@@ -78,11 +95,11 @@ struct CanFormView: View {
                     formCard(title: "Details", systemImage: "text.cursor") {
                         VStack(spacing: 14) {
                             labeledField("Name") {
-                                DraftNameField(draft: textDraft) { isEmpty in
-                                    if isSaveDisabled != isEmpty {
-                                        isSaveDisabled = isEmpty
-                                    }
-                                }
+                                TextField("Can name", text: $name)
+                                    .textFieldStyle(.roundedBorder)
+                                    .sippedNameInputTraits()
+                                    .submitLabel(.next)
+                                    .focused($focusedField, equals: .name)
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
@@ -185,44 +202,14 @@ struct CanFormView: View {
                     }
 
                     if showsConsumedFields {
-                        formCard(title: "Ratings", systemImage: "star.fill") {
-                            VStack(alignment: .leading, spacing: 12) {
-                                ratingRow(title: "Main Rating", systemImage: "star.fill", rating: $rating)
-
-                                Divider()
-
-                                Text("Optional vibe ratings")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
-
-                                ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
-                                ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
-                                ratingRow(title: "Chaos Level", systemImage: "sparkles", rating: $chaosRating)
-                                ratingRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: $emotionalAttachmentRating)
-                            }
-                        }
+                        ratingsCard
                     }
 
-                    formCard(title: "Price", systemImage: "sterlingsign.circle") {
-                        DraftTextField(
-                            placeholder: "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
-                            initialText: textDraft.customPriceText
-                        ) { textDraft.customPriceText = $0 }
-                    }
+                    priceCard
 
-                    formCard(title: "Sugar", systemImage: "cube.fill") {
-                        DraftTextField(
-                            placeholder: "Default \(defaultSugarGramsForCurrentSelection)g",
-                            initialText: textDraft.customSugarText
-                        ) { textDraft.customSugarText = $0 }
-                    }
+                    sugarCard
 
-                    formCard(title: "Notes", systemImage: "note.text") {
-                        DraftNotesField(
-                            placeholder: "Add notes…",
-                            initialText: textDraft.notes
-                        ) { textDraft.notes = $0 }
-                    }
+                    notesCard
 
                     if isEditing {
                         formCard(title: "Danger Zone", systemImage: "trash") {
@@ -242,13 +229,21 @@ struct CanFormView: View {
             }
             // Paint the entire form surface so the selected theme shows behind every section.
             .background(Color.monsterBackground.ignoresSafeArea())
-            .scrollDismissesKeyboard(.interactively)
+            // Interactive keyboard dismissal can invalidate the current text
+            // session while iOS is still processing candidate/emoji updates.
+            .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.visible)
+            .onTapGesture {
+                focusedField = nil
+            }
             .navigationTitle(isEditing ? "Edit Can" : "New Can")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        focusedField = nil
+                        dismiss()
+                    }
                         .foregroundStyle(Color.monsterGreen)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -259,6 +254,7 @@ struct CanFormView: View {
                 }
             }
             .onChange(of: status) { _, newStatus in
+                focusedField = nil
                 applyDateDefaults(for: newStatus)
             }
             .onChange(of: dateAdded) { oldDate, newDate in
@@ -287,6 +283,7 @@ struct CanFormView: View {
                 titleVisibility: .visible
             ) {
                 Button("Remove Photo", role: .destructive) {
+                    focusedField = nil
                     photoData = nil
                     selectedItem = nil
                 }
@@ -390,6 +387,61 @@ struct CanFormView: View {
         .frame(minHeight: 34)
     }
 
+    private var ratingsCard: some View {
+        formCard(title: "Ratings", systemImage: "star.fill") {
+            VStack(alignment: .leading, spacing: 12) {
+                ratingRow(title: "Main Rating", systemImage: "star.fill", rating: $rating)
+
+                Divider()
+
+                Text("Optional vibe ratings")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
+                ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
+                ratingRow(title: "Chaos Level", systemImage: "sparkles", rating: $chaosRating)
+                ratingRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: $emotionalAttachmentRating)
+            }
+        }
+    }
+
+    private var priceCard: some View {
+        formCard(title: "Price", systemImage: "sterlingsign.circle") {
+            TextField(
+                "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
+                text: $customPriceText
+            )
+            .textFieldStyle(.roundedBorder)
+            .sippedDecimalKeyboard()
+            .sippedNumericInputTraits()
+            .focused($focusedField, equals: .customPrice)
+        }
+    }
+
+    private var sugarCard: some View {
+        formCard(title: "Sugar", systemImage: "cube.fill") {
+            TextField(
+                "Default \(defaultSugarGramsForCurrentSelection)g",
+                text: $customSugarText
+            )
+            .textFieldStyle(.roundedBorder)
+            .sippedNumberKeyboard()
+            .sippedNumericInputTraits()
+            .focused($focusedField, equals: .customSugar)
+        }
+    }
+
+    private var notesCard: some View {
+        formCard(title: "Notes", systemImage: "note.text") {
+            TextField("Add notes…", text: $notes, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .sippedPlainInputTraits()
+                .lineLimit(4...9)
+                .focused($focusedField, equals: .notes)
+        }
+    }
+
     @ViewBuilder
     private var photoSection: some View {
         if let data = photoData, let image = Image(canPhotoData: data) {
@@ -438,14 +490,15 @@ struct CanFormView: View {
     }
 
     private func save() {
-        let trimmedName = textDraft.name.trimmingCharacters(in: .whitespaces)
+        focusedField = nil
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
 
         if let can {
             can.name = trimmedName
             can.status = status
             can.buyAgain = showsConsumedFields ? buyAgain : nil
-            can.notes = textDraft.notes
+            can.notes = notes
             can.rating = showsConsumedFields ? rating : 0
             can.tasteRating = showsConsumedFields ? storedRating(tasteRating) : nil
             can.canDesignRating = showsConsumedFields ? storedRating(canDesignRating) : nil
@@ -467,7 +520,7 @@ struct CanFormView: View {
                 name: trimmedName,
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
-                notes: textDraft.notes,
+                notes: notes,
                 rating: showsConsumedFields ? rating : 0,
                 tasteRating: showsConsumedFields ? storedRating(tasteRating) : nil,
                 canDesignRating: showsConsumedFields ? storedRating(canDesignRating) : nil,
@@ -491,7 +544,7 @@ struct CanFormView: View {
     }
 
     private var parsedPrice: Double? {
-        let trimmed = textDraft.customPriceText
+        let trimmed = customPriceText
             .replacingOccurrences(of: "£", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -499,7 +552,7 @@ struct CanFormView: View {
     }
 
     private var parsedSugarGrams: Int? {
-        let trimmed = textDraft.customSugarText
+        let trimmed = customSugarText
             .replacingOccurrences(of: "g", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -519,6 +572,7 @@ struct CanFormView: View {
     }
 
     private func deleteCan() {
+        focusedField = nil
         if let can {
             modelContext.delete(can)
         }
@@ -530,96 +584,20 @@ struct CanFormView: View {
 
 }
 
-private final class CanFormTextDraft {
-    var name: String
-    var notes: String
-    var customPriceText: String
-    var customSugarText: String
-
-    init(can: Can?) {
-        self.name = can?.name ?? ""
-        self.notes = can?.notes ?? ""
-        self.customPriceText = can?.customPrice.map { String(format: "%.2f", $0) } ?? ""
-        self.customSugarText = can?.customSugarGrams.map(String.init) ?? ""
-    }
-}
-
-private struct DraftNameField: View {
-    let draft: CanFormTextDraft
-    let onEmptyChanged: (Bool) -> Void
-
-    @State private var text: String
-    @State private var lastIsEmpty: Bool
-
-    init(draft: CanFormTextDraft, onEmptyChanged: @escaping (Bool) -> Void) {
-        self.draft = draft
-        self.onEmptyChanged = onEmptyChanged
-        self._text = State(initialValue: draft.name)
-        self._lastIsEmpty = State(initialValue: draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
-    }
-
-    var body: some View {
-        TextField("Can name", text: $text)
-            .textFieldStyle(.roundedBorder)
-            .onChange(of: text) { _, newValue in
-                draft.name = newValue
-                let isEmpty = newValue.trimmingCharacters(in: .whitespaces).isEmpty
-                if isEmpty != lastIsEmpty {
-                    lastIsEmpty = isEmpty
-                    onEmptyChanged(isEmpty)
-                }
-            }
-    }
-}
-
-private struct DraftTextField: View {
-    let placeholder: String
-    let onChange: (String) -> Void
-
-    @State private var text: String
-
-    init(placeholder: String, initialText: String, onChange: @escaping (String) -> Void) {
-        self.placeholder = placeholder
-        self.onChange = onChange
-        self._text = State(initialValue: initialText)
-    }
-
-    var body: some View {
-        TextField(placeholder, text: $text)
-            .textFieldStyle(.roundedBorder)
-            .onChange(of: text) { _, newValue in
-                onChange(newValue)
-            }
-    }
-}
-
-private struct DraftNotesField: View {
-    let placeholder: String
-    let onChange: (String) -> Void
-
-    @State private var text: String
-
-    init(placeholder: String, initialText: String, onChange: @escaping (String) -> Void) {
-        self.placeholder = placeholder
-        self.onChange = onChange
-        self._text = State(initialValue: initialText)
-    }
-
-    var body: some View {
-        TextField(placeholder, text: $text, axis: .vertical)
-            .textFieldStyle(.roundedBorder)
-            .lineLimit(4...9)
-            .onChange(of: text) { _, newValue in
-                onChange(newValue)
-            }
-    }
-}
-
 private extension View {
     @ViewBuilder
     func sippedFormSheetSize() -> some View {
         #if os(macOS)
         self.frame(width: 820, height: 620)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func sippedNumberKeyboard() -> some View {
+        #if os(iOS)
+        self.keyboardType(.numberPad)
         #else
         self
         #endif

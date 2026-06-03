@@ -8,6 +8,7 @@ struct TagPickerView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Tag.name) private var allTags: [Tag]
     @State private var newTagName: String = ""
+    @FocusState private var isAddingTagFocused: Bool
 
     private var availableTags: [Tag] {
         allTags.filter { $0.kind == kind }
@@ -42,12 +43,10 @@ struct TagPickerView: View {
             HStack(spacing: 8) {
                 TextField("Add \(kind.displayName.lowercased())…", text: $newTagName)
                     .textFieldStyle(.roundedBorder)
+                    .sippedNameInputTraits()
                     .submitLabel(.done)
+                    .focused($isAddingTagFocused)
                     .onSubmit(addTypedTag)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.words)
-                    #endif
-                    .autocorrectionDisabled()
 
                 Button("Add", action: addTypedTag)
                     .buttonStyle(.borderedProminent)
@@ -74,16 +73,23 @@ struct TagPickerView: View {
             }
         }
         .padding(.vertical, 4)
+        .onDisappear {
+            isAddingTagFocused = false
+        }
     }
 
     private func addTypedTag() {
         let trimmed = newTagName.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        // Drop focus before the chip layout changes so UIKit does not keep a
+        // candidate session attached to a field SwiftUI is about to refresh.
+        isAddingTagFocused = false
         addTag(named: trimmed)
         newTagName = ""
     }
 
     private func addTag(named name: String) {
+        isAddingTagFocused = false
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         if let existing = allTags.first(where: {
@@ -100,6 +106,7 @@ struct TagPickerView: View {
     }
 
     private func removeTag(_ tag: Tag) {
+        isAddingTagFocused = false
         selectedTags.removeAll { $0.persistentModelID == tag.persistentModelID }
     }
 }
