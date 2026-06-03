@@ -50,7 +50,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
         case .classic: "Classic"
         case .citrus: "Citrus"
         case .berry: "Berry"
-        case .ocean: "Ocean"
+        case .ocean: "Ember"
         case .grape: "Grape"
         case .midnight: "Midnight"
         }
@@ -61,7 +61,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
         case .classic: "bolt.fill"
         case .citrus: "sun.max.fill"
         case .berry: "heart.fill"
-        case .ocean: "water.waves"
+        case .ocean: "flame.fill"
         case .grape: "moon.stars.fill"
         case .midnight: "sparkles"
         }
@@ -72,7 +72,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
         case .classic: Color(red: 0.20, green: 0.82, blue: 0.38)
         case .citrus: Color(red: 0.98, green: 0.61, blue: 0.12)
         case .berry: Color(red: 0.86, green: 0.24, blue: 0.48)
-        case .ocean: Color(red: 0.08, green: 0.62, blue: 0.82)
+        case .ocean: Color(red: 0.90, green: 0.29, blue: 0.18)
         case .grape: Color(red: 0.56, green: 0.34, blue: 0.92)
         case .midnight: Color(red: 0.28, green: 0.72, blue: 1.00)
         }
@@ -107,11 +107,11 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
             )
         case .ocean:
             SippedThemePalette(
-                background: Color(red: 0.850, green: 0.960, blue: 0.985),
-                card: Color(red: 0.760, green: 0.920, blue: 0.965),
-                elevatedCard: Color(red: 0.625, green: 0.850, blue: 0.925),
-                secondaryText: Color(red: 0.27, green: 0.43, blue: 0.50),
-                divider: Color(red: 0.58, green: 0.76, blue: 0.82)
+                background: Color(red: 0.995, green: 0.928, blue: 0.878),
+                card: Color(red: 0.980, green: 0.844, blue: 0.752),
+                elevatedCard: Color(red: 0.950, green: 0.710, blue: 0.580),
+                secondaryText: Color(red: 0.50, green: 0.30, blue: 0.24),
+                divider: Color(red: 0.84, green: 0.58, blue: 0.46)
             )
         case .grape:
             SippedThemePalette(
@@ -161,11 +161,11 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
             )
         case .ocean:
             SippedThemePalette(
-                background: Color(red: 0.010, green: 0.095, blue: 0.135),
-                card: Color(red: 0.015, green: 0.140, blue: 0.190),
-                elevatedCard: Color(red: 0.025, green: 0.200, blue: 0.265),
-                secondaryText: Color(red: 0.62, green: 0.76, blue: 0.82),
-                divider: Color(red: 0.14, green: 0.32, blue: 0.39)
+                background: Color(red: 0.140, green: 0.040, blue: 0.025),
+                card: Color(red: 0.220, green: 0.070, blue: 0.040),
+                elevatedCard: Color(red: 0.330, green: 0.110, blue: 0.060),
+                secondaryText: Color(red: 0.86, green: 0.71, blue: 0.62),
+                divider: Color(red: 0.42, green: 0.18, blue: 0.10)
             )
         case .grape:
             SippedThemePalette(

@@ -3,6 +3,8 @@ import SwiftData
 
 struct RootView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    // Listen to the app theme here so the entire tab hierarchy redraws immediately when the palette changes.
+    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @State private var selectedTab: Int = 0
     @State private var collectionPath: [Can] = []
     @State private var logPath: [Can] = []
@@ -14,6 +16,8 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = appThemeRaw
+
         TabView(selection: Binding(
             get: { selectedTab },
             set: { newTab in

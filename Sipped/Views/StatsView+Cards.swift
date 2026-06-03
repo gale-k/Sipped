@@ -15,30 +15,39 @@ extension StatsView {
                 }
                 .pickerStyle(.segmented)
 
-                if !editionNames.isEmpty {
-                    Picker("Edition", selection: $selectedEditionName) {
-                        Label("All Editions", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                        ForEach(editionNames, id: \.self) { name in
-                            Text(name).tag(name)
+                // Keep the three tag filters on one row so the stats header uses less vertical space.
+                HStack(alignment: .top, spacing: 10) {
+                    if !editionNames.isEmpty {
+                        Picker("Edition", selection: $selectedEditionName) {
+                            Label("Editions", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
+                            ForEach(editionNames, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
                         }
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
 
-                if !specialNames.isEmpty {
-                    Picker("Special", selection: $selectedSpecialName) {
-                        Label("All Special", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                        ForEach(specialNames, id: \.self) { name in
-                            Text(name).tag(name)
+                    if !specialNames.isEmpty {
+                        Picker("Special", selection: $selectedSpecialName) {
+                            Label("Special", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
+                            ForEach(specialNames, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
                         }
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
 
-                if !flavourNames.isEmpty {
-                    Picker("Flavour", selection: $selectedFlavourName) {
-                        Label("All Flavours", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                        ForEach(flavourNames, id: \.self) { name in
-                            Text(name).tag(name)
+                    if !flavourNames.isEmpty {
+                        Picker("Flavour", selection: $selectedFlavourName) {
+                            Label("Flavours", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
+                            ForEach(flavourNames, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
                         }
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }

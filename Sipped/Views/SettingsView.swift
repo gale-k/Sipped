@@ -24,6 +24,11 @@ struct SettingsView: View {
     @State private var showingTagDeleteConfirmation: Bool = false
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
+    @State private var appearanceExpanded: Bool = false
+    @State private var nutritionExpanded: Bool = false
+    @State private var defaultsExpanded: Bool = false
+    @State private var backupExpanded: Bool = true
+    @State private var dangerZoneExpanded: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -122,15 +127,27 @@ struct SettingsView: View {
                         }
                     }
 
-                    settingsCard(title: "Appearance", systemImage: "paintpalette.fill") {
+                    collapsibleSettingsCard(
+                        title: "Appearance",
+                        systemImage: "paintpalette.fill",
+                        isExpanded: $appearanceExpanded
+                    ) {
                         appearanceSettings
                     }
 
-                    settingsCard(title: "Edition Nutrition", systemImage: "bolt.fill") {
+                    collapsibleSettingsCard(
+                        title: "Edition Nutrition",
+                        systemImage: "bolt.fill",
+                        isExpanded: $nutritionExpanded
+                    ) {
                         editionNutritionSettings
                     }
 
-                    settingsCard(title: "Defaults", systemImage: "slider.horizontal.3") {
+                    collapsibleSettingsCard(
+                        title: "Defaults",
+                        systemImage: "slider.horizontal.3",
+                        isExpanded: $defaultsExpanded
+                    ) {
                         VStack(spacing: 14) {
                             Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
                                 HStack(spacing: 12) {
@@ -212,16 +229,20 @@ struct SettingsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(18)
-                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
                             .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                     )
                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
 
-                    settingsCard(title: "Export", systemImage: "doc.zipper") {
+                    collapsibleSettingsCard(
+                        title: "Backup & Restore",
+                        systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
+                        isExpanded: $backupExpanded
+                    ) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Create a portable zip backup with collection data, dates, tags, ratings, notes, and images.")
+                            Text("Create a portable zip backup or import one back into Sipped.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -261,11 +282,7 @@ struct SettingsView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                        }
-                    }
 
-                    settingsCard(title: "Import", systemImage: "square.and.arrow.down") {
-                        VStack(alignment: .leading, spacing: 12) {
                             Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -418,6 +435,49 @@ struct SettingsView: View {
         )
     }
 
+    private func collapsibleSettingsCard<Content: View>(
+        title: String,
+        systemImage: String,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: isExpanded.wrappedValue ? 14 : 0) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    isExpanded.wrappedValue.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Label(title, systemImage: systemImage)
+                        .font(.headline)
+                        .foregroundStyle(Color.monsterGreen)
+
+                    Spacer()
+
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded.wrappedValue {
+                content()
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded.wrappedValue)
+    }
+
     @ViewBuilder
     private var tagsManagementSection: some View {
         if tags.isEmpty {
@@ -454,7 +514,11 @@ struct SettingsView: View {
     }
 
     private var dangerZoneCard: some View {
-        settingsCard(title: "Danger Zone", systemImage: "exclamationmark.triangle.fill") {
+        collapsibleSettingsCard(
+            title: "Danger Zone",
+            systemImage: "exclamationmark.triangle.fill",
+            isExpanded: $dangerZoneExpanded
+        ) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Delete your entire Sipped collection from this device.")
                     .font(.subheadline.weight(.semibold))

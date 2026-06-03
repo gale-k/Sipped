@@ -78,21 +78,25 @@ private struct DrinkTimelineEntry: View {
     let can: Can
     let isFirst: Bool
     let isLast: Bool
+    private let verticalCardSpacing: CGFloat = 6
 
-    private var visibleTags: [Tag] {
-        Array((can.editionTags + can.specialTags + can.flavourTags).prefix(4))
+    private var allTags: [Tag] {
+        can.editionTags + can.specialTags + can.flavourTags
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             timelineMarker
             entryCard
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The row owns its vertical padding so wrapped tags do not change the perceived gap
+        // between neighboring cards while still letting each card stop at its natural height.
+            .padding(.vertical, verticalCardSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var timelineMarker: some View {
-        ZStack(alignment: .top) {
+        ZStack {
             VStack(spacing: 0) {
                 Rectangle()
                     .fill(isFirst ? Color.clear : Color.monsterGreen.opacity(0.28))
@@ -100,15 +104,13 @@ private struct DrinkTimelineEntry: View {
                 Rectangle()
                     .fill(isLast ? Color.clear : Color.monsterGreen.opacity(0.28))
                     .frame(width: 2)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
             .frame(maxHeight: .infinity)
 
             dateNode
-                .padding(.top, 8)
         }
         .frame(width: 58)
-        .frame(minHeight: 124)
     }
 
     private var dateNode: some View {
@@ -135,7 +137,7 @@ private struct DrinkTimelineEntry: View {
     }
 
     private var entryCard: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             photo
 
             VStack(alignment: .leading, spacing: 8) {
@@ -153,7 +155,6 @@ private struct DrinkTimelineEntry: View {
 
                 tagSummary
             }
-            .padding(.vertical, 4)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,13 +190,14 @@ private struct DrinkTimelineEntry: View {
 
     @ViewBuilder
     private var tagSummary: some View {
-        if visibleTags.isEmpty {
+        if allTags.isEmpty {
             Text("No tags")
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
         } else {
             FlowLayout(spacing: 6, lineSpacing: 6) {
-                ForEach(visibleTags) { tag in
+                // Showing every tag keeps the card height tied directly to its real content.
+                ForEach(allTags) { tag in
                     Text(tag.name)
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)
@@ -204,13 +206,6 @@ private struct DrinkTimelineEntry: View {
                         .foregroundStyle(tag.kind.tint)
                         .background(tag.kind.tint.opacity(0.14), in: Capsule())
                         .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
-                }
-
-                let extraCount = can.flavourTags.count + can.editionTags.count + can.specialTags.count - visibleTags.count
-                if extraCount > 0 {
-                    Text("+\(extraCount)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
                 }
             }
         }
