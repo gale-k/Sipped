@@ -87,7 +87,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.875, green: 0.965, blue: 0.905),
                 elevatedCard: Color(red: 0.800, green: 0.930, blue: 0.850),
                 secondaryText: Color(red: 0.36, green: 0.46, blue: 0.39),
-                divider: Color(red: 0.73, green: 0.82, blue: 0.75)
+                divider: Color(red: 0.73, green: 0.82, blue: 0.75),
+                rating: Color(red: 0.78, green: 0.46, blue: 0.02),
+                warning: Color(red: 0.88, green: 0.38, blue: 0.05),
+                danger: Color(red: 0.86, green: 0.12, blue: 0.20),
+                success: Color(red: 0.06, green: 0.62, blue: 0.22),
+                flavourTag: Color(red: 0.02, green: 0.45, blue: 0.74),
+                flavourRating: Color(red: 0.38, green: 0.24, blue: 0.86),
+                editionTag: Color(red: 0.72, green: 0.14, blue: 0.72)
             )
         case .citrus:
             SippedThemePalette(
@@ -95,7 +102,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 1.0, green: 0.890, blue: 0.675),
                 elevatedCard: Color(red: 0.992, green: 0.810, blue: 0.500),
                 secondaryText: Color(red: 0.50, green: 0.38, blue: 0.23),
-                divider: Color(red: 0.86, green: 0.70, blue: 0.46)
+                divider: Color(red: 0.86, green: 0.70, blue: 0.46),
+                rating: Color(red: 0.36, green: 0.25, blue: 0.84),
+                warning: Color(red: 0.78, green: 0.30, blue: 0.00),
+                danger: Color(red: 0.82, green: 0.10, blue: 0.22),
+                success: Color(red: 0.04, green: 0.56, blue: 0.22),
+                flavourTag: Color(red: 0.00, green: 0.39, blue: 0.68),
+                flavourRating: Color(red: 0.48, green: 0.22, blue: 0.74),
+                editionTag: Color(red: 0.76, green: 0.12, blue: 0.46)
             )
         case .berry:
             SippedThemePalette(
@@ -103,7 +117,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.975, green: 0.830, blue: 0.905),
                 elevatedCard: Color(red: 0.935, green: 0.725, blue: 0.840),
                 secondaryText: Color(red: 0.48, green: 0.32, blue: 0.41),
-                divider: Color(red: 0.82, green: 0.61, blue: 0.72)
+                divider: Color(red: 0.82, green: 0.61, blue: 0.72),
+                rating: Color(red: 0.74, green: 0.38, blue: 0.00),
+                warning: Color(red: 0.82, green: 0.33, blue: 0.05),
+                danger: Color(red: 0.80, green: 0.08, blue: 0.18),
+                success: Color(red: 0.02, green: 0.54, blue: 0.28),
+                flavourTag: Color(red: 0.00, green: 0.42, blue: 0.70),
+                flavourRating: Color(red: 0.42, green: 0.24, blue: 0.82),
+                editionTag: Color(red: 0.66, green: 0.12, blue: 0.58)
             )
         case .ocean:
             SippedThemePalette(
@@ -111,7 +132,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.980, green: 0.844, blue: 0.752),
                 elevatedCard: Color(red: 0.950, green: 0.710, blue: 0.580),
                 secondaryText: Color(red: 0.50, green: 0.30, blue: 0.24),
-                divider: Color(red: 0.84, green: 0.58, blue: 0.46)
+                divider: Color(red: 0.84, green: 0.58, blue: 0.46),
+                rating: Color(red: 0.00, green: 0.42, blue: 0.70),
+                warning: Color(red: 0.72, green: 0.26, blue: 0.02),
+                danger: Color(red: 0.78, green: 0.10, blue: 0.14),
+                success: Color(red: 0.03, green: 0.55, blue: 0.24),
+                flavourTag: Color(red: 0.00, green: 0.44, blue: 0.62),
+                flavourRating: Color(red: 0.34, green: 0.25, blue: 0.78),
+                editionTag: Color(red: 0.68, green: 0.16, blue: 0.52)
             )
         case .grape:
             SippedThemePalette(
@@ -119,7 +147,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.875, green: 0.815, blue: 0.980),
                 elevatedCard: Color(red: 0.790, green: 0.695, blue: 0.945),
                 secondaryText: Color(red: 0.40, green: 0.32, blue: 0.55),
-                divider: Color(red: 0.68, green: 0.58, blue: 0.80)
+                divider: Color(red: 0.68, green: 0.58, blue: 0.80),
+                rating: Color(red: 0.82, green: 0.48, blue: 0.02),
+                warning: Color(red: 0.86, green: 0.34, blue: 0.05),
+                danger: Color(red: 0.82, green: 0.10, blue: 0.20),
+                success: Color(red: 0.04, green: 0.56, blue: 0.26),
+                flavourTag: Color(red: 0.00, green: 0.42, blue: 0.72),
+                flavourRating: Color(red: 0.48, green: 0.22, blue: 0.84),
+                editionTag: Color(red: 0.72, green: 0.12, blue: 0.66)
             )
         case .midnight:
             SippedThemePalette(
@@ -127,7 +162,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.760, green: 0.855, blue: 0.975),
                 elevatedCard: Color(red: 0.640, green: 0.775, blue: 0.945),
                 secondaryText: Color(red: 0.28, green: 0.38, blue: 0.58),
-                divider: Color(red: 0.55, green: 0.66, blue: 0.83)
+                divider: Color(red: 0.55, green: 0.66, blue: 0.83),
+                rating: Color(red: 0.78, green: 0.36, blue: 0.02),
+                warning: Color(red: 0.82, green: 0.30, blue: 0.02),
+                danger: Color(red: 0.82, green: 0.10, blue: 0.18),
+                success: Color(red: 0.02, green: 0.52, blue: 0.30),
+                flavourTag: Color(red: 0.00, green: 0.38, blue: 0.68),
+                flavourRating: Color(red: 0.38, green: 0.25, blue: 0.86),
+                editionTag: Color(red: 0.66, green: 0.14, blue: 0.60)
             )
         }
     }
@@ -141,7 +183,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.025, green: 0.155, blue: 0.080),
                 elevatedCard: Color(red: 0.045, green: 0.220, blue: 0.120),
                 secondaryText: Color(red: 0.68, green: 0.78, blue: 0.70),
-                divider: Color(red: 0.20, green: 0.30, blue: 0.22)
+                divider: Color(red: 0.20, green: 0.30, blue: 0.22),
+                rating: Color(red: 1.00, green: 0.78, blue: 0.18),
+                warning: Color(red: 1.00, green: 0.55, blue: 0.18),
+                danger: Color(red: 1.00, green: 0.36, blue: 0.42),
+                success: Color(red: 0.18, green: 0.88, blue: 0.36),
+                flavourTag: Color(red: 0.22, green: 0.76, blue: 1.00),
+                flavourRating: Color(red: 0.62, green: 0.50, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.36, blue: 0.94)
             )
         case .citrus:
             SippedThemePalette(
@@ -149,7 +198,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.235, green: 0.115, blue: 0.025),
                 elevatedCard: Color(red: 0.330, green: 0.165, blue: 0.040),
                 secondaryText: Color(red: 0.82, green: 0.72, blue: 0.58),
-                divider: Color(red: 0.38, green: 0.27, blue: 0.13)
+                divider: Color(red: 0.38, green: 0.27, blue: 0.13),
+                rating: Color(red: 0.74, green: 0.68, blue: 1.00),
+                warning: Color(red: 1.00, green: 0.56, blue: 0.20),
+                danger: Color(red: 1.00, green: 0.38, blue: 0.45),
+                success: Color(red: 0.20, green: 0.90, blue: 0.40),
+                flavourTag: Color(red: 0.24, green: 0.78, blue: 1.00),
+                flavourRating: Color(red: 0.76, green: 0.56, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.42, blue: 0.78)
             )
         case .berry:
             SippedThemePalette(
@@ -157,7 +213,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.215, green: 0.055, blue: 0.145),
                 elevatedCard: Color(red: 0.310, green: 0.080, blue: 0.205),
                 secondaryText: Color(red: 0.82, green: 0.68, blue: 0.76),
-                divider: Color(red: 0.36, green: 0.19, blue: 0.30)
+                divider: Color(red: 0.36, green: 0.19, blue: 0.30),
+                rating: Color(red: 1.00, green: 0.74, blue: 0.24),
+                warning: Color(red: 1.00, green: 0.54, blue: 0.18),
+                danger: Color(red: 1.00, green: 0.36, blue: 0.46),
+                success: Color(red: 0.20, green: 0.88, blue: 0.44),
+                flavourTag: Color(red: 0.26, green: 0.80, blue: 1.00),
+                flavourRating: Color(red: 0.70, green: 0.56, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.42, blue: 0.88)
             )
         case .ocean:
             SippedThemePalette(
@@ -165,7 +228,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.220, green: 0.070, blue: 0.040),
                 elevatedCard: Color(red: 0.330, green: 0.110, blue: 0.060),
                 secondaryText: Color(red: 0.86, green: 0.71, blue: 0.62),
-                divider: Color(red: 0.42, green: 0.18, blue: 0.10)
+                divider: Color(red: 0.42, green: 0.18, blue: 0.10),
+                rating: Color(red: 0.32, green: 0.82, blue: 1.00),
+                warning: Color(red: 1.00, green: 0.54, blue: 0.18),
+                danger: Color(red: 1.00, green: 0.34, blue: 0.40),
+                success: Color(red: 0.20, green: 0.88, blue: 0.40),
+                flavourTag: Color(red: 0.28, green: 0.82, blue: 1.00),
+                flavourRating: Color(red: 0.72, green: 0.58, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.46, blue: 0.82)
             )
         case .grape:
             SippedThemePalette(
@@ -173,7 +243,14 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.125, green: 0.060, blue: 0.235),
                 elevatedCard: Color(red: 0.185, green: 0.090, blue: 0.340),
                 secondaryText: Color(red: 0.76, green: 0.68, blue: 0.88),
-                divider: Color(red: 0.31, green: 0.20, blue: 0.45)
+                divider: Color(red: 0.31, green: 0.20, blue: 0.45),
+                rating: Color(red: 1.00, green: 0.78, blue: 0.20),
+                warning: Color(red: 1.00, green: 0.56, blue: 0.18),
+                danger: Color(red: 1.00, green: 0.36, blue: 0.46),
+                success: Color(red: 0.22, green: 0.90, blue: 0.42),
+                flavourTag: Color(red: 0.28, green: 0.82, blue: 1.00),
+                flavourRating: Color(red: 0.76, green: 0.58, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.44, blue: 0.92)
             )
         case .midnight:
             SippedThemePalette(
@@ -181,9 +258,41 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 card: Color(red: 0.025, green: 0.055, blue: 0.185),
                 elevatedCard: Color(red: 0.040, green: 0.085, blue: 0.275),
                 secondaryText: Color(red: 0.66, green: 0.76, blue: 0.92),
-                divider: Color(red: 0.15, green: 0.23, blue: 0.42)
+                divider: Color(red: 0.15, green: 0.23, blue: 0.42),
+                rating: Color(red: 1.00, green: 0.68, blue: 0.22),
+                warning: Color(red: 1.00, green: 0.54, blue: 0.18),
+                danger: Color(red: 1.00, green: 0.36, blue: 0.44),
+                success: Color(red: 0.20, green: 0.88, blue: 0.44),
+                flavourTag: Color(red: 0.32, green: 0.82, blue: 1.00),
+                flavourRating: Color(red: 0.72, green: 0.58, blue: 1.00),
+                editionTag: Color(red: 1.00, green: 0.42, blue: 0.90)
             )
         }
+    }
+
+    var calendarHeatmapColor: Color {
+        // The Sip Happens calendar uses a dedicated accent per theme so the tiny cells stay readable even
+        // when the selected theme has a background in a similar color family.
+        switch self {
+        case .classic:
+            return Color(red: 0.00, green: 0.56, blue: 0.66)
+        case .citrus:
+            return Color(red: 0.46, green: 0.22, blue: 0.84)
+        case .berry:
+            return Color(red: 0.00, green: 0.57, blue: 0.78)
+        case .ocean:
+            return Color(red: 0.20, green: 0.68, blue: 0.28)
+        case .grape:
+            return Color(red: 0.92, green: 0.54, blue: 0.08)
+        case .midnight:
+            return Color(red: 0.98, green: 0.67, blue: 0.16)
+        }
+    }
+
+    func palette(for colorScheme: ColorScheme) -> SippedThemePalette {
+        // Explicit previews cannot rely on semantic UserDefaults-backed colors, so they resolve
+        // the requested theme directly against the visible light or dark appearance.
+        colorScheme == .dark ? darkPalette : lightPalette
     }
 
     fileprivate static var current: SippedAppTheme {
@@ -199,6 +308,104 @@ struct SippedThemePalette {
     let elevatedCard: Color
     let secondaryText: Color
     let divider: Color
+    // These semantic accents are tuned per theme so charts, ratings, and tags do not disappear into similar backgrounds.
+    let rating: Color
+    let warning: Color
+    let danger: Color
+    let success: Color
+    let flavourTag: Color
+    let flavourRating: Color
+    let editionTag: Color
+}
+
+struct SippedThemeBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let theme: SippedAppTheme?
+
+    init(theme: SippedAppTheme? = nil) {
+        self.theme = theme
+    }
+
+    private var resolvedPalette: SippedThemePalette? {
+        // A nil theme keeps the global semantic background path for normal app screens.
+        theme?.palette(for: colorScheme)
+    }
+
+    private var backgroundColor: Color {
+        resolvedPalette?.background ?? Color.monsterBackground
+    }
+
+    private var elevatedColor: Color {
+        resolvedPalette?.elevatedCard ?? Color.monsterCardElevated
+    }
+
+    private var accentColor: Color {
+        theme?.accent ?? Color.monsterGreen
+    }
+
+    var body: some View {
+        ZStack {
+            // The base gradient mirrors the loading screen so each theme keeps the same atmosphere after launch.
+            LinearGradient(
+                colors: [
+                    backgroundColor,
+                    elevatedColor,
+                    accentColor.opacity(0.55)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            // A radial accent pushes the selected theme color into the upper corner without flattening the whole screen.
+            RadialGradient(
+                colors: [
+                    accentColor.opacity(0.35),
+                    Color.clear
+                ],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 420
+            )
+
+            // A subtle dark wash keeps foreground cards and text readable across the brighter palettes.
+            LinearGradient(
+                colors: [
+                    Color.monsterShadow.opacity(0.34),
+                    Color.monsterShadow.opacity(0.16)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.45), value: theme?.rawValue)
+    }
+}
+
+struct SippedShareCardBackground: View {
+    var body: some View {
+        ZStack {
+            // Share cards reuse the active theme palette so exported images feel like part of the chosen skin.
+            LinearGradient(
+                colors: [
+                    Color.monsterBackground,
+                    Color.monsterCard,
+                    Color.monsterGreen.opacity(0.42)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            LinearGradient(
+                colors: [
+                    Color.monsterShadow.opacity(0.34),
+                    Color.monsterShadow.opacity(0.16)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
 }
 
 extension Color {
@@ -206,13 +413,69 @@ extension Color {
         SippedAppTheme.current.accent
     }
 
-    static let statOrange    = Color(red: 1.00, green: 0.55, blue: 0.15)
-    static let statYellow    = Color(red: 1.00, green: 0.82, blue: 0.10)
-    static let statRed       = Color(red: 1.00, green: 0.27, blue: 0.35)
-    static let statMint      = Color(red: 0.10, green: 0.90, blue: 0.72)
-    static let flavourTag    = Color(red: 0.05, green: 0.65, blue: 0.92)
-    static let flavourRating = Color(red: 0.46, green: 0.28, blue: 1.00)
-    static let editionTag    = Color(red: 0.82, green: 0.24, blue: 0.90)
+    static var monsterPrimaryText: Color {
+        // Primary copy uses appearance-aware contrast so themed surfaces can still carry readable text.
+        appearanceColor(
+            light: Color(red: 0.09, green: 0.11, blue: 0.10),
+            dark: Color(red: 0.97, green: 0.98, blue: 0.99)
+        )
+    }
+
+    static var monsterInverseText: Color {
+        // Inverse text is used on tinted hero cards, badges, and overlays that sit above the main theme surfaces.
+        appearanceColor(
+            light: Color.white,
+            dark: Color(red: 0.98, green: 0.99, blue: 1.00)
+        )
+    }
+
+    static var monsterOnAccent: Color {
+        // Accent chips need their own foreground color because some themes use deep berry/grape accents and
+        // others use bright citrus or blue accents.
+        switch SippedAppTheme.current {
+        case .classic, .citrus, .midnight:
+            return Color(red: 0.05, green: 0.07, blue: 0.08)
+        case .berry, .ocean, .grape:
+            return Color.white
+        }
+    }
+
+    static var successGreen: Color {
+        themedColor(\.success)
+    }
+
+    static var statOrange: Color {
+        themedColor(\.warning)
+    }
+
+    static var statYellow: Color {
+        themedColor(\.rating)
+    }
+
+    static var statRed: Color {
+        themedColor(\.danger)
+    }
+
+    static var statMint: Color {
+        themedColor(\.success)
+    }
+
+    static var flavourTag: Color {
+        themedColor(\.flavourTag)
+    }
+
+    static var flavourRating: Color {
+        themedColor(\.flavourRating)
+    }
+
+    static var editionTag: Color {
+        themedColor(\.editionTag)
+    }
+
+    static var calendarHeatmap: Color {
+        // This gives screens a single place to ask for the calendar accent without exposing theme internals.
+        SippedAppTheme.current.calendarHeatmapColor
+    }
 
     static var monsterBackground: Color {
         themedColor(\.background)
@@ -234,6 +497,31 @@ extension Color {
         themedColor(\.divider)
     }
 
+    static var monsterSurfaceStroke: Color {
+        // Shared card and chip outlines stay subtle, but still theme-aware, by deriving from the primary text tone.
+        monsterPrimaryText.opacity(0.10)
+    }
+
+    static var monsterSurfaceStrokeStrong: Color {
+        monsterPrimaryText.opacity(0.18)
+    }
+
+    static var monsterOverlaySurface: Color {
+        // Overlay fills are used by share cards and image placeholders that need a translucent panel above gradients.
+        monsterInverseText.opacity(0.08)
+    }
+
+    static var monsterInverseMutedText: Color {
+        monsterInverseText.opacity(0.72)
+    }
+
+    static var monsterShadow: Color {
+        appearanceColor(
+            light: Color.black,
+            dark: Color.black
+        )
+    }
+
     private static func themedColor(_ keyPath: KeyPath<SippedThemePalette, Color>) -> Color {
         #if canImport(UIKit)
         Color(UIColor { traits in
@@ -252,18 +540,221 @@ extension Color {
         SippedAppTheme.current.lightPalette[keyPath: keyPath]
         #endif
     }
+
+    private static func appearanceColor(light: Color, dark: Color) -> Color {
+        #if canImport(UIKit)
+        Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+        })
+        #elseif canImport(AppKit)
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(isDark ? dark : light)
+        })
+        #else
+        light
+        #endif
+    }
 }
 
 extension View {
+    func sippedScreenBackground(theme: SippedAppTheme? = nil) -> some View {
+        // Applying the shared backdrop through a modifier keeps full-screen views consistent with the loading screen.
+        background(SippedThemeBackground(theme: theme))
+    }
+
+    func sippedThemeResponsive() -> some View {
+        modifier(SippedThemeResponsiveModifier())
+    }
+
     func sippedCardStyle(
         cornerRadius: CGFloat = 18,
         fill: Color = .monsterCard,
-        stroke: Color = Color.primary.opacity(0.08)
+        stroke: Color = .monsterSurfaceStroke
     ) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .stroke(stroke, lineWidth: 1)
             )
+            .sippedThemeResponsive()
+    }
+
+    func sippedScrollableBottomInset(_ extraPadding: CGFloat = 108) -> some View {
+        // Scrollable tab screens reserve space for the floating system tab bar so the final row remains reachable.
+        safeAreaPadding(.bottom, extraPadding)
+    }
+
+    func sippedTextFieldStyle(cornerRadius: CGFloat = 10) -> some View {
+        // Text inputs use a themed surface instead of the stock white/black field chrome so they match
+        // the rest of the app in both light and dark appearances.
+        self
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .foregroundStyle(Color.monsterPrimaryText)
+            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+            )
+            .tint(.monsterGreen)
+            .sippedThemeResponsive()
+    }
+
+    func sippedPrimaryAction() -> some View {
+        // Primary actions use the strongest accent treatment so they never read as disabled.
+        buttonStyle(SippedCapsuleButtonStyle(kind: .primary))
+    }
+
+    func sippedSecondaryAction() -> some View {
+        // Secondary actions keep the glassy surface but add a real outline and minimum hit target.
+        buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+    }
+
+    func sippedDestructiveAction() -> some View {
+        // Destructive actions keep the same shape language while switching to the danger semantic color.
+        buttonStyle(SippedCapsuleButtonStyle(kind: .destructive))
+    }
+
+    func sippedPressableCard() -> some View {
+        // Collection and result cards get a tiny tactile response without changing their layout.
+        buttonStyle(SippedPressableCardButtonStyle())
+    }
+}
+
+enum SippedActionKind {
+    case primary
+    case secondary
+    case destructive
+}
+
+struct SippedCapsuleButtonStyle: ButtonStyle {
+    let kind: SippedActionKind
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .background(background, in: Capsule())
+            .overlay(Capsule().stroke(stroke, lineWidth: strokeWidth))
+            .opacity(isEnabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.97 : 1)
+            .animation(.spring(response: 0.18, dampingFraction: 0.78), value: configuration.isPressed)
+            .sippedThemeResponsive()
+    }
+
+    private var foreground: Color {
+        guard isEnabled else { return Color.monsterSecondaryText }
+        switch kind {
+        case .primary:
+            return Color.monsterOnAccent
+        case .secondary:
+            return Color.monsterPrimaryText
+        case .destructive:
+            return Color.statRed
+        }
+    }
+
+    private var background: Color {
+        guard isEnabled else { return Color.monsterCardElevated.opacity(0.45) }
+        switch kind {
+        case .primary:
+            return Color.monsterGreen
+        case .secondary:
+            return Color.monsterCardElevated.opacity(0.86)
+        case .destructive:
+            return Color.statRed.opacity(0.13)
+        }
+    }
+
+    private var stroke: Color {
+        guard isEnabled else { return Color.monsterSurfaceStroke }
+        switch kind {
+        case .primary:
+            return Color.monsterGreen.opacity(0.9)
+        case .secondary:
+            return Color.monsterSurfaceStrokeStrong
+        case .destructive:
+            return Color.statRed.opacity(0.55)
+        }
+    }
+
+    private var strokeWidth: CGFloat {
+        kind == .primary ? 0 : 1.25
+    }
+}
+
+struct SippedPressableCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.975 : 1)
+            .brightness(configuration.isPressed ? -0.025 : 0)
+            .animation(.spring(response: 0.18, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+enum SippedHaptics {
+    static func selection() {
+        #if canImport(UIKit)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
+
+    static func impact(_ style: ImpactStyle = .light) {
+        #if canImport(UIKit)
+        UIImpactFeedbackGenerator(style: style.uiKitStyle).impactOccurred()
+        #endif
+    }
+
+    static func notification(_ type: NotificationType) {
+        #if canImport(UIKit)
+        UINotificationFeedbackGenerator().notificationOccurred(type.uiKitType)
+        #endif
+    }
+
+    enum ImpactStyle {
+        case light
+        case medium
+
+        #if canImport(UIKit)
+        var uiKitStyle: UIImpactFeedbackGenerator.FeedbackStyle {
+            switch self {
+            case .light: .light
+            case .medium: .medium
+            }
+        }
+        #endif
+    }
+
+    enum NotificationType {
+        case success
+        case warning
+
+        #if canImport(UIKit)
+        var uiKitType: UINotificationFeedbackGenerator.FeedbackType {
+            switch self {
+            case .success: .success
+            case .warning: .warning
+            }
+        }
+        #endif
+    }
+}
+
+private struct SippedThemeResponsiveModifier: ViewModifier {
+    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+
+    func body(content: Content) -> some View {
+        let _ = appThemeRaw
+        let _ = appearanceModeRaw
+        // Semantic colors read UserDefaults, so observing appearance and theme keys makes reused views redraw with the current palette.
+        content
     }
 }

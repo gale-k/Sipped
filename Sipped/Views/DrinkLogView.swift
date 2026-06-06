@@ -4,6 +4,12 @@ import SwiftData
 struct DrinkLogView: View {
     @Query private var cans: [Can]
     @Binding var navigationPath: [Can]
+    let showsNavigationChrome: Bool
+
+    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+        self._navigationPath = navigationPath
+        self.showsNavigationChrome = showsNavigationChrome
+    }
 
     private var loggedDrinks: [Can] {
         cans
@@ -11,51 +17,114 @@ struct DrinkLogView: View {
             .sorted { ($0.dateDrank ?? .distantPast) > ($1.dateDrank ?? .distantPast) }
     }
 
-    var body: some View {
-        NavigationStack(path: $navigationPath) {
-            ZStack {
-                Color.monsterBackground.ignoresSafeArea()
+    private var yearReviewSummary: YearReviewSummary {
+        let calendar = Calendar.current
+        let currentYear = calendar.component(.year, from: .now)
+        let yearDrinks = loggedDrinks.filter {
+            guard let date = $0.dateDrank else { return false }
+            return calendar.component(.year, from: date) == currentYear
+        }
+        let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
+        let topRated = yearDrinks.max { $0.rating < $1.rating }
+        let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
 
-                if loggedDrinks.isEmpty {
-                    emptyState
-                } else {
-                    let drinks = loggedDrinks
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(drinks.enumerated()), id: \.element.persistentModelID) { index, can in
-                                Button {
-                                    navigationPath.append(can)
-                                } label: {
-                                    DrinkTimelineEntry(
-                                        can: can,
-                                        isFirst: index == drinks.startIndex,
-                                        isLast: index == drinks.index(before: drinks.endIndex)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding()
-                    }
-                }
+        return YearReviewSummary(
+            year: currentYear,
+            totalCans: yearDrinks.count,
+            topFlavour: topFlavour ?? "None",
+            topRated: topRated?.name ?? "None",
+            longestStreak: streak,
+            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice }
+        )
+    }
+
+    var body: some View {
+        Group {
+            if showsNavigationChrome {
+                navigableDrinkLogScreen
+            } else {
+                drinkLogScreenContent
             }
-            .navigationTitle("Drink Log")
-            .sippedInlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Drink Log")
-                }
-            }
-            .navigationDestination(for: Can.self) { can in
-                CanDetailView(
-                    can: can,
-                    cans: loggedDrinks,
-                    navigationPath: $navigationPath
-                )
-            }
-            .sippedNavBarStyle()
         }
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
+    }
+
+    private var navigableDrinkLogScreen: some View {
+        NavigationStack(path: $navigationPath) {
+            drinkLogScreenContent
+                .navigationTitle("Drink Log")
+                .sippedInlineNavigationTitle()
+                .toolbar {
+                    ToolbarItem(placement: sippedLogLeadingToolbarPlacement) {
+                        NavigationLink {
+                            // The log tab hosts the Year in Review shortcut so the review entry point stays near the timeline.
+                            YearReviewView(
+                                summary: yearReviewSummary,
+                                shareImage: yearReviewImage(yearReviewSummary)
+                            )
+                        } label: {
+                            Label("Year in Review", systemImage: "rosette")
+                        }
+                    }
+
+                    ToolbarItem(placement: sippedLogTrailingToolbarPlacement) {
+                        NavigationLink {
+                            MonthlyReportView()
+                        } label: {
+                            Image(systemName: "calendar.badge.clock")
+                        }
+                    }
+
+                    #if os(macOS)
+                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
+                    // the same inline navigation styling as iOS.
+                    ToolbarItem(placement: .principal) {
+                        SippedNavigationTitle(title: "Drink Log")
+                    }
+                    #endif
+                }
+                .navigationDestination(for: Can.self) { can in
+                    CanDetailView(
+                        can: can,
+                        cans: loggedDrinks,
+                        navigationPath: $navigationPath
+                    )
+                }
+                .sippedNavBarStyle()
+        }
+    }
+
+    private var drinkLogScreenContent: some View {
+        ZStack {
+            SippedThemeBackground()
+
+            if loggedDrinks.isEmpty {
+                emptyState
+            } else {
+                let drinks = loggedDrinks
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(drinks.enumerated()), id: \.element.persistentModelID) { index, can in
+                            let entry = DrinkTimelineEntry(
+                                can: can,
+                                isFirst: index == drinks.startIndex,
+                                isLast: index == drinks.index(before: drinks.endIndex)
+                            )
+
+                            Button {
+                                navigationPath.append(can)
+                            } label: {
+                                entry
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding()
+                }
+                .sippedScrollableBottomInset()
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -72,6 +141,46 @@ struct DrinkLogView: View {
                 .padding(.horizontal, 40)
         }
     }
+
+    private func mostCommonTagName(in cans: [Can], keyPath: KeyPath<Can, [Tag]>) -> String? {
+        let counts = cans.flatMap { $0[keyPath: keyPath].map(\.name) }.reduce(into: [String: Int]()) { counts, name in
+            counts[name, default: 0] += 1
+        }
+        return counts.max(by: { $0.value < $1.value })?.key
+    }
+
+    private func longestConsecutiveStreak(_ dates: [Date]) -> Int {
+        guard !dates.isEmpty else { return 0 }
+
+        var longest = 1
+        var current = 1
+        for index in dates.indices.dropFirst() {
+            let dayDelta = Calendar.current.dateComponents([.day], from: dates[index - 1], to: dates[index]).day ?? 0
+            if dayDelta == 1 {
+                current += 1
+                longest = max(longest, current)
+            } else if dayDelta > 1 {
+                current = 1
+            }
+        }
+        return longest
+    }
+}
+
+private var sippedLogLeadingToolbarPlacement: ToolbarItemPlacement {
+    #if os(iOS)
+    .topBarLeading
+    #else
+    .navigation
+    #endif
+}
+
+private var sippedLogTrailingToolbarPlacement: ToolbarItemPlacement {
+    #if os(iOS)
+    .topBarTrailing
+    #else
+    .primaryAction
+    #endif
 }
 
 private struct DrinkTimelineEntry: View {
@@ -98,13 +207,24 @@ private struct DrinkTimelineEntry: View {
     private var timelineMarker: some View {
         ZStack {
             VStack(spacing: 0) {
+                // A soft rail keeps the timeline visible even where the active segments are short.
                 Rectangle()
-                    .fill(isFirst ? Color.clear : Color.monsterGreen.opacity(0.28))
-                    .frame(width: 2, height: 18)
+                    .fill(Color.monsterSurfaceStroke)
+                    .frame(width: 4, height: 18)
                 Rectangle()
-                    .fill(isLast ? Color.clear : Color.monsterGreen.opacity(0.28))
-                    .frame(width: 2)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.monsterGreen.opacity(0.92),
+                                Color.monsterGreen.opacity(0.65)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 4)
                     .frame(maxHeight: .infinity, alignment: .top)
+                    .shadow(color: Color.monsterGreen.opacity(0.35), radius: 3, y: 0)
             }
             .frame(maxHeight: .infinity)
 
@@ -126,12 +246,12 @@ private struct DrinkTimelineEntry: View {
                     .font(.headline.weight(.bold))
             }
         }
-        .foregroundStyle(.black)
+        .foregroundStyle(Color.monsterOnAccent)
         .frame(width: 48, height: 48)
         .background(Color.monsterGreen, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterBackground, lineWidth: 4)
+                .stroke(Color.monsterBackground, lineWidth: 3)
         )
         .shadow(color: Color.monsterGreen.opacity(0.2), radius: 6, y: 2)
     }
@@ -144,7 +264,7 @@ private struct DrinkTimelineEntry: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(can.name)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                         .lineLimit(2)
                     Spacer(minLength: 8)
                 }
@@ -161,7 +281,7 @@ private struct DrinkTimelineEntry: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -184,7 +304,7 @@ private struct DrinkTimelineEntry: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
         )
     }
 

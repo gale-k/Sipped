@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) var colorScheme
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
 
@@ -11,6 +12,7 @@ struct SettingsView: View {
     @State private var exportDocument: ZipExportDocument?
     @State private var exportFilename: String = "sipped-collection.zip"
     @State private var exportError: String?
+    @State private var exportCreatedAt: Date?
     @State private var isGeneratingExport: Bool = false
     @State private var showingExporter: Bool = false
     @State private var showingImporter: Bool = false
@@ -24,7 +26,7 @@ struct SettingsView: View {
     @State private var showingTagDeleteConfirmation: Bool = false
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
-    @State private var appearanceExpanded: Bool = false
+    @State private var appearanceExpanded: Bool = true
     @State private var nutritionExpanded: Bool = false
     @State private var defaultsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
@@ -33,6 +35,14 @@ struct SettingsView: View {
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    @State var draftThemeRaw: String
+    let showsNavigationChrome: Bool
+
+    init(showsNavigationChrome: Bool = true) {
+        // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
+        _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
+        self.showsNavigationChrome = showsNavigationChrome
+    }
 
     private var defaultSize: Binding<CanSize> {
         Binding(
@@ -52,6 +62,21 @@ struct SettingsView: View {
             get: { SippedAppTheme(rawValue: appThemeRaw) ?? .classic },
             set: { appThemeRaw = $0.rawValue }
         )
+    }
+
+    var draftTheme: Binding<SippedAppTheme> {
+        Binding(
+            get: { SippedAppTheme(rawValue: draftThemeRaw) ?? selectedTheme.wrappedValue },
+            set: { draftThemeRaw = $0.rawValue }
+        )
+    }
+
+    var previewTheme: SippedAppTheme {
+        draftTheme.wrappedValue
+    }
+
+    var hasPendingThemeChange: Bool {
+        draftThemeRaw != appThemeRaw
     }
 
     var selectedAppearanceMode: Binding<SippedAppearanceMode> {
@@ -117,38 +142,158 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        Group {
+            if showsNavigationChrome {
+                navigableSettingsScreen
+            } else {
+                settingsScreenContent
+            }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+        .onChange(of: appThemeRaw) {
+            // External theme changes should reset any uncommitted preview instead of leaving a stale draft selected.
+            draftThemeRaw = appThemeRaw
+        }
+    }
+
+    private var navigableSettingsScreen: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
-                        HStack(alignment: .top, spacing: 14) {
-                            SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
-                            SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
+            settingsScreenContent
+                .navigationTitle("Settings")
+                .sippedInlineNavigationTitle()
+                .toolbar {
+                    #if os(macOS)
+                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
+                    // the same inline navigation styling as iOS.
+                    ToolbarItem(placement: .principal) {
+                        SippedNavigationTitle(title: "Settings")
+                    }
+                    #endif
+                }
+                .fileExporter(
+                    isPresented: $showingExporter,
+                    document: exportDocument,
+                    contentType: .sippedZip,
+                    defaultFilename: exportFilename
+                ) { result in
+                    if case .failure(let error) = result {
+                        exportError = error.localizedDescription
+                    }
+                }
+                .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sippedZip, .json]) { result in
+                    handleImport(result)
+                }
+                .sheet(item: $pendingImport) { analysis in
+                    ImportDuplicateResolutionView(
+                        analysis: analysis,
+                        onCancel: {
+                            pendingImport = nil
+                        },
+                        onImport: { replacingIDs in
+                            completeImport(analysis, replacingIDs: replacingIDs)
                         }
+                    )
+                }
+                .alert(item: $importMessage) { message in
+                    switch message {
+                    case .success(let added, let replaced, let skipped):
+                        return Alert(
+                            title: Text("Import complete"),
+                            message: Text(importSummary(added: added, replaced: replaced, skipped: skipped)),
+                            dismissButton: .default(Text("OK"))
+                        )
+                    case .failure(let detail):
+                        return Alert(
+                            title: Text("Import failed"),
+                            message: Text(detail),
+                            dismissButton: .default(Text("OK"))
+                        )
                     }
-
-                    collapsibleSettingsCard(
-                        title: "Appearance",
-                        systemImage: "paintpalette.fill",
-                        isExpanded: $appearanceExpanded
-                    ) {
-                        appearanceSettings
+                }
+                .confirmationDialog(
+                    "Delete \(tagPendingDeletion?.name ?? "this tag")?",
+                    isPresented: $showingTagDeleteConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Tag", role: .destructive) {
+                        deletePendingTag()
                     }
-
-                    collapsibleSettingsCard(
-                        title: "Edition Nutrition",
-                        systemImage: "bolt.fill",
-                        isExpanded: $nutritionExpanded
-                    ) {
-                        editionNutritionSettings
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    if let tag = tagPendingDeletion {
+                        Text("This removes the tag from settings and from \(drinkUsageText(for: tag)) using it.")
+                    } else {
+                        Text("This removes the tag from settings and from any drinks using it.")
                     }
+                }
+                .confirmationDialog(
+                    "Delete your whole collection?",
+                    isPresented: $showingCollectionDeleteWarning,
+                    titleVisibility: .visible
+                ) {
+                    Button("Export ZIP Backup First") {
+                        exportCollectionBeforeDeletion()
+                    }
+                    Button("Continue to Delete", role: .destructive) {
+                        showingCollectionDeleteFinalConfirmation = true
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This will remove \(collectionDeleteSummary). Export first if there is any chance you might want this collection back.")
+                }
+                .confirmationDialog(
+                    "Final warning",
+                    isPresented: $showingCollectionDeleteFinalConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Entire Collection", role: .destructive) {
+                        deleteEntireCollection()
+                    }
+                    Button("Export ZIP Backup First") {
+                        exportCollectionBeforeDeletion()
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values.")
+                }
+        }
+    }
 
-                    collapsibleSettingsCard(
-                        title: "Defaults",
-                        systemImage: "slider.horizontal.3",
-                        isExpanded: $defaultsExpanded
-                    ) {
-                        VStack(spacing: 14) {
+    private var settingsScreenContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
+                    HStack(alignment: .top, spacing: 14) {
+                        SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
+                        SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
+                    }
+                }
+
+                collapsibleSettingsCard(
+                    title: "Appearance",
+                    systemImage: "paintpalette.fill",
+                    isExpanded: $appearanceExpanded
+                ) {
+                    appearanceSettings
+                }
+
+                collapsibleSettingsCard(
+                    // This section now covers edition-level nutrition and completion presets, so the label reflects broader defaults.
+                    title: "Edition Defaults",
+                    systemImage: "bolt.fill",
+                    isExpanded: $nutritionExpanded
+                ) {
+                    editionNutritionSettings
+                }
+
+                collapsibleSettingsCard(
+                    // These controls apply app-wide starter values for new cans, so the title distinguishes them from edition-specific defaults.
+                    title: "Overall Defaults",
+                    systemImage: "slider.horizontal.3",
+                    isExpanded: $defaultsExpanded
+                ) {
+                    VStack(spacing: 14) {
                             Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sterlingsign.circle.fill")
@@ -160,7 +305,7 @@ struct SettingsView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Default cost")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Color.monsterSecondaryText)
                                         Text(String(format: "£%.2f", defaultEstimatedPrice))
                                             .font(.title3.weight(.bold))
                                     }
@@ -180,7 +325,7 @@ struct SettingsView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Default size")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Color.monsterSecondaryText)
                                         Text(defaultSize.wrappedValue.rawValue)
                                             .font(.title3.weight(.bold))
                                     }
@@ -232,7 +377,7 @@ struct SettingsView: View {
                         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                            .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
                     )
                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
 
@@ -244,10 +389,11 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Create a portable zip backup or import one back into Sipped.")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.monsterSecondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Button {
+                                SippedHaptics.selection()
                                 generateExport()
                             } label: {
                                 SettingsActionLabel(
@@ -259,36 +405,17 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                             .disabled(isGeneratingExport)
 
-                            if let exportURL {
-                                ShareLink(
-                                    item: exportURL,
-                                    preview: SharePreview("Sipped Collection", image: Image(systemName: "bolt.fill"))
-                                ) {
-                                    SettingsActionLabel(
-                                        title: "Share ZIP Export",
-                                        subtitle: "Send the generated backup through the share sheet.",
-                                        systemImage: "square.and.arrow.up"
-                                    )
-                                }
-
-                                Button {
-                                    prepareFileExport(from: exportURL)
-                                } label: {
-                                    SettingsActionLabel(
-                                        title: "Save ZIP to Files",
-                                        subtitle: "Choose an exact location for the export.",
-                                        systemImage: "folder"
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                            if let exportURL, let exportCreatedAt {
+                                exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
                             }
 
                             Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.monsterSecondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Button {
+                                SippedHaptics.selection()
                                 showingImporter = true
                             } label: {
                                 SettingsActionLabel(
@@ -304,114 +431,20 @@ struct SettingsView: View {
                     if let exportError {
                         settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
                             Text(exportError)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.statRed)
                                 .font(.footnote)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
                     dangerZoneCard
-                }
-                .padding(28)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
             }
-            .background(Color.monsterBackground.ignoresSafeArea())
-            .navigationTitle("Settings")
-            .sippedInlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Settings")
-                }
-            }
-            .fileExporter(
-                isPresented: $showingExporter,
-                document: exportDocument,
-                contentType: .sippedZip,
-                defaultFilename: exportFilename
-            ) { result in
-                if case .failure(let error) = result {
-                    exportError = error.localizedDescription
-                }
-            }
-            .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sippedZip, .json]) { result in
-                handleImport(result)
-            }
-            .sheet(item: $pendingImport) { analysis in
-                ImportDuplicateResolutionView(
-                    analysis: analysis,
-                    onCancel: {
-                        pendingImport = nil
-                    },
-                    onImport: { replacingIDs in
-                        completeImport(analysis, replacingIDs: replacingIDs)
-                    }
-                )
-            }
-            .alert(item: $importMessage) { message in
-                switch message {
-                case .success(let added, let replaced, let skipped):
-                    return Alert(
-                        title: Text("Import complete"),
-                        message: Text(importSummary(added: added, replaced: replaced, skipped: skipped)),
-                        dismissButton: .default(Text("OK"))
-                    )
-                case .failure(let detail):
-                    return Alert(
-                        title: Text("Import failed"),
-                        message: Text(detail),
-                        dismissButton: .default(Text("OK"))
-                    )
-                }
-            }
-            .confirmationDialog(
-                "Delete \(tagPendingDeletion?.name ?? "this tag")?",
-                isPresented: $showingTagDeleteConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button("Delete Tag", role: .destructive) {
-                    deletePendingTag()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if let tag = tagPendingDeletion {
-                    Text("This removes the tag from settings and from \(drinkUsageText(for: tag)) using it.")
-                } else {
-                    Text("This removes the tag from settings and from any drinks using it.")
-                }
-            }
-            .confirmationDialog(
-                "Delete your whole collection?",
-                isPresented: $showingCollectionDeleteWarning,
-                titleVisibility: .visible
-            ) {
-                Button("Export ZIP Backup First") {
-                    exportCollectionBeforeDeletion()
-                }
-                Button("Continue to Delete", role: .destructive) {
-                    showingCollectionDeleteFinalConfirmation = true
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This will remove \(collectionDeleteSummary). Export first if there is any chance you might want this collection back.")
-            }
-            .confirmationDialog(
-                "Final warning",
-                isPresented: $showingCollectionDeleteFinalConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button("Delete Entire Collection", role: .destructive) {
-                    deleteEntireCollection()
-                }
-                Button("Export ZIP Backup First") {
-                    exportCollectionBeforeDeletion()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values.")
-            }
+            .padding(28)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
         }
-        .tint(.monsterGreen)
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground(theme: previewTheme)
     }
 
     private func settingsCard<Content: View>(
@@ -431,8 +464,9 @@ struct SettingsView: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
+        .sippedThemeResponsive()
     }
 
     private func collapsibleSettingsCard<Content: View>(
@@ -443,6 +477,7 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: isExpanded.wrappedValue ? 14 : 0) {
             Button {
+                SippedHaptics.selection()
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                     isExpanded.wrappedValue.toggle()
                 }
@@ -473,9 +508,77 @@ struct SettingsView: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded.wrappedValue)
+        .sippedThemeResponsive()
+    }
+
+    private func exportSuccessCard(exportURL: URL, createdAt: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterOnAccent)
+                    .frame(width: 42, height: 42)
+                    .background(Color.successGreen, in: RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Backup saved")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Created \(createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    Text(exportFilename)
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            ShareLink(
+                item: exportURL,
+                preview: SharePreview("Sipped Collection", image: Image(systemName: "bolt.fill"))
+            ) {
+                SettingsActionLabel(
+                    title: "Open Share Sheet",
+                    subtitle: "Send this backup somewhere safe.",
+                    systemImage: "square.and.arrow.up"
+                )
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    SippedHaptics.selection()
+                    prepareFileExport(from: exportURL)
+                } label: {
+                    Label("Save Copy", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                }
+                .sippedSecondaryAction()
+
+                Button {
+                    SippedHaptics.selection()
+                    generateExport()
+                } label: {
+                    Label("Export Again", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .sippedSecondaryAction()
+                .disabled(isGeneratingExport)
+            }
+        }
+        .padding(14)
+        .background(Color.successGreen.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.successGreen.opacity(0.38), lineWidth: 1)
+        )
+        .sippedThemeResponsive()
     }
 
     @ViewBuilder
@@ -483,7 +586,7 @@ struct SettingsView: View {
         if tags.isEmpty {
             Text("No tags yet. Add edition, special, and flavour tags when logging drinks.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 if !editionTags.isEmpty {
@@ -505,7 +608,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: systemImage)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
 
             ForEach(tags) { tag in
                 tagRow(for: tag)
@@ -514,15 +617,33 @@ struct SettingsView: View {
     }
 
     private var dangerZoneCard: some View {
-        collapsibleSettingsCard(
-            title: "Danger Zone",
-            systemImage: "exclamationmark.triangle.fill",
-            isExpanded: $dangerZoneExpanded
-        ) {
+        VStack(alignment: .leading, spacing: dangerZoneExpanded ? 14 : 0) {
+            Button {
+                SippedHaptics.selection()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    dangerZoneExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Label("Danger Zone", systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline)
+                        .foregroundStyle(Color.statRed)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.statRed.opacity(0.85))
+                        .rotationEffect(.degrees(dangerZoneExpanded ? 0 : -90))
+                }
+                .contentShape(Rectangle())
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+
+            if dangerZoneExpanded {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Delete your entire Sipped collection from this device.")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.monsterPrimaryText)
 
                 Text("This removes every drink and tag, including photos, ratings, dates, notes, shelves, contexts, and custom values. Export a ZIP backup first unless you are absolutely sure.")
                     .font(.footnote)
@@ -530,6 +651,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(role: .destructive) {
+                    SippedHaptics.notification(.warning)
                     showingCollectionDeleteWarning = true
                 } label: {
                     SettingsActionLabel(
@@ -538,10 +660,20 @@ struct SettingsView: View {
                         systemImage: "trash.fill"
                     )
                 }
-                .buttonStyle(.plain)
+                .sippedDestructiveAction()
                 .disabled(cans.isEmpty && tags.isEmpty)
             }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color.statRed.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.statRed.opacity(0.42), lineWidth: 1.25)
+        )
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: dangerZoneExpanded)
     }
 
     private var collectionDeleteSummary: String {
@@ -554,7 +686,7 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             if editingTagID == tag.persistentModelID {
                 TextField("Tag name", text: $editingTagName)
-                    .textFieldStyle(.roundedBorder)
+                    .sippedTextFieldStyle()
                     .onSubmit { commitRename(tag) }
                 Button("Done") { commitRename(tag) }
                     .font(.footnote.weight(.semibold))
@@ -563,7 +695,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tag.name)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                     Text(drinkUsageText(for: tag))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.monsterSecondaryText)
@@ -575,15 +707,16 @@ struct SettingsView: View {
                 } label: {
                     Image(systemName: "pencil")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                 }
                 Button(role: .destructive) {
+                    SippedHaptics.notification(.warning)
                     tagPendingDeletionID = tag.persistentModelID
                     showingTagDeleteConfirmation = true
                 } label: {
                     Image(systemName: "trash")
                         .font(.footnote)
-                        .foregroundStyle(.red.opacity(0.7))
+                        .foregroundStyle(Color.statRed.opacity(0.7))
                 }
             }
         }
@@ -697,8 +830,10 @@ struct SettingsView: View {
                 let url = try await Task.detached(priority: .userInitiated) {
                     try CollectionExporter.writeExportFile(snapshot: snapshot)
                 }.value
+                let completedAt = Date()
                 exportURL = url
                 exportFilename = url.lastPathComponent
+                exportCreatedAt = completedAt
                 exportError = nil
                 isGeneratingExport = false
                 if showFileExporterAfterGeneration {
@@ -707,6 +842,7 @@ struct SettingsView: View {
             } catch {
                 exportError = error.localizedDescription
                 exportURL = nil
+                exportCreatedAt = nil
                 isGeneratingExport = false
             }
         }

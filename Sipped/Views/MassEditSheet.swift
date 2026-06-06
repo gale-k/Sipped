@@ -62,7 +62,7 @@ struct MassEditSheet: View {
                 VStack(spacing: 14) {
                     Text("Applying changes to \(selectedCans.count) can\(selectedCans.count == 1 ? "" : "s"). Toggle each field you want to update.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, 4)
 
@@ -89,11 +89,11 @@ struct MassEditSheet: View {
                             dateEditRow(title: "Date Bought", isOn: $changeDateBought, date: $newDateBought)
                             Text("Date Bought applies to Bought and Drank cans only.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.monsterSecondaryText)
                             dateEditRow(title: "Date Drank", isOn: $changeDateDrank, date: $newDateDrank)
                             Text("Date Drank applies to Drank cans only.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.monsterSecondaryText)
                         }
                     }
 
@@ -109,12 +109,11 @@ struct MassEditSheet: View {
                     massEditRow(title: "Cost", systemImage: "sterlingsign.circle.fill", isOn: $changeCost) {
                         HStack {
                             Text("£")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.monsterSecondaryText)
                             TextField("0.00", text: $newCostText)
+                                .sippedTextFieldStyle()
                                 .sippedDecimalKeyboard()
                         }
-                        .padding(10)
-                        .background(Color.monsterBackground, in: RoundedRectangle(cornerRadius: 8))
                     }
 
                     massEditRow(title: "Buy Again", systemImage: "hand.thumbsup.fill", isOn: $changeBuyAgain) {
@@ -151,12 +150,12 @@ struct MassEditSheet: View {
                     .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                            .stroke(Color.statRed.opacity(0.28), lineWidth: 1)
                     )
                 }
                 .padding()
             }
-            .background(Color.monsterBackground.ignoresSafeArea())
+            .sippedScreenBackground()
             .navigationTitle("Mass Edit")
             .sippedInlineNavigationTitle()
             .toolbar {
@@ -186,6 +185,7 @@ struct MassEditSheet: View {
             Text("This cannot be undone.")
         }
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
     }
 
     @ViewBuilder
@@ -211,7 +211,7 @@ struct MassEditSheet: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(isOn.wrappedValue ? Color.monsterGreen.opacity(0.4) : Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(isOn.wrappedValue ? Color.monsterGreen.opacity(0.4) : Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
         .animation(.easeInOut(duration: 0.18), value: isOn.wrappedValue)
     }
@@ -220,7 +220,7 @@ struct MassEditSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
             TagPickerView(kind: kind, selectedTags: selectedTags)
         }
     }

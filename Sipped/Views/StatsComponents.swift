@@ -9,11 +9,12 @@ struct TimelineSelectionSummary: View {
         HStack {
             if let selection {
                 Text(selection.date.formatted(date: .abbreviated, time: .omitted))
+                    .foregroundStyle(Color.monsterPrimaryText)
                 Spacer()
                 Label("\(selection.boughtCount) Bought", systemImage: "circle.fill")
                     .foregroundStyle(Color.statOrange)
                 Label("\(selection.drankCount) Drank", systemImage: "circle.fill")
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(Color.successGreen)
             } else {
                 Text(" ")
                 Spacer()
@@ -24,7 +25,7 @@ struct TimelineSelectionSummary: View {
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.12), lineWidth: 1)
         )
     }
 }
@@ -45,9 +46,10 @@ struct StatusDrilldownPopover: View {
                 HStack {
                     Text(bucket.status.rawValue)
                         .fontWeight(.bold)
+                        .foregroundStyle(Color.monsterPrimaryText)
                     Spacer()
                     Text("\(bucket.count) can\(bucket.count == 1 ? "" : "s")")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                 }
 
                 if !cans.isEmpty {
@@ -56,13 +58,13 @@ struct StatusDrilldownPopover: View {
                         NavigationLink(value: can) {
                             Text(can.name)
                                 .lineLimit(1)
-                                .foregroundStyle(Color.monsterGreen)
+                                .foregroundStyle(Color.monsterPrimaryText)
                         }
                         .buttonStyle(.plain)
                     }
                     if cans.count > 5 {
                         Text("+ \(cans.count - 5) more")
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.monsterSecondaryText.opacity(0.7))
                     }
                 }
             }
@@ -86,19 +88,20 @@ struct CategoryDrinksPopover: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .fontWeight(.bold)
+                .foregroundStyle(Color.monsterPrimaryText)
 
             ForEach(Array(cans.prefix(6))) { can in
                 NavigationLink(value: can) {
                     Text(can.name)
                         .lineLimit(1)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(Color.monsterPrimaryText)
                 }
                 .buttonStyle(.plain)
             }
 
             if cans.count > 6 {
                 Text("+ \(cans.count - 6) more")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.monsterSecondaryText)
             }
         }
         .font(.caption)
@@ -107,7 +110,7 @@ struct CategoryDrinksPopover: View {
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.12), lineWidth: 1)
         )
     }
 }
@@ -119,6 +122,7 @@ struct SillyRatingBreakdownPopover: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(details.ratingLabel)
                 .fontWeight(.bold)
+                .foregroundStyle(Color.monsterPrimaryText)
 
             ratingSection(title: "Rating", values: details.mainRatings, color: Color.statYellow)
             ratingSection(title: "Silly Avg", values: details.sillyAverages, color: Color.monsterGreen)
@@ -129,7 +133,7 @@ struct SillyRatingBreakdownPopover: View {
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.12), lineWidth: 1)
         )
     }
 
@@ -146,7 +150,7 @@ struct SillyRatingBreakdownPopover: View {
                         HStack(spacing: 8) {
                             Text(value.can.name)
                                 .lineLimit(1)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.monsterPrimaryText)
                             Spacer(minLength: 8)
                             Text(value.valueLabel)
                                 .fontWeight(.semibold)
@@ -158,7 +162,7 @@ struct SillyRatingBreakdownPopover: View {
 
                 if values.count > 6 {
                     Text("+ \(values.count - 6) more")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                 }
             }
         }
@@ -178,7 +182,7 @@ struct SummaryStat: View {
                 .foregroundStyle(color)
             Text("\(count)")
                 .font(.title3.weight(.bold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.monsterPrimaryText)
             Text(label)
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
@@ -190,6 +194,7 @@ struct SummaryStat: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.45), lineWidth: 1.5)
         )
+        .sippedThemeResponsive()
     }
 }
 
@@ -206,7 +211,7 @@ struct MeasurementStat: View {
                 .foregroundStyle(color)
             Text(value)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.monsterPrimaryText)
             Text(label)
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
@@ -223,26 +228,22 @@ struct MeasurementStat: View {
 
 struct MeasurementStatGrid: View {
     let items: [MeasurementStatItem]
-    private let twoColumns = [
-        GridItem(.flexible(minimum: 150), spacing: 10),
-        GridItem(.flexible(minimum: 150), spacing: 10)
+    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
+
+    // An adaptive grid keeps the cards visible on narrow phones while still expanding to
+    // multiple columns on wider layouts like iPad and Mac.
+    private let columns = [
+        GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .top)
     ]
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                statCards
-            }
-
-            LazyVGrid(columns: twoColumns, spacing: 10) {
-                statCards
-            }
-
-            VStack(spacing: 10) {
-                statCards
-            }
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+            statCards
         }
         .frame(maxWidth: .infinity)
+        // Refresh the whole grid on theme changes instead of assigning the same ID to
+        // every repeated card, which confuses LazyVGrid's child identity tracking.
+        .id("measurement-stats-\(appThemeRaw)")
     }
 
     @ViewBuilder
@@ -255,6 +256,29 @@ struct MeasurementStatGrid: View {
                 color: item.color
             )
         }
+    }
+}
+
+struct StatsRevealProgress<Content: View>: View {
+    var duration: Double = 0.7
+    @ViewBuilder var content: (Double) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress = 0.0
+
+    var body: some View {
+        content(progress)
+            .onAppear {
+                // Restarting on appear lets collapsed stats cards animate when the user opens them.
+                progress = reduceMotion ? 1.0 : 0.0
+                guard !reduceMotion else { return }
+
+                withAnimation(.easeOut(duration: duration)) {
+                    progress = 1.0
+                }
+            }
+            .onDisappear {
+                progress = 0.0
+            }
     }
 }
 
@@ -308,18 +332,26 @@ struct SillyHighlightCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: highlight.systemImage)
+                        .font(.headline.weight(.bold))
                         .foregroundStyle(highlight.color)
+                        .frame(width: 34, height: 34)
+                        .background(highlight.color.opacity(isSelected ? 0.24 : 0.14), in: RoundedRectangle(cornerRadius: 9))
                     Text(highlight.title)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.monsterSecondaryText)
                     Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(highlight.color)
+                    }
                 }
 
                 if let can = highlight.can {
                     Text(can.name)
                         .font(.subheadline.weight(.bold))
                         .lineLimit(2)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
 
                     if let value = highlight.value {
                         HStack(spacing: 6) {
@@ -338,7 +370,17 @@ struct SillyHighlightCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
             .padding(12)
-            .background(highlight.color.opacity(isSelected ? 0.18 : 0.10), in: RoundedRectangle(cornerRadius: 12))
+            .background(
+                LinearGradient(
+                    colors: [
+                        highlight.color.opacity(isSelected ? 0.24 : 0.13),
+                        Color.monsterCardElevated.opacity(0.96)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 12)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(highlight.color.opacity(isSelected ? 0.65 : 0.28), lineWidth: isSelected ? 2 : 1)
@@ -445,6 +487,7 @@ struct ReviewMetric: View {
         .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
         .padding(12)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .sippedThemeResponsive()
     }
 }
 
@@ -462,7 +505,7 @@ struct ComparisonDrinkCard: View {
             Text(can.dateDrank?.formatted(date: .abbreviated, time: .omitted) ?? "Not logged")
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
-            Text(can.displaySize.rawValue)
+            Text(can.displaySizeDescription)
                 .font(.caption.weight(.semibold))
             Text(String(format: "£%.2f", can.estimatedPrice))
                 .font(.caption.weight(.semibold))
@@ -490,34 +533,25 @@ struct YearReviewShareCard: View {
                 Spacer()
                 Text(verbatim: String(summary.year))
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Color.monsterInverseText.opacity(0.75))
             }
 
             Text("Year in Review")
                 .font(.system(size: 42, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.monsterInverseText)
 
             VStack(spacing: 12) {
                 shareMetric("Total cans", "\(summary.totalCans)", "bolt.fill", .monsterGreen)
                 shareMetric("Top flavour", summary.topFlavour, "tag.fill", .flavourTag)
                 shareMetric("Top rated", summary.topRated, "star.fill", .statYellow)
-                shareMetric("Longest streak", "\(summary.longestStreak) days", "calendar.badge.checkmark", .statOrange)
+                shareMetric("Longest streak", "\(summary.longestStreak) days", "calendar.badge.checkmark", .successGreen)
                 shareMetric("Estimated spend", String(format: "£%.2f", summary.estimatedSpend), "sterlingsign.circle.fill", .monsterGreen)
             }
 
             Spacer()
         }
         .padding(28)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.08, green: 0.10, blue: 0.09),
-                    Color(red: 0.13, green: 0.18, blue: 0.14)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(SippedShareCardBackground())
     }
 
     private func shareMetric(_ label: String, _ value: String, _ systemImage: String, _ color: Color) -> some View {
@@ -530,17 +564,134 @@ struct YearReviewShareCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.monsterInverseText.opacity(0.6))
                 Text(value)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.monsterInverseText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             Spacer()
         }
         .padding(14)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.monsterOverlaySurface, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+struct YearReviewView: View {
+    let summary: YearReviewSummary
+    let shareImage: Image?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                StatsCard(title: "Year in Review") {
+                    VStack(spacing: 12) {
+                        HStack(spacing: 10) {
+                            ReviewMetric(label: "Cans", value: "\(summary.totalCans)", systemImage: "bolt.fill", color: .monsterGreen)
+                            ReviewMetric(label: "Top Flavour", value: summary.topFlavour, systemImage: "tag.fill", color: .flavourTag)
+                            ReviewMetric(label: "Best Rated", value: summary.topRated, systemImage: "star.fill", color: .statYellow)
+                            ReviewMetric(label: "Streak", value: "\(summary.longestStreak)d", systemImage: "calendar.badge.checkmark", color: .successGreen)
+                        }
+
+                        if let shareImage {
+                            ShareLink(
+                                item: shareImage,
+                                preview: SharePreview("Sipped \(summary.year) Review", image: shareImage)
+                            ) {
+                                Label("Share Year in Review", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Year in Review")
+        .sippedInlineNavigationTitle()
+        .sippedScreenBackground()
+        .sippedThemeResponsive()
+    }
+}
+
+struct MonthlyReportView: View {
+    @Query private var cans: [Can]
+
+    private var monthlyReportRows: [MonthlyReportRow] {
+        let calendar = Calendar.current
+        let drankCans = cans.filter { $0.status == .drank }
+        let grouped = Dictionary(grouping: drankCans) { can in
+            calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start ?? calendar.startOfDay(for: can.dateAdded)
+        }
+
+        return grouped.map { monthStart, monthCans in
+            let ratings = monthCans.map(\.rating).filter { $0 > 0 }
+            let average = ratings.isEmpty ? 0 : ratings.reduce(0, +) / Double(ratings.count)
+            let newFlavours = Set(monthCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count
+            return MonthlyReportRow(
+                monthDate: monthStart,
+                month: monthStart.formatted(.dateTime.month(.abbreviated).year()),
+                count: monthCans.count,
+                averageRating: average,
+                newFlavours: newFlavours
+            )
+        }
+        .sorted { $0.monthDate > $1.monthDate }
+        .prefix(6)
+        .map { $0 }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                StatsCard(title: "Monthly Report Card") {
+                    VStack(spacing: 10) {
+                        ForEach(monthlyReportRows) { row in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.month)
+                                        .font(.subheadline.weight(.bold))
+                                    Text("\(row.count) can\(row.count == 1 ? "" : "s")")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.monsterSecondaryText)
+                                }
+                                Spacer()
+                                StarRatingDisplay(rating: row.averageRating, size: 12, spacing: 1)
+                                Text("\(row.newFlavours) new flavours")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.flavourTag)
+                            }
+                            .padding(10)
+                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        NavigationLink(destination: MonthlyBreakdownView()) {
+                            HStack {
+                                Text("View full breakdown")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.monsterGreen)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.monsterGreen.opacity(0.7))
+                            }
+                            .padding(10)
+                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Monthly Report")
+        .sippedInlineNavigationTitle()
+        .sippedScreenBackground()
+        .sippedThemeResponsive()
     }
 }
 
@@ -567,13 +718,13 @@ struct SillyScoreShareCard: View {
                 Spacer()
                 Text("Silly Stats")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(Color.monsterInverseText.opacity(0.7))
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(can.name)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.monsterInverseText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                 Text("Silly Scorecard")
@@ -593,13 +744,13 @@ struct SillyScoreShareCard: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.title)
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.white.opacity(0.62))
+                                .foregroundStyle(Color.monsterInverseText.opacity(0.62))
                             if let value = row.value {
                                 StarRatingDisplay(rating: value, size: 14, spacing: 2)
                             } else {
                                 Text("Not rated")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.72))
+                                    .foregroundStyle(Color.monsterInverseText.opacity(0.72))
                             }
                         }
 
@@ -607,26 +758,17 @@ struct SillyScoreShareCard: View {
 
                         Text(row.value.map { String(format: "%.1f", $0) } ?? "-")
                             .font(.title2.weight(.heavy))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.monsterInverseText)
                     }
                     .padding(14)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.monsterOverlaySurface, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
 
             Spacer()
         }
         .padding(28)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.08, green: 0.10, blue: 0.09),
-                    Color(red: 0.13, green: 0.18, blue: 0.14)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(SippedShareCardBackground())
     }
 }
 
@@ -646,12 +788,12 @@ struct RatingVsSillyAverageShareCard: View {
                 Spacer()
                 Text("Rating vs Silly Avg")
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Color.monsterInverseText.opacity(0.75))
             }
 
             Text("Main rating compared with average silly score")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(Color.monsterInverseMutedText)
 
             Chart(rows) { row in
                 BarMark(
@@ -665,7 +807,7 @@ struct RatingVsSillyAverageShareCard: View {
                 .annotation(position: .trailing) {
                     Text(String(format: "%.1f", row.score))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.monsterInverseText)
                 }
             }
             .chartForegroundStyleScale([
@@ -674,13 +816,13 @@ struct RatingVsSillyAverageShareCard: View {
             ])
             .chartXAxis {
                 AxisMarks(values: Array(stride(from: 0.0, through: 5.0, by: 1.0))) { _ in
-                    AxisGridLine().foregroundStyle(.white.opacity(0.12))
-                    AxisValueLabel().foregroundStyle(.white.opacity(0.75))
+                    AxisGridLine().foregroundStyle(Color.monsterInverseText.opacity(0.12))
+                    AxisValueLabel().foregroundStyle(Color.monsterInverseMutedText)
                 }
             }
             .chartYAxis {
                 AxisMarks { _ in
-                    AxisValueLabel().foregroundStyle(.white.opacity(0.75))
+                    AxisValueLabel().foregroundStyle(Color.monsterInverseMutedText)
                 }
             }
             .chartXScale(domain: 0...5)
@@ -709,7 +851,7 @@ struct CalendarDayPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(date.formatted(date: .abbreviated, time: .omitted))
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
 
             ForEach(cans, id: \.persistentModelID) { can in
                 Button {
@@ -721,7 +863,7 @@ struct CalendarDayPopover: View {
                             .foregroundStyle(Color.monsterGreen)
                         Text(can.name)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.monsterPrimaryText)
                         if can.rating > 0 {
                             Spacer()
                             StarRatingDisplay(rating: can.rating, size: 10, spacing: 2)
@@ -752,6 +894,7 @@ struct StatsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isCollapsed ? 0 : 12) {
             Button {
+                SippedHaptics.selection()
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                     isCollapsed.toggle()
                 }
@@ -759,7 +902,7 @@ struct StatsCard<Content: View>: View {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
@@ -768,6 +911,7 @@ struct StatsCard<Content: View>: View {
                         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isCollapsed)
                 }
                 .contentShape(Rectangle())
+                .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
 
@@ -834,7 +978,8 @@ struct MonthlyBreakdownView: View {
         }
         .navigationTitle("Monthly Breakdown")
         .sippedInlineNavigationTitle()
-        .background(Color.monsterBackground.ignoresSafeArea())
+        .sippedScreenBackground()
+        .sippedThemeResponsive()
     }
 
     private func monthCard(for section: MonthSection) -> some View {
@@ -860,7 +1005,7 @@ struct MonthlyBreakdownView: View {
                 if let topFlavour = section.topFlavour {
                     Text(topFlavour)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.monsterInverseText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Color.flavourTag, in: Capsule())
@@ -876,7 +1021,7 @@ struct MonthlyBreakdownView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Color.monsterPrimaryText)
                                 if let date = can.dateDrank {
                                     Text(date.formatted(.dateTime.day().month(.abbreviated)))
                                         .font(.caption)

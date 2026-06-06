@@ -5,11 +5,14 @@ import Charts
 extension StatsView {
     // Silly stats are a separate section with their own chart interactions and share-card helpers.
     var sillyRatingBreakdownCard: some View {
-        StatsCard(title: "Rating Breakdown") {
+        let maxBreakdownCount = Double(max(sillyRatingComparison.map(\.count).max() ?? 1, 1))
+
+        return StatsCard(title: "Rating Breakdown") {
+            StatsRevealProgress { revealProgress in
             Chart(sillyRatingComparison) { bucket in
                 BarMark(
                     x: .value("Rating", bucket.ratingLabel),
-                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count)),
+                    y: .value("Count", animatedChartValue(bucket.count == 0 ? 0.2 : Double(bucket.count), progress: revealProgress)),
                     width: .fixed(12)
                 )
                 .foregroundStyle(by: .value("Series", bucket.series))
@@ -23,13 +26,13 @@ extension StatsView {
             ])
             .chartXAxis {
                 AxisMarks(values: ["1.0★", "2.0★", "3.0★", "4.0★", "5.0★"]) { value in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
                     AxisValueLabel {
                         if let label = value.as(String.self) {
                             Text(label.replacingOccurrences(of: ".0", with: ""))
                                 .font(.caption)
-                                .foregroundStyle(Color.primary.opacity(0.75))
+                                .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
                         }
                     }
                 }
@@ -37,14 +40,15 @@ extension StatsView {
             .chartXScale(domain: Self.ratingBreakdownValues.map { String(format: "%.1f★", $0) })
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
                     AxisValueLabel()
-                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
                         .font(.caption)
                 }
             }
             .chartLegend(position: .bottom, alignment: .center)
+            .chartYScale(domain: 0.0...maxBreakdownCount)
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Rectangle()
@@ -67,6 +71,7 @@ extension StatsView {
                 }
             }
             .frame(height: 160)
+            }
 
             if let selectedSillyRatingBreakdown {
                 SillyRatingBreakdownPopover(details: selectedSillyRatingBreakdown)
@@ -80,11 +85,13 @@ extension StatsView {
                 .padding()
                 .frame(maxWidth: .infinity)
         }
-        .background(Color.monsterBackground.ignoresSafeArea())
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground()
         .navigationTitle("Silly Stats")
         .sippedInlineNavigationTitle()
         .sippedNavBarStyle()
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
     }
 
     @ViewBuilder
@@ -106,6 +113,7 @@ extension StatsView {
                                 highlight: highlight,
                                 isSelected: selectedSillyHighlightID == highlight.id
                             ) {
+                                SippedHaptics.selection()
                                 selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
                             }
                         }
@@ -178,12 +186,12 @@ extension StatsView {
                                 yStart: .value("Chaos Start", 0),
                                 yEnd: .value("Chaos End", point.chaos)
                             )
-                            .foregroundStyle(Color.primary.opacity(0.25))
+                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.25))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                         }
                     }
                     .chartForegroundStyleScale([
-                        "Yes": Color.monsterGreen,
+                        "Yes": Color.successGreen,
                         "No": Color.statRed,
                         "Unsure": Color.statOrange
                     ])
@@ -251,7 +259,7 @@ extension StatsView {
                             .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
-                                    .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                                    .stroke(Color.monsterPrimaryText.opacity(0.1), lineWidth: 1)
                             )
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         } else {
@@ -272,9 +280,10 @@ extension StatsView {
     var editionSillyAveragesCard: some View {
         if !sillyCategoryAverages.isEmpty {
             StatsCard(title: "Edition Silly Avg") {
+                StatsRevealProgress { revealProgress in
                 Chart(sillyCategoryAverages) { bucket in
                     BarMark(
-                        x: .value("Average", bucket.average),
+                        x: .value("Average", animatedChartValue(bucket.average, progress: revealProgress)),
                         y: .value("Category", bucket.category)
                     )
                     .foregroundStyle(by: .value("Metric", bucket.metric))
@@ -292,6 +301,7 @@ extension StatsView {
                 .chartXScale(domain: 0...5)
                 .chartLegend(position: .bottom, alignment: .center)
                 .frame(height: chartHeight(for: Set(sillyCategoryAverages.map(\.category)).count))
+                }
             }
         }
     }
@@ -306,7 +316,7 @@ extension StatsView {
                             .font(.caption)
                             .foregroundStyle(Color.monsterSecondaryText)
                         Spacer(minLength: 8)
-                        if let image = ratingVsSillyAverageImage() {
+                        if let image = ratingVsSillyAverageImage(rows: ratingVsSillyAverageRows) {
                             ShareLink(
                                 item: image,
                                 preview: SharePreview("Rating vs Silly Avg", image: image)
@@ -367,9 +377,10 @@ extension StatsView {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.bold))
+            StatsRevealProgress { revealProgress in
             Chart(rows) { row in
                 BarMark(
-                    x: .value("Score", row.score),
+                    x: .value("Score", animatedChartValue(row.score, progress: revealProgress)),
                     y: .value("Drink", row.can.name)
                 )
                 .foregroundStyle(color.gradient)
@@ -377,7 +388,7 @@ extension StatsView {
                 .annotation(position: .trailing) {
                     Text(String(format: "%.1f", row.score))
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                 }
             }
             .chartXAxis { ratingXAxis() }
@@ -385,6 +396,7 @@ extension StatsView {
             .chartXScale(domain: 0...5)
             .chartPlotStyle { $0.padding(.trailing, 26) }
             .frame(height: chartHeight(for: rows.count))
+            }
         }
     }
 
@@ -397,9 +409,10 @@ extension StatsView {
                     .font(.subheadline.weight(.bold))
             }
 
+            StatsRevealProgress { revealProgress in
             Chart(ratingVsSillyAverageRows) { row in
                 BarMark(
-                    x: .value("Score", row.score),
+                    x: .value("Score", animatedChartValue(row.score, progress: revealProgress)),
                     y: .value("Drink", row.can.name),
                     height: .fixed(8)
                 )
@@ -409,7 +422,7 @@ extension StatsView {
                 .annotation(position: .trailing) {
                     Text(String(format: "%.1f", row.score))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                 }
             }
             .chartForegroundStyleScale([
@@ -422,6 +435,7 @@ extension StatsView {
             .chartLegend(position: .bottom, alignment: .center)
             .chartPlotStyle { $0.padding(.trailing, 26) }
             .frame(height: chartHeight(for: drinkCount))
+            }
         }
     }
 
@@ -455,51 +469,12 @@ extension StatsView {
         }
     }
 
-    var monthlyReportCard: some View {
-        StatsCard(title: "Monthly Report Card") {
-            VStack(spacing: 10) {
-                ForEach(monthlyReportRows) { row in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(row.month)
-                                .font(.subheadline.weight(.bold))
-                            Text("\(row.count) can\(row.count == 1 ? "" : "s")")
-                                .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
-                        }
-                        Spacer()
-                        StarRatingDisplay(rating: row.averageRating, size: 12, spacing: 1)
-                        Text("\(row.newFlavours) new flavours")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.flavourTag)
-                    }
-                    .padding(10)
-                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
-                }
-
-                NavigationLink(destination: MonthlyBreakdownView()) {
-                    HStack {
-                        Text("View full breakdown")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.monsterGreen)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterGreen.opacity(0.7))
-                    }
-                    .padding(10)
-                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
     var statusChartCard: some View {
-        StatsCard(title: "Status Breakdown") {
+        StatsCard(title: "Status Breakdown", initiallyCollapsed: true) {
+            StatsRevealProgress { revealProgress in
             Chart(statusBreakdown) { bucket in
                 SectorMark(
-                    angle: .value("Count", bucket.count),
+                    angle: .value("Count", animatedChartValue(Double(bucket.count), progress: revealProgress)),
                     innerRadius: .ratio(0.58),
                     angularInset: 2
                 )
@@ -510,18 +485,19 @@ extension StatsView {
                     if bucket.count > 0 {
                         Text("\(bucket.count)")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Color.monsterOnAccent)
                     }
                 }
             }
             .chartForegroundStyleScale([
-                CanStatus.drank.rawValue: Color.monsterGreen,
+                CanStatus.drank.rawValue: Color.successGreen,
                 CanStatus.bought.rawValue: Color.statOrange,
                 CanStatus.wishlist.rawValue: Color.statYellow
             ])
             .chartLegend(position: .bottom, alignment: .center, spacing: 12)
             .chartAngleSelection(value: $selectedStatusAngle)
             .frame(height: 260)
+            }
 
             if let bucket = selectedStatusBucket {
                 StatusDrilldownPopover(
@@ -534,10 +510,13 @@ extension StatsView {
     }
 
     var flavourChartCard: some View {
-        StatsCard(title: "Cans per Flavour", initiallyCollapsed: true) {
+        let maxFlavourCount = Double(max(flavourBreakdown.map(\.count).max() ?? 1, 1))
+
+        return StatsCard(title: "Cans per Flavour", initiallyCollapsed: true) {
+            StatsRevealProgress { revealProgress in
             Chart(flavourBreakdown) { bucket in
                 BarMark(
-                    x: .value("Count", bucket.count),
+                    x: .value("Count", animatedChartValue(Double(bucket.count), progress: revealProgress)),
                     y: .value("Flavour", bucket.category)
                 )
                 .foregroundStyle(Color.flavourTag.gradient)
@@ -545,22 +524,24 @@ extension StatsView {
                 .annotation(position: .trailing) {
                     Text("\(bucket.count)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                         .padding(.leading, 2)
                 }
 
                 if selectedFlavourCategory == bucket.category {
                     RuleMark(y: .value("Flavour", bucket.category))
-                        .foregroundStyle(Color.primary.opacity(0.45))
+                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                 }
             }
             .chartXAxis { countXAxis() }
             .chartYAxis { categoryYAxis() }
             .chartXAxisLabel("Number of Cans", position: .bottom, alignment: .center)
+            .chartXScale(domain: 0.0...maxFlavourCount)
             .chartPlotStyle { $0.padding(.trailing, 24) }
             .chartYSelection(value: $selectedFlavourCategory)
             .frame(height: chartHeight(for: flavourBreakdown.count))
+            }
 
             if let selectedFlavourCategory {
                 CategoryDrinksPopover(
@@ -580,9 +561,10 @@ extension StatsView {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
             } else {
+                StatsRevealProgress { revealProgress in
                 Chart(flavourRatingBreakdown) { bucket in
                     BarMark(
-                        x: .value("Average Rating", bucket.average),
+                        x: .value("Average Rating", animatedChartValue(bucket.average, progress: revealProgress)),
                         y: .value("Flavour", bucket.category)
                     )
                     .foregroundStyle(Color.flavourRating.gradient)
@@ -590,13 +572,13 @@ extension StatsView {
                     .annotation(position: .trailing) {
                         Text(String(format: "%.1f", bucket.average))
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.monsterPrimaryText)
                             .padding(.leading, 2)
                     }
 
                     if selectedRatingFlavourCategory == bucket.category {
                         RuleMark(y: .value("Flavour", bucket.category))
-                            .foregroundStyle(Color.primary.opacity(0.45))
+                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.45))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                     }
                 }
@@ -607,6 +589,7 @@ extension StatsView {
                 .chartPlotStyle { $0.padding(.trailing, 24) }
                 .chartYSelection(value: $selectedRatingFlavourCategory)
                 .frame(height: chartHeight(for: flavourRatingBreakdown.count))
+                }
 
                 if let selectedRatingFlavourCategory {
                     CategoryDrinksPopover(
@@ -619,7 +602,15 @@ extension StatsView {
     }
 
     var timelineChartCard: some View {
-        StatsCard(title: "Collection Growth") {
+        let allTimelinePoints = growthTimeline + drankGrowthTimeline
+        let timelineStart = allTimelinePoints.map(\.date).min() ?? .now
+        let rawTimelineEnd = allTimelinePoints.map(\.date).max() ?? timelineStart
+        let timelineEnd = rawTimelineEnd > timelineStart
+            ? rawTimelineEnd
+            : (Calendar.current.date(byAdding: .day, value: 1, to: timelineStart) ?? timelineStart.addingTimeInterval(86_400))
+        let maxTimelineCount = Double(max(allTimelinePoints.map(\.count).max() ?? 1, 1))
+
+        return StatsCard(title: "Collection Growth") {
             HStack(spacing: 14) {
                 if showBoughtLine {
                     Label("Bought", systemImage: "circle.fill")
@@ -629,62 +620,67 @@ extension StatsView {
                 if showDrankLine {
                     Label("Drank", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(Color.successGreen)
                 }
                 Spacer()
             }
 
-            Chart {
-                if showBoughtLine {
-                    ForEach(growthTimeline) { point in
-                        LineMark(
-                            x: .value("Date", point.date),
-                            y: .value("Cans", point.count),
-                            series: .value("Type", "Bought")
-                        )
-                        .foregroundStyle(by: .value("Type", "Bought"))
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
-                        .interpolationMethod(.monotone)
-                    }
-                }
-
-                if showDrankLine {
-                    ForEach(drankGrowthTimeline) { point in
-                        LineMark(
-                            x: .value("Date", point.date),
-                            y: .value("Cans", point.count),
-                            series: .value("Type", "Drank")
-                        )
-                        .foregroundStyle(by: .value("Type", "Drank"))
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
-                        .interpolationMethod(.monotone)
-                    }
-                }
-
-                ForEach(timelineBoundaries) { boundary in
-                    RuleMark(x: .value("Boundary", boundary.date))
-                        .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.35) : Color.primary.opacity(0.1))
-                        .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
-                        .annotation(position: .top, alignment: .center, spacing: 2) {
-                            Text(boundary.label)
-                                .font(.caption2.weight(boundary.isYear ? .bold : .regular))
-                                .foregroundStyle(boundary.isYear ? Color.primary.opacity(0.55) : Color.monsterSecondaryText.opacity(0.8))
+            StatsRevealProgress { revealProgress in
+                Chart {
+                    if showBoughtLine {
+                        ForEach(animatedTimelinePoints(growthTimeline, progress: revealProgress)) { point in
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value("Cans", point.count),
+                                series: .value("Type", "Bought")
+                            )
+                            .foregroundStyle(by: .value("Type", "Bought"))
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.monotone)
                         }
-                }
+                    }
 
-                if let selectedTimelineSummary {
-                    RuleMark(x: .value("Selected date", selectedTimelineSummary.date))
-                        .foregroundStyle(Color.primary.opacity(0.5))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                    if showDrankLine {
+                        ForEach(animatedTimelinePoints(drankGrowthTimeline, progress: revealProgress)) { point in
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value("Cans", point.count),
+                                series: .value("Type", "Drank")
+                            )
+                            .foregroundStyle(by: .value("Type", "Drank"))
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.monotone)
+                        }
+                    }
+
+                    ForEach(timelineBoundaries) { boundary in
+                        RuleMark(x: .value("Boundary", boundary.date))
+                            .foregroundStyle(boundary.isYear ? Color.monsterPrimaryText.opacity(0.35) : Color.monsterPrimaryText.opacity(0.1))
+                            .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
+                            .annotation(position: .top, alignment: .center, spacing: 2) {
+                                Text(boundary.label)
+                                    .font(.caption2.weight(boundary.isYear ? .bold : .regular))
+                                    .foregroundStyle(boundary.isYear ? Color.monsterPrimaryText.opacity(0.55) : Color.monsterSecondaryText.opacity(0.8))
+                            }
+                    }
+
+                    if let selectedTimelineSummary {
+                        RuleMark(x: .value("Selected date", selectedTimelineSummary.date))
+                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.5))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                    }
                 }
+                .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.successGreen])
+                .chartLegend(.hidden)
+                .chartXAxis { dateXAxis() }
+                .chartYAxis { countYAxis() }
+                .chartYAxisLabel("Cans", position: .leading)
+                // Fixed axes make the animated point slice read as a line being drawn, not a chart rescaling.
+                .chartXScale(domain: timelineStart...timelineEnd)
+                .chartYScale(domain: 0.0...maxTimelineCount)
+                .chartXSelection(value: $selectedGrowthDate)
+                .frame(height: 220)
             }
-            .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.monsterGreen])
-            .chartLegend(.hidden)
-            .chartXAxis { dateXAxis() }
-            .chartYAxis { countYAxis() }
-            .chartYAxisLabel("Cans", position: .leading)
-            .chartXSelection(value: $selectedGrowthDate)
-            .frame(height: 220)
 
             TimelineSelectionSummary(selection: selectedTimelineSummary)
         }

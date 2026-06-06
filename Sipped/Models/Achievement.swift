@@ -6,9 +6,39 @@ struct Achievement: Identifiable {
     let description: String
     let systemImage: String
     let unlockedAt: Date?
+    let progress: AchievementProgress?
 
     var id: String { name }
     var isUnlocked: Bool { unlockedAt != nil }
+
+    init(
+        name: String,
+        description: String,
+        systemImage: String,
+        unlockedAt: Date?,
+        progress: AchievementProgress? = nil
+    ) {
+        self.name = name
+        self.description = description
+        self.systemImage = systemImage
+        self.unlockedAt = unlockedAt
+        self.progress = progress
+    }
+}
+
+struct AchievementProgress {
+    let current: Int
+    let target: Int
+
+    var fraction: Double {
+        // Clamping progress keeps locked achievement bars stable even if the collection exceeds a target.
+        guard target > 0 else { return 0 }
+        return min(Double(current) / Double(target), 1)
+    }
+
+    var label: String {
+        "\(min(current, target)) / \(target)"
+    }
 }
 
 struct AchievementSnapshot {
@@ -25,7 +55,7 @@ struct AchievementSnapshot {
 enum AchievementEngine {
     static func makeSnapshot(cans: [Can], allTags: [Tag], calendar: Calendar = .current) -> AchievementSnapshot {
         let context = AchievementContext(cans: cans, allTags: allTags, calendar: calendar)
-        let achievements = context.makeAchievements()
+        let achievements = context.makeAchievementsWithProgress()
             .sorted { lhs, rhs in
                 switch (lhs.unlockedAt, rhs.unlockedAt) {
                 case let (lhsDate?, rhsDate?):
@@ -486,6 +516,66 @@ private struct AchievementContext {
                 unlockedAt: nthDate(from: cans.filter { $0.customPrice != nil }, threshold: 10, date: Self.relevantDate)
             )
         ]
+    }
+
+    func makeAchievementsWithProgress() -> [Achievement] {
+        // Progress is layered after unlock-date calculation so achievement rules stay easy to audit.
+        makeAchievements().map { achievement in
+            Achievement(
+                name: achievement.name,
+                description: achievement.description,
+                systemImage: achievement.systemImage,
+                unlockedAt: achievement.unlockedAt,
+                progress: progress(for: achievement.name)
+            )
+        }
+    }
+
+    private func progress(for name: String) -> AchievementProgress? {
+        switch name {
+        case "Brand New": AchievementProgress(current: cans.count, target: 1)
+        case "First Sip": AchievementProgress(current: drankCans.count, target: 1)
+        case "Collector": AchievementProgress(current: cans.count, target: 10)
+        case "Hoarder": AchievementProgress(current: cans.count, target: 50)
+        case "Flavour Explorer": AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 10)
+        case "Flavour Master": AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 25)
+        case "Edition Hunter": AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 5)
+        case "Critic": AchievementProgress(current: ratedCans.count, target: 10)
+        case "Wishful Thinking": AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 5)
+        case "Window Shopper": AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 10)
+        case "On a Mission": AchievementProgress(current: boughtCount, target: 10)
+        case "Caffeine Addict": AchievementProgress(current: totalCaffeine, target: 5_000)
+        case "Sugar Rush": AchievementProgress(current: totalSugar, target: 2_500)
+        case "Sweet Receipt": AchievementProgress(current: totalSugar, target: 500)
+        case "Syrup Ledger": AchievementProgress(current: totalSugar, target: 1_000)
+        case "Zero Evidence": AchievementProgress(current: zeroSugarCans.count, target: 5)
+        case "Zero Archivist": AchievementProgress(current: zeroSugarCans.count, target: 15)
+        case "Loyal Customer": AchievementProgress(current: cans.filter { $0.buyAgain == .yes }.count, target: 10)
+        case "On the Fence": AchievementProgress(current: cans.filter { $0.buyAgain == .unsure }.count, target: 5)
+        case "Shutterbug": AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 10)
+        case "Wordsmith": AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 10)
+        case "The Librarian": AchievementProgress(current: uniqueTagCount, target: 20)
+        case "Variety Pack": AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 10)
+        case "Big Spender": AchievementProgress(current: Int(totalSpend.rounded(.down)), target: 100)
+        case "Harsh Critic": AchievementProgress(current: ratedCans.filter { $0.rating <= 2 }.count, target: 10)
+        case "Generous Critic": AchievementProgress(current: ratedCans.filter { $0.rating >= 4 }.count, target: 10)
+        case "Extremely Opinionated": AchievementProgress(current: ratedCans.count, target: 25)
+        case "Taste Professional": AchievementProgress(current: drankCans.filter { $0.tasteRating != nil }.count, target: 20)
+        case "Chaos Researcher": AchievementProgress(current: drankCans.filter { $0.chaosRating != nil }.count, target: 20)
+        case "Never Again": AchievementProgress(current: cans.filter { $0.buyAgain == .no }.count, target: 10)
+        case "Museum Curator": AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 25)
+        case "Lore Keeper": AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 25)
+        case "Receipt Keeper": AchievementProgress(current: cans.filter { $0.customPrice != nil }.count, target: 10)
+        default: nil
+        }
+    }
+
+    private func uniqueDrankTagCount(_ keyPath: KeyPath<Can, [Tag]>) -> Int {
+        Set(drankCans.flatMap { $0[keyPath: keyPath].map(\.persistentModelID) }).count
+    }
+
+    private func uniqueCollectionTagCount(_ keyPath: KeyPath<Can, [Tag]>) -> Int {
+        Set(cans.flatMap { $0[keyPath: keyPath].map(\.persistentModelID) }).count
     }
 
     private static func relevantDate(_ can: Can) -> Date {

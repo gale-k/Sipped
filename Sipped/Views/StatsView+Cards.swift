@@ -56,46 +56,37 @@ extension StatsView {
 
     var summaryCard: some View {
         let total = filteredCans.count
-        let knownTotal = drankCount + boughtCount + wishlistCount
-        let percent: Double = knownTotal > 0 ? Double(drankCount) / Double(knownTotal) * 100.0 : 0
 
         return VStack(spacing: 14) {
+            Text("Total cans")
+                .font(.caption.weight(.bold))
+                .textCase(.uppercase)
+                .foregroundStyle(Color.monsterSecondaryText)
+
             Text("\(total)")
                 .font(.system(size: 56, weight: .heavy, design: .rounded))
                 .foregroundStyle(Color.monsterGreen)
-            Text(total == 1 ? "can in your collection" : "cans in your collection")
-                .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
-
-            if isShowingAllStats && knownTotal > 0 {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.seal.fill")
-                    Text(String(format: "%.0f%% complete", percent))
-                }
-                .font(.callout.weight(.bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Color.monsterGreen))
-            }
 
             if selectedStatus == nil {
                 HStack(spacing: 10) {
-                    SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .monsterGreen)
+                    SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .successGreen)
                     SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .statOrange)
                     SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .statYellow)
                 }
                 .padding(.top, 4)
             }
 
-            if selectedStatus != .wishlist {
-                MeasurementStatGrid(items: nutritionAndSpendStats)
-            }
-
-            HStack(spacing: 10) {
-                SummaryStat(label: "Edition Tags", systemImage: "sparkles", count: editionTagCount, color: .editionTag)
-                SummaryStat(label: "Special Tags", systemImage: "seal.fill", count: specialTagCount, color: .statOrange)
-                SummaryStat(label: "Flavour Tags", systemImage: "tag", count: flavourTagCount, color: .statMint)
+            // Keep the strongest rating takeaways inside the collection summary so they read as part of the headline stats.
+            if topEditionRating != nil || topFlavourRating != nil {
+                HStack(alignment: .top, spacing: 12) {
+                    if let topEditionRating {
+                        TopRatingCard(title: "Top Edition", bucket: topEditionRating)
+                    }
+                    if let topFlavourRating {
+                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating)
+                    }
+                }
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
@@ -104,22 +95,43 @@ extension StatsView {
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(
             RoundedRectangle(cornerRadius: 22)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
         )
     }
 
-    @ViewBuilder
-    var ratingHighlightsCard: some View {
-        if topEditionRating != nil || topFlavourRating != nil {
-            HStack(alignment: .top, spacing: 12) {
-                if let topEditionRating {
-                    TopRatingCard(title: "Top Edition", bucket: topEditionRating)
-                }
-                if let topFlavourRating {
-                    TopRatingCard(title: "Top Flavour", bucket: topFlavourRating)
+    var collectionBreakdownCard: some View {
+        StatsCard(title: "Collection Breakdown", initiallyCollapsed: true) {
+            VStack(spacing: 14) {
+                MeasurementStatGrid(items: nutritionAndSpendStats)
+                // Tag counts stay grouped with the other collection totals so the section reads as one breakdown.
+                HStack(spacing: 10) {
+                    SummaryStat(label: "Edition Tags", systemImage: "sparkles", count: editionTagCount, color: .editionTag)
+                    SummaryStat(label: "Special Tags", systemImage: "seal.fill", count: specialTagCount, color: .statOrange)
+                    SummaryStat(label: "Flavour Tags", systemImage: "tag", count: flavourTagCount, color: .statMint)
                 }
             }
         }
+    }
+
+    var yearReviewSummary: YearReviewSummary {
+        let calendar = Calendar.current
+        let currentYear = calendar.component(.year, from: .now)
+        let yearDrinks = drankCansForStats.filter {
+            guard let date = $0.dateDrank else { return false }
+            return calendar.component(.year, from: date) == currentYear
+        }
+        let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
+        let topRated = yearDrinks.max { $0.rating < $1.rating }
+        let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
+
+        return YearReviewSummary(
+            year: currentYear,
+            totalCans: yearDrinks.count,
+            topFlavour: topFlavour ?? "None",
+            topRated: topRated?.name ?? "None",
+            longestStreak: streak,
+            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice }
+        )
     }
 
     var selectedStatusBucket: StatusBucket? {
@@ -130,48 +142,6 @@ extension StatsView {
             if selectedStatusAngle <= cumulative { return bucket }
         }
         return nil
-    }
-
-    var yearReviewCard: some View {
-        let calendar = Calendar.current
-        let currentYear = calendar.component(.year, from: .now)
-        let yearDrinks = drankCansForStats.filter {
-            guard let date = $0.dateDrank else { return false }
-            return calendar.component(.year, from: date) == currentYear
-        }
-        let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
-        let topRated = yearDrinks.max { $0.rating < $1.rating }
-        let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
-        let summary = YearReviewSummary(
-            year: currentYear,
-            totalCans: yearDrinks.count,
-            topFlavour: topFlavour ?? "None",
-            topRated: topRated?.name ?? "None",
-            longestStreak: streak,
-            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice }
-        )
-
-        return StatsCard(title: "Year in Review") {
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    ReviewMetric(label: "Cans", value: "\(summary.totalCans)", systemImage: "bolt.fill", color: .monsterGreen)
-                    ReviewMetric(label: "Top Flavour", value: summary.topFlavour, systemImage: "tag.fill", color: .flavourTag)
-                    ReviewMetric(label: "Best Rated", value: summary.topRated, systemImage: "star.fill", color: .statYellow)
-                    ReviewMetric(label: "Streak", value: "\(summary.longestStreak)d", systemImage: "calendar.badge.checkmark", color: .statOrange)
-                }
-
-                if let image = yearReviewImage(summary) {
-                    ShareLink(
-                        item: image,
-                        preview: SharePreview("Sipped \(summary.year) Review", image: image)
-                    ) {
-                        Label("Share Year in Review", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-        }
     }
 
     var drinkingCalendarCard: some View {
@@ -194,19 +164,25 @@ extension StatsView {
             Array(days[startIndex..<min(startIndex + 7, days.count)])
         }
 
-        let cansByDate: [Date: [Can]] = drankCansForStats.reduce(into: [:]) { dict, can in
-            guard let date = can.dateDrank else { return }
-            dict[calendar.startOfDay(for: date), default: []].append(can)
-        }
-        let counts = cansByDate.mapValues { cans in
+        let preloadedStats = defaultPreloadedStats
+        let liveCansByDate: [Date: [Can]] = preloadedStats == nil
+            ? drankCansForStats.reduce(into: [:]) { dict, can in
+                guard let date = can.dateDrank else { return }
+                dict[calendar.startOfDay(for: date), default: []].append(can)
+            }
+            : [:]
+        let counts = preloadedStats?.calendarCountsByDay ?? liveCansByDate.mapValues { cans in
             Set(cans.map(\.persistentModelID)).count
         }
 
-        let earliestYear = drankCansForStats.compactMap(\.dateDrank)
-            .map { calendar.component(.year, from: $0) }
-            .min() ?? currentYear
+        let earliestYear = preloadedStats?.calendarEarliestYear
+            ?? drankCansForStats.compactMap(\.dateDrank)
+                .map { calendar.component(.year, from: $0) }
+                .min()
+            ?? currentYear
 
         return StatsCard(title: "Sip Happens Calendar") {
+            StatsRevealProgress(duration: 0.8) { revealProgress in
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Button {
@@ -268,15 +244,28 @@ extension StatsView {
                             HStack(alignment: .top, spacing: 4) {
                                 ForEach(weeks.indices, id: \.self) { index in
                                     VStack(spacing: 4) {
-                                        ForEach(weeks[index], id: \.self) { day in
+                                        ForEach(Array(weeks[index].enumerated()), id: \.element) { dayIndex, day in
                                             let dayStart = calendar.startOfDay(for: day)
                                             let count = counts[dayStart, default: 0]
                                             let isOutOfRange = dayStart < yearStart || dayStart > today
+                                            let cellOpacity = heatmapCellOpacity(
+                                                weekIndex: index,
+                                                dayIndex: dayIndex,
+                                                totalCells: days.count,
+                                                progress: revealProgress
+                                            )
                                             RoundedRectangle(cornerRadius: 3)
                                                 .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 3)
+                                                        // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
+                                                        .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
+                                                )
+                                                .opacity(isOutOfRange ? 1.0 : cellOpacity)
                                                 .frame(width: 12, height: 12)
                                                 .onTapGesture {
                                                     if count > 0 {
+                                                        SippedHaptics.selection()
                                                         calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
                                                     }
                                                 }
@@ -286,7 +275,7 @@ extension StatsView {
                                                 )) {
                                                     CalendarDayPopover(
                                                         date: dayStart,
-                                                        cans: cansByDate[dayStart] ?? [],
+                                                        cans: calendarCans(on: dayStart, fallback: liveCansByDate[dayStart] ?? []),
                                                         onSelectCan: { can in
                                                             calendarSelectedDay = nil
                                                             navigationPath.append(can)
@@ -302,6 +291,7 @@ extension StatsView {
                         .padding(.vertical, 4)
                     }
                 }
+            }
             }
         }
     }
@@ -320,7 +310,8 @@ extension StatsView {
                                 .foregroundStyle(Color.monsterSecondaryText)
                         }
                         ProgressView(value: Double(row.tried), total: Double(max(row.total, 1)))
-                            .tint(.indigo)
+                            // Edition completion uses the edition tag accent so progress bars match the active theme.
+                            .tint(.editionTag)
                     }
                 }
             }
@@ -328,11 +319,14 @@ extension StatsView {
     }
 
     var ratingHistogramCard: some View {
-        StatsCard(title: "Rating Breakdown") {
+        let maxHistogramCount = Double(max(ratingHistogram.map(\.count).max() ?? 1, 1))
+
+        return StatsCard(title: "Rating Breakdown") {
+            StatsRevealProgress { revealProgress in
             Chart(ratingHistogram) { bucket in
                 BarMark(
                     x: .value("Rating", bucket.rating),
-                    y: .value("Count", bucket.count == 0 ? 0.2 : Double(bucket.count)),
+                    y: .value("Count", animatedChartValue(bucket.count == 0 ? 0.2 : Double(bucket.count), progress: revealProgress)),
                     width: .fixed(22)
                 )
                 .foregroundStyle(Color.statYellow.gradient)
@@ -342,35 +336,37 @@ extension StatsView {
                     if bucket.count > 0 {
                         Text("\(bucket.count)")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.monsterPrimaryText)
                     }
                 }
             }
             .chartXAxis {
                 AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
                     AxisValueLabel {
                         if let v = value.as(Double.self) {
                             Text("\(Int(v))★")
-                                .font(.caption)
-                                .foregroundStyle(Color.primary.opacity(0.75))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.monsterPrimaryText.opacity(0.86))
                         }
                     }
                 }
             }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.primary.opacity(0.35))
+                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
                     AxisValueLabel()
-                        .foregroundStyle(Color.primary.opacity(0.75))
-                        .font(.caption)
+                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.86))
+                        .font(.caption.weight(.semibold))
                 }
             }
             .chartXScale(domain: 0.0...5.5)
+            .chartYScale(domain: 0.0...maxHistogramCount)
             .chartXSelection(value: $selectedRatingValue)
             .frame(height: 160)
+            }
 
             if ratingHistogram.allSatisfy({ $0.count == 0 }) {
                 Text("No rated drinks in current filter.")

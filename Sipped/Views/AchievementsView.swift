@@ -23,7 +23,7 @@ struct AchievementsView: View {
         let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
 
         ZStack {
-            Color.monsterBackground.ignoresSafeArea()
+            SippedThemeBackground()
 
             if cans.isEmpty {
                 emptyState
@@ -49,12 +49,14 @@ struct AchievementsView: View {
                     .padding(.vertical)
                     .frame(maxWidth: .infinity)
                 }
+                .sippedScrollableBottomInset()
             }
         }
         .navigationTitle("Achievements")
         .sippedInlineNavigationTitle()
         .sippedNavBarStyle()
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
     }
 
     private var emptyState: some View {
@@ -64,7 +66,7 @@ struct AchievementsView: View {
                 .foregroundStyle(Color.monsterGreen)
             Text("No achievements yet")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.monsterPrimaryText)
             Text("Add some cans to start unlocking achievements.")
                 .font(.subheadline)
                 .foregroundStyle(Color.monsterSecondaryText)
@@ -76,22 +78,35 @@ struct AchievementsView: View {
 
 private struct AchievementTile: View {
     let achievement: Achievement
+    @State private var hasAppeared = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: achievement.systemImage)
                 .font(.headline.weight(.bold))
-                .foregroundStyle(achievement.isUnlocked ? Color.monsterGreen : Color.secondary)
-                .frame(width: 34, height: 34)
+                .foregroundStyle(achievement.isUnlocked ? Color.monsterOnAccent : Color.monsterSecondaryText)
+                .frame(width: 40, height: 40)
                 .background(
-                    (achievement.isUnlocked ? Color.monsterGreen : Color.secondary).opacity(0.14),
-                    in: RoundedRectangle(cornerRadius: 8)
+                    achievement.isUnlocked ? Color.monsterGreen : Color.monsterCard,
+                    in: RoundedRectangle(cornerRadius: 10)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.7) : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                )
+                .scaleEffect(achievement.isUnlocked && hasAppeared ? 1 : 0.96)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(achievement.name)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(achievement.isUnlocked ? Color.primary : Color.secondary)
+                HStack(spacing: 6) {
+                    Text(achievement.name)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(achievement.isUnlocked ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                    if achievement.isUnlocked {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.successGreen)
+                    }
+                }
                 Text(achievement.description)
                     .font(.caption)
                     .foregroundStyle(Color.monsterSecondaryText)
@@ -100,20 +115,32 @@ private struct AchievementTile: View {
                     Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.monsterGreen)
+                } else if let progress = achievement.progress {
+                    ProgressView(value: progress.fraction)
+                        .tint(Color.monsterGreen)
+                    Text(progress.label)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.monsterSecondaryText)
                 } else {
-                    Text("Locked")
+                    Label("Locked", systemImage: "lock.fill")
                         .font(.caption2.weight(.semibold))
-                        .hidden()
+                        .foregroundStyle(Color.monsterSecondaryText)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 112, maxHeight: 112, alignment: .leading)
-        .background(Color.monsterCardElevated.opacity(achievement.isUnlocked ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+        .background(achievement.isUnlocked ? Color.monsterCardElevated : Color.monsterCard.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.25) : Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.38) : Color.monsterPrimaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
         )
+        .onAppear {
+            // The badge settles in once per render, giving unlocked tiles a small celebratory pop without noisy repeats.
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.58)) {
+                hasAppeared = true
+            }
+        }
     }
 }

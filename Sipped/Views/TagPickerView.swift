@@ -9,6 +9,7 @@ struct TagPickerView: View {
     @Query(sort: \Tag.name) private var allTags: [Tag]
     @State private var newTagName: String = ""
     @FocusState private var isAddingTagFocused: Bool
+    @Namespace private var tagSelectionNamespace
 
     private var availableTags: [Tag] {
         allTags.filter { $0.kind == kind }
@@ -31,48 +32,70 @@ struct TagPickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !selectedTags.isEmpty {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(selectedTags) { tag in
-                        TagChip(name: tag.name, tint: kind.tint, isSelected: true, showsRemove: true) {
-                            removeTag(tag)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Selected")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        ForEach(selectedTags) { tag in
+                            TagChip(name: tag.name, tint: kind.tint, isSelected: true, showsRemove: true) {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                    removeTag(tag)
+                                }
+                            }
+                            // Matching IDs make an existing tag chip appear to fly between
+                            // the available pool and the selected row instead of being redrawn.
+                            .matchedGeometryEffect(id: tag.persistentModelID, in: tagSelectionNamespace)
+                            .transition(.scale(scale: 0.72).combined(with: .opacity))
+                            .zIndex(1)
                         }
                     }
                 }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
             }
 
             HStack(spacing: 8) {
                 TextField("Add \(kind.displayName.lowercased())…", text: $newTagName)
-                    .textFieldStyle(.roundedBorder)
+                    .sippedTextFieldStyle()
                     .sippedNameInputTraits()
                     .submitLabel(.done)
                     .focused($isAddingTagFocused)
                     .onSubmit(addTypedTag)
 
                 Button("Add", action: addTypedTag)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.monsterGreen)
+                    .sippedPrimaryAction()
                     .disabled(newTagName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
             if !unselectedTags.isEmpty || !uncreatedSuggestedTagNames.isEmpty {
                 Text("Tap to add")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.monsterSecondaryText)
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(unselectedTags) { tag in
                         TagChip(name: tag.name, tint: kind.tint, isSelected: false, showsRemove: false) {
-                            selectedTags.append(tag)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                SippedHaptics.selection()
+                                selectedTags.append(tag)
+                            }
                         }
+                        .matchedGeometryEffect(id: tag.persistentModelID, in: tagSelectionNamespace)
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
                     }
                     ForEach(uncreatedSuggestedTagNames, id: \.self) { name in
                         TagChip(name: name, tint: kind.tint, isSelected: false, showsRemove: false) {
-                            addTag(named: name)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                addTag(named: name)
+                            }
                         }
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
                     }
                 }
             }
         }
         .padding(.vertical, 4)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: selectedTags.map(\.persistentModelID))
         .onDisappear {
             isAddingTagFocused = false
         }
@@ -84,7 +107,9 @@ struct TagPickerView: View {
         // Drop focus before the chip layout changes so UIKit does not keep a
         // candidate session attached to a field SwiftUI is about to refresh.
         isAddingTagFocused = false
-        addTag(named: trimmed)
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            addTag(named: trimmed)
+        }
         newTagName = ""
     }
 
@@ -96,9 +121,11 @@ struct TagPickerView: View {
             $0.kind == kind && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
             if !selectedTags.contains(where: { $0.persistentModelID == existing.persistentModelID }) {
+                SippedHaptics.selection()
                 selectedTags.append(existing)
             }
         } else {
+            SippedHaptics.impact()
             let tag = Tag(name: trimmed, kind: kind)
             modelContext.insert(tag)
             selectedTags.append(tag)
@@ -107,6 +134,7 @@ struct TagPickerView: View {
 
     private func removeTag(_ tag: Tag) {
         isAddingTagFocused = false
+        SippedHaptics.selection()
         selectedTags.removeAll { $0.persistentModelID == tag.persistentModelID }
     }
 }
@@ -121,6 +149,10 @@ struct TagChip: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 4) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                }
                 Text(name)
                     .font(.subheadline.weight(.medium))
                 if showsRemove {
@@ -129,14 +161,16 @@ struct TagChip: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
+            .frame(minHeight: 38)
             .background(
-                Capsule().fill(isSelected ? tint.opacity(0.22) : Color.monsterCard)
+                Capsule().fill(isSelected ? tint : Color.monsterCard.opacity(0.92))
             )
-            .foregroundStyle(isSelected ? tint : Color.primary)
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
             .overlay(
-                Capsule().stroke(isSelected ? tint.opacity(0.75) : tint.opacity(0.35), lineWidth: 1)
+                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.4) : tint.opacity(0.45), lineWidth: isSelected ? 1.5 : 1)
             )
+            .shadow(color: isSelected ? tint.opacity(0.16) : Color.clear, radius: 6, y: 2)
         }
         .buttonStyle(.plain)
     }

@@ -25,8 +25,9 @@ enum BuyAgain: String, Codable, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .yes: .monsterGreen
-        case .no: .red
+        // Yes/no/unsure are semantic colors, which lets each theme keep the badges readable.
+        case .yes: .successGreen
+        case .no: .statRed
         case .unsure: .statOrange
         }
     }

@@ -81,17 +81,3 @@ final class Tag {
         self.completionTotal = completionTotal
     }
 }
-
-extension Can {
-    var caffeineMilligrams: Int {
-        Int((Double(editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams) * displaySize.caffeineMultiplier).rounded())
-    }
-
-    var taurineMilligrams: Int {
-        Int((Double(editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams) * displaySize.caffeineMultiplier).rounded())
-    }
-
-    var sugarGrams: Int {
-        customSugarGrams ?? Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * displaySize.caffeineMultiplier).rounded())
-    }
-}

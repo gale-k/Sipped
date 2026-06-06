@@ -1,0 +1,139 @@
+import SwiftUI
+
+struct SaveToastPayload: Equatable, Identifiable {
+    let id = UUID()
+    let message: String
+    let systemImage: String
+
+    // Rotating through a short message pool keeps repeated saves feeling playful
+    // without requiring each caller to hand-pick copy for every status.
+    static func make(for status: CanStatus, isEditing: Bool) -> SaveToastPayload {
+        let variants: [(message: String, systemImage: String)]
+
+        switch status {
+        case .drank:
+            variants = [
+                ("sip logged", "takeoutbag.and.cup.and.straw.fill"),
+                ("the ledger remembers", "book.closed.fill"),
+                ("taste recorded", "checkmark.seal.fill")
+            ]
+        case .bought:
+            variants = [
+                ("saved to the fridge", "takeoutbag.and.cup.and.straw.fill"),
+                ("collection updated", "shippingbox.fill"),
+                ("can archived", "archivebox.fill")
+            ]
+        case .wishlist:
+            variants = [
+                ("wish added", "star.fill"),
+                ("collection updated", "shippingbox.fill"),
+                ("future sip noted", "sparkles")
+            ]
+        }
+
+        let offset = isEditing ? 1 : 0
+        let selection = variants[(Int.random(in: 0..<variants.count) + offset) % variants.count]
+        return SaveToastPayload(message: selection.message, systemImage: selection.systemImage)
+    }
+}
+
+struct SaveToastView: View {
+    let payload: SaveToastPayload
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: payload.systemImage)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color.monsterOnAccent)
+                .frame(width: 32, height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.monsterGreen)
+                )
+
+            Text(payload.message)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterPrimaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color.monsterCard.opacity(0.96))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .shadow(color: Color.monsterShadow.opacity(0.18), radius: 18, y: 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SaveToastModifier: ViewModifier {
+    @Binding var toast: SaveToastPayload?
+    @State private var isVisible = false
+    @State private var hideTask: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let toast, isVisible {
+                    SaveToastView(payload: toast)
+                        .padding(.top, 12)
+                        .padding(.horizontal, 16)
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: .top).combined(with: .opacity),
+                                removal: .move(edge: .top).combined(with: .opacity)
+                            )
+                        )
+                }
+            }
+            .onChange(of: toast?.id) { _, newValue in
+                guard newValue != nil else { return }
+                showToast()
+            }
+            .onDisappear {
+                hideTask?.cancel()
+            }
+    }
+
+    private func showToast() {
+        hideTask?.cancel()
+
+        // The first animation handles the slide-in, then a delayed second phase
+        // slides the toast back out after a short pause.
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
+            isVisible = true
+        }
+
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(1.65))
+            guard !Task.isCancelled else { return }
+
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    isVisible = false
+                }
+            }
+
+            try? await Task.sleep(for: .seconds(0.28))
+            guard !Task.isCancelled else { return }
+
+            await MainActor.run {
+                self.toast = nil
+            }
+        }
+    }
+}
+
+extension View {
+    func saveToast(_ toast: Binding<SaveToastPayload?>) -> some View {
+        modifier(SaveToastModifier(toast: toast))
+    }
+}

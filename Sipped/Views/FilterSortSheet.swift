@@ -27,11 +27,14 @@ struct FilterSortSheet: View {
     private var editionTags: [Tag] { allTags.filter { $0.kind == .edition } }
     private var specialTags: [Tag] { allTags.filter { $0.kind == .special } }
     private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty || !specialTags.isEmpty }
+    private var workingMatchesCount: Int { workingFilter.apply(to: cans).count }
+    private var hasWorkingChanges: Bool { workingFilter != filter }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 10) {
+                    filterSummaryCard
                     if hasTags { matchModeCard }
                     if showsSort { sortCard }
                     detailsCard
@@ -43,28 +46,124 @@ struct FilterSortSheet: View {
                 .frame(maxWidth: 600)
                 .frame(maxWidth: .infinity)
             }
+            .sippedScrollableBottomInset(132)
             // Keep the sheet's scroll area aligned with the selected theme instead of the default surface.
-            .background(Color.monsterBackground.ignoresSafeArea())
+            .sippedScreenBackground()
             .navigationTitle("Filter & Sort")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Reset") {
-                        workingFilter = CollectionFilter()
-                    }
-                    .foregroundStyle(Color.monsterGreen)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        filter = workingFilter
+                    Button("Cancel") {
                         dismiss()
                     }
                     .foregroundStyle(Color.monsterGreen)
-                    .fontWeight(.bold)
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                sheetActionBar
             }
         }
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
+        .presentationBackground(Color.monsterBackground.opacity(0.86))
+    }
+
+    private var filterSummaryCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Label("\(workingMatchesCount) match\(workingMatchesCount == 1 ? "" : "es")", systemImage: "line.3.horizontal.decrease.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(Color.monsterGreen)
+                Spacer()
+                if workingFilter.isActive {
+                    Text("\(workingFilter.activeFilterCount) active")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterOnAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.monsterGreen, in: Capsule())
+                }
+            }
+
+            if activeSummaryItems.isEmpty {
+                Text("No filters yet. Sorting still applies when you tap Apply.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+            } else {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(activeSummaryItems, id: \.self) { item in
+                        FilterSummaryPill(title: item)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.monsterCard.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .animation(.snappy(duration: 0.22), value: workingFilter)
+    }
+
+    private var sheetActionBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                SippedHaptics.selection()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    workingFilter = CollectionFilter()
+                }
+            } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedSecondaryAction()
+            .disabled(!workingFilter.isActive && workingFilter.sortOrder == CollectionFilter().sortOrder)
+
+            Button {
+                SippedHaptics.notification(.success)
+                withAnimation(.snappy(duration: 0.2)) {
+                    filter = workingFilter
+                }
+                dismiss()
+            } label: {
+                Label("Apply", systemImage: hasWorkingChanges ? "checkmark.circle.fill" : "checkmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedPrimaryAction()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(.regularMaterial)
+        .overlay(Rectangle().fill(Color.monsterSurfaceStroke).frame(height: 1), alignment: .top)
+    }
+
+    private var activeSummaryItems: [String] {
+        var items: [String] = []
+        items.append(contentsOf: workingFilter.statuses.map(\.rawValue).sorted())
+        if let buyAgain = workingFilter.buyAgain {
+            items.append("Buy again: \(buyAgain.shortLabel)")
+        }
+        if workingFilter.minimumRating > 0 {
+            items.append(String(format: "%.1f★ and up", workingFilter.minimumRating))
+        }
+        if workingFilter.favouritesOnly {
+            items.append("Favourites")
+        }
+        if let date = workingFilter.dateDrankAfter {
+            items.append("After \(date.formatted(date: .abbreviated, time: .omitted))")
+        }
+        items.append(contentsOf: selectedTagNames(in: workingFilter.editionTagIDs, from: editionTags))
+        items.append(contentsOf: selectedTagNames(in: workingFilter.specialTagIDs, from: specialTags))
+        items.append(contentsOf: selectedTagNames(in: workingFilter.flavourTagIDs, from: flavourTags))
+        return items
+    }
+
+    private func selectedTagNames(in ids: Set<PersistentIdentifier>, from tags: [Tag]) -> [String] {
+        // Summary pills resolve stored SwiftData IDs back to names without changing the filter model.
+        tags.filter { ids.contains($0.persistentModelID) }.map(\.name).sorted()
     }
 
     // MARK: - Match Mode
@@ -101,7 +200,10 @@ struct FilterSortSheet: View {
                 filterSection(label: "Status") {
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         OptionChip(label: "Any", systemImage: "square.grid.2x2.fill", isSelected: workingFilter.statuses.isEmpty) {
-                            workingFilter.statuses.removeAll()
+                            withAnimation(.snappy(duration: 0.2)) {
+                                SippedHaptics.selection()
+                                workingFilter.statuses.removeAll()
+                            }
                         }
                         ForEach(CanStatus.allCases) { status in
                             OptionChip(
@@ -110,11 +212,33 @@ struct FilterSortSheet: View {
                                 isSelected: workingFilter.statuses.contains(status),
                                 accentColor: status.tint
                             ) {
-                                if workingFilter.statuses.contains(status) {
-                                    workingFilter.statuses.remove(status)
-                                } else {
-                                    workingFilter.statuses.insert(status)
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    SippedHaptics.selection()
+                                    if workingFilter.statuses.contains(status) {
+                                        workingFilter.statuses.remove(status)
+                                    } else {
+                                        workingFilter.statuses.insert(status)
+                                    }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                Divider().opacity(0.4)
+
+                filterSection(label: "Favourites") {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        OptionChip(label: "Any", systemImage: "square.grid.2x2.fill", isSelected: !workingFilter.favouritesOnly) {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                SippedHaptics.selection()
+                                workingFilter.favouritesOnly = false
+                            }
+                        }
+                        OptionChip(label: "Favourites", systemImage: "heart.fill", isSelected: workingFilter.favouritesOnly, accentColor: .statRed) {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                SippedHaptics.selection()
+                                workingFilter.favouritesOnly.toggle()
                             }
                         }
                     }
@@ -133,12 +257,12 @@ struct FilterSortSheet: View {
 
                             if workingFilter.minimumRating == 0 {
                                 Text("Any rating")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.monsterSecondaryText)
                             } else {
                                 HStack(spacing: 6) {
                                     StarRatingDisplay(rating: workingFilter.minimumRating, size: 13)
                                     Text("& above")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.monsterSecondaryText)
                                 }
                             }
                         }
@@ -150,7 +274,10 @@ struct FilterSortSheet: View {
                 filterSection(label: "Buy Again") {
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         OptionChip(label: "Any", systemImage: "square.grid.2x2.fill", isSelected: workingFilter.buyAgain == nil) {
-                            workingFilter.buyAgain = nil
+                            withAnimation(.snappy(duration: 0.2)) {
+                                SippedHaptics.selection()
+                                workingFilter.buyAgain = nil
+                            }
                         }
                         ForEach(BuyAgain.allCases) { option in
                             OptionChip(
@@ -159,7 +286,10 @@ struct FilterSortSheet: View {
                                 isSelected: workingFilter.buyAgain == option,
                                 accentColor: option.tint
                             ) {
-                                workingFilter.buyAgain = workingFilter.buyAgain == option ? nil : option
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    SippedHaptics.selection()
+                                    workingFilter.buyAgain = workingFilter.buyAgain == option ? nil : option
+                                }
                             }
                         }
                     }
@@ -227,14 +357,14 @@ struct FilterSortSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: systemImage)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.monsterPrimaryText)
                     if !selectedIDs.wrappedValue.isEmpty {
                         Text("\(selectedIDs.wrappedValue.count)")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Color.monsterOnAccent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.monsterGreen, in: Capsule())
@@ -242,7 +372,7 @@ struct FilterSortSheet: View {
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                         .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
                         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: isExpanded.wrappedValue)
                 }
@@ -254,10 +384,13 @@ struct FilterSortSheet: View {
                     ForEach(tags) { tag in
                         let isOn = selectedIDs.wrappedValue.contains(tag.persistentModelID)
                         OptionChip(label: tag.name, systemImage: tag.kind == .edition ? "sparkles" : "tag", isSelected: isOn, accentColor: tag.kind.tint) {
-                            if isOn {
-                                selectedIDs.wrappedValue.remove(tag.persistentModelID)
-                            } else {
-                                selectedIDs.wrappedValue.insert(tag.persistentModelID)
+                            withAnimation(.snappy(duration: 0.2)) {
+                                SippedHaptics.selection()
+                                if isOn {
+                                    selectedIDs.wrappedValue.remove(tag.persistentModelID)
+                                } else {
+                                    selectedIDs.wrappedValue.insert(tag.persistentModelID)
+                                }
                             }
                         }
                     }
@@ -320,7 +453,7 @@ struct FilterSortSheet: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -331,7 +464,7 @@ struct FilterSortSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
                 .textCase(.uppercase)
                 .tracking(0.4)
             content()
@@ -351,30 +484,56 @@ private struct OptionChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption.weight(.bold))
+                }
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.caption.weight(.bold))
                 }
                 Text(label)
+                    .lineLimit(1)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 38)
             .background(
                 isSelected
-                    ? accentColor.opacity(0.18)
-                    : Color.monsterCardElevated,
+                    ? accentColor
+                    : Color.monsterCardElevated.opacity(0.9),
                 in: Capsule()
             )
-            .foregroundStyle(isSelected ? accentColor : Color.primary)
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
             .overlay(
                 Capsule()
                     .stroke(
-                        isSelected ? accentColor.opacity(0.6) : Color.primary.opacity(0.1),
-                        lineWidth: 1
+                        isSelected ? Color.monsterOnAccent.opacity(0.4) : Color.monsterSurfaceStrokeStrong,
+                        lineWidth: isSelected ? 1.5 : 1
                     )
                 )
+            .shadow(color: isSelected ? accentColor.opacity(0.16) : Color.clear, radius: 6, y: 2)
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct FilterSummaryPill: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption2.weight(.bold))
+            Text(title)
+                .lineLimit(1)
+        }
+        .font(.caption.weight(.bold))
+        .foregroundStyle(Color.monsterGreen)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.monsterGreen.opacity(0.14), in: Capsule())
+        .overlay(Capsule().stroke(Color.monsterGreen.opacity(0.42), lineWidth: 1))
     }
 }

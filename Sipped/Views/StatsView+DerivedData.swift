@@ -86,6 +86,12 @@ extension StatsView {
             && selectedFlavourName == Self.allTagSelection
     }
 
+    var defaultPreloadedStats: StatsPreloadSnapshot? {
+        // Launch preloading only represents the default unfiltered stats screen; filtered views must
+        // keep deriving from the live SwiftData query so their numbers match the chosen controls.
+        isShowingAllStats ? launchPreloadedStats : nil
+    }
+
     var statusBreakdown: [StatusBucket] {
         CanStatus.allCases.map { status in
             StatusBucket(status: status, count: filteredCans.filter { $0.status == status }.count)
@@ -150,6 +156,10 @@ extension StatsView {
     var showBoughtLine: Bool { !growthTimeline.isEmpty }
 
     var ratingHistogram: [RatingBucket] {
+        if let preloaded = defaultPreloadedStats {
+            return preloaded.ratingHistogram
+        }
+
         let rated = drankCansForStats.filter { $0.rating > 0 }
         return stride(from: 0.5, through: 5.0, by: 0.5).map { r in
             RatingBucket(rating: r, count: rated.filter { $0.rating == r }.count)
@@ -326,8 +336,26 @@ extension StatsView {
     }
 
     func cans(ratedAt rating: Double) -> [Can] {
-        drankCansForStats
+        if let ids = defaultPreloadedStats?.ratedCanIDsByRating[rating] {
+            let selectedIDs = Set(ids)
+            return cans
+                .filter { selectedIDs.contains($0.persistentModelID) }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+
+        return drankCansForStats
             .filter { $0.rating == rating }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func calendarCans(on day: Date, fallback: [Can]) -> [Can] {
+        guard let ids = defaultPreloadedStats?.calendarCanIDsByDay[day] else {
+            return fallback
+        }
+
+        let selectedIDs = Set(ids)
+        return cans
+            .filter { selectedIDs.contains($0.persistentModelID) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -470,8 +498,9 @@ extension StatsView {
     }
 
     func heatmapColor(for count: Int) -> Color {
-        guard count > 0 else { return Color.monsterCardElevated }
-        return Color.flavourTag.opacity(min(0.25 + (Double(count) * 0.18), 1.0))
+        // Each theme gets its own calendar accent so the heatmap stays legible on similarly tinted backgrounds.
+        guard count > 0 else { return Color.monsterCardElevated.opacity(0.92) }
+        return Color.calendarHeatmap.opacity(min(0.30 + (Double(count) * 0.18), 1.0))
     }
 
     func monthAxisLabel(for date: Date?, previous: Date?) -> String {
@@ -499,52 +528,6 @@ extension StatsView {
         .pickerStyle(.menu)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    func yearReviewImage(_ summary: YearReviewSummary) -> Image? {
-        renderedShareImage(width: 420, height: 560) {
-            YearReviewShareCard(summary: summary)
-        }
-    }
-
-    func sillyScorecardImage(for can: Can, average: Double?) -> Image? {
-        renderedShareImage(width: 420, height: 560) {
-            SillyScoreShareCard(can: can, average: average)
-        }
-    }
-
-    func ratingVsSillyAverageImage() -> Image? {
-        let rows = ratingVsSillyAverageRows
-        let drinkCount = Set(rows.map { $0.can.persistentModelID }).count
-        let height = max(420, CGFloat(drinkCount) * 34 + 150)
-        return renderedShareImage(width: 520, height: height) {
-            RatingVsSillyAverageShareCard(rows: rows)
-        }
-    }
-
-    func renderedShareImage<Content: View>(
-        width: CGFloat,
-        height: CGFloat,
-        @ViewBuilder content: () -> Content
-    ) -> Image? {
-        let renderer = ImageRenderer(
-            content: content()
-                .frame(width: width, height: height)
-        )
-        renderer.scale = 3
-
-        #if canImport(UIKit)
-        if let image = renderer.uiImage {
-            return Image(uiImage: image)
-        }
-        #elseif canImport(AppKit)
-        if let image = renderer.nsImage {
-            return Image(nsImage: image)
-        }
-        #endif
-
-        return nil
-    }
-
 
     func relevantDate(_ can: Can) -> Date {
         if can.status == .drank, let dateDrank = can.dateDrank { return dateDrank }

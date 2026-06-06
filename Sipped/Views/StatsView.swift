@@ -26,54 +26,52 @@ struct StatsView: View {
     @State var selectedSillyHighlightID: String?
     @State var selectedSillyDrinkKey: String?
     @State var selectedSillyScatterKey: String?
+    @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
 
     static let allTagSelection = "All"
 
     @Binding var navigationPath: [Can]
+    let showsNavigationChrome: Bool
+    let preloadsAllStatsCards: Bool
+    let onPreloadComplete: (() -> Void)?
+
+    init(
+        navigationPath: Binding<[Can]>,
+        showsNavigationChrome: Bool = true,
+        preloadsAllStatsCards: Bool = false,
+        onPreloadComplete: (() -> Void)? = nil
+    ) {
+        self._navigationPath = navigationPath
+        self.showsNavigationChrome = showsNavigationChrome
+        self.preloadsAllStatsCards = preloadsAllStatsCards
+        self.onPreloadComplete = onPreloadComplete
+    }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
-            ZStack {
-                Color.monsterBackground.ignoresSafeArea()
-
-                if cans.isEmpty {
-                    emptyState
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 18) {
-                            statsFilters
-                            summaryCard
-                            ratingHighlightsCard
-                            if selectedStatus == nil || selectedStatus == .drank {
-                                yearReviewCard
-                            }
-                            if selectedStatus == nil {
-                                statusChartCard
-                            }
-                            if selectedStatus == nil || selectedStatus == .drank {
-                                drinkingCalendarCard
-                            }
-                            editionCompletionCard
-                            flavourChartCard
-                            if selectedStatus == nil || selectedStatus == .drank {
-                                flavourRatingChartCard
-                                ratingHistogramCard
-                                headToHeadCard
-                                monthlyReportCard
-                            }
-                            timelineChartCard
-                        }
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                    }
-                }
+        Group {
+            if showsNavigationChrome {
+                navigableStatsScreen
+            } else {
+                statsScreenContent
             }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+    }
+
+    private var navigableStatsScreen: some View {
+        NavigationStack(path: $navigationPath) {
+            statsScreenContent
             .navigationTitle("Stats")
             .sippedInlineNavigationTitle()
             .toolbar {
+                #if os(macOS)
+                // Keep the custom principal title on macOS, where toolbar titles do not inherit
+                // the same inline navigation styling as iOS.
                 ToolbarItem(placement: .principal) {
                     SippedNavigationTitle(title: "Stats")
                 }
+                #endif
 
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
@@ -95,7 +93,69 @@ struct StatsView: View {
                 CanDetailView(can: can, cans: filteredCans, navigationPath: $navigationPath)
             }
         }
-        .tint(.monsterGreen)
+    }
+
+    private var statsScreenContent: some View {
+        ZStack {
+            SippedThemeBackground()
+
+            if cans.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    statsCardStack
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                }
+                .sippedScrollableBottomInset()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statsCardStack: some View {
+        if preloadsAllStatsCards {
+            // Launch preloading uses a regular VStack so lower cards such as Rating Breakdown are
+            // built during the loading screen instead of waiting for LazyVStack's first visible scroll.
+            VStack(spacing: 18) {
+                statsCardContent
+            }
+        } else {
+            // The visible screen stays lazy so large collections do not pay for every chart at once.
+            LazyVStack(spacing: 18) {
+                statsCardContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statsCardContent: some View {
+        statsFilters
+        summaryCard
+        if selectedStatus == nil || selectedStatus == .drank {
+            drinkingCalendarCard
+        }
+        collectionBreakdownCard
+        if selectedStatus == nil {
+            statusChartCard
+        }
+        editionCompletionCard
+        flavourChartCard
+        if selectedStatus == nil || selectedStatus == .drank {
+            flavourRatingChartCard
+            ratingHistogramCard
+            headToHeadCard
+        }
+        timelineChartCard
+        if preloadsAllStatsCards {
+            // This marker appears only after the eager launch-preload stack has been fully inserted.
+            Color.clear
+                .frame(height: 0)
+                .accessibilityHidden(true)
+                .onAppear {
+                    onPreloadComplete?()
+                }
+        }
     }
 
     var emptyState: some View {
@@ -105,7 +165,7 @@ struct StatsView: View {
                 .foregroundStyle(Color.monsterGreen)
             Text("No stats yet")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.monsterPrimaryText)
             Text("Add some cans to see your collection breakdown.")
                 .font(.subheadline)
                 .foregroundStyle(Color.monsterSecondaryText)

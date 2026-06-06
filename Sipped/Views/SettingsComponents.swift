@@ -21,7 +21,7 @@ struct SettingsMetricTile: View {
                     .font(.title2.weight(.bold))
                 Text(label)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.monsterSecondaryText)
             }
 
             Spacer(minLength: 0)
@@ -29,6 +29,7 @@ struct SettingsMetricTile: View {
         .padding(14)
         .frame(maxWidth: .infinity)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .sippedThemeResponsive()
     }
 }
 
@@ -41,32 +42,34 @@ struct SettingsActionLabel: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.headline.weight(.semibold))
-                .foregroundStyle(Color.monsterGreen)
-                .frame(width: 36, height: 36)
-                .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(Color.monsterOnAccent)
+                .frame(width: 40, height: 40)
+                .background(Color.monsterGreen, in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.monsterPrimaryText)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.monsterSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
         }
         .padding(14)
+        .frame(minHeight: 68)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
         )
+        .sippedThemeResponsive()
     }
 }
 
@@ -96,7 +99,7 @@ struct ImportDuplicateResolutionView: View {
                             .font(.headline)
                         Text("\(analysis.newCans.count) new can\(analysis.newCans.count == 1 ? "" : "s") will be added automatically. Duplicates match an existing can by name and date added.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.monsterSecondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -131,7 +134,7 @@ struct ImportDuplicateResolutionView: View {
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color.monsterBackground.ignoresSafeArea())
+            .sippedScreenBackground()
             .navigationTitle("Resolve Duplicates")
             .sippedInlineNavigationTitle()
             .toolbar {
@@ -147,6 +150,7 @@ struct ImportDuplicateResolutionView: View {
             }
         }
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
     }
 
     private func duplicateDecision(for duplicate: ImportDuplicateItem) -> Binding<ImportDuplicateDecision> {
@@ -185,7 +189,7 @@ struct ImportDuplicateRow: View {
                     title: "Existing",
                     status: duplicate.existing.status.rawValue,
                     rating: duplicate.existing.rating,
-                    size: duplicate.existing.displaySize.rawValue,
+                    size: duplicate.existing.displaySizeDescription,
                     tags: (duplicate.existing.editionTags + duplicate.existing.specialTags + duplicate.existing.flavourTags).map(\.name)
                 )
                 ImportCanSummary(
@@ -208,7 +212,7 @@ struct ImportDuplicateRow: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(decision == .replace ? Color.monsterGreen.opacity(0.5) : Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(decision == .replace ? Color.monsterGreen.opacity(0.5) : Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
     }
 }
@@ -229,7 +233,7 @@ struct ImportCanSummary: View {
                 .font(.subheadline.weight(.semibold))
             Text(size)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
             if rating > 0 {
                 StarRatingDisplay(rating: rating, size: 10, spacing: 1)
             }

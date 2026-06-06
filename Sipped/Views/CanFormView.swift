@@ -7,12 +7,16 @@ struct CanFormView: View {
     @Environment(\.dismiss) private var dismiss
 
     let can: Can?
+    let onSave: ((SaveToastPayload) -> Void)?
     let onDelete: (() -> Void)?
 
     @State private var name: String
     @State private var notes: String
     @State private var customPriceText: String
+    @State private var customCaffeineText: String
+    @State private var customTaurineText: String
     @State private var customSugarText: String
+    @State private var customSizeText: String
     @State private var status: CanStatus = .drank
     @State private var buyAgain: BuyAgain = .unsure
     @State private var rating: Double = 0
@@ -33,6 +37,7 @@ struct CanFormView: View {
     @State private var dateDrank: Date = .now
     @State private var showingDeleteCanConfirmation = false
     @State private var showingRemovePhotoConfirmation = false
+    @State private var advancedMetadataExpanded = false
     @FocusState private var focusedField: Field?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -42,7 +47,7 @@ struct CanFormView: View {
     private var showsBoughtFields: Bool { status != .wishlist }
     private var showsConsumedFields: Bool { status == .drank }
     private var defaultSugarGramsForCurrentSelection: Int {
-        Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * size.caffeineMultiplier).rounded())
+        Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * sizeMultiplier).rounded())
     }
     private var isSaveDisabled: Bool {
         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -51,12 +56,20 @@ struct CanFormView: View {
     private enum Field: Hashable {
         case name
         case customPrice
+        case customCaffeine
+        case customTaurine
         case customSugar
+        case customSize
         case notes
     }
 
-    init(can: Can? = nil, onDelete: (() -> Void)? = nil) {
+    init(
+        can: Can? = nil,
+        onSave: ((SaveToastPayload) -> Void)? = nil,
+        onDelete: (() -> Void)? = nil
+    ) {
         self.can = can
+        self.onSave = onSave
         self.onDelete = onDelete
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
@@ -64,7 +77,10 @@ struct CanFormView: View {
         _name = State(initialValue: can?.name ?? "")
         _notes = State(initialValue: can?.notes ?? "")
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
+        _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
+        _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
         _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
+        _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init) ?? "")
         _status = State(initialValue: can?.status ?? .drank)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
@@ -95,17 +111,25 @@ struct CanFormView: View {
                     formCard(title: "Details", systemImage: "text.cursor") {
                         VStack(spacing: 14) {
                             labeledField("Name") {
-                                TextField("Can name", text: $name)
-                                    .textFieldStyle(.roundedBorder)
-                                    .sippedNameInputTraits()
-                                    .submitLabel(.next)
-                                    .focused($focusedField, equals: .name)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    TextField("Can name", text: $name)
+                                        .sippedTextFieldStyle()
+                                        .sippedNameInputTraits()
+                                        .submitLabel(.next)
+                                        .focused($focusedField, equals: .name)
+
+                                    if isSaveDisabled {
+                                        Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.statRed)
+                                    }
+                                }
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Status")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.monsterSecondaryText)
                                 Picker("Status", selection: $status) {
                                     ForEach(CanStatus.allCases) { status in
                                         Text(status.rawValue).tag(status)
@@ -118,7 +142,7 @@ struct CanFormView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Buy Again?")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.monsterSecondaryText)
                                     Picker("Buy Again", selection: $buyAgain) {
                                         ForEach(BuyAgain.allCases) { option in
                                             Label(option.shortLabel, systemImage: option.systemImage)
@@ -129,12 +153,6 @@ struct CanFormView: View {
                                 }
 
                                 HStack(spacing: 14) {
-                                    labeledMenu("Size", selection: $size) {
-                                        ForEach(CanSize.allCases) { size in
-                                            Text(size.rawValue).tag(size)
-                                        }
-                                    }
-
                                     labeledMenu("Temp", selection: $temperature) {
                                         ForEach(DrinkTemperature.allCases) { temperature in
                                             Text(temperature.rawValue).tag(temperature)
@@ -169,57 +187,35 @@ struct CanFormView: View {
                         }
                     }
 
-                    formCard(title: "Dates", systemImage: "calendar") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Date Added")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                DatePicker("Date Added", selection: $dateAdded, displayedComponents: .date)
-                                    .labelsHidden()
-                            }
-
-                            if showsBoughtFields {
-                                Divider()
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("Date Bought")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                    DatePicker("Date Bought", selection: $dateBought, displayedComponents: .date)
-                                        .labelsHidden()
-                                }
-                            }
-
-                            if showsConsumedFields {
-                                Divider()
-                                dateToggleRow(
-                                    title: "I know when I drank it",
-                                    isOn: $hasDateDrank,
-                                    date: $dateDrank
-                                )
-                            }
-                        }
-                    }
-
                     if showsConsumedFields {
                         ratingsCard
                     }
 
-                    priceCard
-
-                    sugarCard
-
-                    notesCard
+                    formDisclosureCard(
+                        title: "Advanced Metadata",
+                        systemImage: "slider.horizontal.3",
+                        isExpanded: $advancedMetadataExpanded
+                    ) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            datesCard
+                            sizeCard
+                            priceCard
+                            nutritionCard
+                            sugarCard
+                            notesCard
+                        }
+                    }
 
                     if isEditing {
                         formCard(title: "Danger Zone", systemImage: "trash") {
                             Button(role: .destructive) {
+                                SippedHaptics.notification(.warning)
                                 showingDeleteCanConfirmation = true
                             } label: {
                                 Label("Delete Can", systemImage: "trash")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
+                            .sippedDestructiveAction()
                         }
                     }
                 }
@@ -227,8 +223,9 @@ struct CanFormView: View {
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
             }
+            .sippedScrollableBottomInset(72)
             // Paint the entire form surface so the selected theme shows behind every section.
-            .background(Color.monsterBackground.ignoresSafeArea())
+            .sippedScreenBackground()
             // Interactive keyboard dismissal can invalidate the current text
             // session while iOS is still processing candidate/emoji updates.
             .scrollDismissesKeyboard(.immediately)
@@ -251,6 +248,7 @@ struct CanFormView: View {
                         .foregroundStyle(Color.monsterGreen)
                         .fontWeight(.bold)
                         .disabled(isSaveDisabled)
+                        .opacity(isSaveDisabled ? 0.45 : 1)
                 }
             }
             .onChange(of: status) { _, newStatus in
@@ -293,6 +291,7 @@ struct CanFormView: View {
             }
         }
         .tint(.monsterGreen)
+        .sippedThemeResponsive()
         .sippedFormSheetSize()
     }
 
@@ -313,7 +312,51 @@ struct CanFormView: View {
         .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func formDisclosureCard<Content: View>(
+        title: String,
+        systemImage: String,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: isExpanded.wrappedValue ? 14 : 0) {
+            Button {
+                SippedHaptics.selection()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                    isExpanded.wrappedValue.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Label(title, systemImage: systemImage)
+                        .font(.headline)
+                        .foregroundStyle(Color.monsterGreen)
+                    Spacer()
+                    Text(isExpanded.wrappedValue ? "Hide" : "Show")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded.wrappedValue {
+                content()
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -324,7 +367,7 @@ struct CanFormView: View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
                 .frame(width: 120, alignment: .leading)
 
             content()
@@ -339,7 +382,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
             Picker(title, selection: selection) {
                 content()
             }
@@ -359,7 +402,7 @@ struct CanFormView: View {
             } else {
                 Text("Date unknown")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.monsterSecondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -369,7 +412,7 @@ struct CanFormView: View {
         HStack(spacing: 10) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
                 .frame(width: isCompact ? 140 : 160, alignment: .leading)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -406,16 +449,101 @@ struct CanFormView: View {
         }
     }
 
+    private var datesCard: some View {
+        formCard(title: "Dates", systemImage: "calendar") {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Date Added")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    DatePicker("Date Added", selection: $dateAdded, displayedComponents: .date)
+                        .labelsHidden()
+                }
+
+                if showsBoughtFields {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Date Bought")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                        DatePicker("Date Bought", selection: $dateBought, displayedComponents: .date)
+                            .labelsHidden()
+                    }
+                }
+
+                if showsConsumedFields {
+                    Divider()
+                    dateToggleRow(
+                        title: "I know when I drank it",
+                        isOn: $hasDateDrank,
+                        date: $dateDrank
+                    )
+                }
+            }
+        }
+    }
+
     private var priceCard: some View {
         formCard(title: "Price", systemImage: "sterlingsign.circle") {
             TextField(
                 "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
                 text: $customPriceText
             )
-            .textFieldStyle(.roundedBorder)
+            .sippedTextFieldStyle()
             .sippedDecimalKeyboard()
             .sippedNumericInputTraits()
             .focused($focusedField, equals: .customPrice)
+        }
+    }
+
+    private var sizeCard: some View {
+        formCard(title: "Size", systemImage: "ruler") {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Size", selection: $size) {
+                    ForEach(CanSize.allCases) { size in
+                        Text(size.rawValue).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                TextField("Custom ml", text: $customSizeText)
+                    .sippedTextFieldStyle()
+                    .sippedNumberKeyboard()
+                    .sippedNumericInputTraits()
+                    .focused($focusedField, equals: .customSize)
+
+                Text("Use one of the defaults above, or type a custom milliliter amount.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
+        }
+    }
+
+    private var nutritionCard: some View {
+        formCard(title: "Nutrition", systemImage: "bolt.fill") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Leave these blank to use the edition default for this can.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                TextField(
+                    "Default \(Tag.defaultCaffeineMilligrams)mg",
+                    text: $customCaffeineText
+                )
+                .sippedTextFieldStyle()
+                .sippedNumberKeyboard()
+                .sippedNumericInputTraits()
+                .focused($focusedField, equals: .customCaffeine)
+
+                TextField(
+                    "Default \(Tag.defaultTaurineMilligrams)mg",
+                    text: $customTaurineText
+                )
+                .sippedTextFieldStyle()
+                .sippedNumberKeyboard()
+                .sippedNumericInputTraits()
+                .focused($focusedField, equals: .customTaurine)
+            }
         }
     }
 
@@ -425,7 +553,7 @@ struct CanFormView: View {
                 "Default \(defaultSugarGramsForCurrentSelection)g",
                 text: $customSugarText
             )
-            .textFieldStyle(.roundedBorder)
+            .sippedTextFieldStyle()
             .sippedNumberKeyboard()
             .sippedNumericInputTraits()
             .focused($focusedField, equals: .customSugar)
@@ -435,7 +563,7 @@ struct CanFormView: View {
     private var notesCard: some View {
         formCard(title: "Notes", systemImage: "note.text") {
             TextField("Add notes…", text: $notes, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
+                .sippedTextFieldStyle(cornerRadius: 12)
                 .sippedPlainInputTraits()
                 .lineLimit(4...9)
                 .focused($focusedField, equals: .notes)
@@ -455,15 +583,17 @@ struct CanFormView: View {
 
         PhotosPicker(selection: $selectedItem, matching: .images, photoLibrary: .shared()) {
             Label(photoData == nil ? "Choose Photo" : "Change Photo", systemImage: "photo.on.rectangle.angled")
-                .foregroundStyle(Color.monsterGreen)
         }
+        .sippedSecondaryAction()
 
         if photoData != nil {
             Button(role: .destructive) {
+                SippedHaptics.notification(.warning)
                 showingRemovePhotoConfirmation = true
             } label: {
                 Label("Remove Photo", systemImage: "trash")
             }
+            .sippedDestructiveAction()
         }
     }
 
@@ -493,6 +623,8 @@ struct CanFormView: View {
         focusedField = nil
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
+        SippedHaptics.notification(.success)
+        let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
 
         if let can {
             can.name = trimmedName
@@ -509,7 +641,10 @@ struct CanFormView: View {
             can.dateBought = showsBoughtFields ? dateBought : nil
             can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
             can.customPrice = parsedPrice
+            can.customCaffeineMilligrams = parsedCaffeineMilligrams
+            can.customTaurineMilligrams = parsedTaurineMilligrams
             can.customSugarGrams = parsedSugarGrams
+            can.customSizeMilliliters = parsedSizeMilliliters
             can.temperature = showsConsumedFields ? temperature : nil
             can.displaySize = size
             can.flavourTags = flavourTags
@@ -531,7 +666,10 @@ struct CanFormView: View {
                 dateBought: showsBoughtFields ? dateBought : nil,
                 dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
                 customPrice: parsedPrice,
+                customCaffeineMilligrams: parsedCaffeineMilligrams,
+                customTaurineMilligrams: parsedTaurineMilligrams,
                 customSugarGrams: parsedSugarGrams,
+                customSizeMilliliters: parsedSizeMilliliters,
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
                 flavourTags: flavourTags,
@@ -541,6 +679,9 @@ struct CanFormView: View {
             modelContext.insert(newCan)
         }
         dismiss()
+        DispatchQueue.main.async {
+            onSave?(toast)
+        }
     }
 
     private var parsedPrice: Double? {
@@ -551,12 +692,35 @@ struct CanFormView: View {
         return Double(trimmed)
     }
 
+    private var parsedCaffeineMilligrams: Int? {
+        parsedInteger(from: customCaffeineText)
+    }
+
+    private var parsedTaurineMilligrams: Int? {
+        parsedInteger(from: customTaurineText)
+    }
+
     private var parsedSugarGrams: Int? {
-        let trimmed = customSugarText
+        parsedInteger(from: customSugarText)
+    }
+
+    private var parsedSizeMilliliters: Int? {
+        parsedInteger(from: customSizeText)
+    }
+
+    private func parsedInteger(from text: String) -> Int? {
+        let trimmed = text
             .replacingOccurrences(of: "g", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return Int(trimmed)
+    }
+
+    private var sizeMultiplier: Double {
+        if let parsedSizeMilliliters {
+            return Double(parsedSizeMilliliters) / 500.0
+        }
+        return size.caffeineMultiplier
     }
 
     private func storedRating(_ rating: Double) -> Double? {

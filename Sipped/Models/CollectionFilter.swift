@@ -75,6 +75,7 @@ struct CollectionFilter: Equatable {
     var tagMatchAll: Bool = false
     var minimumRating: Double = 0
     var dateDrankAfter: Date? = nil
+    var favouritesOnly: Bool = false
     var sortOrder: CollectionSortOrder = .dateDrankNewest
 
     var isActive: Bool {
@@ -85,6 +86,7 @@ struct CollectionFilter: Equatable {
             || !specialTagIDs.isEmpty
             || minimumRating > 0
             || dateDrankAfter != nil
+            || favouritesOnly
     }
 
     var activeFilterCount: Int {
@@ -96,11 +98,13 @@ struct CollectionFilter: Equatable {
         if !specialTagIDs.isEmpty { count += 1 }
         if minimumRating > 0 { count += 1 }
         if dateDrankAfter != nil { count += 1 }
+        if favouritesOnly { count += 1 }
         return count
     }
 
     func apply(to cans: [Can]) -> [Can] {
         let filtered = cans.filter { can in
+            if favouritesOnly, !can.isFavourite { return false }
             if !statuses.isEmpty, !statuses.contains(can.status) { return false }
             guard buyAgain == nil || can.buyAgain == buyAgain else { return false }
             if !flavourTagIDs.isEmpty {

@@ -13,10 +13,20 @@ struct CollectionView: View {
     @State private var isSelecting: Bool = false
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
+    @State private var saveToast: SaveToastPayload?
+    @State private var selectedHeroCanID: PersistentIdentifier?
+    @State private var editingCan: Can?
+    @State private var noteCan: Can?
+    @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
+    @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
+    @Namespace private var collectionHeroNamespace
+    let showsNavigationChrome: Bool
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
     ]
+    private let filterAnimation: Animation = .spring(response: 0.34, dampingFraction: 0.86)
+    private let selectionGridCoordinateSpace = "selectionGridCoordinateSpace"
 
     private var filteredCans: [Can] {
         var result = cans
@@ -30,10 +40,128 @@ struct CollectionView: View {
         selectedCanIDs.count
     }
 
+    private var visibleCanIDs: [PersistentIdentifier] {
+        // The ID array gives SwiftUI a stable animation value when filtering, searching, or sorting changes the grid.
+        filteredCans.map(\.persistentModelID)
+    }
+
+    private var animatedFilterBinding: Binding<CollectionFilter> {
+        Binding(
+            get: { filter },
+            set: { newFilter in
+                // Filter sheet changes land inside an explicit animation so removed cans can shrink out
+                // while the remaining cards glide into their new grid positions.
+                withAnimation(filterAnimation) {
+                    filter = newFilter
+                }
+            }
+        )
+    }
+
+    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+        self._navigationPath = navigationPath
+        self.showsNavigationChrome = showsNavigationChrome
+    }
+
     var body: some View {
+        Group {
+            if showsNavigationChrome {
+                navigableCollectionScreen
+            } else {
+                collectionScreenContent
+            }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+    }
+
+    private var navigableCollectionScreen: some View {
         let visibleCans = filteredCans
 
-        NavigationStack(path: $navigationPath) {
+        return NavigationStack(path: $navigationPath) {
+            collectionScreenContent
+                .navigationTitle("Sipped")
+                .sippedInlineNavigationTitle()
+                .toolbar {
+                    ToolbarItem(placement: sippedCollectionLeadingToolbarPlacement) {
+                        collectionLeadingToolbarAction
+                    }
+
+                    #if os(macOS)
+                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
+                    // the same inline navigation styling as iOS.
+                    ToolbarItem(placement: .principal) {
+                        SippedNavigationTitle(title: "Sipped")
+                    }
+                    #endif
+
+                    ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
+                        collectionTrailingToolbarActions(visibleCans: visibleCans)
+                    }
+                }
+                .searchable(text: $searchText, prompt: "Search by name")
+                .navigationDestination(for: Can.self) { can in
+                    CanDetailView(
+                        can: can,
+                        cans: visibleCans,
+                        navigationPath: $navigationPath,
+                        heroNamespace: collectionHeroNamespace
+                    )
+                }
+                .sheet(isPresented: $showingAdd) {
+                    CanFormView(onSave: { toast in
+                        // The parent screen owns the toast so the confirmation remains
+                        // visible after the modal sheet itself has disappeared.
+                        saveToast = toast
+                    })
+                }
+                .sheet(isPresented: $showingFilters) {
+                    FilterSortSheet(filter: animatedFilterBinding)
+                }
+                .sheet(isPresented: $showingMassEdit) {
+                    let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+                    MassEditSheet(selectedCans: selected) {
+                        endSelection()
+                    }
+                }
+                .sheet(item: $editingCan) { can in
+                    CanFormView(can: can, onSave: { toast in
+                        // Quick actions edit from the collection, so the collection owns the confirmation toast.
+                        saveToast = toast
+                    })
+                }
+                .sheet(item: $noteCan) { can in
+                    QuickNoteSheet(can: can) {
+                        saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if isSelecting && selectedCount > 0 {
+                        selectionBottomBar
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .sippedNavBarStyle()
+        }
+        .task {
+            normalizeDateBoughtDefaults()
+        }
+        .saveToast($saveToast)
+        .onChange(of: navigationPath.isEmpty) { _, isEmpty in
+            if isEmpty {
+                selectedHeroCanID = nil
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: selectedCount)
+        .animation(.snappy(duration: 0.22), value: filter)
+    }
+
+    private var collectionScreenContent: some View {
+        let visibleCans = filteredCans
+
+        return ZStack {
+            SippedThemeBackground()
+
             VStack(spacing: 0) {
                 statusQuickBar
 
@@ -43,6 +171,11 @@ struct CollectionView: View {
 
                 if filter.isActive {
                     activeFilterBanner
+                        .transition(
+                            .move(edge: .top)
+                                .combined(with: .opacity)
+                                .combined(with: .scale(scale: 0.96, anchor: .top))
+                        )
                 }
 
                 if visibleCans.isEmpty {
@@ -52,58 +185,41 @@ struct CollectionView: View {
                         LazyVGrid(columns: columns, spacing: 16) {
                             ForEach(visibleCans) { can in
                                 canGridButton(for: can)
+                                    .background(cardFrameReporter(for: can))
+                                    .transition(
+                                        .scale(scale: 0.82, anchor: .center)
+                                            .combined(with: .opacity)
+                                    )
                             }
                         }
                         .padding(.horizontal)
                         .padding(.top, 8)
                         .padding(.bottom, 24)
+                        // Keying the layout animation to visible IDs lets sorting/filtering animate
+                        // position changes instead of redrawing the grid as a hard swap.
+                        .animation(filterAnimation, value: visibleCanIDs)
+                        .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
+                            cardFrames = frames
+                        }
                     }
-                    .background(Color.monsterBackground)
+                    .coordinateSpace(name: selectionGridCoordinateSpace)
+                    .simultaneousGesture(dragSelectionGesture)
+                    .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 156 : 108)
                 }
             }
-            // Paint the full collection surface so themed backgrounds show behind bars, grids, and empty states.
-            .background(Color.monsterBackground.ignoresSafeArea())
-            .navigationTitle("Sipped")
-            .sippedInlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: sippedCollectionLeadingToolbarPlacement) {
-                    collectionLeadingToolbarAction
-                }
-
-                ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Sipped")
-                }
-
-                ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
-                    collectionTrailingToolbarActions(visibleCans: visibleCans)
-                }
-            }
-            .searchable(text: $searchText, prompt: "Search by name")
-            .navigationDestination(for: Can.self) { can in
-                CanDetailView(
-                    can: can,
-                    cans: visibleCans,
-                    navigationPath: $navigationPath
-                )
-            }
-            .sheet(isPresented: $showingAdd) {
-                CanFormView()
-            }
-            .sheet(isPresented: $showingFilters) {
-                FilterSortSheet(filter: $filter)
-            }
-            .sheet(isPresented: $showingMassEdit) {
-                let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
-                MassEditSheet(selectedCans: selected) {
-                    endSelection()
-                }
-            }
-            .sippedNavBarStyle()
-            .task {
-                normalizeDateBoughtDefaults()
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
+            .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
         }
-        .tint(.monsterGreen)
+    }
+
+    private func cardFrameReporter(for can: Can) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: CanCardFramePreferenceKey.self,
+                value: [can.persistentModelID: proxy.frame(in: .named(selectionGridCoordinateSpace))]
+            )
+        }
     }
 
     @ViewBuilder
@@ -170,10 +286,16 @@ struct CollectionView: View {
             if isSelecting {
                 toggleSelection(for: can)
             } else {
+                SippedHaptics.selection()
+                selectedHeroCanID = can.persistentModelID
                 navigationPath.append(can)
             }
         } label: {
-            CanGridItem(can: can)
+            CanGridItem(
+                can: can,
+                heroNamespace: collectionHeroNamespace,
+                hidesMetadata: selectedHeroCanID == can.persistentModelID
+            )
                 .overlay(alignment: .topLeading) {
                     if isSelecting {
                         selectionIndicator(isSelected: selectedCanIDs.contains(can.persistentModelID))
@@ -183,53 +305,166 @@ struct CollectionView: View {
                 .overlay {
                     if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
                         RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.monsterGreen, lineWidth: 3)
+                            .fill(Color.successGreen.opacity(0.12))
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(Color.successGreen, lineWidth: 3)
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .sippedPressableCard()
+        .contextMenu {
+            canQuickActions(for: can)
+        } preview: {
+            CanCardPreview(can: can)
+        }
+    }
+
+    @ViewBuilder
+    private func canQuickActions(for can: Can) -> some View {
+        Button {
+            markDrank(can)
+        } label: {
+            Label(can.status == .drank ? "Already Drank" : "Mark Drank", systemImage: "checkmark.seal.fill")
+        }
+        .disabled(can.status == .drank)
+
+        Button {
+            editingCan = can
+        } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+
+        Button {
+            toggleFavourite(can)
+        } label: {
+            Label(can.isFavourite ? "Unfavourite" : "Favourite", systemImage: can.isFavourite ? "heart.slash" : "heart.fill")
+        }
+
+        Button {
+            noteCan = can
+        } label: {
+            Label(can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add Note" : "Edit Note", systemImage: "note.text")
+        }
+
+        Button {
+            openDetail(for: can)
+        } label: {
+            Label("Open Detail", systemImage: "arrow.up.forward.app")
+        }
     }
 
     private func selectionIndicator(isSelected: Bool) -> some View {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(.title3.weight(.bold))
-            .foregroundStyle(isSelected ? Color.monsterGreen : Color.white.opacity(0.85))
-            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.fill")
+            .font(.title2.weight(.bold))
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText.opacity(0.5))
+            .frame(width: 34, height: 34)
+            .background(isSelected ? Color.successGreen : Color.monsterCardElevated.opacity(0.92), in: Circle())
+            .overlay(Circle().stroke(isSelected ? Color.successGreen : Color.monsterSurfaceStrokeStrong, lineWidth: 1.5))
+            .shadow(color: Color.monsterShadow.opacity(0.28), radius: 5, y: 2)
     }
 
     private var selectionBanner: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Color.monsterGreen)
-            Text("\(selectedCount) selected")
-                .font(.footnote.weight(.medium))
+                .font(.headline.weight(.bold))
+                .foregroundStyle(Color.successGreen)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(selectedCount == 0 ? "Select cans to edit together" : "\(selectedCount) selected")
+                    .font(.subheadline.weight(.bold))
+                Text("Tap cards to build a batch, then use the action bar below.")
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
             Spacer()
             Button("Clear") {
+                SippedHaptics.selection()
                 selectedCanIDs.removeAll()
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color.monsterGreen)
+            .disabled(selectedCanIDs.isEmpty)
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(Color.monsterCard)
+        .padding(.vertical, 10)
+        .background(Color.monsterCard.opacity(0.96))
+    }
+
+    private var selectionBottomBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                SippedHaptics.selection()
+                showingMassEdit = true
+            } label: {
+                Label("Mass Edit", systemImage: "slider.horizontal.3")
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedPrimaryAction()
+
+            Menu {
+                ForEach(CanStatus.allCases) { status in
+                    Button {
+                        bulkChangeStatus(to: status)
+                    } label: {
+                        Label("Set \(status.rawValue)", systemImage: status.systemImage)
+                    }
+                }
+            } label: {
+                Label("Status", systemImage: "tag")
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedSecondaryAction()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(.regularMaterial)
+        .overlay(Rectangle().fill(Color.monsterSurfaceStroke).frame(height: 1), alignment: .top)
     }
 
     private func beginSelection() {
+        SippedHaptics.selection()
         isSelecting = true
     }
 
     private func endSelection() {
+        SippedHaptics.selection()
         isSelecting = false
         selectedCanIDs.removeAll()
     }
 
     private func toggleSelection(for can: Can) {
+        SippedHaptics.selection()
         if selectedCanIDs.contains(can.persistentModelID) {
             selectedCanIDs.remove(can.persistentModelID)
         } else {
             selectedCanIDs.insert(can.persistentModelID)
         }
+    }
+
+    private var dragSelectionGesture: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named(selectionGridCoordinateSpace))
+            .onChanged { value in
+                guard isSelecting else { return }
+                selectCan(at: value.startLocation)
+                selectCan(at: value.location)
+            }
+            .onEnded { _ in
+                dragSelectedCanIDs.removeAll()
+            }
+    }
+
+    private func selectCan(at point: CGPoint) {
+        guard let id = cardFrames.first(where: { _, frame in frame.insetBy(dx: -6, dy: -6).contains(point) })?.key else {
+            return
+        }
+        guard !selectedCanIDs.contains(id), !dragSelectedCanIDs.contains(id) else {
+            return
+        }
+
+        // Drag selection is additive, so sweeping over selected cards never undoes the batch by accident.
+        dragSelectedCanIDs.insert(id)
+        selectedCanIDs.insert(id)
+        SippedHaptics.selection()
     }
 
     private func normalizeDateBoughtDefaults() {
@@ -248,6 +483,7 @@ struct CollectionView: View {
 
     private func bulkChangeStatus(to status: CanStatus) {
         let selectedCans = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+        SippedHaptics.notification(.success)
         for can in selectedCans {
             can.status = status
             switch status {
@@ -278,11 +514,59 @@ struct CollectionView: View {
         endSelection()
     }
 
+    private func markDrank(_ can: Can) {
+        SippedHaptics.notification(.success)
+        can.status = .drank
+        if can.dateBought == nil {
+            can.dateBought = can.dateAdded
+        }
+        if can.dateDrank == nil {
+            can.dateDrank = .now
+        }
+        if can.buyAgain == nil {
+            can.buyAgain = .unsure
+        }
+        try? modelContext.save()
+        saveToast = SaveToastPayload(message: "sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
+    }
+
+    private func toggleFavourite(_ can: Can) {
+        SippedHaptics.selection()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            can.isFavourite.toggle()
+        }
+        try? modelContext.save()
+        saveToast = SaveToastPayload(
+            message: can.isFavourite ? "favourite canned" : "favourite cleared",
+            systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
+        )
+    }
+
+    private func openDetail(for can: Can) {
+        SippedHaptics.selection()
+        selectedHeroCanID = can.persistentModelID
+        navigationPath.append(can)
+    }
+
     private var statusQuickBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: cans.count, isSelected: filter.statuses.isEmpty) {
-                    filter.statuses.removeAll()
+                    SippedHaptics.selection()
+                    updateFilter { draft in
+                        draft.statuses.removeAll()
+                        draft.favouritesOnly = false
+                    }
+                }
+                FilterChip(
+                    title: "Favourites",
+                    systemImage: "heart.fill",
+                    count: cans.filter(\.isFavourite).count,
+                    isSelected: filter.favouritesOnly,
+                    accent: .statRed
+                ) {
+                    SippedHaptics.selection()
+                    updateFilter { $0.favouritesOnly.toggle() }
                 }
                 ForEach(CanStatus.allCases) { status in
                     FilterChip(
@@ -292,10 +576,13 @@ struct CollectionView: View {
                         isSelected: filter.statuses.contains(status),
                         accent: status.tint
                     ) {
-                        if filter.statuses.contains(status) {
-                            filter.statuses.removeAll()
-                        } else {
-                            filter.statuses = [status]
+                        SippedHaptics.selection()
+                        updateFilter { draft in
+                            if draft.statuses.contains(status) {
+                                draft.statuses.removeAll()
+                            } else {
+                                draft.statuses = [status]
+                            }
                         }
                     }
                 }
@@ -306,38 +593,84 @@ struct CollectionView: View {
     }
 
     private var activeFilterBanner: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .font(.headline.weight(.bold))
                 .foregroundStyle(Color.monsterGreen)
-            Text("\(filter.activeFilterCount) filter\(filter.activeFilterCount == 1 ? "" : "s") active")
-                .font(.footnote.weight(.medium))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(filteredCans.count) match\(filteredCans.count == 1 ? "" : "es")")
+                    .font(.subheadline.weight(.bold))
+                    .contentTransition(.numericText())
+                Text("\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortOrder.displayName)")
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .contentTransition(.numericText())
+            }
             Spacer()
             Button("Clear") {
-                filter = CollectionFilter()
+                SippedHaptics.selection()
+                updateFilter { $0 = CollectionFilter() }
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color.monsterGreen)
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(Color.monsterCard)
+        .padding(.vertical, 10)
+        .background(Color.monsterCard.opacity(0.96))
+    }
+
+    private func updateFilter(_ changes: (inout CollectionFilter) -> Void) {
+        withAnimation(filterAnimation) {
+            changes(&filter)
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
+        let copy = emptyStateCopy
+
+        return VStack(spacing: 16) {
             Spacer()
             Image(systemName: filter.isActive ? "magnifyingglass" : "bolt.circle.fill")
                 .font(.system(size: 72))
                 .foregroundStyle(Color.monsterGreen)
-            Text(filter.isActive || !searchText.isEmpty ? "No matches" : "No cans yet")
+            Text(copy.title)
                 .font(.title2.weight(.bold))
-            Text(filter.isActive || !searchText.isEmpty ? "Try adjusting your filters." : "Tap + to add your first Monster")
+                .multilineTextAlignment(.center)
+            Text(copy.subtitle)
                 .font(.subheadline)
                 .foregroundStyle(Color.monsterSecondaryText)
+                .multilineTextAlignment(.center)
             Spacer()
             Spacer()
         }
         .frame(maxWidth: .infinity)
+        .padding(.horizontal, 28)
+    }
+
+    private var emptyStateCopy: (title: String, subtitle: String) {
+        guard filter.isActive || !searchText.isEmpty else {
+            return ("No cans yet", "Tap + to add your first Monster")
+        }
+
+        let variants: [(title: String, subtitle: String)] = [
+            ("no cans match this cursed filter", "try removing a filter, bestie"),
+            ("the fridge is silent", "not even a tiny suspicious fizz"),
+            ("not a single suspicious cylinder", "loosen the filter spell and try again"),
+            ("zero cans in the evidence locker", "the current search has no witnesses"),
+            ("the shelves have gone dramatic", "maybe ask them a broader question")
+        ]
+        // Keep the joke stable for the same search/filter combination so the empty state feels intentional.
+        let signature = "\(searchText)|\(filter.activeFilterCount)|\(filter.sortOrder.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
+        let index = abs(signature.hashValue) % variants.count
+        return variants[index]
+    }
+}
+
+private struct CanCardFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [PersistentIdentifier: CGRect] = [:]
+
+    static func reduce(value: inout [PersistentIdentifier: CGRect], nextValue: () -> [PersistentIdentifier: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
 
@@ -352,6 +685,10 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption.weight(.bold))
+                }
                 Image(systemName: systemImage)
                     .font(.caption.weight(.bold))
                 Text(title)
@@ -362,22 +699,127 @@ struct FilterChip: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(minWidth: 18)
+                    .contentTransition(.numericText())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        Capsule().fill(isSelected ? Color.black.opacity(0.2) : Color.primary.opacity(0.1))
+                        Capsule().fill(isSelected ? Color.monsterShadow.opacity(0.2) : Color.monsterPrimaryText.opacity(0.1))
                     )
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isSelected ? Color.black : Color.primary)
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
             .background(
-                Capsule().fill(isSelected ? accent : Color.monsterCard)
+                Capsule().fill(isSelected ? accent : Color.monsterCard.opacity(0.92))
             )
             .overlay(
-                Capsule().stroke(isSelected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 1)
+                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.42) : Color.monsterSurfaceStrokeStrong, lineWidth: isSelected ? 1.5 : 1)
             )
+            .shadow(color: isSelected ? accent.opacity(0.18) : Color.clear, radius: 8, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct CanCardPreview: View {
+    let can: Can
+
+    var body: some View {
+        VStack(spacing: 12) {
+            CanGridItem(can: can)
+                .frame(width: 210)
+                .scaleEffect(1.03)
+
+            VStack(spacing: 4) {
+                Text(can.name)
+                    .font(.headline.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.monsterPrimaryText)
+
+                Text(can.status.rawValue)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
+        }
+        .padding(18)
+        .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .shadow(color: Color.monsterShadow.opacity(0.22), radius: 22, y: 10)
+        .sippedThemeResponsive()
+    }
+}
+
+private struct QuickNoteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    let can: Can
+    let onSave: () -> Void
+
+    @State private var notes: String
+    @FocusState private var isFocused: Bool
+
+    init(can: Can, onSave: @escaping () -> Void) {
+        self.can = can
+        self.onSave = onSave
+        _notes = State(initialValue: can.notes)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(can.name)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+
+                TextField("Add a note…", text: $notes, axis: .vertical)
+                    .lineLimit(7...12)
+                    .sippedTextFieldStyle()
+                    .focused($isFocused)
+
+                Spacer(minLength: 0)
+            }
+            .padding(18)
+            .sippedScreenBackground()
+            .navigationTitle("Can Note")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                    .foregroundStyle(Color.monsterGreen)
+                }
+
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        save()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(Color.monsterGreen)
+                }
+            }
+            .task {
+                // Focusing after presentation makes the sheet feel like a purpose-built note capture flow.
+                isFocused = true
+            }
+        }
+        .frame(minWidth: 360, minHeight: 320)
+        .sippedThemeResponsive()
+    }
+
+    private func save() {
+        SippedHaptics.notification(.success)
+        can.notes = notes
+        try? modelContext.save()
+        dismiss()
+        DispatchQueue.main.async {
+            onSave()
         }
     }
 }

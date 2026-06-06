@@ -28,7 +28,11 @@ final class Can {
     var dateBought: Date?
     var dateDrank: Date?
     var customPrice: Double?
+    var customCaffeineMilligrams: Int?
+    var customTaurineMilligrams: Int?
     var customSugarGrams: Int?
+    var customSizeMilliliters: Int?
+    var isFavourite: Bool = false
     var shelfNames: [String]?
     var contextTags: [String]?
     var temperature: DrinkTemperature?
@@ -60,7 +64,11 @@ final class Can {
         dateBought: Date? = nil,
         dateDrank: Date? = nil,
         customPrice: Double? = nil,
+        customCaffeineMilligrams: Int? = nil,
+        customTaurineMilligrams: Int? = nil,
         customSugarGrams: Int? = nil,
+        customSizeMilliliters: Int? = nil,
+        isFavourite: Bool = false,
         shelfNames: [String] = [],
         contextTags: [String] = [],
         temperature: DrinkTemperature? = nil,
@@ -83,7 +91,11 @@ final class Can {
         self.dateBought = dateBought
         self.dateDrank = dateDrank
         self.customPrice = customPrice
+        self.customCaffeineMilligrams = customCaffeineMilligrams
+        self.customTaurineMilligrams = customTaurineMilligrams
         self.customSugarGrams = customSugarGrams
+        self.customSizeMilliliters = customSizeMilliliters
+        self.isFavourite = isFavourite
         self.shelfNames = shelfNames
         self.contextTags = contextTags
         self.temperature = temperature
@@ -95,6 +107,31 @@ final class Can {
 
     var estimatedPrice: Double {
         customPrice ?? Self.defaultEstimatedPrice
+    }
+
+    var displaySizeMilliliters: Int {
+        customSizeMilliliters ?? (size ?? .ml500).volumeMilliliters
+    }
+
+    var displaySizeDescription: String {
+        customSizeMilliliters.map { "\($0)ml" } ?? (size ?? .ml500).rawValue
+    }
+
+    // Custom nutrition overrides let a can break away from its edition defaults without changing the tag itself.
+    var caffeineMilligrams: Int {
+        customCaffeineMilligrams ?? Int((Double(editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams) * displaySizeMultiplier).rounded())
+    }
+
+    var taurineMilligrams: Int {
+        customTaurineMilligrams ?? Int((Double(editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams) * displaySizeMultiplier).rounded())
+    }
+
+    var sugarGrams: Int {
+        customSugarGrams ?? Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * displaySizeMultiplier).rounded())
+    }
+
+    private var displaySizeMultiplier: Double {
+        Double(displaySizeMilliliters) / 500.0
     }
 
     var displayShelfNames: [String] {

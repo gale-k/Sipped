@@ -12,23 +12,10 @@ struct SippedApp: App {
     }
     #endif
 
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([Can.self, Tag.self])
-
-        // Keep persistence local-only so the app always opens a single on-device store.
-        let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        do {
-            return try ModelContainer(for: schema, configurations: [localConfig])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
-
     var body: some Scene {
         WindowGroup {
-            RootView()
+            LaunchLoadingView()
         }
-        .modelContainer(sharedModelContainer)
     }
 
     #if os(iOS)

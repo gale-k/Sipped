@@ -1,0 +1,253 @@
+import Foundation
+import SwiftData
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+enum LaunchWarmup {
+    // Keep the latest warm-up signature alive so release builds cannot discard the work as unused.
+    private static var lastSignature: Int = 0
+
+    static func run(using container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let cans = try context.fetch(FetchDescriptor<Can>())
+        let tags = try context.fetch(FetchDescriptor<Tag>(sortBy: [SortDescriptor(\.name)]))
+
+        var signature = 0
+        signature ^= warmCollectionAndRandom(cans)
+        signature ^= warmDrinkLog(cans)
+        signature ^= warmStats(cans: cans, tags: tags)
+        signature ^= warmAchievements(cans: cans, tags: tags)
+        signature ^= warmPhotos(cans)
+
+        lastSignature = signature
+    }
+
+    private static func warmCollectionAndRandom(_ cans: [Can]) -> Int {
+        // Collection and Random both start from the unfiltered default collection ordering.
+        let defaultFilteredCans = CollectionFilter().apply(to: cans)
+        return defaultFilteredCans.reduce(defaultFilteredCans.count) { signature, can in
+            signature
+                ^ can.name.hashValue
+                ^ can.status.rawValue.hashValue
+                ^ can.flavourTags.count
+                ^ can.editionTags.count
+                ^ can.specialTags.count
+        }
+    }
+
+    private static func warmDrinkLog(_ cans: [Can]) -> Int {
+        // Drink Log's first render needs the drank drinks sorted newest-first.
+        let loggedDrinks = cans
+            .filter { $0.status == .drank && $0.dateDrank != nil }
+            .sorted { ($0.dateDrank ?? .distantPast) > ($1.dateDrank ?? .distantPast) }
+
+        return loggedDrinks.reduce(loggedDrinks.count) { signature, can in
+            signature ^ can.name.hashValue ^ (can.dateDrank?.hashValue ?? 0)
+        }
+    }
+
+    private static func warmStats(cans: [Can], tags: [Tag]) -> Int {
+        // Stats is the heaviest first-use screen, so this mirrors its default all-drinks analytics.
+        let filteredCans = cans
+        let drankCans = filteredCans.filter { $0.status == .drank }
+        let sillyRatedCans = drankCans.filter { !$0.vibeRatings.isEmpty }
+
+        var signature = filteredCans.count
+        signature ^= CanStatus.allCases.reduce(0) { result, status in
+            result ^ filteredCans.filter { $0.status == status }.count
+        }
+        signature ^= tagNames(for: .flavour, tags: tags).count
+        signature ^= tagNames(for: .edition, tags: tags).count
+        signature ^= tagNames(for: .special, tags: tags).count
+        signature ^= bucket(cans: filteredCans, by: \.flavourTags).count
+        signature ^= averageRatingBuckets(cans: filteredCans, by: \.flavourTags).count
+        signature ^= editionCompletionRows(cans: cans, tags: tags).count
+        signature ^= monthlyReportRows(cans: drankCans).count
+        signature ^= growthTimeline(cans: filteredCans).count
+        signature ^= drankGrowthTimeline(cans: filteredCans).count
+        let preloadedStats = makeStatsPreloadSnapshot(cans: drankCans)
+        StatsPreloadCache.store(preloadedStats)
+        signature ^= preloadedStats.ratingHistogram.reduce(0) { $0 ^ $1.count }
+        signature ^= sillyRatingComparison(cans: sillyRatedCans).reduce(0) { $0 ^ $1.count }
+        signature ^= sillyTopRows(cans: sillyRatedCans).count
+        signature ^= sillyCategoryAverages(cans: sillyRatedCans).count
+
+        return signature
+    }
+
+    private static func warmAchievements(cans: [Can], tags: [Tag]) -> Int {
+        // Achievements performs many threshold scans, so compute its snapshot before the user opens it.
+        let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: tags)
+        return snapshot.achievements.reduce(snapshot.unlockedCount) { signature, achievement in
+            signature ^ achievement.id.hashValue ^ (achievement.unlockedAt?.hashValue ?? 0)
+        }
+    }
+
+    private static func warmPhotos(_ cans: [Can]) -> Int {
+        // Touch and decode stored photos so the first visible list rows do less work on demand.
+        cans.reduce(0) { signature, can in
+            guard let data = can.photoData else { return signature }
+            #if canImport(UIKit)
+            let decoded = PlatformImage(data: data) != nil
+            #elseif canImport(AppKit)
+            let decoded = PlatformImage(data: data) != nil
+            #else
+            let decoded = false
+            #endif
+            return signature ^ data.count ^ (decoded ? 1 : 0)
+        }
+    }
+
+    private static func tagNames(for kind: TagKind, tags: [Tag]) -> [String] {
+        tags
+            .filter { $0.kind == kind }
+            .map(\.name)
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private static func bucket(cans: [Can], by keyPath: KeyPath<Can, [Tag]>) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for can in cans {
+            let tags = can[keyPath: keyPath]
+            if tags.isEmpty {
+                counts["Unspecified", default: 0] += 1
+            } else {
+                for tag in tags {
+                    counts[tag.name, default: 0] += 1
+                }
+            }
+        }
+        return counts
+    }
+
+    private static func averageRatingBuckets(cans: [Can], by keyPath: KeyPath<Can, [Tag]>) -> [String: Double] {
+        var ratingsByTag: [String: [Double]] = [:]
+        for can in cans where can.status == .drank && can.rating > 0 {
+            for tag in can[keyPath: keyPath] {
+                ratingsByTag[tag.name, default: []].append(can.rating)
+            }
+        }
+        return ratingsByTag.mapValues { ratings in
+            ratings.reduce(0, +) / Double(ratings.count)
+        }
+    }
+
+    private static func editionCompletionRows(cans: [Can], tags: [Tag]) -> [String: Int] {
+        tagNames(for: .edition, tags: tags).reduce(into: [:]) { rows, editionName in
+            let tag = tags.first { $0.name == editionName && $0.kind == .edition }
+            let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
+            let tried = cansInEdition.filter { $0.status == .drank }.count
+            rows[editionName] = max(tag?.completionTotal ?? cansInEdition.count, tried, 1)
+        }
+    }
+
+    private static func monthlyReportRows(cans: [Can]) -> [Date: Int] {
+        let calendar = Calendar.current
+        return Dictionary(grouping: cans) { can in
+            calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start ?? calendar.startOfDay(for: can.dateAdded)
+        }
+        .mapValues(\.count)
+    }
+
+    private static func growthTimeline(cans: [Can]) -> [Date] {
+        cans
+            .filter { $0.status == .bought || $0.status == .drank }
+            .map(\.dateAdded)
+            .sorted()
+    }
+
+    private static func drankGrowthTimeline(cans: [Can]) -> [Date] {
+        cans
+            .filter { $0.status == .drank }
+            .compactMap(\.dateDrank)
+            .sorted()
+    }
+
+    private static func ratingHistogram(cans: [Can]) -> [(rating: Double, count: Int)] {
+        let rated = cans.filter { $0.rating > 0 }
+        return stride(from: 0.5, through: 5.0, by: 0.5).map { rating in
+            (rating, rated.filter { $0.rating == rating }.count)
+        }
+    }
+
+    private static func makeStatsPreloadSnapshot(cans: [Can]) -> StatsPreloadSnapshot {
+        let calendar = Calendar.current
+        var canIDsByRating: [Double: [PersistentIdentifier]] = [:]
+        var calendarCanIDsByDay: [Date: Set<PersistentIdentifier>] = [:]
+        var earliestYear = calendar.component(.year, from: .now)
+
+        for can in cans {
+            // The rating chart only needs default all-drinks buckets during launch, so group once
+            // here instead of making the visible chart scan the full collection ten times.
+            if can.rating > 0 {
+                canIDsByRating[can.rating, default: []].append(can.persistentModelID)
+            }
+
+            guard let dateDrank = can.dateDrank else { continue }
+            let day = calendar.startOfDay(for: dateDrank)
+            calendarCanIDsByDay[day, default: []].insert(can.persistentModelID)
+            earliestYear = min(earliestYear, calendar.component(.year, from: dateDrank))
+        }
+
+        let ratingHistogram = StatsView.ratingBreakdownValues.map { rating in
+            RatingBucket(rating: rating, count: canIDsByRating[rating, default: []].count)
+        }
+
+        return StatsPreloadSnapshot(
+            ratingHistogram: ratingHistogram,
+            ratedCanIDsByRating: canIDsByRating,
+            calendarCountsByDay: calendarCanIDsByDay.mapValues(\.count),
+            calendarCanIDsByDay: calendarCanIDsByDay.mapValues { Array($0) },
+            calendarEarliestYear: earliestYear
+        )
+    }
+
+    private static func sillyRatingComparison(cans: [Can]) -> [(rating: Double, count: Int)] {
+        stride(from: 0.5, through: 5.0, by: 0.5).map { rating in
+            let normalCount = cans.filter { $0.rating == rating }.count
+            let sillyCount = cans
+                .compactMap { can in sillyAverage(for: can) }
+                .filter { round($0 * 2) / 2 == rating }
+                .count
+            return (rating, normalCount ^ sillyCount)
+        }
+    }
+
+    private static func sillyTopRows(cans: [Can]) -> [(name: String, score: Double)] {
+        cans
+            .compactMap { can in
+                sillyAverage(for: can).map { (can.name, $0) }
+            }
+            .sorted {
+                if $0.score == $1.score {
+                    return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                }
+                return $0.score > $1.score
+            }
+    }
+
+    private static func sillyCategoryAverages(cans: [Can]) -> [String: Double] {
+        var values: [String: [Double]] = [:]
+        for can in cans {
+            let categories = can.editionTags.isEmpty ? ["Unspecified"] : can.editionTags.map(\.name)
+            for category in categories {
+                values[category, default: []].append(contentsOf: can.vibeRatings)
+            }
+        }
+        return values.mapValues { ratings in
+            ratings.reduce(0, +) / Double(ratings.count)
+        }
+    }
+
+    private static func sillyAverage(for can: Can) -> Double? {
+        sillyAverage(can.vibeRatings)
+    }
+
+    private static func sillyAverage(_ ratings: [Double]) -> Double? {
+        guard !ratings.isEmpty else { return nil }
+        return ratings.reduce(0, +) / Double(ratings.count)
+    }
+}

@@ -1,31 +1,14 @@
 import SwiftUI
+import SwiftData
 
 struct CanGridItem: View {
     let can: Can
+    var heroNamespace: Namespace.ID?
+    var hidesMetadata: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Color.monsterCard
-                .aspectRatio(3/4, contentMode: .fit)
-                .overlay {
-                    if let data = can.photoData, let image = Image(canPhotoData: data) {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .clipped()
-                    } else {
-                        placeholder
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(alignment: .topTrailing) {
-                    statusBadge
-                        .padding(8)
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(Color.white.opacity(0.06), lineWidth: 1)
-                )
+            heroPhoto
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(can.name)
@@ -42,8 +25,51 @@ struct CanGridItem: View {
             // The fixed text area keeps every card aligned while leaving room for rated cans to show both stars and tags.
             .frame(height: 64, alignment: .topLeading)
             .padding(.horizontal, 4)
+            .opacity(hidesMetadata ? 0 : 1)
+            .animation(.easeOut(duration: 0.16), value: hidesMetadata)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .sippedThemeResponsive()
+    }
+
+    @ViewBuilder
+    private var heroPhoto: some View {
+        let photo = Color.monsterCard
+            .aspectRatio(3/4, contentMode: .fit)
+            .overlay {
+                if let data = can.photoData, let image = Image(canPhotoData: data) {
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .clipped()
+                } else {
+                    placeholder
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(alignment: .topTrailing) {
+                statusBadge
+                    .padding(8)
+            }
+            .overlay(alignment: .topLeading) {
+                if can.isFavourite {
+                    favouriteBadge
+                        .padding(8)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+            )
+
+        if let heroNamespace {
+            photo
+                // The grid image is the spatial anchor for the detail zoom and return transition.
+                .matchedTransitionSource(id: can.persistentModelID, in: heroNamespace)
+        } else {
+            photo
+        }
     }
 
     private var placeholder: some View {
@@ -62,10 +88,19 @@ struct CanGridItem: View {
     private var statusBadge: some View {
         Image(systemName: can.status.systemImage)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.black)
+            .foregroundStyle(Color.monsterOnAccent)
             .padding(6)
             .background(can.status.tint, in: Circle())
-            .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+            .shadow(color: Color.monsterShadow.opacity(0.4), radius: 3, y: 1)
+    }
+
+    private var favouriteBadge: some View {
+        Image(systemName: "heart.fill")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.monsterOnAccent)
+            .padding(6)
+            .background(Color.statRed, in: Circle())
+            .shadow(color: Color.monsterShadow.opacity(0.32), radius: 3, y: 1)
     }
 
     private var orderedTags: [Tag] {
@@ -124,7 +159,7 @@ struct CanGridItem: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color.monsterCardElevated.opacity(0.9), in: Capsule())
-                    .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                    .overlay(Capsule().stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1))
             }
         }
         .fixedSize(horizontal: true, vertical: false)

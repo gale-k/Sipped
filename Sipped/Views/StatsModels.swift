@@ -92,6 +92,12 @@ struct GrowthPoint: Identifiable {
     let count: Int
 }
 
+struct AnimatedGrowthPoint: Identifiable {
+    let id: String
+    let date: Date
+    let count: Double
+}
+
 struct TimelineSelection {
     let date: Date
     let boughtCount: Int

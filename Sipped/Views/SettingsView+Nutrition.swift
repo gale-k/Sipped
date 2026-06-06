@@ -8,7 +8,7 @@ extension SettingsView {
         if editionTags.isEmpty {
             Text("Add an Edition tag before setting custom caffeine, taurine, and sugar values.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 Picker(
@@ -74,7 +74,7 @@ extension SettingsView {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.monsterSecondaryText)
 
                 Button("Reset Selected Edition to Defaults") {
                     selectedEdition?.caffeineMilligrams = nil
@@ -114,7 +114,7 @@ extension SettingsView {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.monsterSecondaryText)
                     Text("\(value.wrappedValue)\(unit)")
                         .font(.title3.weight(.bold))
                 }

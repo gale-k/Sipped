@@ -17,7 +17,8 @@ enum CanStatus: String, Codable, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .drank: .monsterGreen
+        // Drank uses the app's success green so checkmark-style status stays green in every theme.
+        case .drank: .successGreen
         case .bought: .statOrange
         case .wishlist: .statYellow
         }
