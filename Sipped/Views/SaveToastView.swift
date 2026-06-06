@@ -13,21 +13,21 @@ struct SaveToastPayload: Equatable, Identifiable {
         switch status {
         case .drank:
             variants = [
-                ("sip logged", "takeoutbag.and.cup.and.straw.fill"),
-                ("the ledger remembers", "book.closed.fill"),
-                ("taste recorded", "checkmark.seal.fill")
+                ("Sip logged", "takeoutbag.and.cup.and.straw.fill"),
+                ("The ledger remembers", "book.closed.fill"),
+                ("Taste recorded", "checkmark.seal.fill")
             ]
         case .bought:
             variants = [
-                ("saved to the fridge", "takeoutbag.and.cup.and.straw.fill"),
-                ("collection updated", "shippingbox.fill"),
-                ("can archived", "archivebox.fill")
+                ("Saved to the fridge", "takeoutbag.and.cup.and.straw.fill"),
+                ("Collection updated", "shippingbox.fill"),
+                ("Can archived", "archivebox.fill")
             ]
         case .wishlist:
             variants = [
-                ("wish added", "star.fill"),
-                ("collection updated", "shippingbox.fill"),
-                ("future sip noted", "sparkles")
+                ("Wish added", "star.fill"),
+                ("Collection updated", "shippingbox.fill"),
+                ("Future sip noted", "sparkles")
             ]
         }
 

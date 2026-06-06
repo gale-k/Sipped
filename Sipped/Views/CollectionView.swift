@@ -4,6 +4,7 @@ import SwiftData
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
+    @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
 
     @State private var searchText: String = ""
     @State private var filter: CollectionFilter = CollectionFilter()
@@ -18,6 +19,7 @@ struct CollectionView: View {
     @State private var editingCan: Can?
     @State private var noteCan: Can?
     @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
+    @State private var cardGlobalFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
     @Namespace private var collectionHeroNamespace
     let showsNavigationChrome: Bool
@@ -186,9 +188,13 @@ struct CollectionView: View {
                             ForEach(visibleCans) { can in
                                 canGridButton(for: can)
                                     .background(cardFrameReporter(for: can))
+                                    // Cards shrink and fade when they fall out of the filtered set, while the
+                                    // grid's animated layout movement carries the surviving cards into place.
                                     .transition(
-                                        .scale(scale: 0.82, anchor: .center)
-                                            .combined(with: .opacity)
+                                        .asymmetric(
+                                            insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
+                                            removal: .scale(scale: 0.72, anchor: .center).combined(with: .opacity)
+                                        )
                                     )
                             }
                         }
@@ -200,6 +206,9 @@ struct CollectionView: View {
                         .animation(filterAnimation, value: visibleCanIDs)
                         .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
                             cardFrames = frames
+                        }
+                        .onPreferenceChange(CanCardGlobalFramePreferenceKey.self) { frames in
+                            cardGlobalFrames = frames
                         }
                     }
                     .coordinateSpace(name: selectionGridCoordinateSpace)
@@ -218,6 +227,10 @@ struct CollectionView: View {
             Color.clear.preference(
                 key: CanCardFramePreferenceKey.self,
                 value: [can.persistentModelID: proxy.frame(in: .named(selectionGridCoordinateSpace))]
+            )
+            Color.clear.preference(
+                key: CanCardGlobalFramePreferenceKey.self,
+                value: [can.persistentModelID: proxy.frame(in: .global)]
             )
         }
     }
@@ -296,6 +309,8 @@ struct CollectionView: View {
                 heroNamespace: collectionHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID
             )
+                .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.035 : 1)
+                .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
                 .overlay(alignment: .topLeading) {
                     if isSelecting {
                         selectionIndicator(isSelected: selectedCanIDs.contains(can.persistentModelID))
@@ -515,7 +530,23 @@ struct CollectionView: View {
     }
 
     private func markDrank(_ can: Can) {
+        Task { await logSip(for: can) }
+    }
+
+    @MainActor
+    private func logSip(for can: Can) async {
         SippedHaptics.notification(.success)
+
+        let snapshot = SipLoggingAnimationCoordinator.Snapshot(
+            photoData: can.photoData,
+            fallbackSystemImage: can.status.systemImage
+        )
+        await sipLogAnimator.play(
+            sourceID: can.persistentModelID,
+            sourceFrame: cardGlobalFrames[can.persistentModelID],
+            snapshot: snapshot
+        )
+
         can.status = .drank
         if can.dateBought == nil {
             can.dateBought = can.dateAdded
@@ -527,7 +558,7 @@ struct CollectionView: View {
             can.buyAgain = .unsure
         }
         try? modelContext.save()
-        saveToast = SaveToastPayload(message: "sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
+        saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
     }
 
     private func toggleFavourite(_ can: Can) {
@@ -557,16 +588,6 @@ struct CollectionView: View {
                         draft.statuses.removeAll()
                         draft.favouritesOnly = false
                     }
-                }
-                FilterChip(
-                    title: "Favourites",
-                    systemImage: "heart.fill",
-                    count: cans.filter(\.isFavourite).count,
-                    isSelected: filter.favouritesOnly,
-                    accent: .statRed
-                ) {
-                    SippedHaptics.selection()
-                    updateFilter { $0.favouritesOnly.toggle() }
                 }
                 ForEach(CanStatus.allCases) { status in
                     FilterChip(
@@ -667,6 +688,15 @@ struct CollectionView: View {
 }
 
 private struct CanCardFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [PersistentIdentifier: CGRect] = [:]
+
+    static func reduce(value: inout [PersistentIdentifier: CGRect], nextValue: () -> [PersistentIdentifier: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+// This preference key is shared with the drag-selection overlay, so it must stay visible to the whole file.
+struct CanCardGlobalFramePreferenceKey: PreferenceKey {
     static var defaultValue: [PersistentIdentifier: CGRect] = [:]
 
     static func reduce(value: inout [PersistentIdentifier: CGRect], nextValue: () -> [PersistentIdentifier: CGRect]) {
@@ -844,4 +874,5 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
     @Previewable @State var path: [Can] = []
     CollectionView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .environmentObject(SipLoggingAnimationCoordinator())
 }

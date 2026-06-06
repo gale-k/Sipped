@@ -1,0 +1,173 @@
+import SwiftUI
+import SwiftData
+import Combine
+
+@MainActor
+final class SipLoggingAnimationCoordinator: ObservableObject {
+    struct Snapshot: Equatable {
+        let photoData: Data?
+        let fallbackSystemImage: String
+    }
+
+    struct State: Equatable {
+        let sourceID: PersistentIdentifier
+        let sourceFrame: CGRect
+        let destinationFrame: CGRect
+        let snapshot: Snapshot
+        var liftProgress: CGFloat = 0
+        var flightProgress: CGFloat = 0
+    }
+
+    @Published private(set) var activeState: State?
+    @Published private(set) var landingFrame: CGRect?
+
+    var activeSourceID: PersistentIdentifier? {
+        activeState?.sourceID
+    }
+
+    func updateLandingFrame(_ frame: CGRect?) {
+        // The landing frame comes from the Drink Log tab so the flying token has a real destination
+        // instead of stopping at an arbitrary spot on screen.
+        landingFrame = frame
+    }
+
+    func isAnimating(_ canID: PersistentIdentifier) -> Bool {
+        activeState?.sourceID == canID
+    }
+
+    func play(
+        sourceID: PersistentIdentifier,
+        sourceFrame: CGRect?,
+        snapshot: Snapshot
+    ) async {
+        guard let sourceFrame else { return }
+
+        let destinationFrame = landingFrame ?? defaultLandingFrame(for: sourceFrame)
+        let state = State(
+            sourceID: sourceID,
+            sourceFrame: sourceFrame,
+            destinationFrame: destinationFrame,
+            snapshot: snapshot
+        )
+
+        activeState = state
+
+        // The can lifts first so the action reads as a single deliberate gesture before the copy leaves the card.
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+            activeState?.liftProgress = 1
+        }
+
+        try? await Task.sleep(for: .milliseconds(120))
+
+        // The flight starts after the lift settles, which keeps the motion readable instead of turning into a blur.
+        withAnimation(.timingCurve(0.2, 0.85, 0.25, 1, duration: 0.48)) {
+            activeState?.flightProgress = 1
+        }
+
+        try? await Task.sleep(for: .milliseconds(500))
+        activeState = nil
+    }
+
+    private func defaultLandingFrame(for sourceFrame: CGRect) -> CGRect {
+        // If the log tab hasn't reported a live frame yet, aim the token toward the lower-right tab area.
+        CGRect(
+            x: sourceFrame.midX + 120,
+            y: sourceFrame.midY - 80,
+            width: 28,
+            height: 28
+        )
+    }
+}
+
+struct SipLogFlightOverlay: View {
+    @EnvironmentObject private var coordinator: SipLoggingAnimationCoordinator
+
+    var body: some View {
+        GeometryReader { proxy in
+            if let state = coordinator.activeState {
+                let currentFrame = animationFrame(for: state)
+                let liftOffset = state.liftProgress * -10
+
+                SipLogFlightToken(snapshot: state.snapshot)
+                    .frame(width: currentFrame.width, height: currentFrame.height)
+                    .position(x: currentFrame.midX, y: currentFrame.midY)
+                    .scaleEffect(1 - (state.flightProgress * 0.18))
+                    .rotationEffect(.degrees(Double(state.flightProgress * 8)))
+                    .offset(y: liftOffset)
+                    .shadow(color: Color.monsterShadow.opacity(0.22), radius: 14, y: 8)
+                    .opacity(proxy.size == .zero ? 0 : 1)
+                    .animation(.easeOut(duration: 0.18), value: state.liftProgress)
+                    .animation(.easeOut(duration: 0.28), value: state.flightProgress)
+                    .allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func animationFrame(for state: SipLoggingAnimationCoordinator.State) -> CGRect {
+        let start = state.sourceFrame
+        let end = state.destinationFrame
+        let progress = max(0, min(state.flightProgress, 1))
+
+        let eased = progress * progress * (3 - 2 * progress)
+        let x = lerp(start.midX, end.midX, eased)
+        let y = lerp(start.midY, end.midY, eased) - (sin(progress * .pi) * 72)
+
+        let width = lerp(58, 24, eased)
+        let height = lerp(82, 24, eased)
+        return CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height)
+    }
+
+    private func lerp(_ start: CGFloat, _ end: CGFloat, _ progress: CGFloat) -> CGFloat {
+        start + ((end - start) * progress)
+    }
+}
+
+private struct SipLogFlightToken: View {
+    let snapshot: SipLoggingAnimationCoordinator.Snapshot
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.monsterCardElevated.opacity(0.96))
+
+            if let photoData = snapshot.photoData, let image = Image(canPhotoData: photoData) {
+                image
+                    .resizable()
+                    .scaledToFill()
+                    .clipped()
+            } else {
+                ZStack {
+                    LinearGradient(
+                        colors: [Color.monsterCardElevated, Color.monsterCard],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    Image(systemName: snapshot.fallbackSystemImage)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Color.monsterGreen)
+                }
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong.opacity(0.9), lineWidth: 1)
+        )
+    }
+}
+
+// This preference key lets the Drink Log screen publish a live landing frame that RootView can read back.
+struct SipLogLandingTargetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect?
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    func sipLogLandingTargetFrame(_ frame: CGRect?) -> some View {
+        preference(key: SipLogLandingTargetPreferenceKey.self, value: frame)
+    }
+}

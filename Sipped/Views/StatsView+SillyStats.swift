@@ -626,7 +626,7 @@ extension StatsView {
             }
 
             StatsRevealProgress { revealProgress in
-                Chart {
+            Chart {
                     if showBoughtLine {
                         ForEach(animatedTimelinePoints(growthTimeline, progress: revealProgress)) { point in
                             LineMark(
@@ -669,18 +669,21 @@ extension StatsView {
                             .foregroundStyle(Color.monsterPrimaryText.opacity(0.5))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                     }
-                }
-                .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.successGreen])
-                .chartLegend(.hidden)
-                .chartXAxis { dateXAxis() }
-                .chartYAxis { countYAxis() }
-                .chartYAxisLabel("Cans", position: .leading)
-                // Fixed axes make the animated point slice read as a line being drawn, not a chart rescaling.
-                .chartXScale(domain: timelineStart...timelineEnd)
-                .chartYScale(domain: 0.0...maxTimelineCount)
-                .chartXSelection(value: $selectedGrowthDate)
-                .frame(height: 220)
             }
+            .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.successGreen])
+            .chartLegend(.hidden)
+            .chartXAxis { dateXAxis() }
+            .chartYAxis { countYAxis() }
+            .chartYAxisLabel("Cans", position: .leading)
+            // Fixed axes make the animated point slice read as a line being drawn, not a chart rescaling.
+            .chartXScale(domain: timelineStart...timelineEnd)
+            .chartYScale(domain: 0.0...maxTimelineCount)
+            .chartXSelection(value: $selectedGrowthDate)
+            .frame(height: 220)
+            }
+            // Recreate the reveal state each time the Stats tab reopens so the line draws from left
+            // to right on every visit instead of staying at the finished state.
+            .id(timelineReplayID)
 
             TimelineSelectionSummary(selection: selectedTimelineSummary)
         }

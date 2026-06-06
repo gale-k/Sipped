@@ -20,13 +20,27 @@ struct DrinkLogView: View {
     private var yearReviewSummary: YearReviewSummary {
         let calendar = Calendar.current
         let currentYear = calendar.component(.year, from: .now)
-        let yearDrinks = loggedDrinks.filter {
+        let allYearDrinks = loggedDrinks
+        let yearDrinks = allYearDrinks.filter {
             guard let date = $0.dateDrank else { return false }
             return calendar.component(.year, from: date) == currentYear
         }
         let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
         let topRated = yearDrinks.max { $0.rating < $1.rating }
         let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
+        let yearlySummaries = Dictionary(grouping: allYearDrinks) { can in
+            calendar.component(.year, from: can.dateDrank ?? can.dateAdded)
+        }
+        let bestYearCount = yearlySummaries.values.map(\.count).max() ?? 0
+        let bestYearRating = yearlySummaries.values.flatMap { $0.compactMap(\.rating).filter { $0 > 0 } }.max() ?? 0
+        let bestYearStreak = yearlySummaries.values
+            .map { yearCans in
+                longestConsecutiveStreak(Array(Set(yearCans.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
+            }
+            .max() ?? 0
+        let bestYearSpend = yearlySummaries.values
+            .map { yearCans in yearCans.reduce(0) { $0 + $1.estimatedPrice } }
+            .max() ?? 0
 
         return YearReviewSummary(
             year: currentYear,
@@ -34,7 +48,11 @@ struct DrinkLogView: View {
             topFlavour: topFlavour ?? "None",
             topRated: topRated?.name ?? "None",
             longestStreak: streak,
-            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice }
+            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice },
+            isRecordTotalCans: yearDrinks.count > 0 && yearDrinks.count == bestYearCount,
+            isRecordTopRated: (topRated?.rating ?? 0) > 0 && (topRated?.rating ?? 0) == bestYearRating,
+            isRecordLongestStreak: streak > 0 && streak == bestYearStreak,
+            isRecordEstimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice } == bestYearSpend && bestYearSpend > 0
         )
     }
 
@@ -125,6 +143,11 @@ struct DrinkLogView: View {
                 .sippedScrollableBottomInset()
             }
         }
+        .overlay(alignment: .topTrailing) {
+            sipLandingTarget
+                .padding(.top, 14)
+                .padding(.trailing, 16)
+        }
     }
 
     private var emptyState: some View {
@@ -164,6 +187,24 @@ struct DrinkLogView: View {
             }
         }
         return longest
+    }
+
+    private var sipLandingTarget: some View {
+        Image(systemName: "calendar.badge.clock")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Color.monsterGreen)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.monsterCardElevated.opacity(0.82), in: Capsule())
+            .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+            .opacity(0.001)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .sipLogLandingTargetFrame(proxy.frame(in: .global))
+                }
+            )
+            .accessibilityHidden(true)
     }
 }
 
@@ -336,4 +377,5 @@ private struct DrinkTimelineEntry: View {
     @Previewable @State var path: [Can] = []
     DrinkLogView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .environmentObject(SipLoggingAnimationCoordinator())
 }

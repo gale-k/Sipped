@@ -302,6 +302,10 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 }
 
+enum SippedBackgroundMotionPreference {
+    static let storageKey = "sippedReduceBackgroundMotion"
+}
+
 struct SippedThemePalette {
     let background: Color
     let card: Color
@@ -320,7 +324,10 @@ struct SippedThemePalette {
 
 struct SippedThemeBackground: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
+    @State private var isAnimatingBlobs = false
 
     init(theme: SippedAppTheme? = nil) {
         self.theme = theme
@@ -329,6 +336,11 @@ struct SippedThemeBackground: View {
     private var resolvedPalette: SippedThemePalette? {
         // A nil theme keeps the global semantic background path for normal app screens.
         theme?.palette(for: colorScheme)
+    }
+
+    private var activePalette: SippedThemePalette {
+        // Backgrounds can be previewed with an explicit theme or follow the app-wide selected theme.
+        resolvedPalette ?? SippedAppTheme.current.palette(for: colorScheme)
     }
 
     private var backgroundColor: Color {
@@ -341,6 +353,20 @@ struct SippedThemeBackground: View {
 
     private var accentColor: Color {
         theme?.accent ?? Color.monsterGreen
+    }
+
+    private var shouldAnimateBlobs: Bool {
+        // The setting is intentionally conservative: we also respect the system's Reduce Motion flag.
+        !reduceBackgroundMotion && !accessibilityReduceMotion
+    }
+
+    private var blobProgress: CGFloat {
+        isAnimatingBlobs ? 1 : 0
+    }
+
+    private var blobOpacityBoost: Double {
+        // Dark mode needs a softer layer because bright translucent colors stand out faster on deep backgrounds.
+        colorScheme == .dark ? 0.82 : 1.0
     }
 
     var body: some View {
@@ -376,10 +402,146 @@ struct SippedThemeBackground: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+
+            backgroundBlobs
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.45), value: theme?.rawValue)
+        .onAppear(perform: syncBlobAnimationState)
+        .onChange(of: shouldAnimateBlobs) {
+            syncBlobAnimationState()
+        }
+        .onDisappear {
+            // Resetting the phase keeps the next appearance from snapping mid-animation when motion is disabled.
+            isAnimatingBlobs = false
+        }
     }
+
+    @ViewBuilder
+    private var backgroundBlobs: some View {
+        GeometryReader { proxy in
+            if shouldAnimateBlobs || !isAnimatingBlobs {
+                let progress = blobProgress
+                ZStack {
+                    forEachBlob(proxy.size, progress: progress)
+                }
+                .saturation(1.12)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func forEachBlob(_ size: CGSize, progress: CGFloat) -> some View {
+        ForEach(backgroundBlobSpecs, id: \.id) { spec in
+            let x = lerp(spec.startX, spec.endX, progress) * size.width
+            let y = lerp(spec.startY, spec.endY, progress) * size.height
+            let scale = lerp(spec.startScale, spec.endScale, progress)
+            let opacity = spec.opacity * blobOpacityBoost
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            spec.color.opacity(opacity),
+                            spec.color.opacity(opacity * 0.58),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: spec.diameter * 0.5
+                    )
+                )
+                .frame(width: spec.diameter, height: spec.diameter)
+                .blur(radius: spec.diameter * 0.055)
+                .scaleEffect(scale)
+                .position(x: x, y: y)
+        }
+    }
+
+    private var backgroundBlobSpecs: [SippedBackgroundBlobSpec] {
+        // The blobs use accent and semantic theme colors instead of background-adjacent colors, so they stay visible in every theme.
+        [
+            SippedBackgroundBlobSpec(
+                id: "accent-top-left",
+                color: accentColor,
+                diameter: 520,
+                startX: 0.02,
+                startY: 0.10,
+                endX: 0.18,
+                endY: 0.03,
+                startScale: 0.96,
+                endScale: 1.08,
+                opacity: 0.46
+            ),
+            SippedBackgroundBlobSpec(
+                id: "flavour-top-right",
+                color: activePalette.flavourTag,
+                diameter: 460,
+                startX: 0.96,
+                startY: 0.18,
+                endX: 0.78,
+                endY: 0.30,
+                startScale: 1.00,
+                endScale: 0.98,
+                opacity: 0.34
+            ),
+            SippedBackgroundBlobSpec(
+                id: "rating-bottom",
+                color: activePalette.rating,
+                diameter: 560,
+                startX: 0.26,
+                startY: 0.96,
+                endX: 0.44,
+                endY: 0.84,
+                startScale: 0.98,
+                endScale: 1.08,
+                opacity: 0.32
+            ),
+            SippedBackgroundBlobSpec(
+                id: "edition-center",
+                color: activePalette.editionTag,
+                diameter: 360,
+                startX: 0.56,
+                startY: 0.42,
+                endX: 0.64,
+                endY: 0.54,
+                startScale: 0.92,
+                endScale: 1.04,
+                opacity: 0.28
+            )
+        ]
+    }
+
+    private func syncBlobAnimationState() {
+        if shouldAnimateBlobs {
+            guard !isAnimatingBlobs else { return }
+            // A single forever animation is enough because the phase is only nudged between two soft states.
+            withAnimation(.easeInOut(duration: 24).repeatForever(autoreverses: true)) {
+                isAnimatingBlobs = true
+            }
+        } else {
+            isAnimatingBlobs = false
+        }
+    }
+
+    private func lerp(_ start: CGFloat, _ end: CGFloat, _ progress: CGFloat) -> CGFloat {
+        start + ((end - start) * progress)
+    }
+}
+
+private struct SippedBackgroundBlobSpec {
+    let id: String
+    let color: Color
+    let diameter: CGFloat
+    let startX: CGFloat
+    let startY: CGFloat
+    let endX: CGFloat
+    let endY: CGFloat
+    let startScale: CGFloat
+    let endScale: CGFloat
+    let opacity: Double
 }
 
 struct SippedShareCardBackground: View {

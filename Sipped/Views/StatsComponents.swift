@@ -174,13 +174,14 @@ struct SummaryStat: View {
     let systemImage: String
     let count: Int
     let color: Color
+    var isRecord: Bool = false
 
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(color)
-            Text("\(count)")
+            RollingRecordNumber(value: Double(count), style: .integer, isActive: isRecord)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Color.monsterPrimaryText)
             Text(label)
@@ -194,6 +195,7 @@ struct SummaryStat: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.45), lineWidth: 1.5)
         )
+        .shadow(color: isRecord ? color.opacity(0.16) : .clear, radius: isRecord ? 10 : 0, y: 3)
         .sippedThemeResponsive()
     }
 }
@@ -203,15 +205,24 @@ struct MeasurementStat: View {
     let systemImage: String
     let value: String
     let color: Color
+    var numericValue: Double?
+    var numericStyle: RecordNumberStyle = .integer
+    var isRecord: Bool = false
 
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(color)
-            Text(value)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+            if let numericValue {
+                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+            } else {
+                Text(value)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+            }
             Text(label)
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
@@ -223,6 +234,7 @@ struct MeasurementStat: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.45), lineWidth: 1.5)
         )
+        .shadow(color: isRecord ? color.opacity(0.16) : .clear, radius: isRecord ? 10 : 0, y: 3)
     }
 }
 
@@ -285,6 +297,7 @@ struct StatsRevealProgress<Content: View>: View {
 struct TopRatingCard: View {
     let title: String
     let bucket: AverageRatingBucket
+    var isRecord: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -295,6 +308,10 @@ struct TopRatingCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.monsterSecondaryText)
                 Spacer()
+                if isRecord {
+                    // The top summary cards only need a tiny celebratory marker, not the full text pill.
+                    RecordEmojiBadge(accent: bucket.color)
+                }
             }
 
             Text(bucket.category)
@@ -303,7 +320,7 @@ struct TopRatingCard: View {
 
             HStack(spacing: 8) {
                 StarRatingDisplay(rating: bucket.average, size: 13, spacing: 1)
-                Text(String(format: "%.1f", bucket.average))
+                RollingRecordNumber(value: bucket.average, style: .oneDecimal, isActive: isRecord)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(bucket.color)
             }
@@ -319,6 +336,7 @@ struct TopRatingCard: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(bucket.color.opacity(0.3), lineWidth: 1)
         )
+        .shadow(color: isRecord ? bucket.color.opacity(0.16) : .clear, radius: isRecord ? 12 : 0, y: 4)
     }
 }
 
@@ -468,16 +486,26 @@ struct ReviewMetric: View {
     let value: String
     let systemImage: String
     let color: Color
+    var numericValue: Double?
+    var numericStyle: RecordNumberStyle = .integer
+    var isRecord: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: systemImage)
                 .font(.headline.weight(.bold))
                 .foregroundStyle(color)
-            Text(value)
-                .font(.headline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            if let numericValue {
+                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+                    .font(.headline.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Text(value)
+                    .font(.headline.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
             Text(label)
                 .font(.caption)
                 .foregroundStyle(Color.monsterSecondaryText)
@@ -488,6 +516,14 @@ struct ReviewMetric: View {
         .padding(12)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
         .sippedThemeResponsive()
+        .shadow(color: isRecord ? color.opacity(0.16) : .clear, radius: isRecord ? 10 : 0, y: 3)
+        .overlay(alignment: .topTrailing) {
+            if isRecord {
+                RecordBadgePill(text: "New record", accent: color, playsHaptic: false)
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+            }
+        }
     }
 }
 
@@ -585,13 +621,41 @@ struct YearReviewView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                StatsCard(title: "Year in Review") {
-                    VStack(spacing: 12) {
+                StatsCard(
+                    title: "Year in Review",
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // The year chip keeps the review anchored to a plain numeric year so the heading never depends on locale formatting.
                         HStack(spacing: 10) {
-                            ReviewMetric(label: "Cans", value: "\(summary.totalCans)", systemImage: "bolt.fill", color: .monsterGreen)
+                            yearChip(year: summary.year)
+                            if summary.isRecordTotalCans || summary.isRecordTopRated || summary.isRecordLongestStreak || summary.isRecordEstimatedSpend {
+                                RecordBadgePill(text: "New record", playsHaptic: false)
+                            }
+                        }
+
+                        FlowLayout(spacing: 8, lineSpacing: 8) {
+                            recordLegendChip(color: .monsterGreen, label: "Cans / spend")
+                            recordLegendChip(color: .statYellow, label: "Rating")
+                            recordLegendChip(color: .successGreen, label: "Streak")
+                        }
+
+                        HStack(spacing: 10) {
+                            ReviewMetric(label: "Cans", value: "\(summary.totalCans)", systemImage: "bolt.fill", color: .monsterGreen, numericValue: Double(summary.totalCans), isRecord: summary.isRecordTotalCans)
                             ReviewMetric(label: "Top Flavour", value: summary.topFlavour, systemImage: "tag.fill", color: .flavourTag)
-                            ReviewMetric(label: "Best Rated", value: summary.topRated, systemImage: "star.fill", color: .statYellow)
-                            ReviewMetric(label: "Streak", value: "\(summary.longestStreak)d", systemImage: "calendar.badge.checkmark", color: .successGreen)
+                            ReviewMetric(label: "Best Rated", value: summary.topRated, systemImage: "star.fill", color: .statYellow, isRecord: summary.isRecordTopRated)
+                            ReviewMetric(label: "Streak", value: "\(summary.longestStreak)d", systemImage: "calendar.badge.checkmark", color: .successGreen, numericValue: Double(summary.longestStreak), isRecord: summary.isRecordLongestStreak)
+                        }
+
+                        HStack(spacing: 10) {
+                            ReviewMetric(
+                                label: "Estimated Spend",
+                                value: String(format: "£%.2f", summary.estimatedSpend),
+                                systemImage: "sterlingsign.circle.fill",
+                                color: .monsterGreen,
+                                numericValue: summary.estimatedSpend,
+                                numericStyle: .currency(code: "GBP"),
+                                isRecord: summary.isRecordEstimatedSpend
+                            )
                         }
 
                         if let shareImage {
@@ -614,6 +678,38 @@ struct YearReviewView: View {
         .sippedInlineNavigationTitle()
         .sippedScreenBackground()
         .sippedThemeResponsive()
+    }
+
+    private func yearChip(year: Int) -> some View {
+        Text(verbatim: String(year))
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(Color.monsterPrimaryText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.monsterCardElevated, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+            )
+            .monospacedDigit()
+    }
+
+    private func recordLegendChip(color: Color, label: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(color.opacity(0.08), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(color.opacity(0.26), lineWidth: 1)
+        )
     }
 }
 
@@ -645,27 +741,29 @@ struct MonthlyReportView: View {
     }
 
     var body: some View {
+        let mostCans = monthlyReportRows.map(\.count).max() ?? 0
+        let bestAverage = monthlyReportRows
+            .filter { $0.averageRating > 0 }
+            .map(\.averageRating)
+            .max() ?? 0
+
         ScrollView {
             VStack(spacing: 18) {
                 StatsCard(title: "Monthly Report Card") {
                     VStack(spacing: 10) {
+                        // The legend explains the two record colours so the monthly rows stay compact without feeling cryptic.
+                        HStack(spacing: 10) {
+                            monthlyRecordLegendChip(color: .monsterGreen, label: "Most cans")
+                            monthlyRecordLegendChip(color: .statYellow, label: "Best average")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
                         ForEach(monthlyReportRows) { row in
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.month)
-                                        .font(.subheadline.weight(.bold))
-                                    Text("\(row.count) can\(row.count == 1 ? "" : "s")")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.monsterSecondaryText)
-                                }
-                                Spacer()
-                                StarRatingDisplay(rating: row.averageRating, size: 12, spacing: 1)
-                                Text("\(row.newFlavours) new flavours")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.flavourTag)
-                            }
-                            .padding(10)
-                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                            monthRow(
+                                row,
+                                isMostCans: row.count == mostCans && mostCans > 0,
+                                isBestAverage: row.averageRating > 0 && row.averageRating == bestAverage
+                            )
                         }
 
                         NavigationLink(destination: MonthlyBreakdownView()) {
@@ -692,6 +790,63 @@ struct MonthlyReportView: View {
         .sippedInlineNavigationTitle()
         .sippedScreenBackground()
         .sippedThemeResponsive()
+    }
+
+    private func monthlyRecordLegendChip(color: Color, label: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(color.opacity(0.08), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(color.opacity(0.26), lineWidth: 1)
+        )
+    }
+
+    private func monthRow(_ row: MonthlyReportRow, isMostCans: Bool, isBestAverage: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.month)
+                        .font(.subheadline.weight(.bold))
+                    HStack(spacing: 6) {
+                        RollingRecordNumber(value: Double(row.count), style: .integer, isActive: isMostCans)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                        Text("can\(row.count == 1 ? "" : "s")")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+        }
+    }
+
+                Spacer()
+
+                if isMostCans || isBestAverage {
+                    RecordBadgePill(
+                        text: "New record",
+                        accent: isBestAverage && !isMostCans ? .statYellow : .monsterGreen,
+                        playsHaptic: false
+                    )
+                }
+            }
+
+            HStack(spacing: 10) {
+                StarRatingDisplay(rating: row.averageRating, size: 12, spacing: 1)
+                Text("\(row.newFlavours) new flavours")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.flavourTag)
+            }
+        }
+        .padding(10)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .shadow(color: (isMostCans || isBestAverage) ? Color.monsterGreen.opacity(0.12) : .clear, radius: (isMostCans || isBestAverage) ? 10 : 0, y: 3)
     }
 }
 
@@ -881,12 +1036,22 @@ struct CalendarDayPopover: View {
 struct StatsCard<Content: View>: View {
     let title: String
     var initiallyCollapsed: Bool = false
+    var recordBadge: String? = nil
+    var recordAccent: Color = .monsterGreen
     @ViewBuilder var content: () -> Content
     @State private var isCollapsed: Bool = false
 
-    init(title: String, initiallyCollapsed: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        title: String,
+        initiallyCollapsed: Bool = false,
+        recordBadge: String? = nil,
+        recordAccent: Color = .monsterGreen,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.title = title
         self.initiallyCollapsed = initiallyCollapsed
+        self.recordBadge = recordBadge
+        self.recordAccent = recordAccent
         self._isCollapsed = State(initialValue: initiallyCollapsed)
         self.content = content
     }
@@ -923,6 +1088,14 @@ struct StatsCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .sippedCardStyle(cornerRadius: 20)
+        .shadow(color: recordBadge == nil ? .clear : recordAccent.opacity(0.16), radius: recordBadge == nil ? 0 : 14, x: 0, y: 4)
+        .overlay(alignment: .topTrailing) {
+            if let recordBadge {
+                RecordBadgePill(text: recordBadge, accent: recordAccent)
+                    .padding(.top, 10)
+                    .padding(.trailing, 12)
+            }
+        }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isCollapsed)
     }
 }

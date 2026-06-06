@@ -27,6 +27,7 @@ struct StatsView: View {
     @State var selectedSillyDrinkKey: String?
     @State var selectedSillyScatterKey: String?
     @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
+    let timelineReplayID: UUID
 
     static let allTagSelection = "All"
 
@@ -39,12 +40,14 @@ struct StatsView: View {
         navigationPath: Binding<[Can]>,
         showsNavigationChrome: Bool = true,
         preloadsAllStatsCards: Bool = false,
-        onPreloadComplete: (() -> Void)? = nil
+        onPreloadComplete: (() -> Void)? = nil,
+        timelineReplayID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
         self.showsNavigationChrome = showsNavigationChrome
         self.preloadsAllStatsCards = preloadsAllStatsCards
         self.onPreloadComplete = onPreloadComplete
+        self.timelineReplayID = timelineReplayID
     }
 
     var body: some View {

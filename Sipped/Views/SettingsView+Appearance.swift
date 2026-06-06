@@ -36,6 +36,36 @@ extension SettingsView {
                 .sippedPrimaryAction()
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+
+            detailHeaderLayoutSettings
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.monsterGreen)
+                        .frame(width: 30, height: 30)
+                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reduce motion")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.monsterPrimaryText)
+                        Text("Keeps the background still and respects Accessibility motion features.")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Toggle("", isOn: $reduceBackgroundMotion)
+                        .labelsHidden()
+                        .tint(.monsterGreen)
+                }
+            }
+            .padding(12)
+            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
         .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange)

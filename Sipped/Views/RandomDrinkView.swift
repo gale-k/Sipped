@@ -63,14 +63,6 @@ struct RandomDrinkView: View {
                     }
                     #endif
 
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            SippedHaptics.selection()
-                            showingFilters = true
-                        } label: {
-                            Label("Filter", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        }
-                    }
                 }
                 .navigationDestination(for: Can.self) { can in
                     CanDetailView(

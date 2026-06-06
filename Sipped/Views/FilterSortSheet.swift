@@ -123,7 +123,9 @@ struct FilterSortSheet: View {
 
             Button {
                 SippedHaptics.notification(.success)
-                withAnimation(.snappy(duration: 0.2)) {
+                // Apply the new filter set with the same spring the collection grid uses so the
+                // cards animate as one rearranging surface instead of snapping to a new state.
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                     filter = workingFilter
                 }
                 dismiss()

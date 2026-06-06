@@ -1,0 +1,389 @@
+import SwiftUI
+
+enum DrinkDetailHeaderLayout: String, CaseIterable, Identifiable {
+    case fullHero
+    case compact
+
+    static let storageKey = "drinkDetailHeaderLayout"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fullHero: "Full Hero"
+        case .compact: "Compact"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .fullHero: "Large photo with blurred background"
+        case .compact: "Smaller image with key details"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .fullHero: "photo.on.rectangle.angled"
+        case .compact: "rectangle.on.rectangle"
+        }
+    }
+}
+
+extension Can {
+    // The header only needs one combined tag stream, so we keep the ordering stable here.
+    var detailHeaderTags: [Tag] {
+        editionTags + specialTags + flavourTags
+    }
+}
+
+struct FullHeroDrinkHeader: View {
+    let can: Can
+    let onPhotoFrameChange: ((CGRect) -> Void)?
+
+    init(can: Can, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+        self.can = can
+        self.onPhotoFrameChange = onPhotoFrameChange
+    }
+
+    var body: some View {
+        DrinkHeaderArtwork(
+            can: can,
+            style: .fullHero,
+            onFrameChange: onPhotoFrameChange
+        )
+    }
+}
+
+struct CompactDrinkHeader: View {
+    let can: Can
+    let onPhotoFrameChange: ((CGRect) -> Void)?
+
+    init(can: Can, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+        self.can = can
+        self.onPhotoFrameChange = onPhotoFrameChange
+    }
+
+    private var headerTags: [Tag] {
+        Array(can.detailHeaderTags.prefix(5))
+    }
+
+    private var hasOverflowTags: Bool {
+        can.detailHeaderTags.count > headerTags.count
+    }
+
+    private var overflowCount: Int {
+        max(can.detailHeaderTags.count - headerTags.count, 0)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            DrinkHeaderArtwork(
+                can: can,
+                style: .compactThumb,
+                onFrameChange: onPhotoFrameChange
+            )
+            .frame(width: 96)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(can.name)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(alignment: .center, spacing: 8) {
+                    DrinkDetailStatusBadge(status: can.status)
+
+                    if can.status == .drank, let buyAgain = can.buyAgain {
+                        DrinkDetailStateBadge(
+                            text: buyAgain.rawValue,
+                            icon: buyAgain.systemImage,
+                            tint: buyAgain.tint
+                        )
+                    }
+                }
+
+                if !headerTags.isEmpty {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        ForEach(headerTags) { tag in
+                            DrinkDetailTagChip(tag: tag)
+                        }
+
+                        if hasOverflowTags {
+                            Text("+\(overflowCount)")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.monsterSecondaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.monsterCardElevated, in: Capsule())
+                                .overlay(Capsule().stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+                        }
+                    }
+                }
+
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    DrinkDetailMetadataBadge(label: "Size", value: can.displaySizeDescription)
+                    DrinkDetailMetadataBadge(label: "Price", value: String(format: "£%.2f", can.estimatedPrice))
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.monsterCardElevated,
+                    Color.monsterCard.opacity(0.96),
+                    can.status.tint.opacity(0.12)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .shadow(color: Color.monsterShadow.opacity(0.12), radius: 14, y: 6)
+    }
+}
+
+private enum DrinkHeaderArtworkStyle {
+    case fullHero
+    case compactThumb
+}
+
+private struct DrinkHeaderArtwork: View {
+    let can: Can
+    let style: DrinkHeaderArtworkStyle
+    let onFrameChange: ((CGRect) -> Void)?
+    private let photoImage: Image?
+
+    init(can: Can, style: DrinkHeaderArtworkStyle, onFrameChange: ((CGRect) -> Void)? = nil) {
+        self.can = can
+        self.style = style
+        self.onFrameChange = onFrameChange
+        self.photoImage = can.photoData.flatMap { Image(canPhotoData: $0) }
+    }
+
+    private var hasPhoto: Bool {
+        photoImage != nil
+    }
+
+    private var accentColor: Color {
+        can.status.tint
+    }
+
+    var body: some View {
+        content
+            .background(frameReporter)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch style {
+        case .fullHero:
+            heroArtwork
+        case .compactThumb:
+            compactArtwork
+        }
+    }
+
+    private var heroArtwork: some View {
+        ZStack {
+            if let photoImage {
+                // The blurred copy stretches across the whole card so the empty side space still reads as the same photo.
+                photoImage
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 34)
+                    .saturation(1.12)
+                    .scaleEffect(1.08)
+                    .opacity(0.48)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color.monsterCardElevated,
+                        accentColor.opacity(0.22),
+                        Color.monsterCard
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            LinearGradient(
+                colors: [
+                    Color.monsterOverlaySurface.opacity(0.36),
+                    Color.monsterOverlaySurface.opacity(0.18)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            if let photoImage {
+                // The foreground photo uses the full hero height while scaledToFit keeps the portrait uncropped.
+                photoImage
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .shadow(color: Color.monsterShadow.opacity(0.22), radius: 18, y: 10)
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(accentColor)
+                        .frame(width: 56, height: 56)
+                        .background(accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                    Text("No photo yet")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+
+                    Text("Add a photo to unlock the full hero.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(height: hasPhoto ? 286 : 164)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .shadow(color: Color.monsterShadow.opacity(0.14), radius: 18, y: 8)
+    }
+
+    private var compactArtwork: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color.monsterCardElevated)
+
+            if let photoImage {
+                photoImage
+                    .resizable()
+                    .scaledToFill()
+                    .clipped()
+            } else {
+                VStack(spacing: 7) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(accentColor)
+                    Text("No photo")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            LinearGradient(
+                colors: [
+                    Color.clear,
+                    Color.monsterShadow.opacity(0.16)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(width: 96, height: 96)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+        .shadow(color: Color.monsterShadow.opacity(0.08), radius: 8, y: 3)
+    }
+
+    private var frameReporter: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear {
+                    onFrameChange?(proxy.frame(in: .global))
+                }
+                .onChange(of: proxy.frame(in: .global)) { _, newFrame in
+                    onFrameChange?(newFrame)
+                }
+        }
+    }
+}
+
+private struct DrinkDetailStatusBadge: View {
+    let status: CanStatus
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: status.systemImage)
+            Text(status.rawValue)
+        }
+        .font(.subheadline.weight(.bold))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(status.tint.opacity(0.18), in: Capsule())
+        .foregroundStyle(status.tint)
+        .overlay(Capsule().stroke(status.tint.opacity(0.6), lineWidth: 1))
+    }
+}
+
+private struct DrinkDetailStateBadge: View {
+    let text: String
+    let icon: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+            Text(text)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(tint.opacity(0.14), in: Capsule())
+        .foregroundStyle(tint)
+        .overlay(Capsule().stroke(tint.opacity(0.45), lineWidth: 1))
+    }
+}
+
+private struct DrinkDetailTagChip: View {
+    let tag: Tag
+
+    var body: some View {
+        Text(tag.name)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(tag.kind.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(tag.kind.tint.opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
+    }
+}
+
+private struct DrinkDetailMetadataBadge: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+            Text(value)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterPrimaryText)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.monsterCardElevated, in: Capsule())
+        .overlay(Capsule().stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+    }
+}

@@ -35,6 +35,8 @@ struct SettingsView: View {
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
+    @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
 
@@ -88,6 +90,13 @@ struct SettingsView: View {
 
     var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    var selectedDetailHeaderLayout: Binding<DrinkDetailHeaderLayout> {
+        Binding(
+            get: { DrinkDetailHeaderLayout(rawValue: detailHeaderLayoutRaw) ?? .fullHero },
+            set: { detailHeaderLayoutRaw = $0.rawValue }
+        )
     }
 
     private var tagPendingDeletion: Tag? {
@@ -151,6 +160,7 @@ struct SettingsView: View {
         }
         .tint(.monsterGreen)
         .sippedThemeResponsive()
+        // Keep the settings screen on the committed app theme so only the preview card shows the draft palette.
         .onChange(of: appThemeRaw) {
             // External theme changes should reset any uncommitted preview instead of leaving a stale draft selected.
             draftThemeRaw = appThemeRaw
@@ -444,7 +454,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .sippedScrollableBottomInset()
-        .sippedScreenBackground(theme: previewTheme)
+        .sippedScreenBackground()
     }
 
     private func settingsCard<Content: View>(

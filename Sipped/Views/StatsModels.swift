@@ -84,6 +84,10 @@ struct YearReviewSummary {
     let topRated: String
     let longestStreak: Int
     let estimatedSpend: Double
+    let isRecordTotalCans: Bool
+    let isRecordTopRated: Bool
+    let isRecordLongestStreak: Bool
+    let isRecordEstimatedSpend: Bool
 }
 
 struct GrowthPoint: Identifiable {

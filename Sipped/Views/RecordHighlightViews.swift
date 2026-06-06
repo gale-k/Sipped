@@ -1,0 +1,128 @@
+import SwiftUI
+
+enum RecordNumberStyle {
+    case integer
+    case oneDecimal
+    case currency(code: String)
+}
+
+struct RecordBadgePill: View {
+    let text: String
+    var accent: Color = .monsterGreen
+    var playsHaptic: Bool = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
+    @State private var didFireHaptic = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "sparkles")
+            Text(text)
+        }
+        .font(.caption2.weight(.bold))
+        .foregroundStyle(accent)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(accent.opacity(0.14), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(accent.opacity(0.34), lineWidth: 1)
+        )
+        .scaleEffect(isVisible ? 1 : 0.94)
+        .opacity(isVisible ? 1 : 0)
+        .onAppear {
+            // The badge eases in once per visible render, and the light tap keeps the moment feeling tactile without shouting.
+            if reduceMotion {
+                isVisible = true
+            } else {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    isVisible = true
+                }
+                if playsHaptic && !didFireHaptic {
+                    didFireHaptic = true
+                    SippedHaptics.impact(.light)
+                }
+            }
+        }
+    }
+}
+
+struct RecordEmojiBadge: View {
+    var systemImage: String = "sparkles"
+    var accent: Color = .monsterGreen
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
+
+    var body: some View {
+        Image(systemName: systemImage)
+            // Keep the marker compact here so it reads as a tiny highlight instead of a full pill.
+            .font(.system(size: 10, weight: .bold))
+            .symbolRenderingMode(.monochrome)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(accent.opacity(0.12), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(accent.opacity(0.26), lineWidth: 1)
+            )
+            .scaleEffect(isVisible ? 1 : 0.96)
+            .opacity(isVisible ? 1 : 0)
+            .onAppear {
+                // The emoji fades in with the same lightweight motion as the full badge so the UI still feels intentional.
+                if reduceMotion {
+                    isVisible = true
+                } else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        isVisible = true
+                    }
+                }
+            }
+    }
+}
+
+struct RollingRecordNumber: View {
+    let value: Double
+    let style: RecordNumberStyle
+    var isActive: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var animatedValue: Double = 0
+
+    var body: some View {
+        Group {
+            switch style {
+            case .integer:
+                Text(animatedValue, format: .number.precision(.fractionLength(0)))
+            case .oneDecimal:
+                Text(animatedValue, format: .number.precision(.fractionLength(1)))
+            case .currency(let code):
+                Text(animatedValue, format: .currency(code: code))
+            }
+        }
+        .monospacedDigit()
+        .contentTransition(.numericText())
+        .onAppear {
+            // Records count up from zero so the number itself feels like it is landing on the achievement.
+            guard isActive, !reduceMotion else {
+                animatedValue = value
+                return
+            }
+            animatedValue = 0
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.84)) {
+                animatedValue = value
+            }
+        }
+        .onChange(of: value) { newValue in
+            guard isActive, !reduceMotion else {
+                animatedValue = newValue
+                return
+            }
+            animatedValue = 0
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.84)) {
+                animatedValue = newValue
+            }
+        }
+    }
+}

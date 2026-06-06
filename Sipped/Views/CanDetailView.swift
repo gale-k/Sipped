@@ -10,12 +10,15 @@ struct CanDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Query private var allCans: [Can]
     @State private var showingEdit: Bool = false
     @State private var shareCardImage: Image?
     @State private var hasPlayedHeroEntrance: Bool = false
     @State private var hasRevealedTags: Bool = false
     @State private var saveToast: SaveToastPayload?
+    @State private var heroGlobalFrame: CGRect?
+    @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
 
     init(
         can: Can,
@@ -91,6 +94,14 @@ struct CanDetailView: View {
         cans.count > 1
     }
 
+    private var detailHeaderLayout: DrinkDetailHeaderLayout {
+        DrinkDetailHeaderLayout(rawValue: detailHeaderLayoutRaw) ?? .fullHero
+    }
+
+    private var usesCompactHeader: Bool {
+        detailHeaderLayout == .compact
+    }
+
     private var trimmedNotes: String {
         can.notes.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -99,30 +110,65 @@ struct CanDetailView: View {
         can.status == .drank && (can.rating > 0 || can.averageCatalogueRating != nil)
     }
 
+    private var highestDrankRating: Double {
+        allCans
+            .filter { $0.status == .drank && $0.rating > 0 }
+            .map(\.rating)
+            .max() ?? 0
+    }
+
+    private var isHighestRatedDrink: Bool {
+        can.status == .drank && can.rating > 0 && can.rating == highestDrankRating
+    }
+
+    private var highestPrice: Double {
+        let customPrices = allCans.compactMap(\.customPrice)
+        if let customHighest = customPrices.max() {
+            return customHighest
+        }
+        return allCans.map(\.estimatedPrice).max() ?? 0
+    }
+
+    private var highestCaffeine: Int {
+        allCans.map(\.caffeineMilligrams).max() ?? 0
+    }
+
+    private var highestSugar: Int {
+        allCans.map(\.sugarGrams).max() ?? 0
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                heroSection
+                headerSection
 
-                titleSection
-                .offset(y: hasPlayedHeroEntrance ? 0 : 14)
-                .opacity(hasPlayedHeroEntrance ? 1 : 0)
+                canNavigationControls
+
+                if !usesCompactHeader {
+                    titleSection
+                        .offset(y: hasPlayedHeroEntrance ? 0 : 14)
+                        .opacity(hasPlayedHeroEntrance ? 1 : 0)
+                }
 
                 ratingSection
 
                 stateActionSection
 
-                tagsSection
-                    .offset(y: hasRevealedTags ? 0 : 18)
-                    .opacity(hasRevealedTags ? 1 : 0)
-
-                if !trimmedNotes.isEmpty {
-                    notesCard
+                if !usesCompactHeader {
+                    tagsSection
+                        .offset(y: hasRevealedTags ? 0 : 18)
+                        .opacity(hasRevealedTags ? 1 : 0)
                 }
 
                 datesSection
 
                 infoSection
+
+                if !trimmedNotes.isEmpty {
+                    notesCard
+                }
+
+                sillyBreakdownSection
 
                 similarDrinksSection
 
@@ -132,7 +178,7 @@ struct CanDetailView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-        .sippedScrollableBottomInset(132)
+        .sippedScrollableBottomInset(66)
         // The detail page needs a themed root surface so the window background does not leak through.
         .sippedScreenBackground()
         .sippedThemeResponsive()
@@ -260,80 +306,23 @@ struct CanDetailView: View {
         navigationPath.append(destination)
     }
 
-    private var heroSection: some View {
-        VStack(spacing: 12) {
-            photo
-            canNavigationControls
-        }
-    }
-
-    @ViewBuilder
-    private var photo: some View {
-        if let data = can.photoData, let image = Image(canPhotoData: data) {
-            photoHero(image: image)
-        } else {
-            compactPhotoPlaceholder
-        }
-    }
-
-    private func photoHero(image: Image) -> some View {
-        ZStack {
-            image
-                .resizable()
-                .scaledToFill()
-                .blur(radius: 28)
-                .saturation(1.12)
-                .opacity(0.38)
-                .clipped()
-
-            LinearGradient(
-                colors: [
-                    Color.monsterCard.opacity(0.82),
-                    Color.monsterCardElevated.opacity(0.54)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            // The sharp foreground image floats over its own blurred photo, filling the card without cropping the can.
-            image
-                .resizable()
-                .scaledToFit()
-                .padding(16)
-                .shadow(color: Color.monsterShadow.opacity(0.24), radius: 18, y: 10)
-        }
-        .frame(height: 286)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
-        )
-        .shadow(color: Color.monsterShadow.opacity(0.12), radius: 18, y: 8)
-    }
-
-    private var compactPhotoPlaceholder: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Color.monsterGreen)
-                .frame(width: 58, height: 58)
-                .background(Color.monsterGreen.opacity(0.13), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("No photo yet")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
-                Text("Still safely in the collection log.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+    private var headerSection: some View {
+        Group {
+            switch detailHeaderLayout {
+            case .fullHero:
+                FullHeroDrinkHeader(
+                    can: can,
+                    onPhotoFrameChange: { heroGlobalFrame = $0 }
+                )
+            case .compact:
+                CompactDrinkHeader(
+                    can: can,
+                    onPhotoFrameChange: { heroGlobalFrame = $0 }
+                )
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-        .sippedCardStyle(cornerRadius: 20, stroke: Color.monsterSurfaceStrokeStrong)
+        .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.02 : 1)
+        .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
     }
 
     private var titleSection: some View {
@@ -359,15 +348,31 @@ struct CanDetailView: View {
         if hasVisibleRating {
             HStack(alignment: .center, spacing: 10) {
                 if can.rating > 0 {
-                    PoppingStarRatingDisplay(
-                        rating: can.rating,
-                        isActive: reduceMotion || hasPlayedHeroEntrance,
-                        size: 18,
-                        spacing: 3
-                    )
-                    Text(String(format: "Main %.1f", can.rating))
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) {
+                            PoppingStarRatingDisplay(
+                                rating: can.rating,
+                                isActive: reduceMotion || hasPlayedHeroEntrance,
+                                size: 18,
+                                spacing: 3
+                            )
+                            RollingRecordNumber(value: can.rating, style: .oneDecimal, isActive: isHighestRatedDrink)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Color.monsterPrimaryText)
+                            Text("Main")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Color.monsterPrimaryText)
+                            if isHighestRatedDrink {
+                                RecordBadgePill(text: "New record")
+                            }
+                        }
+
+                        if isHighestRatedDrink {
+                            Text("Highest rated drink in the collection")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.monsterSecondaryText)
+                        }
+                    }
                 }
 
                 if let average = can.averageCatalogueRating, !can.vibeRatings.isEmpty {
@@ -452,9 +457,9 @@ struct CanDetailView: View {
         let groups = tagGroups
         if !groups.isEmpty {
             compactSection(title: "Tags", systemImage: "tag.fill") {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(groups, id: \.title) { group in
-                        tagGroup(title: group.title, tags: group.tags)
+                FlowLayout(spacing: 7, lineSpacing: 7) {
+                    ForEach(groups.flatMap(\.tags)) { tag in
+                        tagChip(tag)
                     }
                 }
             }
@@ -467,22 +472,6 @@ struct CanDetailView: View {
             ("Special", can.specialTags),
             ("Flavour", can.flavourTags)
         ].filter { !$0.tags.isEmpty }
-    }
-
-    private func tagGroup(title: String, tags: [Tag]) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(.caption.weight(.bold))
-                .textCase(.uppercase)
-                .foregroundStyle(Color.monsterSecondaryText)
-
-            FlowLayout(spacing: 7, lineSpacing: 7) {
-                ForEach(tags) { tag in
-                    tagChip(tag)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tagChip(_ tag: Tag) -> some View {
@@ -516,7 +505,13 @@ struct CanDetailView: View {
             VStack(alignment: .leading, spacing: 8) {
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     metadataChip(label: "Size", value: can.displaySizeDescription)
-                    metadataChip(label: "Price", value: String(format: "£%.2f", can.estimatedPrice))
+                    metadataChip(
+                        label: "Price",
+                        value: String(format: "£%.2f", can.estimatedPrice),
+                        numericValue: can.estimatedPrice,
+                        numericStyle: .currency(code: "GBP"),
+                        isRecord: can.estimatedPrice == highestPrice && highestPrice > 0
+                    )
                     if can.status != .wishlist, let temperature = can.temperature {
                         metadataChip(label: "Temp", value: temperature.rawValue)
                     }
@@ -524,9 +519,21 @@ struct CanDetailView: View {
 
                 if can.status == .drank {
                     FlowLayout(spacing: 8, lineSpacing: 8) {
-                        metadataChip(label: "Caffeine", value: "\(can.caffeineMilligrams)mg")
+                        metadataChip(
+                            label: "Caffeine",
+                            value: "\(can.caffeineMilligrams)mg",
+                            numericValue: Double(can.caffeineMilligrams),
+                            numericStyle: .integer,
+                            isRecord: can.caffeineMilligrams == highestCaffeine && highestCaffeine > 0
+                        )
                         metadataChip(label: "Taurine", value: "\(can.taurineMilligrams)mg")
-                        metadataChip(label: "Sugar", value: "\(can.sugarGrams)g")
+                        metadataChip(
+                            label: "Sugar",
+                            value: "\(can.sugarGrams)g",
+                            numericValue: Double(can.sugarGrams),
+                            numericStyle: .integer,
+                            isRecord: can.sugarGrams == highestSugar && highestSugar > 0
+                        )
                     }
                 }
             }
@@ -550,20 +557,82 @@ struct CanDetailView: View {
         .sippedCardStyle(stroke: Color.monsterSurfaceStroke)
     }
 
-    private func metadataChip(label: String, value: String) -> some View {
+    private func metadataChip(
+        label: String,
+        value: String,
+        numericValue: Double? = nil,
+        numericStyle: RecordNumberStyle = .integer,
+        isRecord: Bool = false
+    ) -> some View {
         HStack(spacing: 6) {
             Text(label)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
-            Text(value)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+            if let numericValue {
+                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+            } else {
+                Text(value)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+            }
         }
         .lineLimit(1)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color.monsterCardElevated, in: Capsule())
         .overlay(Capsule().stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+        .shadow(color: isRecord ? Color.monsterGreen.opacity(0.16) : .clear, radius: isRecord ? 9 : 0, y: 3)
+        .overlay(alignment: .topTrailing) {
+            if isRecord {
+                RecordBadgePill(text: "New record", playsHaptic: false)
+                    .offset(x: 6, y: -8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sillyBreakdownSection: some View {
+        let metrics = sillyMetrics
+        if !metrics.isEmpty {
+            compactSection(title: "Silly Breakdown", systemImage: "sparkles") {
+                FlowLayout(spacing: 7, lineSpacing: 7) {
+                    ForEach(metrics) { metric in
+                        sillyMetricChip(metric)
+                    }
+                }
+            }
+        }
+    }
+
+    private var sillyMetrics: [SillyMetric] {
+        [
+            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: can.averageCatalogueRating, tint: .monsterGreen),
+            SillyMetric(label: "Taste", systemImage: "mouth.fill", value: can.tasteRating, tint: .statYellow),
+            SillyMetric(label: "Design", systemImage: "paintpalette.fill", value: can.canDesignRating, tint: .flavourTag),
+            SillyMetric(label: "Chaos", systemImage: "sparkles", value: can.chaosRating, tint: .statRed),
+            SillyMetric(label: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, tint: .statOrange)
+        ].compactMap { metric in
+            guard let value = metric.value, value > 0 else { return nil }
+            return SillyMetric(label: metric.label, systemImage: metric.systemImage, value: value, tint: metric.tint)
+        }
+    }
+
+    private func sillyMetricChip(_ metric: SillyMetric) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: metric.systemImage)
+                .font(.caption.weight(.bold))
+            Text(metric.label)
+                .font(.caption.weight(.semibold))
+            Text(String(format: "%.1f", metric.value ?? 0))
+                .font(.caption.weight(.bold))
+        }
+        .foregroundStyle(metric.tint)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(metric.tint.opacity(0.14), in: Capsule())
+        .overlay(Capsule().stroke(metric.tint.opacity(0.4), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -596,7 +665,23 @@ struct CanDetailView: View {
     }
 
     private func markDrank() {
+        Task { await logSip() }
+    }
+
+    @MainActor
+    private func logSip() async {
         SippedHaptics.notification(.success)
+
+        let snapshot = SipLoggingAnimationCoordinator.Snapshot(
+            photoData: can.photoData,
+            fallbackSystemImage: can.status.systemImage
+        )
+        await sipLogAnimator.play(
+            sourceID: can.persistentModelID,
+            sourceFrame: heroGlobalFrame,
+            snapshot: snapshot
+        )
+
         can.status = .drank
         if can.dateBought == nil {
             can.dateBought = can.dateAdded
@@ -608,7 +693,7 @@ struct CanDetailView: View {
             can.buyAgain = .unsure
         }
         try? modelContext.save()
-        saveToast = SaveToastPayload(message: "sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
+        saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
         Task { await refreshShareCardImage() }
     }
 
@@ -622,9 +707,17 @@ struct CanDetailView: View {
             can.dateBought = can.dateAdded
         }
         try? modelContext.save()
-        saveToast = SaveToastPayload(message: "saved to the fridge", systemImage: "cart.fill")
+        saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
         Task { await refreshShareCardImage() }
     }
+}
+
+private struct SillyMetric: Identifiable {
+    let id = UUID()
+    let label: String
+    let systemImage: String
+    let value: Double?
+    let tint: Color
 }
 
 private struct PoppingStarRatingDisplay: View {

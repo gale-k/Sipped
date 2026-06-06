@@ -56,6 +56,8 @@ extension StatsView {
 
     var summaryCard: some View {
         let total = filteredCans.count
+        let knownTotal = drankCount + boughtCount + wishlistCount
+        let percentComplete = knownTotal > 0 ? Double(drankCount) / Double(knownTotal) * 100.0 : 0.0
 
         return VStack(spacing: 14) {
             Text("Total cans")
@@ -66,6 +68,20 @@ extension StatsView {
             Text("\(total)")
                 .font(.system(size: 56, weight: .heavy, design: .rounded))
                 .foregroundStyle(Color.monsterGreen)
+
+            // The completion pill only belongs on the unfiltered "All" view, where the percentage
+            // describes the whole collection instead of a sliced-up subset.
+            if isShowingAllStats && knownTotal > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                    Text(String(format: "%.0f%% complete", percentComplete))
+                }
+                .font(.callout.weight(.bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.monsterGreen))
+            }
 
             if selectedStatus == nil {
                 HStack(spacing: 10) {
@@ -80,10 +96,10 @@ extension StatsView {
             if topEditionRating != nil || topFlavourRating != nil {
                 HStack(alignment: .top, spacing: 12) {
                     if let topEditionRating {
-                        TopRatingCard(title: "Top Edition", bucket: topEditionRating)
+                        TopRatingCard(title: "Top Edition", bucket: topEditionRating, isRecord: true)
                     }
                     if let topFlavourRating {
-                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating)
+                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating, isRecord: true)
                     }
                 }
                 .padding(.top, 2)
@@ -116,13 +132,27 @@ extension StatsView {
     var yearReviewSummary: YearReviewSummary {
         let calendar = Calendar.current
         let currentYear = calendar.component(.year, from: .now)
-        let yearDrinks = drankCansForStats.filter {
+        let allYearDrinks = cans.filter { $0.status == .drank && $0.dateDrank != nil }
+        let yearDrinks = allYearDrinks.filter {
             guard let date = $0.dateDrank else { return false }
             return calendar.component(.year, from: date) == currentYear
         }
         let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
         let topRated = yearDrinks.max { $0.rating < $1.rating }
         let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
+        let yearlySummaries = Dictionary(grouping: allYearDrinks) { can in
+            calendar.component(.year, from: can.dateDrank ?? can.dateAdded)
+        }
+        let bestYearCount = yearlySummaries.values.map(\.count).max() ?? 0
+        let bestYearRating = yearlySummaries.values.flatMap { $0.compactMap(\.rating).filter { $0 > 0 } }.max() ?? 0
+        let bestYearStreak = yearlySummaries.values
+            .map { yearCans in
+                longestConsecutiveStreak(Array(Set(yearCans.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
+            }
+            .max() ?? 0
+        let bestYearSpend = yearlySummaries.values
+            .map { yearCans in yearCans.reduce(0) { $0 + $1.estimatedPrice } }
+            .max() ?? 0
 
         return YearReviewSummary(
             year: currentYear,
@@ -130,7 +160,11 @@ extension StatsView {
             topFlavour: topFlavour ?? "None",
             topRated: topRated?.name ?? "None",
             longestStreak: streak,
-            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice }
+            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice },
+            isRecordTotalCans: yearDrinks.count > 0 && yearDrinks.count == bestYearCount,
+            isRecordTopRated: (topRated?.rating ?? 0) > 0 && (topRated?.rating ?? 0) == bestYearRating,
+            isRecordLongestStreak: streak > 0 && streak == bestYearStreak,
+            isRecordEstimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice } == bestYearSpend && bestYearSpend > 0
         )
     }
 
