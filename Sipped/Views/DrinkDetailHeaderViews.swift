@@ -1,5 +1,11 @@
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
 enum DrinkDetailHeaderLayout: String, CaseIterable, Identifiable {
     case fullHero
     case compact
@@ -77,7 +83,7 @@ struct CompactDrinkHeader: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .center, spacing: 14) {
             DrinkHeaderArtwork(
                 can: can,
                 style: .compactThumb,
@@ -161,13 +167,17 @@ private struct DrinkHeaderArtwork: View {
     let can: Can
     let style: DrinkHeaderArtworkStyle
     let onFrameChange: ((CGRect) -> Void)?
+    private let photoData: Data?
     private let photoImage: Image?
+    private let photoAspectRatio: CGFloat?
 
     init(can: Can, style: DrinkHeaderArtworkStyle, onFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
         self.style = style
         self.onFrameChange = onFrameChange
+        self.photoData = can.photoData
         self.photoImage = can.photoData.flatMap { Image(canPhotoData: $0) }
+        self.photoAspectRatio = can.photoData.flatMap(Self.photoAspectRatio)
     }
 
     private var hasPhoto: Bool {
@@ -228,12 +238,7 @@ private struct DrinkHeaderArtwork: View {
             )
 
             if let photoImage {
-                // The foreground photo uses the full hero height while scaledToFit keeps the portrait uncropped.
-                photoImage
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .shadow(color: Color.monsterShadow.opacity(0.22), radius: 18, y: 10)
+                fittedHeroPhoto(photoImage, aspectRatio: photoAspectRatio ?? 1)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "bolt.fill")
@@ -262,6 +267,35 @@ private struct DrinkHeaderArtwork: View {
                 .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
         )
         .shadow(color: Color.monsterShadow.opacity(0.14), radius: 18, y: 8)
+    }
+
+    private func fittedHeroPhoto(_ photoImage: Image, aspectRatio: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let inset: CGFloat = 82
+            let availableWidth = max(proxy.size.width - inset * 2, 1)
+            let availableHeight = max(proxy.size.height - inset * 2, 1)
+            let fittedWidth = min(availableWidth, availableHeight * aspectRatio)
+            let fittedHeight = fittedWidth / max(aspectRatio, 0.001)
+
+            // This deliberately leaves a generous blurred border while the full foreground photo stays uncropped.
+            photoImage
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: fittedWidth, height: fittedHeight)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+    }
+
+    nonisolated private static func photoAspectRatio(from data: Data) -> CGFloat? {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data), image.size.height > 0 else { return nil }
+        return image.size.width / image.size.height
+        #elseif canImport(AppKit)
+        guard let image = NSImage(data: data), image.size.height > 0 else { return nil }
+        return image.size.width / image.size.height
+        #else
+        return nil
+        #endif
     }
 
     private var compactArtwork: some View {
@@ -296,10 +330,7 @@ private struct DrinkHeaderArtwork: View {
             )
         }
         .frame(width: 96, height: 96)
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: Color.monsterShadow.opacity(0.08), radius: 8, y: 3)
     }
 
