@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 #if canImport(UIKit)
 import UIKit
@@ -167,21 +168,17 @@ private struct DrinkHeaderArtwork: View {
     let can: Can
     let style: DrinkHeaderArtworkStyle
     let onFrameChange: ((CGRect) -> Void)?
-    private let photoData: Data?
-    private let photoImage: Image?
-    private let photoAspectRatio: CGFloat?
+    @State private var platformImage: PlatformImage?
+    @State private var photoAspectRatio: CGFloat?
 
     init(can: Can, style: DrinkHeaderArtworkStyle, onFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
         self.style = style
         self.onFrameChange = onFrameChange
-        self.photoData = can.photoData
-        self.photoImage = can.photoData.flatMap { Image(canPhotoData: $0) }
-        self.photoAspectRatio = can.photoData.flatMap(Self.photoAspectRatio)
     }
 
     private var hasPhoto: Bool {
-        photoImage != nil
+        can.photoData != nil
     }
 
     private var accentColor: Color {
@@ -191,6 +188,9 @@ private struct DrinkHeaderArtwork: View {
     var body: some View {
         content
             .background(frameReporter)
+            .task(id: cacheKey) {
+                await loadPhoto()
+            }
     }
 
     @ViewBuilder
@@ -205,9 +205,9 @@ private struct DrinkHeaderArtwork: View {
 
     private var heroArtwork: some View {
         ZStack {
-            if let photoImage {
-                // The blurred copy stretches across the whole card so the empty side space still reads as the same photo.
-                photoImage
+            if let platformImage {
+                platformImageView(platformImage)
+                    // The blurred copy stretches across the whole card so the empty side space still reads as the same photo.
                     .resizable()
                     .scaledToFill()
                     .blur(radius: 34)
@@ -237,8 +237,8 @@ private struct DrinkHeaderArtwork: View {
                 endPoint: .bottom
             )
 
-            if let photoImage {
-                fittedHeroPhoto(photoImage, aspectRatio: photoAspectRatio ?? 1)
+            if let platformImage {
+                fittedHeroPhoto(platformImageView(platformImage), aspectRatio: photoAspectRatio ?? 1)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "bolt.fill")
@@ -286,15 +286,54 @@ private struct DrinkHeaderArtwork: View {
         }
     }
 
-    nonisolated private static func photoAspectRatio(from data: Data) -> CGFloat? {
+    private var cacheKey: String? {
+        ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoData: can.photoData,
+            variant: style == .fullHero ? "hero" : "compact"
+        )
+    }
+
+    private var maxPixelSize: CGFloat {
+        switch style {
+        case .fullHero:
+            return 1440
+        case .compactThumb:
+            return 320
+        }
+    }
+
+    private func loadPhoto() async {
+        guard let photoData = can.photoData, let cacheKey else {
+            await MainActor.run {
+                platformImage = nil
+                photoAspectRatio = nil
+            }
+            return
+        }
+
+        if let cached = ThumbnailCache.cachedImage(forKey: cacheKey) {
+            await MainActor.run {
+                platformImage = cached
+                photoAspectRatio = cached.size.height > 0 ? cached.size.width / cached.size.height : nil
+            }
+            return
+        }
+
+        if let image = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize) {
+            await MainActor.run {
+                platformImage = image
+                photoAspectRatio = image.size.height > 0 ? image.size.width / image.size.height : nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func platformImageView(_ image: PlatformImage) -> Image {
         #if canImport(UIKit)
-        guard let image = UIImage(data: data), image.size.height > 0 else { return nil }
-        return image.size.width / image.size.height
+        Image(uiImage: image)
         #elseif canImport(AppKit)
-        guard let image = NSImage(data: data), image.size.height > 0 else { return nil }
-        return image.size.width / image.size.height
-        #else
-        return nil
+        Image(nsImage: image)
         #endif
     }
 
@@ -303,8 +342,8 @@ private struct DrinkHeaderArtwork: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.monsterCardElevated)
 
-            if let photoImage {
-                photoImage
+            if let platformImage {
+                platformImageView(platformImage)
                     .resizable()
                     .scaledToFill()
                     .clipped()

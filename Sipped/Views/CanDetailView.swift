@@ -12,6 +12,7 @@ struct CanDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Query private var allCans: [Can]
+    @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
     @State private var shareCardImage: Image?
     @State private var hasPlayedHeroEntrance: Bool = false
@@ -34,36 +35,6 @@ struct CanDetailView: View {
         self.heroNamespace = heroNamespace
     }
 
-    private var previousCan: Can? {
-        guard let currentIndex, currentIndex > 0 else { return nil }
-        return cans[currentIndex - 1]
-    }
-
-    private var nextCan: Can? {
-        guard let currentIndex, currentIndex + 1 < cans.endIndex else { return nil }
-        return cans[currentIndex + 1]
-    }
-
-    private var similarDrinks: [Can] {
-        let tagIDs = Set((can.editionTags + can.specialTags + can.flavourTags).map(\.persistentModelID))
-        guard !tagIDs.isEmpty else { return [] }
-
-        return allCans
-            .compactMap { other -> (Can, Int)? in
-                guard other.persistentModelID != can.persistentModelID else { return nil }
-                let otherTagIDs = Set((other.editionTags + other.specialTags + other.flavourTags).map(\.persistentModelID))
-                let overlap = otherTagIDs.intersection(tagIDs).count
-                guard overlap > 0 else { return nil }
-                return (other, overlap)
-            }
-            .sorted {
-                if $0.1 != $1.1 { return $0.1 > $1.1 }
-                return $0.0.name.localizedCaseInsensitiveCompare($1.0.name) == .orderedAscending
-            }
-            .prefix(5)
-            .map(\.0)
-    }
-
     private func refreshShareCardImage() async {
         await Task.yield()
         shareCardImage = makeShareCardImage()
@@ -75,14 +46,6 @@ struct CanDetailView: View {
         }
     }
 
-    private var currentIndex: Int? {
-        cans.firstIndex { $0.persistentModelID == can.persistentModelID }
-    }
-
-    private var hasContextNavigation: Bool {
-        cans.count > 1
-    }
-
     private var detailHeaderLayout: DrinkDetailHeaderLayout {
         DrinkDetailHeaderLayout(rawValue: detailHeaderLayoutRaw) ?? .fullHero
     }
@@ -91,48 +54,38 @@ struct CanDetailView: View {
         detailHeaderLayout == .compact
     }
 
-    private var trimmedNotes: String {
-        can.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var hasVisibleRating: Bool {
-        can.status == .drank && (can.rating > 0 || can.averageCatalogueRating != nil)
-    }
-
-    private var highestRatedDrink: Can? {
-        // Only the best tie-broken can gets the collection record badge when several drinks share a rating.
-        allCans
-            .filter { $0.status == .drank && $0.rating > 0 }
-            .sorted(by: Can.topRatedPrecedes)
-            .first
-    }
-
-    private var isHighestRatedDrink: Bool {
-        can.status == .drank && can.rating > 0 && highestRatedDrink?.persistentModelID == can.persistentModelID
-    }
-
-    private var highestPrice: Double {
-        let customPrices = allCans.compactMap(\.customPrice)
-        if let customHighest = customPrices.max() {
-            return customHighest
-        }
-        return allCans.map(\.estimatedPrice).max() ?? 0
-    }
-
-    private var highestCaffeine: Int {
-        allCans.map(\.caffeineMilligrams).max() ?? 0
-    }
-
-    private var highestSugar: Int {
-        allCans.map(\.sugarGrams).max() ?? 0
-    }
-
     private var hasCompactInfoContent: Bool {
-        if can.status != .wishlist, can.temperature != nil {
+        if detail.status != .wishlist, detail.temperature != nil {
             return true
         }
+        return detail.status == .drank
+    }
 
-        return can.status == .drank
+    private var detail: CanDetailDisplayData {
+        detailCache.display ?? CanDetailDisplayData(
+            name: can.name,
+            status: can.status,
+            buyAgain: can.buyAgain,
+            rating: can.rating,
+            averageCatalogueRating: can.averageCatalogueRating,
+            tasteRating: can.tasteRating,
+            canDesignRating: can.canDesignRating,
+            chaosRating: can.chaosRating,
+            emotionalAttachmentRating: can.emotionalAttachmentRating,
+            editionTags: can.editionTags,
+            specialTags: can.specialTags,
+            flavourTags: can.flavourTags,
+            dateAdded: can.dateAdded,
+            dateBought: can.displayDateBought,
+            dateDrank: can.dateDrank,
+            temperature: can.temperature,
+            displaySizeDescription: can.displaySizeDescription,
+            estimatedPrice: can.estimatedPrice,
+            caffeineMilligrams: can.caffeineMilligrams,
+            taurineMilligrams: can.taurineMilligrams,
+            sugarGrams: can.sugarGrams,
+            notes: can.notes
+        )
     }
 
     var body: some View {
@@ -171,7 +124,7 @@ struct CanDetailView: View {
 
                 sillyBreakdownSection
 
-                if !trimmedNotes.isEmpty {
+                if !detail.trimmedNotes.isEmpty {
                     notesCard
                 }
 
@@ -212,13 +165,21 @@ struct CanDetailView: View {
             }
         }
         .task {
-            await refreshShareCardImage()
+            refreshDetailCache()
+            Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                await refreshShareCardImage()
+            }
         }
         .onAppear {
             playDetailEntrance()
         }
         .sheet(isPresented: $showingEdit, onDismiss: {
-            Task { await refreshShareCardImage() }
+            refreshDetailCache()
+            Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                await refreshShareCardImage()
+            }
         }) {
             CanFormView(
                 can: can,
@@ -271,21 +232,21 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var canNavigationControls: some View {
-        if hasContextNavigation {
+        if detailCache.hasContextNavigation {
             HStack(spacing: 10) {
                 Button {
-                    navigate(to: previousCan)
+                    navigate(to: detailCache.previousCan)
                 } label: {
                     Label("Previous", systemImage: "chevron.left")
                         .labelStyle(.iconOnly)
                         .frame(width: 18, height: 18)
                 }
                 .sippedSecondaryAction()
-                .disabled(previousCan == nil)
-                .opacity(previousCan == nil ? 0.46 : 1)
+                .disabled(detailCache.previousCan == nil)
+                .opacity(detailCache.previousCan == nil ? 0.46 : 1)
                 .accessibilityLabel("Previous drink")
 
-                if let currentIndex {
+                if let currentIndex = detailCache.currentIndex {
                     Text("\(currentIndex + 1) of \(cans.count)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.monsterSecondaryText)
@@ -296,15 +257,15 @@ struct CanDetailView: View {
                 }
 
                 Button {
-                    navigate(to: nextCan)
+                    navigate(to: detailCache.nextCan)
                 } label: {
                     Label("Next", systemImage: "chevron.right")
                         .labelStyle(.iconOnly)
                         .frame(width: 18, height: 18)
                 }
                 .sippedSecondaryAction()
-                .disabled(nextCan == nil)
-                .opacity(nextCan == nil ? 0.46 : 1)
+                .disabled(detailCache.nextCan == nil)
+                .opacity(detailCache.nextCan == nil ? 0.46 : 1)
                 .accessibilityLabel("Next drink")
             }
             .frame(maxWidth: .infinity)
@@ -340,7 +301,7 @@ struct CanDetailView: View {
 
     private var titleSection: some View {
         VStack(spacing: 12) {
-            Text(can.name)
+            Text(detail.name)
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.monsterPrimaryText)
                 .multilineTextAlignment(.center)
@@ -348,7 +309,7 @@ struct CanDetailView: View {
 
             FlowLayout(spacing: 8, lineSpacing: 8) {
                 statusBadge
-                if can.status == .drank, can.buyAgain != nil {
+                if detail.hasBuyAgainBadge {
                     buyAgainBadge
                 }
             }
@@ -358,17 +319,17 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var ratingSection: some View {
-        if hasVisibleRating {
+        if detail.hasVisibleRating {
             VStack(alignment: .center, spacing: 6) {
-                if can.rating > 0 {
+                if detail.rating > 0 {
                     HStack(alignment: .center, spacing: 10) {
                         PoppingStarRatingDisplay(
-                            rating: can.rating,
+                            rating: detail.rating,
                             isActive: reduceMotion || hasPlayedHeroEntrance,
                             size: 18,
                             spacing: 3
                         )
-                        RollingRecordNumber(value: can.rating, style: .oneDecimal, isActive: isHighestRatedDrink)
+                        RollingRecordNumber(value: detail.rating, style: .oneDecimal, isActive: detailCache.highestRatedDrinkID == can.persistentModelID)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(Color.monsterPrimaryText)
                         Text("Main")
@@ -379,7 +340,7 @@ struct CanDetailView: View {
                     }
                 }
 
-                if isHighestRatedDrink {
+                if detailCache.highestRatedDrinkID == can.persistentModelID {
                     // The centered record callout stays below the whole rating row so awards never separate the two ratings.
                     HStack(alignment: .center, spacing: 8) {
                         RecordBadgePill(text: "New record")
@@ -396,7 +357,7 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var sillyAverageBadge: some View {
-        if let average = can.averageCatalogueRating, !can.vibeRatings.isEmpty {
+        if let average = detail.averageCatalogueRating, average > 0 {
             Text(String(format: "Avg %.1f", average))
                 .font(.caption.weight(.bold))
                 .foregroundStyle(Color.statYellow)
@@ -408,7 +369,7 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var stateActionSection: some View {
-        switch can.status {
+        switch detail.status {
         case .drank:
             EmptyView()
         case .bought:
@@ -431,7 +392,7 @@ struct CanDetailView: View {
     }
 
     private var buyAgainBadge: some View {
-        let value = can.buyAgain ?? .unsure
+        let value = detail.buyAgain ?? .unsure
         return HStack(spacing: 6) {
             Image(systemName: value.systemImage)
             Text(value.rawValue)
@@ -446,15 +407,15 @@ struct CanDetailView: View {
 
     private var statusBadge: some View {
         HStack(spacing: 6) {
-            Image(systemName: can.status.systemImage)
-            Text(can.status.rawValue)
+            Image(systemName: detail.status.systemImage)
+            Text(detail.status.rawValue)
         }
         .font(.subheadline.weight(.bold))
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(can.status.tint.opacity(0.18), in: Capsule())
-        .foregroundStyle(can.status.tint)
-        .overlay(Capsule().stroke(can.status.tint.opacity(0.6), lineWidth: 1))
+        .background(detail.status.tint.opacity(0.18), in: Capsule())
+        .foregroundStyle(detail.status.tint)
+        .overlay(Capsule().stroke(detail.status.tint.opacity(0.6), lineWidth: 1))
     }
 
     private var notesCard: some View {
@@ -462,7 +423,7 @@ struct CanDetailView: View {
             Text("Notes")
                 .font(.headline)
                 .foregroundStyle(Color.monsterGreen)
-            Text(trimmedNotes)
+            Text(detail.trimmedNotes)
                 .foregroundStyle(Color.monsterPrimaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -487,9 +448,9 @@ struct CanDetailView: View {
 
     private var tagGroups: [(title: String, tags: [Tag])] {
         [
-            ("Edition", can.editionTags),
-            ("Special", can.specialTags),
-            ("Flavour", can.flavourTags)
+            ("Edition", detail.editionTags),
+            ("Special", detail.specialTags),
+            ("Flavour", detail.flavourTags)
         ].filter { !$0.tags.isEmpty }
     }
 
@@ -508,11 +469,11 @@ struct CanDetailView: View {
     private var datesSection: some View {
         compactSection(title: "Dates", systemImage: "calendar") {
             FlowLayout(spacing: 8, lineSpacing: 8) {
-                metadataChip(label: "Added", value: can.dateAdded.formatted(date: .abbreviated, time: .omitted))
-                if let dateBought = can.displayDateBought {
+                metadataChip(label: "Added", value: detail.dateAdded.formatted(date: .abbreviated, time: .omitted))
+                if let dateBought = detail.dateBought {
                     metadataChip(label: "Bought", value: dateBought.formatted(date: .abbreviated, time: .omitted))
                 }
-                if can.status == .drank, let dateDrank = can.dateDrank {
+                if detail.status == .drank, let dateDrank = detail.dateDrank {
                     metadataChip(label: "Drank", value: dateDrank.formatted(date: .abbreviated, time: .omitted))
                 }
             }
@@ -527,44 +488,44 @@ struct CanDetailView: View {
                     FlowLayout(spacing: 8, lineSpacing: 8) {
                         // Compact headers already show size and price, so the info section only repeats them for the full hero layout.
                         if !usesCompactHeader {
-                            metadataChip(label: "Size", value: can.displaySizeDescription)
+                            metadataChip(label: "Size", value: detail.displaySizeDescription)
                             metadataChip(
                                 label: "Price",
-                                value: String(format: "£%.2f", can.estimatedPrice),
-                                numericValue: can.estimatedPrice,
+                                value: String(format: "£%.2f", detail.estimatedPrice),
+                                numericValue: detail.estimatedPrice,
                                 numericStyle: .currency(code: "GBP"),
-                                isRecord: can.estimatedPrice == highestPrice && highestPrice > 0
+                                isRecord: detail.estimatedPrice == detailCache.highestPrice && detailCache.highestPrice > 0
                             )
                         }
-                        if can.status != .wishlist, let temperature = can.temperature {
+                        if detail.status != .wishlist, let temperature = detail.temperature {
                             metadataChip(label: "Temp", value: temperature.rawValue)
                         }
                     }
 
-                    if can.status == .drank {
+                    if detail.status == .drank {
                         FlowLayout(spacing: 8, lineSpacing: 8) {
                             metadataChip(
                                 label: "Caffeine",
-                                value: "\(can.caffeineMilligrams)mg",
-                                numericValue: Double(can.caffeineMilligrams),
+                                value: "\(detail.caffeineMilligrams)mg",
+                                numericValue: Double(detail.caffeineMilligrams),
                                 numericStyle: .integer,
                                 unit: "mg",
-                                isRecord: can.caffeineMilligrams == highestCaffeine && highestCaffeine > 0
+                                isRecord: detail.caffeineMilligrams == detailCache.highestCaffeine && detailCache.highestCaffeine > 0
                             )
                             metadataChip(
                                 label: "Taurine",
-                                value: "\(can.taurineMilligrams)mg",
-                                numericValue: Double(can.taurineMilligrams),
+                                value: "\(detail.taurineMilligrams)mg",
+                                numericValue: Double(detail.taurineMilligrams),
                                 numericStyle: .integer,
                                 unit: "mg"
                             )
                             metadataChip(
                                 label: "Sugar",
-                                value: "\(can.sugarGrams)g",
-                                numericValue: Double(can.sugarGrams),
+                                value: "\(detail.sugarGrams)g",
+                                numericValue: Double(detail.sugarGrams),
                                 numericStyle: .integer,
                                 unit: "g",
-                                isRecord: can.sugarGrams == highestSugar && highestSugar > 0
+                                isRecord: detail.sugarGrams == detailCache.highestSugar && detailCache.highestSugar > 0
                             )
                         }
                     }
@@ -649,11 +610,11 @@ struct CanDetailView: View {
 
     private var sillyMetrics: [SillyMetric] {
         [
-            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: can.averageCatalogueRating, tint: .monsterGreen),
-            SillyMetric(label: "Taste", systemImage: "mouth.fill", value: can.tasteRating, tint: .statYellow),
-            SillyMetric(label: "Design", systemImage: "paintpalette.fill", value: can.canDesignRating, tint: .flavourTag),
-            SillyMetric(label: "Chaos", systemImage: "sparkles", value: can.chaosRating, tint: .statRed),
-            SillyMetric(label: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, tint: .statOrange)
+            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: detail.averageCatalogueRating, tint: .monsterGreen),
+            SillyMetric(label: "Taste", systemImage: "mouth.fill", value: detail.tasteRating, tint: .statYellow),
+            SillyMetric(label: "Design", systemImage: "paintpalette.fill", value: detail.canDesignRating, tint: .flavourTag),
+            SillyMetric(label: "Chaos", systemImage: "sparkles", value: detail.chaosRating, tint: .statRed),
+            SillyMetric(label: "Attachment", systemImage: "heart.fill", value: detail.emotionalAttachmentRating, tint: .statOrange)
         ].compactMap { metric in
             guard let value = metric.value, value > 0 else { return nil }
             return SillyMetric(label: metric.label, systemImage: metric.systemImage, value: value, tint: metric.tint)
@@ -678,7 +639,7 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var similarDrinksSection: some View {
-        if !similarDrinks.isEmpty {
+        if !detailCache.similarDrinks.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Similar Drinks")
                     .font(.headline)
@@ -686,7 +647,7 @@ struct CanDetailView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        ForEach(similarDrinks) { similarCan in
+                        ForEach(detailCache.similarDrinks) { similarCan in
                             Button {
                                 navigationPath.append(similarCan)
                             } label: {
@@ -735,7 +696,11 @@ struct CanDetailView: View {
         }
         try? modelContext.save()
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
-        Task { await refreshShareCardImage() }
+        refreshDetailCache()
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            await refreshShareCardImage()
+        }
     }
 
     private func markBought() {
@@ -749,7 +714,15 @@ struct CanDetailView: View {
         }
         try? modelContext.save()
         saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
-        Task { await refreshShareCardImage() }
+        refreshDetailCache()
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            await refreshShareCardImage()
+        }
+    }
+
+    private func refreshDetailCache() {
+        detailCache.refresh(can: can, cans: cans, allCans: allCans)
     }
 }
 
@@ -822,20 +795,22 @@ private struct SimilarDrinkCard: View {
         (can.editionTags + can.specialTags + can.flavourTags).first
     }
 
+    private var thumbnailKey: String? {
+        ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "similar")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color.monsterCardElevated)
 
-                if let data = can.photoData, let image = Image(canPhotoData: data) {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
+                CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
+                    AnyView(
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.monsterGreen)
+                    )
                 }
             }
             .frame(width: photoSize, height: photoSize)

@@ -51,11 +51,11 @@ enum ThumbnailCache {
         return generated
     }
 
-    static func key(for id: PersistentIdentifier, photoData: Data?) -> String? {
+    static func key(for id: PersistentIdentifier, photoData: Data?, variant: String = "default") -> String? {
         guard let photoData else { return nil }
         // The key combines stable model identity with cheap image fingerprints so edited photos invalidate naturally.
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
-        return "\(idPart)-\(photoData.count)-\(rollingChecksum(photoData))"
+        return "\(variant)-\(idPart)-\(photoData.count)-\(rollingChecksum(photoData))"
     }
 
     static func invalidate(for id: PersistentIdentifier) {
@@ -65,7 +65,7 @@ enum ThumbnailCache {
             return
         }
 
-        for url in urls where url.lastPathComponent.hasPrefix(idPart) {
+        for url in urls where url.lastPathComponent.contains(idPart) {
             try? fileManager.removeItem(at: url)
         }
     }
