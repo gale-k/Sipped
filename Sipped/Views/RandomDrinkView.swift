@@ -68,6 +68,7 @@ struct RandomDrinkView: View {
                     CanDetailView(
                         can: can,
                         cans: matches,
+                        allCans: cans,
                         navigationPath: $navigationPath
                     )
                 }

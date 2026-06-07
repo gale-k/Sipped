@@ -19,6 +19,7 @@ enum LaunchWarmup {
         signature ^= warmCollectionAndRandom(cans)
         signature ^= warmDrinkLog(cans)
         signature ^= warmStats(cans: cans, tags: tags)
+        signature ^= warmCanDetail(cans)
         signature ^= warmAchievements(cans: cans, tags: tags)
 
         lastSignature = signature
@@ -28,7 +29,13 @@ enum LaunchWarmup {
         // Collection and Random both start from the unfiltered default collection ordering.
         let defaultFilteredCans = CollectionFilter().apply(to: cans)
         return defaultFilteredCans.reduce(defaultFilteredCans.count) { signature, can in
-            signature
+            if let photoData = can.photoData,
+               let gridKey = ThumbnailCache.key(for: can.persistentModelID, photoData: photoData, variant: "grid") {
+                // The collection grid is the first screen most launches land on, so warm its thumbnails
+                // before the overlay disappears instead of making the first scroll generate them.
+                ThumbnailCache.warmImageIfNeeded(for: photoData, key: gridKey, maxPixelSize: 360)
+            }
+            return signature
                 ^ can.name.hashValue
                 ^ can.status.rawValue.hashValue
                 ^ can.flavourTags.count
@@ -74,6 +81,80 @@ enum LaunchWarmup {
         signature ^= sillyTopRows(cans: sillyRatedCans).count
         signature ^= sillyCategoryAverages(cans: sillyRatedCans).count
 
+        return signature
+    }
+
+    private static func warmCanDetail(_ cans: [Can]) -> Int {
+        // Detail warms the first-tap fields here so the navigation transition can reuse cached values
+        // instead of materializing the same metadata on demand.
+        var displayByID: [PersistentIdentifier: CanDetailDisplayData] = [:]
+        var highestRatedDrink: Can?
+        var highestPrice: Double = 0
+        var highestCaffeine: Int = 0
+        var highestSugar: Int = 0
+        var signature = cans.count
+
+        for can in cans {
+            let display = CanDetailDisplayData(
+                name: can.name,
+                status: can.status,
+                buyAgain: can.buyAgain,
+                rating: can.rating,
+                averageCatalogueRating: can.averageCatalogueRating,
+                tasteRating: can.tasteRating,
+                canDesignRating: can.canDesignRating,
+                chaosRating: can.chaosRating,
+                emotionalAttachmentRating: can.emotionalAttachmentRating,
+                editionTags: can.editionTags,
+                specialTags: can.specialTags,
+                flavourTags: can.flavourTags,
+                dateAdded: can.dateAdded,
+                dateBought: can.displayDateBought,
+                dateDrank: can.dateDrank,
+                temperature: can.temperature,
+                displaySizeDescription: can.displaySizeDescription,
+                estimatedPrice: can.estimatedPrice,
+                caffeineMilligrams: can.caffeineMilligrams,
+                taurineMilligrams: can.taurineMilligrams,
+                sugarGrams: can.sugarGrams,
+                notes: can.notes
+            )
+
+            displayByID[can.persistentModelID] = display
+            signature ^= can.persistentModelID.hashValue
+            signature ^= can.name.hashValue
+            signature ^= display.detailHeaderTags.count
+
+            if can.status == .drank && can.rating > 0 {
+                if let currentBest = highestRatedDrink {
+                    if Can.topRatedPrecedes(can, currentBest) {
+                        highestRatedDrink = can
+                    }
+                } else {
+                    highestRatedDrink = can
+                }
+            }
+
+            highestPrice = max(highestPrice, can.estimatedPrice)
+            highestCaffeine = max(highestCaffeine, can.caffeineMilligrams)
+            highestSugar = max(highestSugar, can.sugarGrams)
+        }
+
+        CanDetailPreloadCache.store(
+            CanDetailPreloadSnapshot(
+                displayByID: displayByID,
+                highestRatedDrinkID: highestRatedDrink?.persistentModelID,
+                highestPrice: highestPrice,
+                highestCaffeine: highestCaffeine,
+                highestSugar: highestSugar
+            )
+        )
+
+        signature ^= displayByID.count
+        signature ^= highestRatedDrink?.persistentModelID.hashValue ?? 0
+        signature ^= highestPrice.hashValue
+        signature ^= highestCaffeine.hashValue
+        signature ^= highestSugar.hashValue
         return signature
     }
 

@@ -120,6 +120,7 @@ struct CollectionView: View {
                     CanDetailView(
                         can: can,
                         cans: visibleCans,
+                        allCans: cans,
                         navigationPath: $navigationPath,
                         heroNamespace: collectionHeroNamespace
                     )
@@ -215,7 +216,11 @@ struct CollectionView: View {
                         LazyVGrid(columns: columns, spacing: 16) {
                             ForEach(visibleCans) { can in
                                 canGridButton(for: can)
-                                    .background(cardFrameReporter(for: can))
+                                    .background {
+                                        if isSelecting {
+                                            cardFrameReporter(for: can)
+                                        }
+                                    }
                                     // Cards shrink and fade when they fall out of the filtered set, while the
                                     // grid's animated layout movement carries the surviving cards into place.
                                     .transition(

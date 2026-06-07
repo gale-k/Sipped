@@ -102,7 +102,7 @@ struct StatsView: View {
             }
             .sippedNavBarStyle()
             .navigationDestination(for: Can.self) { can in
-                CanDetailView(can: can, cans: filteredCans, navigationPath: $navigationPath)
+                CanDetailView(can: can, cans: filteredCans, allCans: cans, navigationPath: $navigationPath)
             }
         }
     }

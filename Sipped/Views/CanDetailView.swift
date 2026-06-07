@@ -4,6 +4,7 @@ import SwiftData
 struct CanDetailView: View {
     let can: Can
     let cans: [Can]
+    let allCans: [Can]
     @Binding var navigationPath: [Can]
     let heroNamespace: Namespace.ID?
 
@@ -11,12 +12,10 @@ struct CanDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
-    @Query private var allCans: [Can]
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
     @State private var shareCardImage: Image?
     @State private var hasPlayedHeroEntrance: Bool = false
-    @State private var hasRevealedTags: Bool = false
     @State private var saveToast: SaveToastPayload?
     @State private var heroGlobalFrame: CGRect?
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
@@ -26,11 +25,13 @@ struct CanDetailView: View {
     init(
         can: Can,
         cans: [Can],
+        allCans: [Can],
         navigationPath: Binding<[Can]>,
         heroNamespace: Namespace.ID? = nil
     ) {
         self.can = can
         self.cans = cans
+        self.allCans = allCans
         self._navigationPath = navigationPath
         self.heroNamespace = heroNamespace
     }
@@ -104,8 +105,6 @@ struct CanDetailView: View {
 
                 if !usesCompactHeader {
                     titleSection
-                        .offset(y: hasPlayedHeroEntrance ? 0 : 14)
-                        .opacity(hasPlayedHeroEntrance ? 1 : 0)
                 }
 
                 ratingSection
@@ -114,8 +113,6 @@ struct CanDetailView: View {
 
                 if !usesCompactHeader {
                     tagsSection
-                        .offset(y: hasRevealedTags ? 0 : 18)
-                        .opacity(hasRevealedTags ? 1 : 0)
                 }
 
                 datesSection
@@ -165,6 +162,9 @@ struct CanDetailView: View {
             }
         }
         .task {
+            // Give the zoom transition a small head start so the first frame can settle before we
+            // do the heavier collection scans that power records and similar-drink suggestions.
+            try? await Task.sleep(for: .milliseconds(80))
             refreshDetailCache()
             Task {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -208,23 +208,15 @@ struct CanDetailView: View {
 
         if reduceMotion {
             hasPlayedHeroEntrance = true
-            hasRevealedTags = true
             return
         }
 
         Task {
-            // The text waits for the zoomed photo to settle so the detail screen feels like it lands around the hero image.
+            // We keep one small delayed state change so the star row can still pop in after the hero zoom settles.
             try? await Task.sleep(for: .milliseconds(220))
             await MainActor.run {
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
                     hasPlayedHeroEntrance = true
-                }
-            }
-
-            try? await Task.sleep(for: .milliseconds(120))
-            await MainActor.run {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-                    hasRevealedTags = true
                 }
             }
         }
@@ -323,6 +315,7 @@ struct CanDetailView: View {
             VStack(alignment: .center, spacing: 6) {
                 if detail.rating > 0 {
                     HStack(alignment: .center, spacing: 10) {
+                        // Only the star glyphs animate; the number and labels stay visible immediately.
                         PoppingStarRatingDisplay(
                             rating: detail.rating,
                             isActive: reduceMotion || hasPlayedHeroEntrance,

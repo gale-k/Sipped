@@ -59,7 +59,35 @@ final class CanDetailCache: ObservableObject {
     @Published private(set) var highestSugar: Int = 0
 
     func refresh(can: Can, cans: [Can], allCans: [Can]) {
-        display = CanDetailDisplayData(
+        let preloadedSnapshot = CanDetailPreloadCache.currentSnapshot()
+        display = preloadedSnapshot?.displayByID[can.persistentModelID] ?? Self.makeDisplayData(for: can)
+
+        currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
+        previousCan = currentIndex.flatMap { $0 > 0 ? cans[$0 - 1] : nil }
+        nextCan = currentIndex.flatMap { $0 + 1 < cans.endIndex ? cans[$0 + 1] : nil }
+        hasContextNavigation = cans.count > 1
+
+        if let preloadedSnapshot {
+            highestRatedDrinkID = preloadedSnapshot.highestRatedDrinkID
+            highestPrice = preloadedSnapshot.highestPrice
+            highestCaffeine = preloadedSnapshot.highestCaffeine
+            highestSugar = preloadedSnapshot.highestSugar
+        } else {
+            highestRatedDrinkID = allCans
+                .filter { $0.status == .drank && $0.rating > 0 }
+                .sorted(by: Can.topRatedPrecedes)
+                .first?
+                .persistentModelID
+
+            highestPrice = allCans.compactMap(\.customPrice).max() ?? allCans.map(\.estimatedPrice).max() ?? 0
+            highestCaffeine = allCans.map(\.caffeineMilligrams).max() ?? 0
+            highestSugar = allCans.map(\.sugarGrams).max() ?? 0
+        }
+        similarDrinks = Self.similarDrinks(for: can, allCans: allCans)
+    }
+
+    private static func makeDisplayData(for can: Can) -> CanDetailDisplayData {
+        CanDetailDisplayData(
             name: can.name,
             status: can.status,
             buyAgain: can.buyAgain,
@@ -83,22 +111,6 @@ final class CanDetailCache: ObservableObject {
             sugarGrams: can.sugarGrams,
             notes: can.notes
         )
-
-        currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
-        previousCan = currentIndex.flatMap { $0 > 0 ? cans[$0 - 1] : nil }
-        nextCan = currentIndex.flatMap { $0 + 1 < cans.endIndex ? cans[$0 + 1] : nil }
-        hasContextNavigation = cans.count > 1
-
-        highestRatedDrinkID = allCans
-            .filter { $0.status == .drank && $0.rating > 0 }
-            .sorted(by: Can.topRatedPrecedes)
-            .first?
-            .persistentModelID
-
-        highestPrice = allCans.compactMap(\.customPrice).max() ?? allCans.map(\.estimatedPrice).max() ?? 0
-        highestCaffeine = allCans.map(\.caffeineMilligrams).max() ?? 0
-        highestSugar = allCans.map(\.sugarGrams).max() ?? 0
-        similarDrinks = Self.similarDrinks(for: can, allCans: allCans)
     }
 
     private static func similarDrinks(for can: Can, allCans: [Can]) -> [Can] {

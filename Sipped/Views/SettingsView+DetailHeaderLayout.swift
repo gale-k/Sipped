@@ -82,6 +82,10 @@ extension SettingsView {
 
     @ViewBuilder
     private func layoutPreview(_ layout: DrinkDetailHeaderLayout) -> some View {
+        // Keep both preview thumbnails the same footprint so the two layouts are compared side by side
+        // without one card feeling larger just because it uses a different composition.
+        let previewSize: CGFloat = 76
+
         switch layout {
         case .fullHero:
             ZStack {
@@ -94,6 +98,8 @@ extension SettingsView {
                         )
                     )
 
+                // The preview art sits in the middle of the sample card so both styles share the same
+                // visual anchor inside the fixed-size thumbnail.
                 VStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.monsterOverlaySurface.opacity(0.9))
@@ -114,39 +120,43 @@ extension SettingsView {
                             .frame(width: 12, height: 18)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .padding(.horizontal, 8)
             }
-            .frame(width: 88, height: 70)
+            .frame(width: previewSize, height: previewSize)
             .padding(3)
         case .compact:
-            ZStack(alignment: .leading) {
+            ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.monsterCard.opacity(0.96))
 
-                HStack(spacing: 8) {
+                // The compact version now uses the same square footprint as the hero sample, but
+                // with a denser internal layout so it still reads as the smaller-header option.
+                VStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.monsterCardElevated)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 28, height: 28)
                         .overlay(
                             Image(systemName: "photo")
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(Color.monsterGreen)
                         )
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(spacing: 4) {
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
                             .fill(Color.monsterPrimaryText.opacity(0.72))
-                            .frame(width: 32, height: 6)
+                            .frame(width: 44, height: 6)
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
                             .fill(Color.monsterSecondaryText.opacity(0.34))
-                            .frame(width: 46, height: 5)
+                            .frame(width: 34, height: 5)
                     }
-
-                    Spacer(minLength: 0)
                 }
+                // Centering the compact glyph stack keeps the square thumbnail balanced now that it no
+                // longer borrows the wide-card composition from the real compact header.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .padding(8)
             }
-            .frame(width: 88, height: 70, alignment: .leading)
+            .frame(width: previewSize, height: previewSize)
             .padding(3)
         }
     }

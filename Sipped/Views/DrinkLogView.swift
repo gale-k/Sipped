@@ -106,6 +106,7 @@ struct DrinkLogView: View {
                     CanDetailView(
                         can: can,
                         cans: loggedDrinks,
+                        allCans: cans,
                         navigationPath: $navigationPath
                     )
                 }

@@ -71,10 +71,20 @@ struct LaunchLoadingView: View {
             launchState = .running(container: container, overlayProgress: .buildingInterface)
             await Task.yield()
 
+            // Keep the loading overlay visible while the non-critical caches warm up, which gives the
+            // first detail tap precomputed metadata instead of making the navigation pay for it.
+            launchState = .running(container: container, overlayProgress: .warmingData)
+            await performNonCriticalWarmup(using: container)
+
+            launchState = .running(container: container, overlayProgress: .warmingScreens)
+            await Task.yield()
+            // Let the mounted collection screen finish its first real layout pass while the loading
+            // overlay is still covering it, which softens the first scroll after launch.
+            try? await Task.sleep(for: .milliseconds(450))
+
             // Drop the loading overlay in one step so the live tab view does not bleed through as a
             // half-faded composite on the final launch frame.
             launchState = .running(container: container, overlayProgress: nil)
-            deferNonCriticalWarmup(using: container)
         } catch {
             launchState = .failed(message: error.localizedDescription)
         }
@@ -100,17 +110,15 @@ struct LaunchLoadingView: View {
         }
     }
 
-    private func deferNonCriticalWarmup(using container: ModelContainer) {
-        Task.detached(priority: .utility) {
-            #if DEBUG
-            let startedAt = CFAbsoluteTimeGetCurrent()
-            #endif
-            try? LaunchWarmup.run(using: container)
-            #if DEBUG
-            let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
-            print("LaunchWarmup deferred work finished in \(String(format: "%.1f", duration))ms")
-            #endif
-        }
+    private func performNonCriticalWarmup(using container: ModelContainer) async {
+        #if DEBUG
+        let startedAt = CFAbsoluteTimeGetCurrent()
+        #endif
+        try? LaunchWarmup.run(using: container)
+        #if DEBUG
+        let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
+        print("LaunchWarmup gated work finished in \(String(format: "%.1f", duration))ms")
+        #endif
     }
 
     private func makeModelContainer(schema: Schema) throws -> ModelContainer {

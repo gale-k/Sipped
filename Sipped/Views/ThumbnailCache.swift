@@ -11,6 +11,7 @@ enum ThumbnailCache {
     private static let memoryCache = NSCache<NSString, PlatformImage>()
     private static let fileManager = FileManager.default
     private static let diskFolderName = "DrinkThumbnails"
+    private static var rollingChecksumCache: [String: UInt64] = [:]
 
     static func cachedImage(forKey key: String) -> PlatformImage? {
         let cacheKey = key as NSString
@@ -51,11 +52,21 @@ enum ThumbnailCache {
         return generated
     }
 
+    static func warmImageIfNeeded(for data: Data, key: String, maxPixelSize: CGFloat) {
+        guard cachedImage(forKey: key) == nil else { return }
+        guard let generated = makeThumbnail(from: data, maxPixelSize: maxPixelSize) else { return }
+
+        memoryCache.setObject(generated, forKey: key as NSString)
+        persist(generated, forKey: key)
+    }
+
     static func key(for id: PersistentIdentifier, photoData: Data?, variant: String = "default") -> String? {
         guard let photoData else { return nil }
         // The key combines stable model identity with cheap image fingerprints so edited photos invalidate naturally.
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
-        return "\(variant)-\(idPart)-\(photoData.count)-\(rollingChecksum(photoData))"
+        let fingerprintSeed = "\(idPart)-\(photoData.count)"
+        let checksum = cachedRollingChecksum(for: photoData, seed: fingerprintSeed)
+        return "\(variant)-\(fingerprintSeed)-\(checksum)"
     }
 
     static func invalidate(for id: PersistentIdentifier) {
@@ -96,6 +107,16 @@ enum ThumbnailCache {
 
     private static func thumbnailDirectoryURL() -> URL? {
         fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(diskFolderName)
+    }
+
+    private static func cachedRollingChecksum(for data: Data, seed: String) -> UInt64 {
+        if let cached = rollingChecksumCache[seed] {
+            return cached
+        }
+
+        let checksum = rollingChecksum(data)
+        rollingChecksumCache[seed] = checksum
+        return checksum
     }
 
     private static func rollingChecksum(_ data: Data) -> UInt64 {
