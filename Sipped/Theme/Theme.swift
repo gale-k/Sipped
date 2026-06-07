@@ -306,6 +306,94 @@ enum SippedBackgroundMotionPreference {
     static let storageKey = "sippedReduceBackgroundMotion"
 }
 
+enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable {
+    case light
+    case dark
+
+    static let storageKey = "sippedShareCardAppearanceMode"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    var colorScheme: ColorScheme {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+struct SippedShareCardStyle: Equatable {
+    static let themeStorageKey = "sippedShareCardTheme"
+
+    let theme: SippedAppTheme
+    let appearance: SippedShareCardAppearanceMode
+
+    static var current: SippedShareCardStyle {
+        // Share cards have their own saved style so exports can use any theme without changing the app chrome.
+        let themeRawValue = UserDefaults.standard.string(forKey: themeStorageKey)
+        let modeRawValue = UserDefaults.standard.string(forKey: SippedShareCardAppearanceMode.storageKey)
+        return SippedShareCardStyle(
+            theme: themeRawValue.flatMap(SippedAppTheme.init(rawValue:)) ?? SippedAppTheme.current,
+            appearance: modeRawValue.flatMap(SippedShareCardAppearanceMode.init(rawValue:)) ?? .dark
+        )
+    }
+
+    var palette: SippedThemePalette {
+        theme.palette(for: appearance.colorScheme)
+    }
+
+    var primaryText: Color {
+        appearance == .dark
+            ? Color(red: 0.98, green: 0.99, blue: 1.00)
+            : Color(red: 0.08, green: 0.10, blue: 0.09)
+    }
+
+    var mutedText: Color {
+        primaryText.opacity(0.70)
+    }
+
+    var subtleText: Color {
+        primaryText.opacity(0.58)
+    }
+
+    var overlaySurface: Color {
+        primaryText.opacity(appearance == .dark ? 0.10 : 0.16)
+    }
+
+    var elevatedSurface: Color {
+        appearance == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.48)
+    }
+
+    var surfaceStroke: Color {
+        primaryText.opacity(appearance == .dark ? 0.18 : 0.13)
+    }
+
+    var strongSurfaceStroke: Color {
+        primaryText.opacity(appearance == .dark ? 0.28 : 0.20)
+    }
+
+    var shadow: Color {
+        Color.black.opacity(appearance == .dark ? 0.34 : 0.18)
+    }
+
+    func foreground(for color: Color) -> Color {
+        // Bright share-card accents need dark text in the light citrus/blue themes, while deep accents keep white readable.
+        switch theme {
+        case .classic, .citrus, .midnight:
+            return appearance == .light ? Color(red: 0.05, green: 0.07, blue: 0.08) : Color(red: 0.05, green: 0.07, blue: 0.08)
+        case .berry, .ocean, .grape:
+            return Color.white
+        }
+    }
+}
+
 struct SippedThemePalette {
     let background: Color
     let card: Color
@@ -545,23 +633,49 @@ private struct SippedBackgroundBlobSpec {
 }
 
 struct SippedShareCardBackground: View {
+    let style: SippedShareCardStyle
+
+    init(style: SippedShareCardStyle = .current) {
+        self.style = style
+    }
+
     var body: some View {
         ZStack {
-            // Share cards reuse the active theme palette so exported images feel like part of the chosen skin.
+            // Share cards render from their own saved style so exports can differ from the live app appearance.
             LinearGradient(
                 colors: [
-                    Color.monsterBackground,
-                    Color.monsterCard,
-                    Color.monsterGreen.opacity(0.42)
+                    style.palette.background,
+                    style.palette.card,
+                    style.theme.accent.opacity(style.appearance == .dark ? 0.42 : 0.32)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
 
+            RadialGradient(
+                colors: [
+                    style.palette.flavourTag.opacity(style.appearance == .dark ? 0.24 : 0.18),
+                    Color.clear
+                ],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 380
+            )
+
+            RadialGradient(
+                colors: [
+                    style.palette.rating.opacity(style.appearance == .dark ? 0.20 : 0.16),
+                    Color.clear
+                ],
+                center: .bottomLeading,
+                startRadius: 30,
+                endRadius: 420
+            )
+
             LinearGradient(
                 colors: [
-                    Color.monsterShadow.opacity(0.34),
-                    Color.monsterShadow.opacity(0.16)
+                    Color.black.opacity(style.appearance == .dark ? 0.28 : 0.08),
+                    Color.black.opacity(style.appearance == .dark ? 0.16 : 0.04)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -719,7 +833,15 @@ extension Color {
     }
 }
 
+private enum SippedScrollableChrome {
+    // The floating custom tab bar sits above the bottom edge, so scroll views need a base inset
+    // that matches the bar's footprint instead of a large one-off padding guess.
+    static let tabBarHeight: CGFloat = 76
+    static let breathingRoom: CGFloat = 20
+}
+
 extension View {
+
     func sippedScreenBackground(theme: SippedAppTheme? = nil) -> some View {
         // Applying the shared backdrop through a modifier keeps full-screen views consistent with the loading screen.
         background(SippedThemeBackground(theme: theme))
@@ -742,9 +864,10 @@ extension View {
             .sippedThemeResponsive()
     }
 
-    func sippedScrollableBottomInset(_ extraPadding: CGFloat = 108) -> some View {
-        // Scrollable tab screens reserve space for the floating system tab bar so the final row remains reachable.
-        safeAreaPadding(.bottom, extraPadding)
+    func sippedScrollableBottomInset(_ extraPadding: CGFloat = 0) -> some View {
+        // Scrollable tab screens reserve just enough space for the floating tab bar and a small
+        // breathing gap so the last card stays readable without leaving a dead zone underneath it.
+        safeAreaPadding(.bottom, SippedScrollableChrome.tabBarHeight + SippedScrollableChrome.breathingRoom + extraPadding)
     }
 
     func sippedTextFieldStyle(cornerRadius: CGFloat = 10) -> some View {

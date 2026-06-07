@@ -21,14 +21,12 @@ struct LaunchLoadingView: View {
             case .running(let container, let overlayProgress):
                 ZStack {
                     // Keep one real app tree alive from the preload phase onward. This lets the Stats tab
-                    // instance that gets warmed behind the loading screen survive into the visible app.
+                    // appear as soon as the persistent store is ready.
                     RootView(
-                        initialSelectedTab: 3,
-                        preloadsStatsDuringLaunch: true,
-                        launchReturnTab: 0,
-                        onStatsPreloadComplete: {
-                            hasFinishedScreenPreload = true
-                        }
+                        initialSelectedTab: 0,
+                        preloadsStatsDuringLaunch: false,
+                        launchReturnTab: nil,
+                        onStatsPreloadComplete: nil
                     )
                         .modelContainer(container)
 
@@ -70,20 +68,13 @@ struct LaunchLoadingView: View {
             let container = try makeModelContainer(schema: schema)
             await Task.yield()
 
-            launchState = .loading(progress: .warmingData)
-            try LaunchWarmup.run(using: container)
-            await Task.yield()
-
-            hasFinishedScreenPreload = false
-            launchState = .running(container: container, overlayProgress: .warmingScreens)
-            await waitForScreensToPreload()
-
             launchState = .running(container: container, overlayProgress: .buildingInterface)
             await Task.yield()
 
             // Drop the loading overlay in one step so the live tab view does not bleed through as a
             // half-faded composite on the final launch frame.
             launchState = .running(container: container, overlayProgress: nil)
+            deferNonCriticalWarmup(using: container)
         } catch {
             launchState = .failed(message: error.localizedDescription)
         }
@@ -106,6 +97,19 @@ struct LaunchLoadingView: View {
             // Give SwiftUI/Charts one more short render window while the launch overlay is still up so
             // the calendar cells and rating bars do their first layout before the user can open Stats.
             try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    private func deferNonCriticalWarmup(using container: ModelContainer) {
+        Task.detached(priority: .utility) {
+            #if DEBUG
+            let startedAt = CFAbsoluteTimeGetCurrent()
+            #endif
+            try? LaunchWarmup.run(using: container)
+            #if DEBUG
+            let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
+            print("LaunchWarmup deferred work finished in \(String(format: "%.1f", duration))ms")
+            #endif
         }
     }
 

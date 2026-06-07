@@ -7,6 +7,7 @@ struct CollectionView: View {
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
 
     @State private var searchText: String = ""
+    @State private var debouncedSearchText: String = ""
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
@@ -21,6 +22,7 @@ struct CollectionView: View {
     @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var cardGlobalFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
+    @StateObject private var derivedResults = CollectionDerivedResults()
     @Namespace private var collectionHeroNamespace
     let showsNavigationChrome: Bool
 
@@ -30,21 +32,33 @@ struct CollectionView: View {
     private let filterAnimation: Animation = .spring(response: 0.34, dampingFraction: 0.86)
     private let selectionGridCoordinateSpace = "selectionGridCoordinateSpace"
 
-    private var filteredCans: [Can] {
-        var result = cans
-        if !searchText.isEmpty {
-            result = result.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-        }
-        return filter.apply(to: result)
-    }
-
     private var selectedCount: Int {
         selectedCanIDs.count
     }
 
     private var visibleCanIDs: [PersistentIdentifier] {
         // The ID array gives SwiftUI a stable animation value when filtering, searching, or sorting changes the grid.
-        filteredCans.map(\.persistentModelID)
+        derivedResults.visibleCans.map(\.persistentModelID)
+    }
+
+    private var collectionDataSignature: Int {
+        var hasher = Hasher()
+        for can in cans {
+            hasher.combine(String(describing: can.persistentModelID))
+            hasher.combine(can.name)
+            hasher.combine(can.status.rawValue)
+            hasher.combine(can.rating)
+            hasher.combine(can.buyAgain?.rawValue)
+            hasher.combine(can.isFavourite)
+            hasher.combine(can.dateAdded)
+            hasher.combine(can.dateBought)
+            hasher.combine(can.dateDrank)
+            hasher.combine(can.notes)
+            hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
+            hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
+            hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
+        }
+        return hasher.finalize()
     }
 
     private var animatedFilterBinding: Binding<CollectionFilter> {
@@ -78,7 +92,7 @@ struct CollectionView: View {
     }
 
     private var navigableCollectionScreen: some View {
-        let visibleCans = filteredCans
+        let visibleCans = derivedResults.visibleCans
 
         return NavigationStack(path: $navigationPath) {
             collectionScreenContent
@@ -147,6 +161,21 @@ struct CollectionView: View {
         }
         .task {
             normalizeDateBoughtDefaults()
+            updateDerivedResults()
+        }
+        .onChange(of: searchText) { _, newValue in
+            Task {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard newValue == searchText else { return }
+                debouncedSearchText = newValue
+                updateDerivedResults()
+            }
+        }
+        .onChange(of: filter) { _, _ in
+            updateDerivedResults()
+        }
+        .onChange(of: collectionDataSignature) { _, _ in
+            updateDerivedResults()
         }
         .saveToast($saveToast)
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
@@ -155,11 +184,10 @@ struct CollectionView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: selectedCount)
-        .animation(.snappy(duration: 0.22), value: filter)
     }
 
     private var collectionScreenContent: some View {
-        let visibleCans = filteredCans
+        let visibleCans = derivedResults.visibleCans
 
         return ZStack {
             SippedThemeBackground()
@@ -213,7 +241,9 @@ struct CollectionView: View {
                     }
                     .coordinateSpace(name: selectionGridCoordinateSpace)
                     .simultaneousGesture(dragSelectionGesture)
-                    .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 156 : 108)
+                    // Selection mode adds its own bottom bar, so we give the grid a small extra
+                    // lift instead of the oversized fixed padding it used before.
+                    .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -582,7 +612,7 @@ struct CollectionView: View {
     private var statusQuickBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: cans.count, isSelected: filter.statuses.isEmpty) {
+                FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: derivedResults.totalCount, isSelected: filter.statuses.isEmpty) {
                     SippedHaptics.selection()
                     updateFilter { draft in
                         draft.statuses.removeAll()
@@ -593,7 +623,7 @@ struct CollectionView: View {
                     FilterChip(
                         title: status.rawValue,
                         systemImage: status.systemImage,
-                        count: cans.filter { $0.status == status }.count,
+                        count: derivedResults.statusCounts[status, default: 0],
                         isSelected: filter.statuses.contains(status),
                         accent: status.tint
                     ) {
@@ -619,7 +649,7 @@ struct CollectionView: View {
                 .font(.headline.weight(.bold))
                 .foregroundStyle(Color.monsterGreen)
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(filteredCans.count) match\(filteredCans.count == 1 ? "" : "es")")
+                Text("\(derivedResults.visibleCans.count) match\(derivedResults.visibleCans.count == 1 ? "" : "es")")
                     .font(.subheadline.weight(.bold))
                     .contentTransition(.numericText())
                 Text("\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortOrder.displayName)")
@@ -681,9 +711,18 @@ struct CollectionView: View {
             ("the shelves have gone dramatic", "maybe ask them a broader question")
         ]
         // Keep the joke stable for the same search/filter combination so the empty state feels intentional.
-        let signature = "\(searchText)|\(filter.activeFilterCount)|\(filter.sortOrder.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
+        let signature = "\(debouncedSearchText)|\(filter.activeFilterCount)|\(filter.sortOrder.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
         let index = abs(signature.hashValue) % variants.count
         return variants[index]
+    }
+
+    private func updateDerivedResults() {
+        derivedResults.update(
+            cans: cans,
+            searchText: debouncedSearchText,
+            filter: filter,
+            dataSignature: collectionDataSignature
+        )
     }
 }
 

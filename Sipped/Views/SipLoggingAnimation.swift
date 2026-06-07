@@ -1,6 +1,9 @@
 import SwiftUI
 import SwiftData
 import Combine
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 final class SipLoggingAnimationCoordinator: ObservableObject {
@@ -69,13 +72,25 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
     }
 
     private func defaultLandingFrame(for sourceFrame: CGRect) -> CGRect {
-        // If the log tab hasn't reported a live frame yet, aim the token toward the lower-right tab area.
-        CGRect(
+        // If the Drink Log tab has not reported a live frame yet, aim the token at the
+        // Log tab slot so the fallback still reads like a move into the tab bar instead of
+        // drifting back toward the center of the screen.
+        #if os(iOS)
+        let screenBounds = UIScreen.main.bounds
+        return CGRect(
+            x: screenBounds.width * 0.355,
+            y: screenBounds.height - 10,
+            width: 28,
+            height: 28
+        )
+        #else
+        return CGRect(
             x: sourceFrame.midX + 120,
             y: sourceFrame.midY - 80,
             width: 28,
             height: 28
         )
+        #endif
     }
 }
 
@@ -87,11 +102,12 @@ struct SipLogFlightOverlay: View {
             if let state = coordinator.activeState {
                 let currentFrame = animationFrame(for: state)
                 let liftOffset = state.liftProgress * -10
+                let shrinkProgress = pow(max(0, min(state.flightProgress, 1)), 1.7)
 
                 SipLogFlightToken(snapshot: state.snapshot)
                     .frame(width: currentFrame.width, height: currentFrame.height)
                     .position(x: currentFrame.midX, y: currentFrame.midY)
-                    .scaleEffect(1 - (state.flightProgress * 0.18))
+                    .scaleEffect(1 - (shrinkProgress * 0.92))
                     .rotationEffect(.degrees(Double(state.flightProgress * 8)))
                     .offset(y: liftOffset)
                     .shadow(color: Color.monsterShadow.opacity(0.22), radius: 14, y: 8)
@@ -112,7 +128,9 @@ struct SipLogFlightOverlay: View {
 
         let eased = progress * progress * (3 - 2 * progress)
         let x = lerp(start.midX, end.midX, eased)
-        let y = lerp(start.midY, end.midY, eased) - (sin(progress * .pi) * 72)
+        let arcLift = sin(progress * .pi) * 72
+        let landingDip = progress > 0.86 ? pow((progress - 0.86) / 0.14, 2) * 14 : 0
+        let y = lerp(start.midY, end.midY, eased) - arcLift + landingDip
 
         let width = lerp(58, 24, eased)
         let height = lerp(82, 24, eased)

@@ -27,6 +27,7 @@ struct StatsView: View {
     @State var selectedSillyDrinkKey: String?
     @State var selectedSillyScatterKey: String?
     @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
+    @StateObject var derivedStats = StatsDerivedResults()
     let timelineReplayID: UUID
 
     static let allTagSelection = "All"
@@ -60,6 +61,14 @@ struct StatsView: View {
         }
         .tint(.monsterGreen)
         .sippedThemeResponsive()
+        .task {
+            updateDerivedStats()
+        }
+        .onChange(of: statsDataSignature) { _, _ in updateDerivedStats() }
+        .onChange(of: selectedStatus) { _, _ in updateDerivedStats() }
+        .onChange(of: selectedEditionName) { _, _ in updateDerivedStats() }
+        .onChange(of: selectedSpecialName) { _, _ in updateDerivedStats() }
+        .onChange(of: selectedFlavourName) { _, _ in updateDerivedStats() }
     }
 
     private var navigableStatsScreen: some View {

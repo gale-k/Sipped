@@ -173,6 +173,34 @@ final class Can {
         return ratings.reduce(0, +) / Double(ratings.count)
     }
 
+    var averageSillyRating: Double? {
+        guard !vibeRatings.isEmpty else { return nil }
+        return vibeRatings.reduce(0, +) / Double(vibeRatings.count)
+    }
+
+    static func topRatedPrecedes(_ lhs: Can, _ rhs: Can) -> Bool {
+        // Top-rated rankings start with the main rating, then use the user's intent signals to break exact ties.
+        if lhs.rating != rhs.rating { return lhs.rating > rhs.rating }
+        return topRatedTieBreakPrecedes(lhs, rhs)
+    }
+
+    static func topRatedTieBreakPrecedes(_ lhs: Can, _ rhs: Can) -> Bool {
+        let lhsBuyAgainRank = lhs.buyAgain.topRatedTieBreakRank
+        let rhsBuyAgainRank = rhs.buyAgain.topRatedTieBreakRank
+        if lhsBuyAgainRank != rhsBuyAgainRank { return lhsBuyAgainRank > rhsBuyAgainRank }
+
+        if lhs.isFavourite != rhs.isFavourite { return lhs.isFavourite }
+
+        let lhsSillyAverage = lhs.averageSillyRating ?? 0
+        let rhsSillyAverage = rhs.averageSillyRating ?? 0
+        if lhsSillyAverage != rhsSillyAverage { return lhsSillyAverage > rhsSillyAverage }
+
+        let nameComparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+        if nameComparison != .orderedSame { return nameComparison == .orderedAscending }
+
+        return lhs.dateAdded < rhs.dateAdded
+    }
+
     func clearRatings() {
         rating = 0
         tasteRating = nil

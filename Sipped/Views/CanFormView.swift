@@ -96,7 +96,9 @@ struct CanFormView: View {
         _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
         _dateBought = State(initialValue: can?.displayDateBought ?? can?.dateAdded ?? .now)
-        _hasDateDrank = State(initialValue: can?.dateDrank != nil)
+        // New drank cans should appear in the Drink Log by default, while existing
+        // cans preserve whether their drank date was intentionally left unknown.
+        _hasDateDrank = State(initialValue: can.map { $0.dateDrank != nil } ?? true)
         _dateDrank = State(initialValue: can?.dateDrank ?? .now)
     }
 
@@ -600,7 +602,10 @@ struct CanFormView: View {
     private func applyDateDefaults(for status: CanStatus) {
         switch status {
         case .drank:
-            break // Unknown drank date is the default; user opts in by toggling
+            // Switching into Drank means the can is being logged now unless the user
+            // deliberately turns the date off in the Dates section.
+            hasDateDrank = true
+            dateDrank = .now
         case .bought:
             buyAgain = .unsure
             clearRatingFields()
@@ -627,6 +632,7 @@ struct CanFormView: View {
         let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
 
         if let can {
+            let previousPhotoData = can.photoData
             can.name = trimmedName
             can.status = status
             can.buyAgain = showsConsumedFields ? buyAgain : nil
@@ -650,6 +656,10 @@ struct CanFormView: View {
             can.flavourTags = flavourTags
             can.editionTags = editionTags
             can.specialTags = specialTags
+            if previousPhotoData != photoData {
+                // Photo edits change the thumbnail key; clearing older files prevents stale disk thumbnails piling up.
+                ThumbnailCache.invalidate(for: can.persistentModelID)
+            }
         } else {
             let newCan = Can(
                 name: trimmedName,
@@ -678,6 +688,9 @@ struct CanFormView: View {
             )
             modelContext.insert(newCan)
         }
+        // Form saves should be visible to the collection and log tabs immediately,
+        // matching the quick-action paths that already persist their changes here.
+        try? modelContext.save()
         dismiss()
         DispatchQueue.main.async {
             onSave?(toast)
@@ -738,6 +751,7 @@ struct CanFormView: View {
     private func deleteCan() {
         focusedField = nil
         if let can {
+            ThumbnailCache.invalidate(for: can.persistentModelID)
             modelContext.delete(can)
         }
         dismiss()

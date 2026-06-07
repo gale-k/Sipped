@@ -162,7 +162,8 @@ extension StatsView {
     var theSafeChoice: Can? {
         sillyRatedCans
             .filter { $0.buyAgain == .yes && ($0.chaosRating ?? 0) <= 2 }
-            .max { $0.rating < $1.rating }
+            .sorted(by: Can.topRatedPrecedes)
+            .first
     }
 
     var canCrimes: Can? {

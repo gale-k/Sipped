@@ -100,8 +100,9 @@ struct RandomDrinkView: View {
             .frame(maxWidth: .infinity)
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showsResultHero)
-        // Add a little extra space so the tab bar never crowds the possible picks section at the bottom.
-        .sippedScrollableBottomInset(132)
+        // The shared inset keeps the last result card above the floating tab bar without carving
+        // out a huge empty buffer at the bottom of the screen.
+        .sippedScrollableBottomInset()
         // Paint the full random picker surface so the selected theme shows behind every card.
         .sippedScreenBackground()
     }

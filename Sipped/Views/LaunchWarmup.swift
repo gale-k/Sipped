@@ -20,7 +20,6 @@ enum LaunchWarmup {
         signature ^= warmDrinkLog(cans)
         signature ^= warmStats(cans: cans, tags: tags)
         signature ^= warmAchievements(cans: cans, tags: tags)
-        signature ^= warmPhotos(cans)
 
         lastSignature = signature
     }
@@ -83,21 +82,6 @@ enum LaunchWarmup {
         let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: tags)
         return snapshot.achievements.reduce(snapshot.unlockedCount) { signature, achievement in
             signature ^ achievement.id.hashValue ^ (achievement.unlockedAt?.hashValue ?? 0)
-        }
-    }
-
-    private static func warmPhotos(_ cans: [Can]) -> Int {
-        // Touch and decode stored photos so the first visible list rows do less work on demand.
-        cans.reduce(0) { signature, can in
-            guard let data = can.photoData else { return signature }
-            #if canImport(UIKit)
-            let decoded = PlatformImage(data: data) != nil
-            #elseif canImport(AppKit)
-            let decoded = PlatformImage(data: data) != nil
-            #else
-            let decoded = false
-            #endif
-            return signature ^ data.count ^ (decoded ? 1 : 0)
         }
     }
 

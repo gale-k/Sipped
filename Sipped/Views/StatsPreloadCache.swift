@@ -12,13 +12,13 @@ struct StatsPreloadSnapshot {
 enum StatsPreloadCache {
     // This cache is intentionally process-local: launch warmup fills it before RootView appears,
     // then the first default Stats screen can paint from already-computed values.
-    private static var snapshot: StatsPreloadSnapshot?
+    nonisolated(unsafe) private static var snapshot: StatsPreloadSnapshot?
 
-    static func store(_ snapshot: StatsPreloadSnapshot) {
+    nonisolated static func store(_ snapshot: StatsPreloadSnapshot) {
         self.snapshot = snapshot
     }
 
-    static func currentSnapshot() -> StatsPreloadSnapshot? {
+    nonisolated static func currentSnapshot() -> StatsPreloadSnapshot? {
         snapshot
     }
 }

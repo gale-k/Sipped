@@ -4,8 +4,60 @@ import Charts
 
 extension StatsView {
     // Derived analytics are isolated from the view tree so SwiftUI body type-checking stays smaller.
+    var statsDataSignature: Int {
+        var hasher = Hasher()
+        for can in cans {
+            hasher.combine(String(describing: can.persistentModelID))
+            hasher.combine(can.name)
+            hasher.combine(can.status.rawValue)
+            hasher.combine(can.rating)
+            hasher.combine(can.buyAgain?.rawValue)
+            hasher.combine(can.isFavourite)
+            hasher.combine(can.dateAdded)
+            hasher.combine(can.dateBought)
+            hasher.combine(can.dateDrank)
+            hasher.combine(can.customPrice)
+            hasher.combine(can.customCaffeineMilligrams)
+            hasher.combine(can.customTaurineMilligrams)
+            hasher.combine(can.customSugarGrams)
+            hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
+            hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
+            hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
+        }
+        for tag in allTags {
+            hasher.combine(String(describing: tag.persistentModelID))
+            hasher.combine(tag.name)
+            hasher.combine(tag.kind.rawValue)
+            hasher.combine(tag.completionTotal)
+            hasher.combine(tag.caffeineMilligrams)
+            hasher.combine(tag.taurineMilligrams)
+            hasher.combine(tag.sugarGrams)
+        }
+        hasher.combine(selectedStatus?.rawValue)
+        hasher.combine(selectedEditionName)
+        hasher.combine(selectedSpecialName)
+        hasher.combine(selectedFlavourName)
+        return hasher.finalize()
+    }
+
+    func updateDerivedStats() {
+        derivedStats.update(
+            cans: cans,
+            tags: allTags,
+            selectedStatus: selectedStatus,
+            selectedEditionName: selectedEditionName,
+            selectedSpecialName: selectedSpecialName,
+            selectedFlavourName: selectedFlavourName,
+            allTagSelection: Self.allTagSelection,
+            signature: statsDataSignature
+        )
+    }
+
     var filteredCans: [Can] {
-        cans.filter { can in
+        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature {
+            return snapshot.filteredCans
+        }
+        return cans.filter { can in
             if let selectedStatus, can.status != selectedStatus { return false }
             if selectedFlavourName != Self.allTagSelection,
                !can.flavourTags.contains(where: { $0.name == selectedFlavourName }) {
@@ -24,32 +76,43 @@ extension StatsView {
     }
 
     var flavourNames: [String] {
-        tagNames(for: .flavour)
+        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.flavourNames }
+        return tagNames(for: .flavour)
     }
 
     var editionNames: [String] {
-        tagNames(for: .edition)
+        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.editionNames }
+        return tagNames(for: .edition)
     }
 
     var specialNames: [String] {
-        tagNames(for: .special)
+        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.specialNames }
+        return tagNames(for: .special)
     }
 
-    var drankCount: Int { filteredCans.filter { $0.status == .drank }.count }
-    var boughtCount: Int { filteredCans.filter { $0.status == .bought }.count }
-    var wishlistCount: Int { filteredCans.filter { $0.status == .wishlist }.count }
-    var flavourTagCount: Int { Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count }
-    var editionTagCount: Int { Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count }
-    var specialTagCount: Int { Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
+    var currentStatsSnapshot: StatsSnapshot? {
+        guard let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature else { return nil }
+        return snapshot
+    }
+
+    var drankCount: Int { currentStatsSnapshot?.drankCount ?? filteredCans.filter { $0.status == .drank }.count }
+    var boughtCount: Int { currentStatsSnapshot?.boughtCount ?? filteredCans.filter { $0.status == .bought }.count }
+    var wishlistCount: Int { currentStatsSnapshot?.wishlistCount ?? filteredCans.filter { $0.status == .wishlist }.count }
+    var flavourTagCount: Int { currentStatsSnapshot?.flavourTagCount ?? Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count }
+    var editionTagCount: Int { currentStatsSnapshot?.editionTagCount ?? Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count }
+    var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
     var totalCaffeineMilligrams: Int {
-        filteredCans.reduce(0) { $0 + $1.caffeineMilligrams }
+        if let value = currentStatsSnapshot?.totalCaffeineMilligrams { return value }
+        return filteredCans.reduce(0) { $0 + $1.caffeineMilligrams }
     }
 
     var totalTaurineMilligrams: Int {
-        filteredCans.reduce(0) { $0 + $1.taurineMilligrams }
+        if let value = currentStatsSnapshot?.totalTaurineMilligrams { return value }
+        return filteredCans.reduce(0) { $0 + $1.taurineMilligrams }
     }
     var totalSugarGrams: Int {
-        filteredCans.reduce(0) { $0 + $1.sugarGrams }
+        if let value = currentStatsSnapshot?.totalSugarGrams { return value }
+        return filteredCans.reduce(0) { $0 + $1.sugarGrams }
     }
     var nutritionAndSpendStats: [MeasurementStatItem] {
         [
@@ -93,21 +156,25 @@ extension StatsView {
     }
 
     var statusBreakdown: [StatusBucket] {
-        CanStatus.allCases.map { status in
+        if let value = currentStatsSnapshot?.statusBreakdown { return value }
+        return CanStatus.allCases.map { status in
             StatusBucket(status: status, count: filteredCans.filter { $0.status == status }.count)
         }
     }
 
     var flavourBreakdown: [CategoryBucket] {
-        Array(bucket(by: \.flavourTags).prefix(5))
+        if let value = currentStatsSnapshot?.flavourBreakdown { return value }
+        return Array(bucket(by: \.flavourTags).prefix(5))
     }
 
     var editionRatingBreakdown: [AverageRatingBucket] {
-        averageRatingBuckets(by: \.editionTags, color: .editionTag)
+        if let value = currentStatsSnapshot?.editionRatingBreakdown { return value }
+        return averageRatingBuckets(by: \.editionTags, color: .editionTag)
     }
 
     var flavourRatingBreakdown: [AverageRatingBucket] {
-        Array(averageRatingBuckets(by: \.flavourTags, color: .flavourTag).prefix(5))
+        if let value = currentStatsSnapshot?.flavourRatingBreakdown { return value }
+        return Array(averageRatingBuckets(by: \.flavourTags, color: .flavourTag).prefix(5))
     }
 
     var topEditionRating: AverageRatingBucket? {
@@ -119,16 +186,19 @@ extension StatsView {
     }
 
     var drankCansForStats: [Can] {
-        filteredCans.filter { $0.status == .drank }
+        if let value = currentStatsSnapshot?.drankCansForStats { return value }
+        return filteredCans.filter { $0.status == .drank }
     }
 
     var totalEstimatedSpend: Double {
-        filteredCans
+        if let value = currentStatsSnapshot?.totalEstimatedSpend { return value }
+        return filteredCans
             .filter { $0.status != .wishlist }
             .reduce(0) { $0 + $1.estimatedPrice }
     }
 
     var growthTimeline: [GrowthPoint] {
+        if let value = currentStatsSnapshot?.growthTimeline { return value }
         let sorted = filteredCans
             .filter { $0.status == .bought || $0.status == .drank }
             .sorted { $0.dateAdded < $1.dateAdded }
@@ -139,6 +209,7 @@ extension StatsView {
     }
 
     var drankGrowthTimeline: [GrowthPoint] {
+        if let value = currentStatsSnapshot?.drankGrowthTimeline { return value }
         let sorted = filteredCans
             .filter { $0.status == .drank }
             .compactMap { can -> (Can, Date)? in
@@ -159,6 +230,7 @@ extension StatsView {
         if let preloaded = defaultPreloadedStats {
             return preloaded.ratingHistogram
         }
+        if let value = currentStatsSnapshot?.ratingHistogram { return value }
 
         let rated = drankCansForStats.filter { $0.rating > 0 }
         return stride(from: 0.5, through: 5.0, by: 0.5).map { r in
@@ -433,6 +505,7 @@ extension StatsView {
     }
 
     var editionCompletionRows: [EditionCompletionRow] {
+        if let value = currentStatsSnapshot?.editionCompletionRows { return value }
         return editionNames.map { editionName in
             let tag = allTags.first { $0.name == editionName && $0.kind == .edition }
             let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
@@ -449,6 +522,7 @@ extension StatsView {
     }
 
     var monthlyReportRows: [MonthlyReportRow] {
+        if let value = currentStatsSnapshot?.monthlyReportRows { return value }
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: drankCansForStats) { can in
             calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start ?? calendar.startOfDay(for: can.dateAdded)

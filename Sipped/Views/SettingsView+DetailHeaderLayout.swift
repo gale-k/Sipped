@@ -88,21 +88,33 @@ extension SettingsView {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.monsterCard, Color.monsterGreen.opacity(0.16), Color.monsterCardElevated],
+                            colors: [Color.monsterCardElevated, Color.monsterGreen.opacity(0.18), Color.monsterCard],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
 
-                VStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.monsterOverlaySurface.opacity(0.92))
-                        .frame(width: 52, height: 22)
+                VStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.monsterOverlaySurface.opacity(0.9))
+                        .frame(height: 34)
+                        .overlay(
+                            Image(systemName: "photo.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.monsterSecondaryText.opacity(0.72))
+                        )
 
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.monsterGreen.opacity(0.84))
-                        .frame(width: 20, height: 26)
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.monsterGreen.opacity(0.82))
+                            .frame(width: 22, height: 18)
+
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.monsterCardElevated.opacity(0.95))
+                            .frame(width: 12, height: 18)
+                    }
                 }
+                .padding(.horizontal, 8)
             }
             .frame(width: 88, height: 70)
             .padding(3)

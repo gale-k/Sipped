@@ -559,35 +559,36 @@ struct ComparisonDrinkCard: View {
 
 struct YearReviewShareCard: View {
     let summary: YearReviewSummary
+    let style: SippedShareCardStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
                 Label("Sipped", systemImage: "bolt.fill")
                     .font(.title2.weight(.heavy))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(style.theme.accent)
                 Spacer()
                 Text(verbatim: String(summary.year))
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.75))
+                    .foregroundStyle(style.mutedText)
             }
 
             Text("Year in Review")
                 .font(.system(size: 42, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color.monsterInverseText)
+                .foregroundStyle(style.primaryText)
 
             VStack(spacing: 12) {
-                shareMetric("Total cans", "\(summary.totalCans)", "bolt.fill", .monsterGreen)
-                shareMetric("Top flavour", summary.topFlavour, "tag.fill", .flavourTag)
-                shareMetric("Top rated", summary.topRated, "star.fill", .statYellow)
-                shareMetric("Longest streak", "\(summary.longestStreak) days", "calendar.badge.checkmark", .successGreen)
-                shareMetric("Estimated spend", String(format: "£%.2f", summary.estimatedSpend), "sterlingsign.circle.fill", .monsterGreen)
+                shareMetric("Total cans", "\(summary.totalCans)", "bolt.fill", style.theme.accent)
+                shareMetric("Top flavour", summary.topFlavour, "tag.fill", style.palette.flavourTag)
+                shareMetric("Top rated", summary.topRated, "star.fill", style.palette.rating)
+                shareMetric("Longest streak", "\(summary.longestStreak) days", "calendar.badge.checkmark", style.palette.success)
+                shareMetric("Estimated spend", String(format: "£%.2f", summary.estimatedSpend), "sterlingsign.circle.fill", style.theme.accent)
             }
 
             Spacer()
         }
         .padding(28)
-        .background(SippedShareCardBackground())
+        .background(SippedShareCardBackground(style: style))
     }
 
     private func shareMetric(_ label: String, _ value: String, _ systemImage: String, _ color: Color) -> some View {
@@ -600,17 +601,21 @@ struct YearReviewShareCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.6))
+                    .foregroundStyle(style.subtleText)
                 Text(value)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText)
+                    .foregroundStyle(style.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             Spacer()
         }
         .padding(14)
-        .background(Color.monsterOverlaySurface, in: RoundedRectangle(cornerRadius: 14))
+        .background(style.overlaySurface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(style.surfaceStroke, lineWidth: 1)
+        )
     }
 }
 
@@ -853,14 +858,15 @@ struct MonthlyReportView: View {
 struct SillyScoreShareCard: View {
     let can: Can
     let average: Double?
+    let style: SippedShareCardStyle
 
     private var rows: [SillyScoreMetric] {
         [
-            SillyScoreMetric(title: "Taste", systemImage: "mouth.fill", value: can.tasteRating, color: .statYellow),
-            SillyScoreMetric(title: "Can Design", systemImage: "paintpalette.fill", value: can.canDesignRating, color: .flavourTag),
-            SillyScoreMetric(title: "Chaos", systemImage: "sparkles", value: can.chaosRating, color: .statRed),
-            SillyScoreMetric(title: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, color: .statOrange),
-            SillyScoreMetric(title: "Silly Avg", systemImage: "star.circle.fill", value: average, color: .monsterGreen)
+            SillyScoreMetric(title: "Taste", systemImage: "mouth.fill", value: can.tasteRating, color: style.palette.rating),
+            SillyScoreMetric(title: "Can Design", systemImage: "paintpalette.fill", value: can.canDesignRating, color: style.palette.flavourTag),
+            SillyScoreMetric(title: "Chaos", systemImage: "sparkles", value: can.chaosRating, color: style.palette.danger),
+            SillyScoreMetric(title: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, color: style.palette.warning),
+            SillyScoreMetric(title: "Silly Avg", systemImage: "star.circle.fill", value: average, color: style.theme.accent)
         ]
     }
 
@@ -869,22 +875,22 @@ struct SillyScoreShareCard: View {
             HStack {
                 Label("Sipped", systemImage: "bolt.fill")
                     .font(.title2.weight(.heavy))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(style.theme.accent)
                 Spacer()
                 Text("Silly Stats")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.7))
+                    .foregroundStyle(style.mutedText)
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(can.name)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color.monsterInverseText)
+                    .foregroundStyle(style.primaryText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                 Text("Silly Scorecard")
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(style.theme.accent)
             }
 
             VStack(spacing: 12) {
@@ -896,16 +902,16 @@ struct SillyScoreShareCard: View {
                             .frame(width: 36, height: 36)
                             .background(row.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
 
-                        VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 4) {
                             Text(row.title)
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.monsterInverseText.opacity(0.62))
+                                .foregroundStyle(style.subtleText)
                             if let value = row.value {
                                 StarRatingDisplay(rating: value, size: 14, spacing: 2)
                             } else {
                                 Text("Not rated")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.monsterInverseText.opacity(0.72))
+                                    .foregroundStyle(style.mutedText)
                             }
                         }
 
@@ -913,22 +919,27 @@ struct SillyScoreShareCard: View {
 
                         Text(row.value.map { String(format: "%.1f", $0) } ?? "-")
                             .font(.title2.weight(.heavy))
-                            .foregroundStyle(Color.monsterInverseText)
+                            .foregroundStyle(style.primaryText)
                     }
                     .padding(14)
-                    .background(Color.monsterOverlaySurface, in: RoundedRectangle(cornerRadius: 14))
+                    .background(style.overlaySurface, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(style.surfaceStroke, lineWidth: 1)
+                    )
                 }
             }
 
             Spacer()
         }
         .padding(28)
-        .background(SippedShareCardBackground())
+        .background(SippedShareCardBackground(style: style))
     }
 }
 
 struct RatingVsSillyAverageShareCard: View {
     let rows: [DrinkRatingComparison]
+    let style: SippedShareCardStyle
 
     private var drinkCount: Int {
         Set(rows.map { $0.can.persistentModelID }).count
@@ -939,16 +950,16 @@ struct RatingVsSillyAverageShareCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Label("Sipped", systemImage: "bolt.fill")
                     .font(.title2.weight(.heavy))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(style.theme.accent)
                 Spacer()
                 Text("Rating vs Silly Avg")
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.75))
+                    .foregroundStyle(style.mutedText)
             }
 
             Text("Main rating compared with average silly score")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterInverseMutedText)
+                .foregroundStyle(style.mutedText)
 
             Chart(rows) { row in
                 BarMark(
@@ -962,22 +973,22 @@ struct RatingVsSillyAverageShareCard: View {
                 .annotation(position: .trailing) {
                     Text(String(format: "%.1f", row.score))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.monsterInverseText)
+                        .foregroundStyle(style.primaryText)
                 }
             }
             .chartForegroundStyleScale([
-                "Rating": Color.statYellow,
-                "Silly Avg": Color.monsterGreen
+                "Rating": style.palette.rating,
+                "Silly Avg": style.theme.accent
             ])
             .chartXAxis {
                 AxisMarks(values: Array(stride(from: 0.0, through: 5.0, by: 1.0))) { _ in
-                    AxisGridLine().foregroundStyle(Color.monsterInverseText.opacity(0.12))
-                    AxisValueLabel().foregroundStyle(Color.monsterInverseMutedText)
+                    AxisGridLine().foregroundStyle(style.primaryText.opacity(0.12))
+                    AxisValueLabel().foregroundStyle(style.mutedText)
                 }
             }
             .chartYAxis {
                 AxisMarks { _ in
-                    AxisValueLabel().foregroundStyle(Color.monsterInverseMutedText)
+                    AxisValueLabel().foregroundStyle(style.mutedText)
                 }
             }
             .chartXScale(domain: 0...5)
@@ -987,13 +998,7 @@ struct RatingVsSillyAverageShareCard: View {
             Spacer(minLength: 0)
         }
         .padding(26)
-        .background(
-            LinearGradient(
-                colors: [Color.monsterBackground, Color.monsterCard],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(SippedShareCardBackground(style: style))
     }
 }
 

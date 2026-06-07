@@ -26,7 +26,7 @@ struct DrinkLogView: View {
             return calendar.component(.year, from: date) == currentYear
         }
         let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
-        let topRated = yearDrinks.max { $0.rating < $1.rating }
+        let topRated = yearDrinks.filter { $0.rating > 0 }.sorted(by: Can.topRatedPrecedes).first
         let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
         let yearlySummaries = Dictionary(grouping: allYearDrinks) { can in
             calendar.component(.year, from: can.dateDrank ?? can.dateAdded)

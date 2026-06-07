@@ -40,7 +40,7 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
         case .dateBoughtOldest: return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: false)
         case .nameAZ: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .nameZA: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
-        case .ratingHighest: return cans.sorted { $0.rating > $1.rating }
+        case .ratingHighest: return cans.sorted(by: Can.topRatedPrecedes)
         case .ratingLowest: return cans.sorted { $0.rating < $1.rating }
         }
     }

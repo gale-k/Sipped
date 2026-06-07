@@ -5,13 +5,13 @@ extension View {
     // Share cards are rendered to images here so stats and log screens can both export the same themed artwork.
     func yearReviewImage(_ summary: YearReviewSummary) -> Image? {
         renderedShareImage(width: 420, height: 560) {
-            YearReviewShareCard(summary: summary)
+            YearReviewShareCard(summary: summary, style: SippedShareCardStyle.current)
         }
     }
 
     func sillyScorecardImage(for can: Can, average: Double?) -> Image? {
         renderedShareImage(width: 420, height: 560) {
-            SillyScoreShareCard(can: can, average: average)
+            SillyScoreShareCard(can: can, average: average, style: SippedShareCardStyle.current)
         }
     }
 
@@ -19,7 +19,7 @@ extension View {
         let drinkCount = Set(rows.map { $0.can.persistentModelID }).count
         let height = max(420, CGFloat(drinkCount) * 34 + 150)
         return renderedShareImage(width: 520, height: height) {
-            RatingVsSillyAverageShareCard(rows: rows)
+            RatingVsSillyAverageShareCard(rows: rows, style: SippedShareCardStyle.current)
         }
     }
 

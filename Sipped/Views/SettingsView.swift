@@ -774,6 +774,8 @@ struct SettingsView: View {
 
             for can in cansToDelete {
                 resolveCanFaults(can)
+                // The persisted thumbnail cache mirrors photoData, so collection wipes remove cached image files too.
+                ThumbnailCache.invalidate(for: can.persistentModelID)
                 can.photoData = nil
                 can.flavourTags.removeAll()
                 can.editionTags.removeAll()
