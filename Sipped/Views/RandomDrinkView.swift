@@ -243,6 +243,7 @@ struct RandomDrinkView: View {
                 image
                     .resizable()
                     .scaledToFill()
+                    .themedImageTint()
             } else {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 34, weight: .bold))

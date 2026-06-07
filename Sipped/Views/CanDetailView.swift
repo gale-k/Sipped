@@ -55,6 +55,20 @@ struct CanDetailView: View {
         detailHeaderLayout == .compact
     }
 
+    private var detailRefreshSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(String(describing: can.persistentModelID))
+        hasher.combine(cans.count)
+        for currentCan in cans {
+            hasher.combine(String(describing: currentCan.persistentModelID))
+        }
+        hasher.combine(allCans.count)
+        for currentCan in allCans {
+            hasher.combine(String(describing: currentCan.persistentModelID))
+        }
+        return hasher.finalize()
+    }
+
     private var hasCompactInfoContent: Bool {
         if detail.status != .wishlist, detail.temperature != nil {
             return true
@@ -161,15 +175,10 @@ struct CanDetailView: View {
                 .fontWeight(.semibold)
             }
         }
-        .task {
-            // Give the zoom transition a small head start so the first frame can settle before we
-            // do the heavier collection scans that power records and similar-drink suggestions.
-            try? await Task.sleep(for: .milliseconds(80))
-            refreshDetailCache()
-            Task {
-                try? await Task.sleep(for: .milliseconds(250))
-                await refreshShareCardImage()
-            }
+        .task(id: detailRefreshSignature) {
+            // When navigation swaps to a different can, SwiftUI can keep this view alive, so we
+            // rerun the cache refresh whenever the current can or its surrounding list changes.
+            await refreshDetailContent()
         }
         .onAppear {
             playDetailEntrance()
@@ -717,6 +726,16 @@ struct CanDetailView: View {
     private func refreshDetailCache() {
         detailCache.refresh(can: can, cans: cans, allCans: allCans)
     }
+
+    private func refreshDetailContent() async {
+        try? await Task.sleep(for: .milliseconds(80))
+        await MainActor.run {
+            refreshDetailCache()
+        }
+
+        try? await Task.sleep(for: .milliseconds(250))
+        await refreshShareCardImage()
+    }
 }
 
 private struct SillyMetric: Identifiable {
@@ -917,6 +936,7 @@ private struct DrinkShareCardView: View {
                 image
                     .resizable()
                     .scaledToFit()
+                    .themedImageTint()
                     .padding(14)
             } else {
                 VStack(spacing: 10) {

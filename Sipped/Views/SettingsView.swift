@@ -37,6 +37,8 @@ struct SettingsView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
+    @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
+    @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
 

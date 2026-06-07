@@ -1,10 +1,21 @@
 import SwiftUI
 import SwiftData
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct AchievementsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
+
+    @State private var searchText: String = ""
+    @State private var selectedCategory: AchievementCategory? = nil
+    @State private var visibilityFilter: AchievementVisibilityFilter = .all
+    @State private var selectedAchievement: Achievement?
+    @State private var celebratingAchievementIDs: Set<String> = []
+    @State private var previousUnlockedIDs: Set<String> = []
+    @State private var didSeedUnlockTracking = false
 
     private var achievementColumns: [GridItem] {
         if horizontalSizeClass == .compact {
@@ -21,6 +32,10 @@ struct AchievementsView: View {
 
     var body: some View {
         let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+        let visibleAchievements = filteredAchievements(from: snapshot)
+        let groupedAchievements = groupedAchievements(from: visibleAchievements)
+        let nearCompletionAchievements = nearCompletionAchievements(from: visibleAchievements)
+        let filterSignature = unlockSignature(for: snapshot)
 
         ZStack {
             SippedThemeBackground()
@@ -29,26 +44,29 @@ struct AchievementsView: View {
                 emptyState
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "rosette")
-                                .foregroundStyle(Color.monsterGreen)
-                            Text("\(snapshot.unlockedCount) of \(snapshot.achievements.count) unlocked")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                        }
-                        .padding(.horizontal)
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        overviewCard(snapshot: snapshot, visibleAchievements: visibleAchievements)
 
-                        LazyVGrid(columns: achievementColumns, spacing: 12) {
-                            ForEach(snapshot.achievements) { achievement in
-                                AchievementTile(achievement: achievement)
+                        categoryPicker(snapshot: snapshot)
+
+                        filterBar(snapshot: snapshot, visibleCount: visibleAchievements.count)
+
+                        if !nearCompletionAchievements.isEmpty {
+                            nearCompletionSection(nearCompletionAchievements)
+                        }
+
+                        if groupedAchievements.isEmpty {
+                            filteredEmptyState
+                        } else {
+                            ForEach(groupedAchievements) { section in
+                                achievementCategorySection(section)
                             }
                         }
-                        .padding(.horizontal)
                     }
-                    .padding(.vertical)
+                    .padding()
                     .frame(maxWidth: .infinity)
                 }
+                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search achievements")
                 .sippedScrollableBottomInset()
             }
         }
@@ -57,6 +75,266 @@ struct AchievementsView: View {
         .sippedNavBarStyle()
         .tint(.monsterGreen)
         .sippedThemeResponsive()
+        .sheet(item: $selectedAchievement) { achievement in
+            AchievementDetailSheet(achievement: achievement)
+        }
+        .task(id: filterSignature) {
+            trackUnlockTransitions(snapshot)
+        }
+    }
+
+    private func overviewCard(snapshot: AchievementSnapshot, visibleAchievements: [Achievement]) -> some View {
+        let unlockProgress = Double(snapshot.unlockedCount) / Double(max(snapshot.achievements.count, 1))
+        let nearCompletionCount = snapshot.achievements.filter { achievement in
+            guard !achievement.isUnlocked, let progress = achievement.progress else { return false }
+            return progress.fraction >= 0.75
+        }.count
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(Color.monsterGreen.opacity(0.16))
+                    Image(systemName: "rosette")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Color.monsterGreen)
+                }
+                .frame(width: 56, height: 56)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Overview")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .textCase(.uppercase)
+                    Text("\(snapshot.unlockedCount) unlocked")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("\(snapshot.achievements.count - snapshot.unlockedCount) still locked, \(nearCompletionCount) almost there")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: unlockProgress)
+                    .tint(Color.monsterGreen)
+                HStack {
+                    Text("Showing \(visibleAchievements.count) achievements with the current filters")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    Spacer()
+                    Text("\(Int(unlockProgress * 100))% complete")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterGreen)
+                }
+            }
+
+            HStack(spacing: 10) {
+                statPill(title: "Unlocked", value: "\(snapshot.unlockedCount)")
+                statPill(title: "Locked", value: "\(snapshot.achievements.count - snapshot.unlockedCount)")
+                statPill(title: "Near", value: "\(nearCompletionCount)")
+            }
+        }
+        .padding(16)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.monsterCardElevated,
+                    Color.monsterCard
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 20)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.monsterGreen.opacity(0.18), lineWidth: 1)
+        )
+    }
+
+    private func statPill(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.monsterSecondaryText)
+                .textCase(.uppercase)
+            Text(value)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.monsterPrimaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(Color.monsterSurfaceStroke.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func categoryPicker(snapshot: AchievementSnapshot) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                categoryChip(
+                    title: "All",
+                    icon: "circle.grid.3x3.fill",
+                    count: snapshot.achievements.count,
+                    isSelected: selectedCategory == nil
+                ) {
+                    selectedCategory = nil
+                }
+
+                ForEach(AchievementCategory.allCases) { category in
+                    categoryChip(
+                        title: category.title,
+                        icon: category.symbolName,
+                        count: snapshot.achievements.filter { $0.category == category }.count,
+                        isSelected: selectedCategory == category
+                    ) {
+                        selectedCategory = category
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func categoryChip(
+        title: String,
+        icon: String,
+        count: Int,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.caption.weight(.bold))
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text("\(count)")
+                    .font(.caption.weight(.bold))
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 6)
+                    .background(Color.monsterCard.opacity(0.7), in: Capsule())
+            }
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .background(isSelected ? Color.monsterGreen : Color.monsterCard, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(isSelected ? Color.clear : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func filterBar(snapshot: AchievementSnapshot, visibleCount: Int) -> some View {
+        let lockedCount = snapshot.achievements.filter { !$0.isUnlocked }.count
+        let unlockedCount = snapshot.unlockedCount
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Filters")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                Spacer()
+                if selectedCategory != nil || !searchText.isEmpty || visibilityFilter != .all {
+                    Button("Clear") {
+                        // Resetting the filters brings the full achievement set back without touching the data snapshot.
+                        selectedCategory = nil
+                        searchText = ""
+                        visibilityFilter = .all
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.monsterGreen)
+                }
+            }
+
+            Picker("Achievement status", selection: $visibilityFilter) {
+                ForEach(AchievementVisibilityFilter.allCases) { filter in
+                    Text(filter.title).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 10) {
+                statPill(title: "Visible", value: "\(visibleCount)")
+                statPill(title: "Unlocked", value: "\(unlockedCount)")
+                statPill(title: "Locked", value: "\(lockedCount)")
+            }
+        }
+        .padding(16)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.monsterSurfaceStroke.opacity(0.7), lineWidth: 1)
+        )
+    }
+
+    private func nearCompletionSection(_ achievements: [Achievement]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Near completion", systemImage: "sparkles")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                Spacer()
+                Text("\(achievements.count)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .background(Color.monsterGreen.opacity(0.14), in: Capsule())
+            }
+
+            LazyVGrid(columns: achievementColumns, spacing: 12) {
+                ForEach(achievements) { achievement in
+                    AchievementTile(
+                        achievement: achievement,
+                        isCelebrating: celebratingAchievementIDs.contains(achievement.id)
+                    ) {
+                        selectedAchievement = achievement
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.monsterGreen.opacity(0.14), lineWidth: 1)
+        )
+    }
+
+    private func achievementCategorySection(_ section: AchievementSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(section.category.title, systemImage: section.category.symbolName)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                Spacer()
+                Text("\(section.achievements.count)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+            }
+
+            LazyVGrid(columns: achievementColumns, spacing: 12) {
+                ForEach(section.achievements) { achievement in
+                    AchievementTile(
+                        achievement: achievement,
+                        isCelebrating: celebratingAchievementIDs.contains(achievement.id)
+                    ) {
+                        selectedAchievement = achievement
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.monsterCard.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.monsterSurfaceStroke.opacity(0.8), lineWidth: 1)
+        )
     }
 
     private var emptyState: some View {
@@ -74,73 +352,408 @@ struct AchievementsView: View {
                 .padding(.horizontal, 40)
         }
     }
+
+    private var filteredEmptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(Color.monsterGreen)
+            Text("No achievements match those filters")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(Color.monsterPrimaryText)
+            Text("Try another category, clear the status filter, or search something broader.")
+                .font(.subheadline)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func filteredAchievements(from snapshot: AchievementSnapshot) -> [Achievement] {
+        snapshot.achievements.filter { achievement in
+            guard matchesSearch(achievement) else { return false }
+            guard matchesCategory(achievement) else { return false }
+            guard matchesVisibilityFilter(achievement) else { return false }
+            return true
+        }
+    }
+
+    private func groupedAchievements(from achievements: [Achievement]) -> [AchievementSection] {
+        let orderedCategories = AchievementCategory.allCases.filter { category in
+            achievements.contains { $0.category == category }
+        }
+
+        return orderedCategories.map { category in
+            AchievementSection(
+                category: category,
+                achievements: achievements.filter { $0.category == category }
+            )
+        }
+    }
+
+    private func nearCompletionAchievements(from achievements: [Achievement]) -> [Achievement] {
+        achievements.filter { achievement in
+            guard !achievement.isUnlocked, let progress = achievement.progress else { return false }
+            return progress.fraction >= 0.75
+        }
+        .sorted { lhs, rhs in
+            let lhsProgress = lhs.progress?.fraction ?? 0
+            let rhsProgress = rhs.progress?.fraction ?? 0
+            if lhsProgress == rhsProgress { return lhs.name < rhs.name }
+            return lhsProgress > rhsProgress
+        }
+    }
+
+    private func matchesSearch(_ achievement: Achievement) -> Bool {
+        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+
+        let query = searchText.lowercased()
+        return achievement.name.lowercased().contains(query)
+            || achievement.description.lowercased().contains(query)
+            || achievement.category.title.lowercased().contains(query)
+    }
+
+    private func matchesCategory(_ achievement: Achievement) -> Bool {
+        guard let selectedCategory else { return true }
+        return achievement.category == selectedCategory
+    }
+
+    private func matchesVisibilityFilter(_ achievement: Achievement) -> Bool {
+        switch visibilityFilter {
+        case .all:
+            return true
+        case .locked:
+            return !achievement.isUnlocked
+        case .unlocked:
+            return achievement.isUnlocked
+        }
+    }
+
+    private func unlockSignature(for snapshot: AchievementSnapshot) -> String {
+        // The signature is tiny but stable, so SwiftUI only re-runs our unlock tracker when the data actually changes.
+        snapshot.achievements
+            .map { achievement in
+                let timestamp = achievement.unlockedAt?.timeIntervalSince1970 ?? -1
+                return "\(achievement.id)-\(timestamp)"
+            }
+            .joined(separator: "|")
+    }
+
+    private func trackUnlockTransitions(_ snapshot: AchievementSnapshot) {
+        let unlockedIDs = Set(snapshot.achievements.filter(\.isUnlocked).map(\.id))
+
+        if !didSeedUnlockTracking {
+            // We seed the baseline from the current data first so pre-existing unlocks do not fire celebratory effects.
+            previousUnlockedIDs = unlockedIDs
+            didSeedUnlockTracking = true
+            return
+        }
+
+        let newlyUnlocked = unlockedIDs.subtracting(previousUnlockedIDs)
+        previousUnlockedIDs = unlockedIDs
+
+        guard !newlyUnlocked.isEmpty else { return }
+
+        celebratingAchievementIDs.formUnion(newlyUnlocked)
+        playUnlockHaptic()
+
+        Task { @MainActor in
+            // The badge pop stays on screen just long enough to read as a reward instead of a blink.
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            celebratingAchievementIDs.subtract(newlyUnlocked)
+        }
+    }
+
+    private func playUnlockHaptic() {
+#if canImport(UIKit)
+        // A success haptic gives the unlock a short, satisfying hit without overpowering the visual burst.
+        let notificationGenerator = UINotificationFeedbackGenerator()
+        notificationGenerator.notificationOccurred(.success)
+#endif
+    }
 }
 
 private struct AchievementTile: View {
     let achievement: Achievement
-    @State private var hasAppeared = false
+    let isCelebrating: Bool
+    let action: () -> Void
+
+    @State private var badgeScale: CGFloat = 1
+    @State private var sparkleOpacity: Double = 0
+    @State private var sparkleOffset: CGFloat = 0
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: achievement.systemImage)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(achievement.isUnlocked ? Color.monsterOnAccent : Color.monsterSecondaryText)
-                .frame(width: 40, height: 40)
-                .background(
-                    achievement.isUnlocked ? Color.monsterGreen : Color.monsterCard,
-                    in: RoundedRectangle(cornerRadius: 10)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.7) : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
-                )
-                .scaleEffect(achievement.isUnlocked && hasAppeared ? 1 : 0.96)
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                ZStack {
+                    if isCelebrating {
+                        // The extra sparkles sit behind the badge so the unlock reads as a quick burst, not a full-screen effect.
+                        unlockedSparkles
+                    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(achievement.name)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(achievement.isUnlocked ? Color.monsterPrimaryText : Color.monsterSecondaryText)
-                    if achievement.isUnlocked {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.successGreen)
+                    Image(systemName: achievement.systemImage)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(achievement.isUnlocked ? Color.monsterOnAccent : Color.monsterSecondaryText)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            achievement.isUnlocked ? Color.monsterGreen : Color.monsterCard,
+                            in: RoundedRectangle(cornerRadius: 10)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.7) : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                        )
+                        .scaleEffect((achievement.isUnlocked ? 1 : 0.96) * badgeScale)
+                        .shadow(color: achievement.isUnlocked ? Color.monsterGreen.opacity(isCelebrating ? 0.35 : 0.16) : .clear, radius: isCelebrating ? 10 : 0)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(achievement.name)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(achievement.isUnlocked ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                        if achievement.isUnlocked {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.successGreen)
+                        }
+                    }
+                    Text(achievement.description)
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .lineLimit(2)
+                    if let unlockedAt = achievement.unlockedAt {
+                        Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.monsterGreen)
+                    } else if let progress = achievement.progress {
+                        ProgressView(value: progress.fraction)
+                            .tint(Color.monsterGreen)
+                        Text(progress.label)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                    } else {
+                        Label("Locked", systemImage: "lock.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.monsterSecondaryText)
                     }
                 }
-                Text(achievement.description)
-                    .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
-                    .lineLimit(2)
-                if let unlockedAt = achievement.unlockedAt {
-                    Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterGreen)
-                } else if let progress = achievement.progress {
-                    ProgressView(value: progress.fraction)
-                        .tint(Color.monsterGreen)
-                    Text(progress.label)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
-                } else {
-                    Label("Locked", systemImage: "lock.fill")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
-                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+            .background(achievement.isUnlocked ? Color.monsterCardElevated : Color.monsterCard.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.38) : Color.monsterPrimaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
+            )
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
-        .background(achievement.isUnlocked ? Color.monsterCardElevated : Color.monsterCard.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.38) : Color.monsterPrimaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
-        )
-        .onAppear {
-            // The badge settles in once per render, giving unlocked tiles a small celebratory pop without noisy repeats.
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.58)) {
-                hasAppeared = true
+        .buttonStyle(.plain)
+        .onChange(of: isCelebrating) { _, newValue in
+            guard newValue else { return }
+            runCelebrationAnimation()
+        }
+    }
+
+    private var unlockedSparkles: some View {
+        ZStack {
+            Image(systemName: "sparkles")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterGreen)
+                .offset(x: -16, y: -14 - sparkleOffset)
+                .opacity(sparkleOpacity)
+
+            Image(systemName: "sparkles")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterGreen)
+                .offset(x: 16, y: -12 - sparkleOffset)
+                .opacity(sparkleOpacity)
+        }
+    }
+
+    private func runCelebrationAnimation() {
+        sparkleOpacity = 0
+        sparkleOffset = 0
+
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.55)) {
+            badgeScale = 1.18
+            sparkleOpacity = 1
+            sparkleOffset = 6
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.74)) {
+                badgeScale = 1
+                sparkleOffset = 0
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            withAnimation(.easeOut(duration: 0.22)) {
+                sparkleOpacity = 0
             }
         }
     }
+}
+
+private struct AchievementDetailSheet: View {
+    let achievement: Achievement
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                headerCard
+
+                detailCard(title: "About", systemImage: "info.circle.fill") {
+                    Text(achievement.description)
+                        .font(.body)
+                        .foregroundStyle(Color.monsterPrimaryText)
+                }
+
+                if let progress = achievement.progress, !achievement.isUnlocked {
+                    detailCard(title: "Progress", systemImage: "chart.line.uptrend.xyaxis") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ProgressView(value: progress.fraction)
+                                .tint(Color.monsterGreen)
+                            Text(progress.label)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.monsterSecondaryText)
+                            Text("You're \(Int(progress.fraction * 100))% of the way there.")
+                                .font(.caption)
+                                .foregroundStyle(Color.monsterSecondaryText)
+                        }
+                    }
+                }
+
+                if achievement.isUnlocked {
+                    detailCard(title: "Unlocked", systemImage: "checkmark.seal.fill") {
+                        Text("Unlocked on \(achievement.unlockedAt?.formatted(date: .long, time: .omitted) ?? "an earlier date").")
+                            .font(.body)
+                            .foregroundStyle(Color.monsterPrimaryText)
+                    }
+                } else {
+                    detailCard(title: "Status", systemImage: "lock.fill") {
+                        Text("Locked for now. Keep using the app and this one will light up when you hit the requirement.")
+                            .font(.body)
+                            .foregroundStyle(Color.monsterPrimaryText)
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Color.monsterCard)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(Color.monsterGreen.opacity(0.16))
+                    Image(systemName: achievement.systemImage)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(achievement.isUnlocked ? Color.monsterGreen : Color.monsterSecondaryText)
+                }
+                .frame(width: 60, height: 60)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(achievement.name)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text(achievement.category.title)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterGreen)
+                        .textCase(.uppercase)
+                }
+
+                Spacer()
+            }
+
+            HStack(spacing: 10) {
+                statusPill
+                if let progress = achievement.progress, !achievement.isUnlocked {
+                    Text(progress.label)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 10)
+                        .background(Color.monsterCard.opacity(0.8), in: Capsule())
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.monsterGreen.opacity(0.14), lineWidth: 1)
+        )
+    }
+
+    private var statusPill: some View {
+        Group {
+            if achievement.isUnlocked {
+                Label("Unlocked", systemImage: "checkmark.circle.fill")
+            } else {
+                Label("Locked", systemImage: "lock.fill")
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(achievement.isUnlocked ? Color.successGreen : Color.monsterSecondaryText)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(Color.monsterCard.opacity(0.8), in: Capsule())
+    }
+
+    private func detailCard<Content: View>(
+        title: String,
+        systemImage: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: systemImage)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(Color.monsterPrimaryText)
+
+            content()
+        }
+        .padding(16)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(Color.monsterSurfaceStroke.opacity(0.8), lineWidth: 1)
+        )
+    }
+}
+
+private struct AchievementSection: Identifiable {
+    let category: AchievementCategory
+    let achievements: [Achievement]
+
+    var id: String { category.id }
+}
+
+private enum AchievementVisibilityFilter: String, CaseIterable, Identifiable {
+    case all
+    case unlocked
+    case locked
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .unlocked: "Unlocked"
+        case .locked: "Locked"
+        }
+    }
+}
+
+#Preview {
+    AchievementsView()
+        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
 }

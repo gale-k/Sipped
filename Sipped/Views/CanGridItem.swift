@@ -75,6 +75,7 @@ struct CanGridItem: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+            // Keep the no-photo bolt semantic green so missing artwork stays obvious even when image tinting is enabled.
             Image(systemName: "bolt.fill")
                 .font(.system(size: 44, weight: .bold))
                 .foregroundStyle(Color.monsterGreen.opacity(0.85))

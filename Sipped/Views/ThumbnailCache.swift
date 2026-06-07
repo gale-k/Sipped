@@ -168,6 +168,7 @@ struct CachedDrinkThumbnail: View {
                     .resizable()
                     .scaledToFill()
                     .clipped()
+                    .themedImageTint()
             } else {
                 placeholder()
             }

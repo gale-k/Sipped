@@ -578,6 +578,7 @@ struct CanFormView: View {
             image
                 .resizable()
                 .scaledToFit()
+                .themedImageTint()
                 .frame(maxWidth: .infinity)
                 .frame(maxHeight: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 10))

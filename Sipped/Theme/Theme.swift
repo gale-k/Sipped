@@ -306,6 +306,11 @@ enum SippedBackgroundMotionPreference {
     static let storageKey = "sippedReduceBackgroundMotion"
 }
 
+enum SippedImageTintPreference {
+    static let enabledStorageKey = "sippedImageTintEnabled"
+    static let intensityStorageKey = "sippedImageTintIntensity"
+}
+
 enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable {
     case light
     case dark

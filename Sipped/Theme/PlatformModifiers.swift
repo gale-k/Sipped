@@ -77,4 +77,43 @@ extension View {
             .autocorrectionDisabled(true)
         #endif
     }
+
+    @ViewBuilder
+    func themedImageTint() -> some View {
+        modifier(SippedImageTintModifier())
+    }
+}
+
+private struct SippedImageTintModifier: ViewModifier {
+    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedImageTintPreference.enabledStorageKey) private var imageTintEnabled: Bool = false
+    @AppStorage(SippedImageTintPreference.intensityStorageKey) private var imageTintIntensity: Double = 0.25
+
+    private var theme: SippedAppTheme {
+        SippedAppTheme(rawValue: appThemeRaw) ?? .classic
+    }
+
+    private var normalizedIntensity: Double {
+        min(max(imageTintIntensity, 0), 1)
+    }
+
+    private var shouldTint: Bool {
+        imageTintEnabled && normalizedIntensity > 0
+    }
+
+    func body(content: Content) -> some View {
+        if shouldTint {
+            // The overlay uses color blending so the photo keeps its shadows and texture while picking up theme color.
+            content
+                .compositingGroup()
+                .overlay {
+                    Rectangle()
+                        .fill(theme.accent.opacity(normalizedIntensity * 0.85))
+                        .blendMode(.color)
+                        .allowsHitTesting(false)
+                }
+        } else {
+            content
+        }
+    }
 }

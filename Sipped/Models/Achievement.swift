@@ -1,6 +1,58 @@
 import Foundation
 import SwiftData
 
+enum AchievementCategory: String, CaseIterable, Identifiable {
+    case collection
+    case tracking
+    case ratings
+    case habits
+    case nutrition
+    case stories
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .collection: "Collection"
+        case .tracking: "Tracking"
+        case .ratings: "Ratings"
+        case .habits: "Habits"
+        case .nutrition: "Nutrition"
+        case .stories: "Stories"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .collection: "square.grid.2x2.fill"
+        case .tracking: "checklist"
+        case .ratings: "star.fill"
+        case .habits: "calendar"
+        case .nutrition: "bolt.fill"
+        case .stories: "sparkles"
+        }
+    }
+
+    static func category(for achievementName: String) -> AchievementCategory {
+        switch achievementName {
+        case "Brand New", "Collector", "Hoarder", "Edition Hunter", "The Librarian", "Variety Pack", "One of Each", "Tag Team", "Cabinet Gremlin", "Import Goblin", "Limited Little Treat", "Ancient Relic", "Overclassified":
+            return .collection
+        case "Wishful Thinking", "Window Shopper", "On a Mission", "The Completionist", "Loyal Customer", "On the Fence", "Sweet Nothing", "Never Again", "Receipt Keeper":
+            return .tracking
+        case "First Sip", "Picky Drinker", "Zero Stars", "Top Shelf", "Critic", "Harsh Critic", "Generous Critic", "Extremely Opinionated", "Five Star Freak", "No Skip Button", "Taste Professional", "Graphic Design Is My Passion", "Chaos Researcher", "Sentimental Little Guy", "No Notes No Problem":
+            return .ratings
+        case "Dedicated", "Taking a Break", "Weekend Warrior", "Monday Motivation", "New Year, New Can", "The Historian", "Quest Complete", "Globetrotter", "Size Queen", "Essayist", "Lore Keeper":
+            return .habits
+        case "Caffeine Addict", "Sugar Rush", "Sweet Receipt", "Syrup Ledger", "Zero Evidence", "Zero Archivist", "No Sugar, Still Dramatic", "Big Spender":
+            return .nutrition
+        case "Shutterbug", "Wordsmith", "Museum Curator":
+            return .stories
+        default:
+            return .collection
+        }
+    }
+}
+
 struct Achievement: Identifiable {
     let name: String
     let description: String
@@ -10,6 +62,7 @@ struct Achievement: Identifiable {
 
     var id: String { name }
     var isUnlocked: Bool { unlockedAt != nil }
+    var category: AchievementCategory { AchievementCategory.category(for: name) }
 
     init(
         name: String,

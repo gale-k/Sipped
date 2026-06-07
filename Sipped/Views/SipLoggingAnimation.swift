@@ -154,6 +154,7 @@ private struct SipLogFlightToken: View {
                 image
                     .resizable()
                     .scaledToFill()
+                    .themedImageTint()
                     .clipped()
             } else {
                 ZStack {

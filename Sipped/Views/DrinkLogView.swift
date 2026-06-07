@@ -336,6 +336,7 @@ private struct DrinkTimelineEntry: View {
                 image
                     .resizable()
                     .scaledToFill()
+                    .themedImageTint()
             } else {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 28, weight: .bold))

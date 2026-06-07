@@ -41,6 +41,54 @@ extension SettingsView {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
+                    Image(systemName: "camera.filters")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.monsterGreen)
+                        .frame(width: 30, height: 30)
+                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tint images with theme colour")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.monsterPrimaryText)
+                        Text("Photos gently pick up the active theme accent without losing detail.")
+                            .font(.caption)
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Toggle("", isOn: $imageTintEnabled)
+                        .labelsHidden()
+                        .tint(.monsterGreen)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Intensity")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+
+                        Spacer(minLength: 0)
+
+                        Text(imageTintIntensity, format: .percent.precision(.fractionLength(0)))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(imageTintEnabled ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                    }
+
+                    // The slider stays visible while disabled so users can see the available range before turning tinting on.
+                    Slider(value: $imageTintIntensity, in: 0...1)
+                        .tint(.monsterGreen)
+                        .disabled(!imageTintEnabled)
+                        .opacity(imageTintEnabled ? 1 : 0.45)
+                }
+            }
+            .padding(12)
+            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
                     Image(systemName: "sparkles")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.monsterGreen)
