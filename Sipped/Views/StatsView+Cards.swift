@@ -197,6 +197,9 @@ extension StatsView {
         let weeks = stride(from: 0, to: days.count, by: 7).map { startIndex in
             Array(days[startIndex..<min(startIndex + 7, days.count)])
         }
+        // We treat the final week as the "latest month" anchor because the strip is ordered
+        // chronologically, so scrolling to the trailing edge reveals the newest data first.
+        let latestWeekID = weeks.last?.first
 
         let preloadedStats = defaultPreloadedStats
         let liveCansByDate: [Date: [Can]] = preloadedStats == nil
@@ -216,116 +219,125 @@ extension StatsView {
             ?? currentYear
 
         return StatsCard(title: "Sip Happens Calendar") {
-            StatsRevealProgress(duration: 0.8) { revealProgress in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button {
-                        calendarSelectedDay = nil
-                        calendarYear -= 1
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(calendarYear > earliestYear ? Color.monsterGreen : Color.monsterSecondaryText)
-                    }
-                    .disabled(calendarYear <= earliestYear)
-                    .buttonStyle(.plain)
+            ScrollViewReader { proxy in
+                StatsRevealProgress(duration: 0.8) { revealProgress in
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Button {
+                                calendarSelectedDay = nil
+                                calendarYear -= 1
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(calendarYear > earliestYear ? Color.monsterGreen : Color.monsterSecondaryText)
+                            }
+                            .disabled(calendarYear <= earliestYear)
+                            .buttonStyle(.plain)
 
-                    Spacer()
+                            Spacer()
 
-                    Text(verbatim: String(calendarYear))
-                        .font(.subheadline.weight(.bold))
+                            Text(verbatim: String(calendarYear))
+                                .font(.subheadline.weight(.bold))
 
-                    Spacer()
+                            Spacer()
 
-                    Button {
-                        calendarSelectedDay = nil
-                        calendarYear += 1
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(calendarYear < currentYear ? Color.monsterGreen : Color.monsterSecondaryText)
-                    }
-                    .disabled(calendarYear >= currentYear)
-                    .buttonStyle(.plain)
-                }
-
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text("")
-                            .font(.caption2)
-                            .frame(height: 14)
-                        let weekdayLabels = ["M", "T", "W", "T", "F", "S", "S"]
-                        ForEach(weekdayLabels.indices, id: \.self) { index in
-                            Text(weekdayLabels[index])
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.monsterSecondaryText)
-                                .frame(width: 12, height: 12)
+                            Button {
+                                calendarSelectedDay = nil
+                                calendarYear += 1
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(calendarYear < currentYear ? Color.monsterGreen : Color.monsterSecondaryText)
+                            }
+                            .disabled(calendarYear >= currentYear)
+                            .buttonStyle(.plain)
                         }
-                    }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 4) {
-                                ForEach(weeks.indices, id: \.self) { index in
-                                    let week = weeks[index]
-                                    Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text("")
+                                    .font(.caption2)
+                                    .frame(height: 14)
+                                let weekdayLabels = ["M", "T", "W", "T", "F", "S", "S"]
+                                ForEach(weekdayLabels.indices, id: \.self) { index in
+                                    Text(weekdayLabels[index])
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(Color.monsterSecondaryText)
-                                        .frame(width: 12, height: 14, alignment: .leading)
+                                        .frame(width: 12, height: 12)
                                 }
                             }
 
-                            HStack(alignment: .top, spacing: 4) {
-                                ForEach(weeks.indices, id: \.self) { index in
-                                    VStack(spacing: 4) {
-                                        ForEach(Array(weeks[index].enumerated()), id: \.element) { dayIndex, day in
-                                            let dayStart = calendar.startOfDay(for: day)
-                                            let count = counts[dayStart, default: 0]
-                                            let isOutOfRange = dayStart < yearStart || dayStart > today
-                                            let cellOpacity = heatmapCellOpacity(
-                                                weekIndex: index,
-                                                dayIndex: dayIndex,
-                                                totalCells: days.count,
-                                                progress: revealProgress
-                                            )
-                                            RoundedRectangle(cornerRadius: 3)
-                                                .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 3)
-                                                        // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
-                                                        .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
-                                                )
-                                                .opacity(isOutOfRange ? 1.0 : cellOpacity)
-                                                .frame(width: 12, height: 12)
-                                                .onTapGesture {
-                                                    if count > 0 {
-                                                        SippedHaptics.selection()
-                                                        calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
-                                                    }
-                                                }
-                                                .popover(isPresented: Binding(
-                                                    get: { calendarSelectedDay == dayStart },
-                                                    set: { if !$0 { calendarSelectedDay = nil } }
-                                                )) {
-                                                    CalendarDayPopover(
-                                                        date: dayStart,
-                                                        cans: calendarCans(on: dayStart, fallback: liveCansByDate[dayStart] ?? []),
-                                                        onSelectCan: { can in
-                                                            calendarSelectedDay = nil
-                                                            navigationPath.append(can)
-                                                        }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 4) {
+                                        ForEach(weeks.indices, id: \.self) { index in
+                                            let week = weeks[index]
+                                            Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color.monsterSecondaryText)
+                                                .frame(width: 12, height: 14, alignment: .leading)
+                                        }
+                                    }
+
+                                    HStack(alignment: .top, spacing: 4) {
+                                        ForEach(weeks.indices, id: \.self) { index in
+                                            VStack(spacing: 4) {
+                                                ForEach(Array(weeks[index].enumerated()), id: \.element) { dayIndex, day in
+                                                    let dayStart = calendar.startOfDay(for: day)
+                                                    let count = counts[dayStart, default: 0]
+                                                    let isOutOfRange = dayStart < yearStart || dayStart > today
+                                                    let cellOpacity = heatmapCellOpacity(
+                                                        weekIndex: index,
+                                                        dayIndex: dayIndex,
+                                                        totalCells: days.count,
+                                                        progress: revealProgress
                                                     )
+                                                    RoundedRectangle(cornerRadius: 3)
+                                                        .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
+                                                        .overlay(
+                                                            RoundedRectangle(cornerRadius: 3)
+                                                                // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
+                                                                .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
+                                                        )
+                                                        .opacity(isOutOfRange ? 1.0 : cellOpacity)
+                                                        .frame(width: 12, height: 12)
+                                                        .onTapGesture {
+                                                            if count > 0 {
+                                                                SippedHaptics.selection()
+                                                                calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
+                                                            }
+                                                        }
+                                                        .popover(isPresented: Binding(
+                                                            get: { calendarSelectedDay == dayStart },
+                                                            set: { if !$0 { calendarSelectedDay = nil } }
+                                                        )) {
+                                                            CalendarDayPopover(
+                                                                date: dayStart,
+                                                                cans: calendarCans(on: dayStart, fallback: liveCansByDate[dayStart] ?? []),
+                                                                onSelectCan: { can in
+                                                                    calendarSelectedDay = nil
+                                                                    navigationPath.append(can)
+                                                                }
+                                                            )
+                                                        }
+                                                        .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
                                                 }
-                                                .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
+                                            }
+                                            .id(weeks[index].first)
                                         }
                                     }
                                 }
+                                .padding(.vertical, 4)
                             }
                         }
-                        .padding(.vertical, 4)
+                    }
+                    .onAppear {
+                        scrollToLatestCalendarWeek(proxy, latestWeekID: latestWeekID)
+                    }
+                    .onChange(of: latestWeekID) { _, _ in
+                        scrollToLatestCalendarWeek(proxy, latestWeekID: latestWeekID)
                     }
                 }
-            }
             }
         }
     }
@@ -414,6 +426,14 @@ extension StatsView {
                     cans: cans(ratedAt: snapped)
                 )
             }
+        }
+    }
+
+    private func scrollToLatestCalendarWeek(_ proxy: ScrollViewProxy, latestWeekID: Date?) {
+        guard let latestWeekID else { return }
+        // Jump after layout has a chance to settle so the rightmost week is actually visible.
+        DispatchQueue.main.async {
+            proxy.scrollTo(latestWeekID, anchor: .trailing)
         }
     }
 }

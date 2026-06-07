@@ -343,6 +343,8 @@ struct TopRatingCard: View {
 struct SillyHighlightCard: View {
     let highlight: SillyHighlight
     let isSelected: Bool
+    let appearDelay: Double
+    let animateIn: Bool
     let onSelect: () -> Void
 
     var body: some View {
@@ -407,6 +409,10 @@ struct SillyHighlightCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(highlight.title)
         .accessibilityHint("Shows award details below the awards grid")
+        .opacity(animateIn ? 1 : 0)
+        .offset(y: animateIn ? 0 : 8)
+        .scaleEffect(animateIn ? 1 : 0.98)
+        .animation(.spring(response: 0.34, dampingFraction: 0.88).delay(appearDelay), value: animateIn)
     }
 }
 
@@ -439,6 +445,134 @@ struct SillyHighlightInfoPanel: View {
                 .stroke(highlight.color.opacity(0.28), lineWidth: 1)
         )
         .padding(.top, 4)
+    }
+}
+
+struct SillyHighlightCategoryChip: View {
+    let category: SillyHighlightCategory?
+    let count: Int
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let category {
+                    Image(systemName: category.symbolName)
+                        .font(.caption.weight(.bold))
+                } else {
+                    Image(systemName: "circle.grid.3x3.fill")
+                        .font(.caption.weight(.bold))
+                }
+
+                Text(category?.title ?? "All")
+                    .font(.subheadline.weight(.semibold))
+
+                Text("\(count)")
+                    .font(.caption.weight(.bold))
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 6)
+                    .background(Color.monsterCard.opacity(0.7), in: Capsule())
+            }
+            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .background(isSelected ? Color.monsterGreen : Color.monsterCard, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(isSelected ? Color.clear : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SillyAwardsShareCard: View {
+    let highlights: [SillyHighlight]
+    let selectedCategory: SillyHighlightCategory?
+    let style: SippedShareCardStyle
+
+    private var columns: [GridItem] {
+        [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    }
+
+    private var height: CGFloat {
+        let rows = ceil(Double(max(highlights.count, 1)) / 2.0)
+        return max(520, CGFloat(rows) * 120 + 220)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Sipped", systemImage: "bolt.fill")
+                    .font(.title2.weight(.heavy))
+                    .foregroundStyle(style.theme.accent)
+                Spacer()
+                Text("Silly Awards")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(style.mutedText)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Share This Nonsense")
+                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .foregroundStyle(style.primaryText)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                Text(selectedCategory?.title ?? "All award categories")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(style.theme.accent)
+                    .lineLimit(1)
+            }
+
+            if highlights.isEmpty {
+                Text("No unlocked awards yet.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(style.mutedText)
+                    .padding(.vertical, 8)
+            } else {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(highlights) { highlight in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Image(systemName: highlight.systemImage)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(highlight.color)
+                                    .frame(width: 28, height: 28)
+                                    .background(highlight.color.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                                Text(highlight.title)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(style.subtleText)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+
+                            Text(highlight.can?.name ?? highlight.unlockPrompt)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(style.primaryText)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
+
+                            Text(highlight.criteria)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(highlight.color)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.82)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+                        .background(style.overlaySurface, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(style.surfaceStroke, lineWidth: 1)
+                        )
+                    }
+                }
+            }
+        }
+        .padding(26)
+        .frame(width: 560, height: height, alignment: .topLeading)
+        .background(SippedShareCardBackground(style: style))
     }
 }
 
@@ -576,6 +710,8 @@ struct YearReviewShareCard: View {
             Text("Year in Review")
                 .font(.system(size: 42, weight: .heavy, design: .rounded))
                 .foregroundStyle(style.primaryText)
+                .lineLimit(2)
+                .minimumScaleFactor(0.82)
 
             VStack(spacing: 12) {
                 shareMetric("Total cans", "\(summary.totalCans)", "bolt.fill", style.theme.accent)
@@ -602,11 +738,12 @@ struct YearReviewShareCard: View {
                 Text(label)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(style.subtleText)
+                    .lineLimit(1)
                 Text(value)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(style.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.72)
             }
             Spacer()
         }
@@ -720,6 +857,11 @@ struct YearReviewView: View {
 
 struct MonthlyReportView: View {
     @Query private var cans: [Can]
+    @Binding private var navigationPath: [Can]
+
+    init(navigationPath: Binding<[Can]>) {
+        self._navigationPath = navigationPath
+    }
 
     private var monthlyReportRows: [MonthlyReportRow] {
         let calendar = Calendar.current
@@ -771,7 +913,9 @@ struct MonthlyReportView: View {
                             )
                         }
 
-                        NavigationLink(destination: MonthlyBreakdownView()) {
+                        NavigationLink {
+                            MonthlyBreakdownView(navigationPath: $navigationPath)
+                        } label: {
                             HStack {
                                 Text("View full breakdown")
                                     .font(.subheadline.weight(.semibold))
@@ -902,10 +1046,11 @@ struct SillyScoreShareCard: View {
                             .frame(width: 36, height: 36)
                             .background(row.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
 
-                            VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(row.title)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(style.subtleText)
+                                .lineLimit(1)
                             if let value = row.value {
                                 StarRatingDisplay(rating: value, size: 14, spacing: 2)
                             } else {
@@ -920,6 +1065,8 @@ struct SillyScoreShareCard: View {
                         Text(row.value.map { String(format: "%.1f", $0) } ?? "-")
                             .font(.title2.weight(.heavy))
                             .foregroundStyle(style.primaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .padding(14)
                     .background(style.overlaySurface, in: RoundedRectangle(cornerRadius: 14))
@@ -993,7 +1140,7 @@ struct RatingVsSillyAverageShareCard: View {
             }
             .chartXScale(domain: 0...5)
             .chartLegend(position: .bottom, alignment: .center)
-            .frame(height: max(220, CGFloat(drinkCount) * 30))
+            .frame(height: max(240, CGFloat(drinkCount) * 34))
 
             Spacer(minLength: 0)
         }
@@ -1107,6 +1254,11 @@ struct StatsCard<Content: View>: View {
 
 struct MonthlyBreakdownView: View {
     @Query private var allCans: [Can]
+    @Binding private var navigationPath: [Can]
+
+    init(navigationPath: Binding<[Can]>) {
+        self._navigationPath = navigationPath
+    }
 
     private struct MonthSection: Identifiable {
         let monthDate: Date
@@ -1194,7 +1346,9 @@ struct MonthlyBreakdownView: View {
 
             VStack(spacing: 6) {
                 ForEach(section.cans, id: \.persistentModelID) { can in
-                    NavigationLink(value: can) {
+                    Button {
+                        navigationPath.append(can)
+                    } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(can.name)

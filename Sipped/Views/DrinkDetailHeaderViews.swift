@@ -312,6 +312,17 @@ private struct DrinkHeaderArtwork: View {
             return
         }
 
+        // Decode the current photo data immediately so the header updates as soon as navigation moves.
+        // The thumbnail cache can still warm up afterward, but the visible image no longer waits on it.
+        let immediateImage = PlatformImage(data: photoData)
+
+        if let immediateImage {
+            await MainActor.run {
+                platformImage = immediateImage
+                photoAspectRatio = immediateImage.size.height > 0 ? immediateImage.size.width / immediateImage.size.height : nil
+            }
+        }
+
         if let cached = ThumbnailCache.cachedImage(forKey: cacheKey) {
             await MainActor.run {
                 platformImage = cached

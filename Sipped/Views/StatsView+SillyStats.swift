@@ -92,6 +92,10 @@ extension StatsView {
         .sippedNavBarStyle()
         .tint(.monsterGreen)
         .sippedThemeResponsive()
+        .onAppear {
+            // Reset the award reveal each time the page is opened so the grid gently wakes up again.
+            didAnimateSillyAwards = false
+        }
     }
 
     @ViewBuilder
@@ -107,14 +111,61 @@ extension StatsView {
         } else {
             LazyVStack(alignment: .leading, spacing: 18) {
                 StatsCard(title: "Silly Awards") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
-                        ForEach(sillyHighlights) { highlight in
-                            SillyHighlightCard(
-                                highlight: highlight,
-                                isSelected: selectedSillyHighlightID == highlight.id
-                            ) {
-                                SippedHaptics.selection()
-                                selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                SillyHighlightCategoryChip(
+                                    category: nil,
+                                    count: sillyHighlights.count,
+                                    isSelected: selectedSillyHighlightCategory == nil
+                                ) {
+                                    selectedSillyHighlightCategory = nil
+                                }
+
+                                ForEach(sillyHighlightCategories) { category in
+                                    SillyHighlightCategoryChip(
+                                        category: category,
+                                        count: sillyHighlights.filter { $0.categories.contains(category) }.count,
+                                        isSelected: selectedSillyHighlightCategory == category
+                                    ) {
+                                        selectedSillyHighlightCategory = category
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        HStack {
+                            Text("\(visibleSillyHighlights.count) award\(visibleSillyHighlights.count == 1 ? "" : "s")")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.monsterSecondaryText)
+
+                            Spacer()
+
+                            if let image = sillyAwardsImage(highlights: shareableSillyHighlights, category: selectedSillyHighlightCategory) {
+                                ShareLink(
+                                    item: image,
+                                    preview: SharePreview("Silly Awards", image: image)
+                                ) {
+                                    Label("Share this nonsense", systemImage: "square.and.arrow.up")
+                                        .labelStyle(.titleAndIcon)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.monsterGreen)
+                            }
+                        }
+
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
+                            ForEach(Array(visibleSillyHighlights.enumerated()), id: \.element.id) { index, highlight in
+                                SillyHighlightCard(
+                                    highlight: highlight,
+                                    isSelected: selectedSillyHighlightID == highlight.id,
+                                    appearDelay: Double(index) * 0.035,
+                                    animateIn: didAnimateSillyAwards
+                                ) {
+                                    SippedHaptics.selection()
+                                    selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
+                                }
                             }
                         }
                     }
@@ -127,6 +178,12 @@ extension StatsView {
                             .foregroundStyle(Color.monsterSecondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 4)
+                    }
+                }
+                .onAppear {
+                    guard !didAnimateSillyAwards else { return }
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        didAnimateSillyAwards = true
                     }
                 }
 

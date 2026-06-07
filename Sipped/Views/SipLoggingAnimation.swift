@@ -23,6 +23,7 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
 
     @Published private(set) var activeState: State?
     @Published private(set) var landingFrame: CGRect?
+    @Published private(set) var presentationBounds: CGRect?
 
     var activeSourceID: PersistentIdentifier? {
         activeState?.sourceID
@@ -32,6 +33,12 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
         // The landing frame comes from the Drink Log tab so the flying token has a real destination
         // instead of stopping at an arbitrary spot on screen.
         landingFrame = frame
+    }
+
+    func updatePresentationBounds(_ bounds: CGRect?) {
+        // RootView owns the full-screen overlay, so it can publish the current container bounds
+        // without relying on the deprecated global screen singleton.
+        presentationBounds = bounds
     }
 
     func isAnimating(_ canID: PersistentIdentifier) -> Bool {
@@ -76,7 +83,7 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
         // Log tab slot so the fallback still reads like a move into the tab bar instead of
         // drifting back toward the center of the screen.
         #if os(iOS)
-        let screenBounds = UIScreen.main.bounds
+        let screenBounds = presentationBounds ?? .zero
         return CGRect(
             x: screenBounds.width * 0.355,
             y: screenBounds.height - 10,
@@ -99,6 +106,18 @@ struct SipLogFlightOverlay: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+
+            // The overlay is already sized to the full screen, so it can keep the coordinator's
+            // fallback geometry in sync with the actual visible container.
+            Color.clear
+                .onAppear {
+                    coordinator.updatePresentationBounds(bounds)
+                }
+                .onChange(of: proxy.size) { _, newSize in
+                    coordinator.updatePresentationBounds(CGRect(origin: .zero, size: newSize))
+                }
+
             if let state = coordinator.activeState {
                 let currentFrame = animationFrame(for: state)
                 let liftOffset = state.liftProgress * -10

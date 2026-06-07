@@ -309,6 +309,24 @@ enum SippedBackgroundMotionPreference {
 enum SippedImageTintPreference {
     static let enabledStorageKey = "sippedImageTintEnabled"
     static let intensityStorageKey = "sippedImageTintIntensity"
+
+    static func normalizedIntensity(_ rawValue: Double) -> Double {
+        min(max(rawValue, 0), 1)
+    }
+
+    static func tintScale(for rawValue: Double) -> Double {
+        // The slider starts from a soft baseline so even low-intensity tints still read as deliberate.
+        0.5 + normalizedIntensity(rawValue)
+    }
+
+    static func cacheSignature(theme: SippedAppTheme, isEnabled: Bool, intensity: Double) -> String? {
+        guard isEnabled else { return nil }
+
+        // Quantise the slider before building cache keys so tiny floating-point drift does not
+        // explode the number of on-disk variants for the same visible tint strength.
+        let quantizedIntensity = Int((normalizedIntensity(intensity) * 1000).rounded())
+        return "\(theme.rawValue)-\(quantizedIntensity)"
+    }
 }
 
 enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable {
@@ -838,13 +856,6 @@ extension Color {
     }
 }
 
-private enum SippedScrollableChrome {
-    // The floating custom tab bar sits above the bottom edge, so scroll views need a base inset
-    // that matches the bar's footprint instead of a large one-off padding guess.
-    static let tabBarHeight: CGFloat = 76
-    static let breathingRoom: CGFloat = 20
-}
-
 extension View {
 
     func sippedScreenBackground(theme: SippedAppTheme? = nil) -> some View {
@@ -870,9 +881,9 @@ extension View {
     }
 
     func sippedScrollableBottomInset(_ extraPadding: CGFloat = 0) -> some View {
-        // Scrollable tab screens reserve just enough space for the floating tab bar and a small
-        // breathing gap so the last card stays readable without leaving a dead zone underneath it.
-        safeAreaPadding(.bottom, SippedScrollableChrome.tabBarHeight + SippedScrollableChrome.breathingRoom + extraPadding)
+        // The shared bottom inset is now opt-in only, so screens only reserve extra space when they
+        // explicitly ask for it.
+        safeAreaPadding(.bottom, extraPadding)
     }
 
     func sippedTextFieldStyle(cornerRadius: CGFloat = 10) -> some View {

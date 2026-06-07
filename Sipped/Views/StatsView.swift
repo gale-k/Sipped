@@ -24,8 +24,10 @@ struct StatsView: View {
     @State var selectedRatingValue: Double?
     @State var selectedSillyRatingLabel: String?
     @State var selectedSillyHighlightID: String?
+    @State var selectedSillyHighlightCategory: SillyHighlightCategory?
     @State var selectedSillyDrinkKey: String?
     @State var selectedSillyScatterKey: String?
+    @State var didAnimateSillyAwards = false
     @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
     @StateObject var derivedStats = StatsDerivedResults()
     let timelineReplayID: UUID
@@ -69,6 +71,10 @@ struct StatsView: View {
         .onChange(of: selectedEditionName) { _, _ in updateDerivedStats() }
         .onChange(of: selectedSpecialName) { _, _ in updateDerivedStats() }
         .onChange(of: selectedFlavourName) { _, _ in updateDerivedStats() }
+        .onChange(of: selectedSillyHighlightCategory) { _, _ in
+            // Changing the award category should never leave a hidden award selected behind.
+            selectedSillyHighlightID = nil
+        }
     }
 
     private var navigableStatsScreen: some View {

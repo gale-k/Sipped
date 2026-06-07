@@ -1,25 +1,44 @@
 import SwiftUI
 import SwiftData
 
+private enum ShareCardExportLayout {
+    // These sizes give the cards a little more breathing room so long drink names, notes, and award labels
+    // can wrap cleanly without getting clipped at the image boundary.
+    static let compactWidth: CGFloat = 460
+    static let chartWidth: CGFloat = 560
+    static let drinkWidth: CGFloat = 460
+    static let yearHeight: CGFloat = 620
+    static let compactHeight: CGFloat = 620
+    static let drinkHeight: CGFloat = 700
+}
+
 extension View {
     // Share cards are rendered to images here so stats and log screens can both export the same themed artwork.
     func yearReviewImage(_ summary: YearReviewSummary) -> Image? {
-        renderedShareImage(width: 420, height: 560) {
+        renderedShareImage(width: ShareCardExportLayout.compactWidth, height: ShareCardExportLayout.yearHeight) {
             YearReviewShareCard(summary: summary, style: SippedShareCardStyle.current)
         }
     }
 
     func sillyScorecardImage(for can: Can, average: Double?) -> Image? {
-        renderedShareImage(width: 420, height: 560) {
+        renderedShareImage(width: ShareCardExportLayout.compactWidth, height: ShareCardExportLayout.compactHeight) {
             SillyScoreShareCard(can: can, average: average, style: SippedShareCardStyle.current)
         }
     }
 
     func ratingVsSillyAverageImage(rows: [DrinkRatingComparison]) -> Image? {
         let drinkCount = Set(rows.map { $0.can.persistentModelID }).count
-        let height = max(420, CGFloat(drinkCount) * 34 + 150)
-        return renderedShareImage(width: 520, height: height) {
+        let height = max(460, CGFloat(drinkCount) * 36 + 180)
+        return renderedShareImage(width: ShareCardExportLayout.chartWidth, height: height) {
             RatingVsSillyAverageShareCard(rows: rows, style: SippedShareCardStyle.current)
+        }
+    }
+
+    func sillyAwardsImage(highlights: [SillyHighlight], category: SillyHighlightCategory?) -> Image? {
+        let rows = max(1, Int(ceil(Double(max(highlights.count, 1)) / 2.0)))
+        let height = max(520, CGFloat(rows) * 120 + 220)
+        return renderedShareImage(width: ShareCardExportLayout.chartWidth, height: height) {
+            SillyAwardsShareCard(highlights: highlights, selectedCategory: category, style: SippedShareCardStyle.current)
         }
     }
 

@@ -8,6 +8,7 @@ struct CanFormView: View {
 
     let can: Can?
     let onSave: ((SaveToastPayload) -> Void)?
+    let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
 
     @State private var name: String
@@ -46,11 +47,29 @@ struct CanFormView: View {
     private var isEditing: Bool { can != nil }
     private var showsBoughtFields: Bool { status != .wishlist }
     private var showsConsumedFields: Bool { status == .drank }
+    // The completion hint mirrors the actual save gate, so it stays honest as the user
+    // fills in the required name and edition tag.
+    private var requiredFieldsRemaining: Int {
+        var remaining = 0
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            remaining += 1
+        }
+        if editionTags.isEmpty {
+            remaining += 1
+        }
+        return remaining
+    }
+    private var saveReadinessCopy: String {
+        if requiredFieldsRemaining == 0 {
+            return "Ready to save"
+        }
+        return "\(requiredFieldsRemaining) thing\(requiredFieldsRemaining == 1 ? "" : "s") needed before saving"
+    }
     private var defaultSugarGramsForCurrentSelection: Int {
         Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * sizeMultiplier).rounded())
     }
     private var isSaveDisabled: Bool {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        requiredFieldsRemaining > 0
     }
 
     private enum Field: Hashable {
@@ -66,10 +85,12 @@ struct CanFormView: View {
     init(
         can: Can? = nil,
         onSave: ((SaveToastPayload) -> Void)? = nil,
+        onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil
     ) {
         self.can = can
         self.onSave = onSave
+        self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
@@ -110,21 +131,41 @@ struct CanFormView: View {
                         photoSection
                     }
 
-                    formCard(title: "Details", systemImage: "text.cursor") {
+                    formCard(title: "Details", systemImage: "square.and.pencil") {
                         VStack(spacing: 14) {
-                            labeledField("Name") {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    TextField("Can name", text: $name)
-                                        .sippedTextFieldStyle()
-                                        .sippedNameInputTraits()
-                                        .submitLabel(.next)
-                                        .focused($focusedField, equals: .name)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Text("Name")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.monsterSecondaryText)
 
-                                    if isSaveDisabled {
-                                        Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(Color.statRed)
-                                    }
+                                    Text("Required")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(isSaveDisabled ? Color.statRed : Color.successGreen)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            Capsule().fill((isSaveDisabled ? Color.statRed : Color.successGreen).opacity(0.14))
+                                        )
+
+                                    Spacer()
+
+                                    Text(saveReadinessCopy)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(isSaveDisabled ? Color.statRed : Color.successGreen)
+                                }
+
+                                TextField("Can name", text: $name)
+                                    .sippedTextFieldStyle(cornerRadius: 12)
+                                    .sippedNameInputTraits()
+                                    .submitLabel(.next)
+                                    .focused($focusedField, equals: .name)
+                                    .frame(maxWidth: .infinity)
+
+                                if isSaveDisabled {
+                                    Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.statRed)
                                 }
                             }
 
@@ -167,7 +208,11 @@ struct CanFormView: View {
 
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
-                            TagPickerView(kind: .edition, selectedTags: $editionTags)
+                            VStack(alignment: .leading, spacing: 8) {
+                                requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+
+                                TagPickerView(kind: .edition, selectedTags: $editionTags)
+                            }
                         }
                         formCard(title: "Special Tags", systemImage: "seal.fill") {
                             TagPickerView(kind: .special, selectedTags: $specialTags)
@@ -178,7 +223,11 @@ struct CanFormView: View {
                     } else {
                         HStack(alignment: .top, spacing: 18) {
                             formCard(title: "Edition Tags", systemImage: "sparkles") {
-                                TagPickerView(kind: .edition, selectedTags: $editionTags)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+
+                                    TagPickerView(kind: .edition, selectedTags: $editionTags)
+                                }
                             }
                             formCard(title: "Special Tags", systemImage: "seal.fill") {
                                 TagPickerView(kind: .special, selectedTags: $specialTags)
@@ -362,18 +411,15 @@ struct CanFormView: View {
         )
     }
 
-    private func labeledField<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
-                .frame(width: 120, alignment: .leading)
-
-            content()
-        }
+    private func requiredBadge(text: String, isSatisfied: Bool) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(isSatisfied ? Color.successGreen : Color.statRed)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill((isSatisfied ? Color.successGreen : Color.statRed).opacity(0.14))
+            )
     }
 
     private func labeledMenu<Selection: Hashable, Content: View>(
@@ -631,6 +677,7 @@ struct CanFormView: View {
         guard !trimmedName.isEmpty else { return }
         SippedHaptics.notification(.success)
         let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
+        var savedCan: Can?
 
         if let can {
             let previousPhotoData = can.photoData
@@ -657,6 +704,7 @@ struct CanFormView: View {
             can.flavourTags = flavourTags
             can.editionTags = editionTags
             can.specialTags = specialTags
+            savedCan = can
             if previousPhotoData != photoData {
                 // Photo edits change the thumbnail key; clearing older files prevents stale disk thumbnails piling up.
                 ThumbnailCache.invalidate(for: can.persistentModelID)
@@ -688,10 +736,16 @@ struct CanFormView: View {
                 specialTags: specialTags
             )
             modelContext.insert(newCan)
+            savedCan = newCan
         }
         // Form saves should be visible to the collection and log tabs immediately,
         // matching the quick-action paths that already persist their changes here.
         try? modelContext.save()
+        if let savedCan {
+            // The collection keeps the saved can ID briefly so the new card can "land" with a small
+            // entrance motion after the sheet closes.
+            onSaveCompletion?(savedCan)
+        }
         dismiss()
         DispatchQueue.main.async {
             onSave?(toast)

@@ -1,7 +1,9 @@
 import Foundation
 import SwiftData
 
-enum TagKind: String, Codable, CaseIterable, Identifiable {
+// SwiftData's generated persistence code needs to encode and decode tag kinds from a nonisolated context,
+// so this type stays detached from the app's default MainActor isolation.
+nonisolated enum TagKind: String, Codable, CaseIterable, Identifiable {
     case flavour = "flavour"
     case edition = "edition"
     case special = "special"

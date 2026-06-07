@@ -42,7 +42,9 @@ struct CanDetailView: View {
     }
 
     private func makeShareCardImage() -> Image? {
-        renderedShareImage(width: 420, height: 640) {
+        // The drink card gets a little more vertical room than the stats cards because it can include
+        // a photo, tag cloud, notes, and footer date all at once.
+        renderedShareImage(width: 460, height: 700) {
             DrinkShareCardView(can: can, style: SippedShareCardStyle.current)
         }
     }
@@ -803,16 +805,13 @@ private struct SimilarDrinkCard: View {
     private let cardWidth: CGFloat = 112
     private let photoSize: CGFloat = 112
 
-    private var firstTag: Tag? {
-        (can.editionTags + can.specialTags + can.flavourTags).first
-    }
-
     private var thumbnailKey: String? {
         ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "similar")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // The image keeps the card visually anchored while the top-right badge shows the drink state.
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color.monsterCardElevated)
@@ -827,6 +826,10 @@ private struct SimilarDrinkCard: View {
             }
             .frame(width: photoSize, height: photoSize)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .topTrailing) {
+                statusBadge
+                    .padding(7)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
@@ -838,20 +841,64 @@ private struct SimilarDrinkCard: View {
                 .lineLimit(2)
                 .frame(width: cardWidth, height: 34, alignment: .topLeading)
 
-            if let firstTag {
-                Text(firstTag.name)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(firstTag.kind.tint)
-                    .lineLimit(1)
-                    .frame(width: cardWidth, height: 14, alignment: .leading)
-            } else {
-                Text("No tags")
-                    .font(.caption2.weight(.semibold))
-                    .hidden()
-                    .frame(width: cardWidth, height: 14, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                tagRow(tags: can.editionTags)
+                if !can.specialTags.isEmpty {
+                    tagRow(tags: can.specialTags)
+                }
+                tagRow(tags: can.flavourTags)
             }
+            .frame(width: cardWidth, alignment: .leading)
         }
-        .frame(width: cardWidth, height: 176, alignment: .topLeading)
+        .frame(width: cardWidth, height: 214, alignment: .topLeading)
+    }
+
+    private var statusBadge: some View {
+        // The badge reuses the app's status symbols so drank, bought, and wishlist cards stay consistent everywhere.
+        Image(systemName: can.status.systemImage)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.monsterOnAccent)
+            .padding(6)
+            .background(can.status.tint, in: Circle())
+            .shadow(color: Color.monsterShadow.opacity(0.4), radius: 3, y: 1)
+    }
+
+    @ViewBuilder
+    private func tagRow(tags: [Tag]) -> some View {
+        if !tags.isEmpty {
+            let visibleTags = Array(tags.prefix(2))
+            let overflowCount = max(tags.count - visibleTags.count, 0)
+
+            HStack(spacing: 4) {
+                ForEach(visibleTags) { tag in
+                    tagChip(tag)
+                }
+
+                if overflowCount > 0 {
+                    Text("+\(overflowCount)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(visibleTags.first?.kind.tint ?? Color.monsterSecondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background((visibleTags.first?.kind.tint ?? Color.monsterSecondaryText).opacity(0.14), in: Capsule())
+                }
+
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+        }
+    }
+
+    private func tagChip(_ tag: Tag) -> some View {
+        // Each chip keeps the tag name readable while using the tag kind tint as a subtle category cue.
+        Text(tag.name)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(tag.kind.tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(tag.kind.tint.opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
     }
 }
 
@@ -879,6 +926,7 @@ private struct DrinkShareCardView: View {
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(style.primaryText)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.75)
 
                 HStack(spacing: 8) {
                     statusBadge
@@ -949,7 +997,7 @@ private struct DrinkShareCardView: View {
                 }
             }
         }
-        .frame(height: 260)
+        .frame(height: 250)
         .frame(maxWidth: .infinity)
         .overlay(
             RoundedRectangle(cornerRadius: 22)

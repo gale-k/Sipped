@@ -66,12 +66,42 @@ struct SillyCategoryAverage: Identifiable {
     var id: String { "\(category)-\(metric)" }
 }
 
+enum SillyHighlightCategory: String, CaseIterable, Identifiable {
+    case taste
+    case chaos
+    case design
+    case attachment
+    case betrayal
+
+    var id: String { rawValue }
+
+    var title: String {
+        rawValue.capitalized
+    }
+
+    var symbolName: String {
+        switch self {
+        case .taste:
+            return "mouth.fill"
+        case .chaos:
+            return "sparkles"
+        case .design:
+            return "paintpalette.fill"
+        case .attachment:
+            return "heart.fill"
+        case .betrayal:
+            return "hand.thumbsdown.fill"
+        }
+    }
+}
+
 struct SillyHighlight: Identifiable {
     let title: String
     let systemImage: String
     let can: Can?
     let value: Double?
     let color: Color
+    let categories: [SillyHighlightCategory]
     let unlockPrompt: String
     let criteria: String
     var id: String { title }

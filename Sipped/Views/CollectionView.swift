@@ -19,6 +19,8 @@ struct CollectionView: View {
     @State private var selectedHeroCanID: PersistentIdentifier?
     @State private var editingCan: Can?
     @State private var noteCan: Can?
+    @State private var recentlySavedCanID: PersistentIdentifier?
+    @State private var recentlySavedCanRevealTask: Task<Void, Never>?
     @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var cardGlobalFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
@@ -130,6 +132,8 @@ struct CollectionView: View {
                         // The parent screen owns the toast so the confirmation remains
                         // visible after the modal sheet itself has disappeared.
                         saveToast = toast
+                    }, onSaveCompletion: { can in
+                        markRecentlySavedCan(can)
                     })
                 }
                 .sheet(isPresented: $showingFilters) {
@@ -178,6 +182,9 @@ struct CollectionView: View {
         .onChange(of: collectionDataSignature) { _, _ in
             updateDerivedResults()
         }
+        .onDisappear {
+            recentlySavedCanRevealTask?.cancel()
+        }
         .saveToast($saveToast)
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
             if isEmpty {
@@ -194,20 +201,7 @@ struct CollectionView: View {
             SippedThemeBackground()
 
             VStack(spacing: 0) {
-                statusQuickBar
-
-                if isSelecting {
-                    selectionBanner
-                }
-
-                if filter.isActive {
-                    activeFilterBanner
-                        .transition(
-                            .move(edge: .top)
-                                .combined(with: .opacity)
-                                .combined(with: .scale(scale: 0.96, anchor: .top))
-                        )
-                }
+                collectionTopChrome
 
                 if visibleCans.isEmpty {
                     emptyState
@@ -221,8 +215,9 @@ struct CollectionView: View {
                                             cardFrameReporter(for: can)
                                         }
                                     }
-                                    // Cards shrink and fade when they fall out of the filtered set, while the
-                                    // grid's animated layout movement carries the surviving cards into place.
+                                    // Cards shrink and fade when they fall out of the filtered set,
+                                    // while the grid's animated layout movement carries the surviving
+                                    // cards into place.
                                     .transition(
                                         .asymmetric(
                                             insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
@@ -255,6 +250,28 @@ struct CollectionView: View {
             .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
             .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
         }
+    }
+
+    private var collectionTopChrome: some View {
+        // Keep the chips and selection/filter banners in the scroll flow so they move away with the
+        // grid instead of floating, while letting the background gradient show through.
+        VStack(spacing: 0) {
+            statusQuickBar
+
+            if isSelecting {
+                selectionBanner
+            }
+
+            if filter.isActive {
+                activeFilterBanner
+                    .transition(
+                        .move(edge: .top)
+                            .combined(with: .opacity)
+                            .combined(with: .scale(scale: 0.96, anchor: .top))
+                    )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func cardFrameReporter(for can: Can) -> some View {
@@ -344,6 +361,12 @@ struct CollectionView: View {
                 heroNamespace: collectionHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID
             )
+                // A saved can briefly starts slightly compressed so the card feels like it
+                // is finishing the form transition instead of just popping into the grid.
+                .scaleEffect(recentlySavedCanID == can.persistentModelID ? 0.94 : 1)
+                .offset(y: recentlySavedCanID == can.persistentModelID ? 10 : 0)
+                .opacity(recentlySavedCanID == can.persistentModelID ? 0.85 : 1)
+                .animation(.spring(response: 0.42, dampingFraction: 0.84), value: recentlySavedCanID)
                 .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.035 : 1)
                 .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
                 .overlay(alignment: .topLeading) {
@@ -612,6 +635,23 @@ struct CollectionView: View {
         SippedHaptics.selection()
         selectedHeroCanID = can.persistentModelID
         navigationPath.append(can)
+    }
+
+    private func markRecentlySavedCan(_ can: Can) {
+        // Keeping the new can ID around briefly lets the freshly inserted card
+        // ease out of a compact "arriving" state after the form sheet disappears.
+        recentlySavedCanRevealTask?.cancel()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            recentlySavedCanID = can.persistentModelID
+        }
+
+        recentlySavedCanRevealTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                recentlySavedCanID = nil
+            }
+        }
     }
 
     private var statusQuickBar: some View {

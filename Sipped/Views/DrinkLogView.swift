@@ -88,7 +88,7 @@ struct DrinkLogView: View {
 
                     ToolbarItem(placement: sippedLogTrailingToolbarPlacement) {
                         NavigationLink {
-                            MonthlyReportView()
+                            MonthlyReportView(navigationPath: $navigationPath)
                         } label: {
                             Image(systemName: "calendar.badge.clock")
                         }

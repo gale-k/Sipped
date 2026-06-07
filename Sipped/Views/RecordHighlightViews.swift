@@ -16,36 +16,36 @@ struct RecordBadgePill: View {
     @State private var didFireHaptic = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "sparkles")
-            Text(text)
-        }
-        .font(.caption2.weight(.bold))
-        .foregroundStyle(accent)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(accent.opacity(0.14), in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(accent.opacity(0.34), lineWidth: 1)
-        )
-        .scaleEffect(isVisible ? 1 : 0.94)
-        .opacity(isVisible ? 1 : 0)
-        .onAppear {
-            // The badge eases in once per visible render, and the light tap keeps the moment feeling tactile without shouting.
-            if reduceMotion {
-                isVisible = true
-            } else {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+        // The badge stays visually compact as an icon-only pill, while the text remains available to accessibility services.
+        Image(systemName: "sparkles")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(accent)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(accent.opacity(0.14), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(accent.opacity(0.34), lineWidth: 1)
+            )
+            .accessibilityLabel(Text(text))
+            .accessibilityAddTraits(.isImage)
+            .scaleEffect(isVisible ? 1 : 0.94)
+            .opacity(isVisible ? 1 : 0)
+            .onAppear {
+                // The badge eases in once per visible render, and the light tap keeps the moment feeling tactile without shouting.
+                if reduceMotion {
                     isVisible = true
-                }
-                if playsHaptic && !didFireHaptic {
-                    didFireHaptic = true
-                    SippedHaptics.impact(.light)
+                } else {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        isVisible = true
+                    }
+                    if playsHaptic && !didFireHaptic {
+                        didFireHaptic = true
+                        SippedHaptics.impact(.light)
+                    }
                 }
             }
         }
-    }
 }
 
 struct RecordEmojiBadge: View {
@@ -114,7 +114,7 @@ struct RollingRecordNumber: View {
                 animatedValue = value
             }
         }
-        .onChange(of: value) { newValue in
+        .onChange(of: value) { _, newValue in
             guard isActive, !reduceMotion else {
                 animatedValue = newValue
                 return

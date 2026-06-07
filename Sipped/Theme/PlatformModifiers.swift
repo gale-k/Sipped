@@ -94,21 +94,33 @@ private struct SippedImageTintModifier: ViewModifier {
     }
 
     private var normalizedIntensity: Double {
-        min(max(imageTintIntensity, 0), 1)
+        SippedImageTintPreference.normalizedIntensity(imageTintIntensity)
+    }
+
+    private var tintScale: Double {
+        SippedImageTintPreference.tintScale(for: normalizedIntensity)
     }
 
     private var shouldTint: Bool {
-        imageTintEnabled && normalizedIntensity > 0
+        imageTintEnabled
     }
 
     func body(content: Content) -> some View {
         if shouldTint {
-            // The overlay uses color blending so the photo keeps its shadows and texture while picking up theme color.
+            // The vignette keeps the center of the image clearer while the edges pick up the theme color.
             content
                 .compositingGroup()
                 .overlay {
-                    Rectangle()
-                        .fill(theme.accent.opacity(normalizedIntensity * 0.85))
+                    RadialGradient(
+                        colors: [
+                            theme.accent.opacity(0.0),
+                            theme.accent.opacity(0.34 * tintScale),
+                            theme.accent.opacity(0.92 * tintScale)
+                        ],
+                        center: .center,
+                        startRadius: 28,
+                        endRadius: 380
+                    )
                         .blendMode(.color)
                         .allowsHitTesting(false)
                 }
