@@ -46,10 +46,12 @@ extension Can {
 
 struct FullHeroDrinkHeader: View {
     let can: Can
+    let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
 
-    init(can: Can, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+    init(can: Can, scrollProgress: CGFloat = 0, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
+        self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
     }
 
@@ -57,6 +59,7 @@ struct FullHeroDrinkHeader: View {
         DrinkHeaderArtwork(
             can: can,
             style: .fullHero,
+            scrollProgress: scrollProgress,
             onFrameChange: onPhotoFrameChange
         )
     }
@@ -64,10 +67,12 @@ struct FullHeroDrinkHeader: View {
 
 struct CompactDrinkHeader: View {
     let can: Can
+    let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
 
-    init(can: Can, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+    init(can: Can, scrollProgress: CGFloat = 0, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
+        self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
     }
 
@@ -88,6 +93,7 @@ struct CompactDrinkHeader: View {
             DrinkHeaderArtwork(
                 can: can,
                 style: .compactThumb,
+                scrollProgress: scrollProgress,
                 onFrameChange: onPhotoFrameChange
             )
             .frame(width: 96)
@@ -167,13 +173,15 @@ private enum DrinkHeaderArtworkStyle {
 private struct DrinkHeaderArtwork: View {
     let can: Can
     let style: DrinkHeaderArtworkStyle
+    let scrollProgress: CGFloat
     let onFrameChange: ((CGRect) -> Void)?
     @State private var platformImage: PlatformImage?
     @State private var photoAspectRatio: CGFloat?
 
-    init(can: Can, style: DrinkHeaderArtworkStyle, onFrameChange: ((CGRect) -> Void)? = nil) {
+    init(can: Can, style: DrinkHeaderArtworkStyle, scrollProgress: CGFloat = 0, onFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
         self.style = style
+        self.scrollProgress = scrollProgress
         self.onFrameChange = onFrameChange
     }
 
@@ -186,7 +194,11 @@ private struct DrinkHeaderArtwork: View {
     }
 
     var body: some View {
+        // The scroll response stays subtle so the hero feels polished without turning into a parallax effect.
         content
+            .scaleEffect(headerDepthScale, anchor: .top)
+            .opacity(headerDepthOpacity)
+            .offset(y: headerDepthOffset)
             .background(frameReporter)
             .task(id: cacheKey) {
                 await loadPhoto()
@@ -301,6 +313,25 @@ private struct DrinkHeaderArtwork: View {
         case .compactThumb:
             return 320
         }
+    }
+
+    private var clampedScrollProgress: CGFloat {
+        min(max(scrollProgress, 0), 1)
+    }
+
+    private var headerDepthScale: CGFloat {
+        let intensity: CGFloat = style == .fullHero ? 0.04 : 0.025
+        return 1 - (clampedScrollProgress * intensity)
+    }
+
+    private var headerDepthOpacity: CGFloat {
+        let intensity: CGFloat = style == .fullHero ? 0.12 : 0.08
+        return 1 - (clampedScrollProgress * intensity)
+    }
+
+    private var headerDepthOffset: CGFloat {
+        let distance: CGFloat = style == .fullHero ? 8 : 5
+        return -(clampedScrollProgress * distance)
     }
 
     private func loadPhoto() async {

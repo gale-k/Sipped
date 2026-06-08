@@ -5,6 +5,9 @@ struct CanGridItem: View {
     let can: Can
     var heroNamespace: Namespace.ID?
     var hidesMetadata: Bool = false
+    var isRecentlyAdded: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -30,6 +33,27 @@ struct CanGridItem: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .sippedThemeResponsive()
+        .overlay {
+            if isRecentlyAdded {
+                // The new-can treatment stays intentionally quiet: a soft green border with a
+                // tiny lift on devices that allow motion, or a static accent if motion is reduced.
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.monsterGreen.opacity(reduceMotion ? 0.06 : 0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color.monsterGreen.opacity(reduceMotion ? 0.38 : 0.26), lineWidth: reduceMotion ? 1.5 : 1)
+                    )
+                    .shadow(
+                        color: reduceMotion ? .clear : Color.monsterGreen.opacity(0.18),
+                        radius: reduceMotion ? 0 : 12,
+                        x: 0,
+                        y: 4
+                    )
+                    .scaleEffect(reduceMotion ? 1 : 1.01)
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.98)))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isRecentlyAdded)
+            }
+        }
     }
 
     @ViewBuilder

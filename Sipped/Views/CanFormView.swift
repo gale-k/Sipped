@@ -742,8 +742,8 @@ struct CanFormView: View {
         // matching the quick-action paths that already persist their changes here.
         try? modelContext.save()
         if let savedCan {
-            // The collection keeps the saved can ID briefly so the new card can "land" with a small
-            // entrance motion after the sheet closes.
+            // The collection uses this callback to give newly added cans a short-lived "fresh"
+            // highlight after the sheet closes, without writing any extra state into the model.
             onSaveCompletion?(savedCan)
         }
         dismiss()

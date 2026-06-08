@@ -58,8 +58,10 @@ final class CanDetailCache: ObservableObject {
     @Published private(set) var highestCaffeine: Int = 0
     @Published private(set) var highestSugar: Int = 0
 
-    func refresh(can: Can, cans: [Can], allCans: [Can]) {
-        let preloadedSnapshot = CanDetailPreloadCache.currentSnapshot()
+    func refresh(can: Can, cans: [Can], allCans: [Can], allowsPreloadedSnapshot: Bool = true) {
+        // The preload cache is useful when the detail view first opens, but after an edit or
+        // status change we want the live model to win so the action buttons and badges stay honest.
+        let preloadedSnapshot = allowsPreloadedSnapshot ? CanDetailPreloadCache.currentSnapshot() : nil
         display = preloadedSnapshot?.displayByID[can.persistentModelID] ?? Self.makeDisplayData(for: can)
 
         currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }

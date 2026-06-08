@@ -1,8 +1,15 @@
 import SwiftUI
 import SwiftData
+import Combine
 
 struct LaunchLoadingView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    // Keep one ticker alive for the whole launch so progress smoothing survives loading-screen remounts.
+    private let progressTicker = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
+    // Stop the optimistic fill just shy of done so only the real completion step can hit 100%.
+    private let preCompletionCeiling = 0.97
+    // This curve keeps long launches moving without racing to the end too early.
+    private let optimisticTimeConstant = 2.4
     // The launch state gates the app between the loading UI, the live app underneath the loading overlay,
     // and a visible startup error.
     @State private var launchState: LaunchState = .loading(progress: .starting)
@@ -12,12 +19,18 @@ struct LaunchLoadingView: View {
     @State private var hasStartedPreparing = false
     // Track whether the real eager stats render has actually completed before we leave the launch UI.
     @State private var hasFinishedScreenPreload = false
+    // Store the visible loading value outside the loading view so it never snaps back during state swaps.
+    @State private var displayedFraction: Double = 0
+    // Track the highest real checkpoint we have honestly reached during this launch.
+    @State private var checkpointFraction: Double = 0
+    // Remember when the current launch began so optimistic smoothing stays continuous across phases.
+    @State private var loadingStartedAt = Date()
 
     var body: some View {
         Group {
             switch launchState {
             case .loading(let progress):
-                SippedLoadingScreen(progress: progress, fact: fact)
+                SippedLoadingScreen(progress: progress, displayedFraction: displayedFraction, fact: fact)
             case .running(let container, let overlayProgress):
                 ZStack {
                     // Keep one real app tree alive from the preload phase onward. This lets the Stats tab
@@ -31,7 +44,7 @@ struct LaunchLoadingView: View {
                         .modelContainer(container)
 
                     if let overlayProgress {
-                        SippedLoadingScreen(progress: overlayProgress, fact: fact)
+                        SippedLoadingScreen(progress: overlayProgress, displayedFraction: displayedFraction, fact: fact)
                             .transition(.opacity)
                     }
                 }
@@ -41,6 +54,9 @@ struct LaunchLoadingView: View {
         }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
+        .onReceive(progressTicker) { tickDate in
+            updateDisplayedProgress(at: tickDate)
+        }
         .task {
             await prepareApp()
         }
@@ -56,37 +72,38 @@ struct LaunchLoadingView: View {
 
         // Pick a new fact for every app launch before any heavier startup work begins.
         fact = .random()
-        launchState = .loading(progress: .starting)
+        resetDisplayedProgress()
+        showLoading(progress: .starting)
         await waitForLoadingScreenToPaint()
 
         do {
-            launchState = .loading(progress: .preparingSchema)
+            showLoading(progress: .preparingSchema)
             let schema = Schema([Can.self, Tag.self])
             await Task.yield()
 
-            launchState = .loading(progress: .openingStore)
+            showLoading(progress: .openingStore)
             let container = try makeModelContainer(schema: schema)
             await Task.yield()
 
-            launchState = .running(container: container, overlayProgress: .buildingInterface)
+            showRunning(container: container, overlayProgress: .buildingInterface)
             await Task.yield()
 
             // Keep the loading overlay visible while the non-critical caches warm up, which gives the
             // first detail tap precomputed metadata instead of making the navigation pay for it.
-            launchState = .running(container: container, overlayProgress: .warmingData)
+            showRunning(container: container, overlayProgress: .warmingData)
             await performNonCriticalWarmup(using: container)
 
-            launchState = .running(container: container, overlayProgress: .warmingScreens)
+            showRunning(container: container, overlayProgress: .warmingScreens)
             await Task.yield()
             // Let the mounted collection screen finish its first real layout pass while the loading
             // overlay is still covering it, which softens the first scroll after launch.
             try? await Task.sleep(for: .milliseconds(450))
 
-            // Give the loading bar one last honest 100% beat so the transition finishes instead of
-            // disappearing while it still looks "almost done."
-            launchState = .running(container: container, overlayProgress: .complete)
+            // Give the smoothed loading bar enough time to glide into its final 100% state before
+            // the overlay disappears, avoiding a last-frame jump or an "almost done" cutoff.
+            showRunning(container: container, overlayProgress: .complete)
             await Task.yield()
-            try? await Task.sleep(for: .milliseconds(140))
+            try? await Task.sleep(for: .milliseconds(320))
 
             // Drop the loading overlay in one step so the live tab view does not bleed through as a
             // half-faded composite on the final launch frame.
@@ -94,6 +111,53 @@ struct LaunchLoadingView: View {
         } catch {
             launchState = .failed(message: error.localizedDescription)
         }
+    }
+
+    private func resetDisplayedProgress() {
+        // Reset the smoothing model once per launch so the first visible frame is always a clean 0%.
+        displayedFraction = 0
+        checkpointFraction = 0
+        loadingStartedAt = Date()
+    }
+
+    private func showLoading(progress: LaunchProgress) {
+        // Record the latest checkpoint before the loading screen renders it.
+        checkpointFraction = max(checkpointFraction, progress.fraction)
+        launchState = .loading(progress: progress)
+    }
+
+    private func showRunning(container: ModelContainer, overlayProgress: LaunchProgress?) {
+        // Keep the visible fill in sync with whichever overlay phase is currently on screen.
+        if let overlayProgress {
+            checkpointFraction = max(checkpointFraction, overlayProgress.fraction)
+        }
+        launchState = .running(container: container, overlayProgress: overlayProgress)
+    }
+
+    private func updateDisplayedProgress(at tickDate: Date) {
+        guard case .failed = launchState else {
+            let elapsed = max(0, tickDate.timeIntervalSince(loadingStartedAt))
+            let optimisticFraction = preCompletionCeiling * (1 - exp(-elapsed / optimisticTimeConstant))
+            let cappedCheckpointFraction = min(checkpointFraction, preCompletionCeiling)
+            let targetFraction = checkpointFraction >= 1
+                ? 1
+                : max(optimisticFraction, cappedCheckpointFraction)
+
+            // Advance toward the current target without ever stepping backward between launch phases.
+            let delta = targetFraction - displayedFraction
+            guard abs(delta) > 0.0005 else {
+                displayedFraction = targetFraction
+                return
+            }
+
+            let maxStep = checkpointFraction >= 1
+                ? 0.06
+                : max(0.0015, min(0.012, abs(delta) * 0.12))
+            displayedFraction += delta > 0 ? min(delta, maxStep) : -min(-delta, maxStep)
+            return
+        }
+
+        displayedFraction = 0
     }
 
     private func waitForLoadingScreenToPaint() async {
@@ -155,11 +219,11 @@ private enum LaunchProgress {
         // These checkpoints map to startup work the app can measure honestly.
         switch self {
         case .starting: 0.05
-        case .preparingSchema: 0.25
-        case .openingStore: 0.55
-        case .warmingData: 0.78
-        case .warmingScreens: 0.9
-        case .buildingInterface: 0.96
+        case .preparingSchema: 0.2
+        case .openingStore: 0.45
+        case .buildingInterface: 0.65
+        case .warmingData: 0.8
+        case .warmingScreens: 0.92
         case .complete: 1.0
         }
     }
@@ -175,12 +239,18 @@ private enum LaunchProgress {
         case .complete: "Ready"
         }
     }
+
+    var isComplete: Bool {
+        // Keep completion checks centralized so the loading view does not depend on enum comparison details.
+        if case .complete = self { return true }
+        return false
+    }
 }
 
 private struct SippedLoadingScreen: View {
     let progress: LaunchProgress
+    let displayedFraction: Double
     let fact: MonsterEnergyFact
-    @State private var displayedFraction: Double = 0
 
     var body: some View {
         ZStack {
@@ -199,19 +269,19 @@ private struct SippedLoadingScreen: View {
                 }
 
                 VStack(spacing: 12) {
-                    // The progress view is determinate because LaunchProgress supplies known checkpoint percentages.
+                    // The progress view and percentage read from the same smoothed value so they never disagree.
                     ProgressView(value: displayedFraction, total: 1)
                         .tint(.monsterGreen)
                         .progressViewStyle(.linear)
 
-                    Text("\(Int(progress.fraction * 100))%")
+                    Text("\(Int(displayedFraction * 100))%")
                         .font(.caption.monospacedDigit().weight(.semibold))
                         .foregroundStyle(Color.monsterInverseText.opacity(0.7))
                 }
                 .frame(maxWidth: 320)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Loading progress")
-                .accessibilityValue("\(Int(progress.fraction * 100)) percent, \(progress.label)")
+                .accessibilityValue("\(Int(displayedFraction * 100)) percent, \(progress.label)")
 
                 VStack(spacing: 8) {
                     Text("Monster fact")
@@ -228,18 +298,6 @@ private struct SippedLoadingScreen: View {
                 .frame(maxWidth: 420)
             }
             .padding(32)
-        }
-        .onAppear {
-            // Start the visible bar at the real checkpoint so we never animate backward from zero.
-            displayedFraction = progress.fraction
-        }
-        .onChange(of: progress.fraction) { _, newFraction in
-            // Animate toward the next real checkpoint so the bar stays smooth without inventing progress.
-            let delta = abs(newFraction - displayedFraction)
-            let duration = min(0.35, max(0.12, delta * 0.8))
-            withAnimation(.linear(duration: duration)) {
-                displayedFraction = newFraction
-            }
         }
     }
 }
@@ -303,6 +361,7 @@ private struct MonsterEnergyFact {
 #Preview {
     SippedLoadingScreen(
         progress: .openingStore,
+        displayedFraction: 0.45,
         fact: MonsterEnergyFact.random()
     )
 }

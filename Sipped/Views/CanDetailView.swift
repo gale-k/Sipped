@@ -18,9 +18,11 @@ struct CanDetailView: View {
     @State private var hasPlayedHeroEntrance: Bool = false
     @State private var saveToast: SaveToastPayload?
     @State private var heroGlobalFrame: CGRect?
+    @State private var headerScrollProgress: CGFloat = 0
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     @AppStorage(SippedShareCardStyle.themeStorageKey) private var shareCardThemeRaw: String = SippedShareCardStyle.current.theme.rawValue
     @AppStorage(SippedShareCardAppearanceMode.storageKey) private var shareCardAppearanceRaw: String = SippedShareCardAppearanceMode.dark.rawValue
+    private let detailScrollCoordinateSpace = "canDetailScroll"
 
     init(
         can: Can,
@@ -55,6 +57,10 @@ struct CanDetailView: View {
 
     private var usesCompactHeader: Bool {
         detailHeaderLayout == .compact
+    }
+
+    private var visibleHeaderScrollProgress: CGFloat {
+        reduceMotion ? 0 : headerScrollProgress
     }
 
     private var detailRefreshSignature: Int {
@@ -108,6 +114,11 @@ struct CanDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                // This near-zero probe reads the scroll offset without affecting the visual layout.
+                Color.clear
+                    .frame(height: 1)
+                    .background(scrollDepthReporter)
+
                 // In compact mode the header card can change height from can to can, so the page controls stay pinned above it.
                 if usesCompactHeader {
                     canNavigationControls
@@ -149,6 +160,7 @@ struct CanDetailView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .coordinateSpace(name: detailScrollCoordinateSpace)
         // Use the shared tab-bar inset so the final section can clear the floating bar without
         // leaving the old oversized gap below the last card.
         .sippedScrollableBottomInset()
@@ -185,8 +197,13 @@ struct CanDetailView: View {
         .onAppear {
             playDetailEntrance()
         }
+        .onChange(of: can.status) { _, _ in
+            // The detail screen can be kept alive while the sheet edits the same SwiftData model,
+            // so we refresh from the live object whenever its status changes to keep the action row honest.
+            refreshDetailCache(allowingPreloadedSnapshot: false)
+        }
         .sheet(isPresented: $showingEdit, onDismiss: {
-            refreshDetailCache()
+            refreshDetailCache(allowingPreloadedSnapshot: false)
             Task {
                 try? await Task.sleep(for: .milliseconds(250))
                 await refreshShareCardImage()
@@ -289,11 +306,13 @@ struct CanDetailView: View {
             case .fullHero:
                 FullHeroDrinkHeader(
                     can: can,
+                    scrollProgress: visibleHeaderScrollProgress,
                     onPhotoFrameChange: { heroGlobalFrame = $0 }
                 )
             case .compact:
                 CompactDrinkHeader(
                     can: can,
+                    scrollProgress: visibleHeaderScrollProgress,
                     onPhotoFrameChange: { heroGlobalFrame = $0 }
                 )
             }
@@ -700,7 +719,7 @@ struct CanDetailView: View {
         }
         try? modelContext.save()
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
-        refreshDetailCache()
+        refreshDetailCache(allowingPreloadedSnapshot: false)
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             await refreshShareCardImage()
@@ -718,15 +737,15 @@ struct CanDetailView: View {
         }
         try? modelContext.save()
         saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
-        refreshDetailCache()
+        refreshDetailCache(allowingPreloadedSnapshot: false)
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             await refreshShareCardImage()
         }
     }
 
-    private func refreshDetailCache() {
-        detailCache.refresh(can: can, cans: cans, allCans: allCans)
+    private func refreshDetailCache(allowingPreloadedSnapshot: Bool = true) {
+        detailCache.refresh(can: can, cans: cans, allCans: allCans, allowsPreloadedSnapshot: allowingPreloadedSnapshot)
     }
 
     private func refreshDetailContent() async {
@@ -738,6 +757,20 @@ struct CanDetailView: View {
         try? await Task.sleep(for: .milliseconds(250))
         await refreshShareCardImage()
     }
+
+    private var scrollDepthReporter: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: CanDetailScrollOffsetPreferenceKey.self,
+                value: proxy.frame(in: .named(detailScrollCoordinateSpace)).minY
+            )
+        }
+        .onPreferenceChange(CanDetailScrollOffsetPreferenceKey.self) { minY in
+            // We translate the scroll distance into a tiny 0...1 value so the header eases away instead of snapping.
+            let rawProgress = max(0, min(-minY / 160, 1))
+            headerScrollProgress = reduceMotion ? 0 : rawProgress
+        }
+    }
 }
 
 private struct SillyMetric: Identifiable {
@@ -746,6 +779,14 @@ private struct SillyMetric: Identifiable {
     let systemImage: String
     let value: Double?
     let tint: Color
+}
+
+private struct CanDetailScrollOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
 }
 
 private struct PoppingStarRatingDisplay: View {

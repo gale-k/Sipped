@@ -5,6 +5,7 @@ struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var searchText: String = ""
     @State private var debouncedSearchText: String = ""
@@ -19,8 +20,8 @@ struct CollectionView: View {
     @State private var selectedHeroCanID: PersistentIdentifier?
     @State private var editingCan: Can?
     @State private var noteCan: Can?
-    @State private var recentlySavedCanID: PersistentIdentifier?
-    @State private var recentlySavedCanRevealTask: Task<Void, Never>?
+    @State private var recentlyAddedCanIDs: Set<PersistentIdentifier> = []
+    @State private var recentlyAddedCanRevealTasks: [PersistentIdentifier: Task<Void, Never>] = [:]
     @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var cardGlobalFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
@@ -133,7 +134,7 @@ struct CollectionView: View {
                         // visible after the modal sheet itself has disappeared.
                         saveToast = toast
                     }, onSaveCompletion: { can in
-                        markRecentlySavedCan(can)
+                        markRecentlyAddedCan(can)
                     })
                 }
                 .sheet(isPresented: $showingFilters) {
@@ -183,7 +184,9 @@ struct CollectionView: View {
             updateDerivedResults()
         }
         .onDisappear {
-            recentlySavedCanRevealTask?.cancel()
+            recentlyAddedCanRevealTasks.values.forEach { $0.cancel() }
+            recentlyAddedCanRevealTasks.removeAll()
+            recentlyAddedCanIDs.removeAll()
         }
         .saveToast($saveToast)
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
@@ -350,11 +353,14 @@ struct CollectionView: View {
     }
 
     private func canGridButton(for can: Can) -> some View {
-        Button {
+        let isRecentlyAdded = recentlyAddedCanIDs.contains(can.persistentModelID)
+
+        return Button {
             if isSelecting {
                 toggleSelection(for: can)
             } else {
                 SippedHaptics.selection()
+                clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
                 navigationPath.append(can)
             }
@@ -362,14 +368,9 @@ struct CollectionView: View {
             CanGridItem(
                 can: can,
                 heroNamespace: collectionHeroNamespace,
-                hidesMetadata: selectedHeroCanID == can.persistentModelID
+                hidesMetadata: selectedHeroCanID == can.persistentModelID,
+                isRecentlyAdded: isRecentlyAdded
             )
-                // A saved can briefly starts slightly compressed so the card feels like it
-                // is finishing the form transition instead of just popping into the grid.
-                .scaleEffect(recentlySavedCanID == can.persistentModelID ? 0.94 : 1)
-                .offset(y: recentlySavedCanID == can.persistentModelID ? 10 : 0)
-                .opacity(recentlySavedCanID == can.persistentModelID ? 0.85 : 1)
-                .animation(.spring(response: 0.42, dampingFraction: 0.84), value: recentlySavedCanID)
                 .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.035 : 1)
                 .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
                 .overlay(alignment: .topLeading) {
@@ -640,20 +641,33 @@ struct CollectionView: View {
         navigationPath.append(can)
     }
 
-    private func markRecentlySavedCan(_ can: Can) {
-        // Keeping the new can ID around briefly lets the freshly inserted card
-        // ease out of a compact "arriving" state after the form sheet disappears.
-        recentlySavedCanRevealTask?.cancel()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-            recentlySavedCanID = can.persistentModelID
+    private func markRecentlyAddedCan(_ can: Can) {
+        // Newly saved cans get a short-lived collection highlight so the card feels "fresh"
+        // without needing a saved model flag or a permanent badge.
+        let canID = can.persistentModelID
+        recentlyAddedCanRevealTasks[canID]?.cancel()
+        _ = withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.86)) {
+            recentlyAddedCanIDs.insert(canID)
         }
 
-        recentlySavedCanRevealTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(900))
+        recentlyAddedCanRevealTasks[canID] = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 1100 : 1600))
             guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
-                recentlySavedCanID = nil
+            _ = withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.84)) {
+                recentlyAddedCanIDs.remove(canID)
             }
+            recentlyAddedCanRevealTasks[canID] = nil
+        }
+    }
+
+    private func clearRecentlyAddedHighlight(for can: Can) {
+        let canID = can.persistentModelID
+        guard recentlyAddedCanIDs.contains(canID) else { return }
+
+        recentlyAddedCanRevealTasks[canID]?.cancel()
+        recentlyAddedCanRevealTasks[canID] = nil
+        _ = withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86)) {
+            recentlyAddedCanIDs.remove(canID)
         }
     }
 
@@ -802,10 +816,7 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.caption.weight(.bold))
-                }
+                // The selected state is already communicated by the filled accent background, so we keep the chip icon-free.
                 Image(systemName: systemImage)
                     .font(.caption.weight(.bold))
                 Text(title)
