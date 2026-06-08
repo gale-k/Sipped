@@ -374,13 +374,30 @@ enum LaunchWarmup {
     }
 
     private static func warmThumbnail(_ job: ThumbnailWarmJob) async {
-        guard let baseImage = await ThumbnailCache.image(
+        guard let baseThumbnail = await ThumbnailCache.generatedThumbnail(
             for: job.photoData,
-            key: job.baseKey,
             maxPixelSize: CGFloat(job.maxPixelSize)
         ) else {
             return
         }
+
+        let shouldPersist = await launchThumbnailWriteMonitor.shouldPersistRemaining()
+
+        let baseDiskWriteMs = ThumbnailCache.store(
+            baseThumbnail.image,
+            forKey: job.baseKey,
+            persistToDisk: shouldPersist
+        )
+
+        #if DEBUG
+        if shouldPersist {
+            await launchThumbnailWriteMonitor.recordPersistedThumbnail(
+                decodeMs: baseThumbnail.decodeMs,
+                resizeMs: baseThumbnail.resizeMs,
+                diskWriteMs: baseDiskWriteMs
+            )
+        }
+        #endif
 
         guard let tintedKey = job.tintedKey,
               ThumbnailCache.cachedImage(forKey: tintedKey) == nil else {
@@ -389,12 +406,12 @@ enum LaunchWarmup {
 
         let theme = SippedAppTheme(rawValue: job.themeRaw) ?? .classic
         guard let tintedImage = await MainActor.run(body: {
-            SippedTintedImageRenderer.render(baseImage, accentColor: theme.accent, tintScale: job.tintScale)
+            SippedTintedImageRenderer.render(baseThumbnail.image, accentColor: theme.accent, tintScale: job.tintScale)
         }) else {
             return
         }
 
-        ThumbnailCache.store(tintedImage, forKey: tintedKey)
+        _ = ThumbnailCache.store(tintedImage, forKey: tintedKey, persistToDisk: shouldPersist)
     }
 
     private struct ThumbnailWarmJob: Sendable {
@@ -405,7 +422,44 @@ enum LaunchWarmup {
         let tintScale: Double
         let maxPixelSize: Double
     }
+
+    actor LaunchThumbnailWriteMonitor {
+        private var persistedSamples: Int = 0
+        private var totalComputeMs: Double = 0
+        private var totalDiskWriteMs: Double = 0
+        private var persistRemaining: Bool = true
+
+        func shouldPersistRemaining() -> Bool {
+            persistRemaining
+        }
+
+        func recordPersistedThumbnail(decodeMs: Double, resizeMs: Double, diskWriteMs: Double) {
+            guard persistRemaining else { return }
+
+            persistedSamples += 1
+            totalComputeMs += decodeMs + resizeMs
+            totalDiskWriteMs += diskWriteMs
+
+            guard persistedSamples >= 3 else { return }
+
+            let averageComputeMs = totalComputeMs / Double(persistedSamples)
+            let averageDiskWriteMs = totalDiskWriteMs / Double(persistedSamples)
+            let diskIsDominant = averageDiskWriteMs >= max(averageComputeMs * 0.9, 18)
+
+            if diskIsDominant {
+                persistRemaining = false
+
+                #if DEBUG
+                let compute = String(format: "%.1f", averageComputeMs)
+                let write = String(format: "%.1f", averageDiskWriteMs)
+                print("LaunchWarmup switching thumbnail warmup to memory-only because disk writes dominate (compute=\(compute)ms write=\(write)ms)")
+                #endif
+            }
+        }
+    }
 }
+
+private let launchThumbnailWriteMonitor = LaunchWarmup.LaunchThumbnailWriteMonitor()
 
 private extension Array {
     func chunked(into size: Int) -> [[Element]] {

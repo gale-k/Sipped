@@ -82,6 +82,12 @@ struct LaunchLoadingView: View {
             // overlay is still covering it, which softens the first scroll after launch.
             try? await Task.sleep(for: .milliseconds(450))
 
+            // Give the loading bar one last honest 100% beat so the transition finishes instead of
+            // disappearing while it still looks "almost done."
+            launchState = .running(container: container, overlayProgress: .complete)
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(140))
+
             // Drop the loading overlay in one step so the live tab view does not bleed through as a
             // half-faded composite on the final launch frame.
             launchState = .running(container: container, overlayProgress: nil)
@@ -143,6 +149,7 @@ private enum LaunchProgress {
     case warmingData
     case warmingScreens
     case buildingInterface
+    case complete
 
     var fraction: Double {
         // These checkpoints map to startup work the app can measure honestly.
@@ -152,7 +159,8 @@ private enum LaunchProgress {
         case .openingStore: 0.55
         case .warmingData: 0.78
         case .warmingScreens: 0.9
-        case .buildingInterface: 0.95
+        case .buildingInterface: 0.96
+        case .complete: 1.0
         }
     }
 
@@ -164,6 +172,7 @@ private enum LaunchProgress {
         case .warmingData: "Warming up stats"
         case .warmingScreens: "Priming screens"
         case .buildingInterface: "Building interface"
+        case .complete: "Ready"
         }
     }
 }
@@ -171,6 +180,7 @@ private enum LaunchProgress {
 private struct SippedLoadingScreen: View {
     let progress: LaunchProgress
     let fact: MonsterEnergyFact
+    @State private var displayedFraction: Double = 0
 
     var body: some View {
         ZStack {
@@ -190,7 +200,7 @@ private struct SippedLoadingScreen: View {
 
                 VStack(spacing: 12) {
                     // The progress view is determinate because LaunchProgress supplies known checkpoint percentages.
-                    ProgressView(value: progress.fraction, total: 1)
+                    ProgressView(value: displayedFraction, total: 1)
                         .tint(.monsterGreen)
                         .progressViewStyle(.linear)
 
@@ -218,6 +228,18 @@ private struct SippedLoadingScreen: View {
                 .frame(maxWidth: 420)
             }
             .padding(32)
+        }
+        .onAppear {
+            // Start the visible bar at the real checkpoint so we never animate backward from zero.
+            displayedFraction = progress.fraction
+        }
+        .onChange(of: progress.fraction) { _, newFraction in
+            // Animate toward the next real checkpoint so the bar stays smooth without inventing progress.
+            let delta = abs(newFraction - displayedFraction)
+            let duration = min(0.35, max(0.12, delta * 0.8))
+            withAnimation(.linear(duration: duration)) {
+                displayedFraction = newFraction
+            }
         }
     }
 }

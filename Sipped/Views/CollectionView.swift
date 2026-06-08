@@ -200,43 +200,46 @@ struct CollectionView: View {
         return ZStack {
             SippedThemeBackground()
 
-            VStack(spacing: 0) {
-                collectionTopChrome
-
+            Group {
                 if visibleCans.isEmpty {
                     emptyState
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(visibleCans) { can in
-                                canGridButton(for: can)
-                                    .background {
-                                        if isSelecting {
-                                            cardFrameReporter(for: can)
+                        VStack(spacing: 0) {
+                            collectionTopChrome
+                                .padding(.bottom, 6)
+
+                            LazyVGrid(columns: columns, spacing: 16) {
+                                ForEach(visibleCans) { can in
+                                    canGridButton(for: can)
+                                        .background {
+                                            if isSelecting {
+                                                cardFrameReporter(for: can)
+                                            }
                                         }
-                                    }
-                                    // Cards shrink and fade when they fall out of the filtered set,
-                                    // while the grid's animated layout movement carries the surviving
-                                    // cards into place.
-                                    .transition(
-                                        .asymmetric(
-                                            insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
-                                            removal: .scale(scale: 0.72, anchor: .center).combined(with: .opacity)
+                                        // Cards shrink and fade when they fall out of the filtered set,
+                                        // while the grid's animated layout movement carries the surviving
+                                        // cards into place.
+                                        .transition(
+                                            .asymmetric(
+                                                insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
+                                                removal: .scale(scale: 0.72, anchor: .center).combined(with: .opacity)
+                                            )
                                         )
-                                    )
+                                }
                             }
-                        }
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        .padding(.bottom, 24)
-                        // Keying the layout animation to visible IDs lets sorting/filtering animate
-                        // position changes instead of redrawing the grid as a hard swap.
-                        .animation(filterAnimation, value: visibleCanIDs)
-                        .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
-                            cardFrames = frames
-                        }
-                        .onPreferenceChange(CanCardGlobalFramePreferenceKey.self) { frames in
-                            cardGlobalFrames = frames
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+                            .padding(.bottom, 24)
+                            // Keying the layout animation to visible IDs lets sorting/filtering animate
+                            // position changes instead of redrawing the grid as a hard swap.
+                            .animation(filterAnimation, value: visibleCanIDs)
+                            .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
+                                cardFrames = frames
+                            }
+                            .onPreferenceChange(CanCardGlobalFramePreferenceKey.self) { frames in
+                                cardGlobalFrames = frames
+                            }
                         }
                     }
                     .coordinateSpace(name: selectionGridCoordinateSpace)
@@ -253,8 +256,8 @@ struct CollectionView: View {
     }
 
     private var collectionTopChrome: some View {
-        // Keep the chips and selection/filter banners in the scroll flow so they move away with the
-        // grid instead of floating, while letting the background gradient show through.
+        // The top chips stay in the scroll flow so they move with the grid and feel like part of the
+        // same continuous surface.
         VStack(spacing: 0) {
             statusQuickBar
 
