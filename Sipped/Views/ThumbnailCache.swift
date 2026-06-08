@@ -164,76 +164,40 @@ struct CachedDrinkThumbnail: View {
     var maxPixelSize: CGFloat = 360
     @ViewBuilder var placeholder: () -> AnyView
 
-    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
-    @AppStorage(SippedImageTintPreference.enabledStorageKey) private var imageTintEnabled: Bool = false
-    @AppStorage(SippedImageTintPreference.intensityStorageKey) private var imageTintIntensity: Double = 0.25
     @State private var image: PlatformImage?
-
-    private var appTheme: SippedAppTheme {
-        SippedAppTheme(rawValue: appThemeRaw) ?? .classic
-    }
-
-    private var tintCacheSignature: String? {
-        SippedImageTintPreference.cacheSignature(
-            theme: appTheme,
-            isEnabled: imageTintEnabled,
-            intensity: imageTintIntensity
-        )
-    }
-
-    private var resolvedCacheKey: String? {
-        guard let cacheKey else { return nil }
-        guard let tintCacheSignature else { return cacheKey }
-
-        // Tinted thumbnails need their own cache namespace so theme or intensity changes do not
-        // accidentally reuse the untinted bitmap that was generated for the same source photo.
-        return "\(cacheKey)-tint-\(tintCacheSignature)"
-    }
 
     var body: some View {
         Group {
             if let image {
-                Image(platformImage: image)
+                platformImage(image)
                     .resizable()
                     .scaledToFill()
                     .clipped()
+                    .themedImageTint()
             } else {
                 placeholder()
             }
         }
-        .task(id: resolvedCacheKey) {
+        .task(id: cacheKey) {
             guard let photoData, let cacheKey else {
                 image = nil
                 return
             }
 
-            if let resolvedCacheKey,
-               let cached = ThumbnailCache.cachedImage(forKey: resolvedCacheKey) {
+            if let cached = ThumbnailCache.cachedImage(forKey: cacheKey) {
                 image = cached
                 return
             }
 
-            let baseImage = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize)
-
-            guard let baseImage else {
-                image = nil
-                return
-            }
-
-            guard imageTintEnabled, let resolvedCacheKey else {
-                image = baseImage
-                return
-            }
-
-            let tintScale = SippedImageTintPreference.tintScale(for: imageTintIntensity)
-            if let tintedImage = await MainActor.run(body: {
-                SippedTintedImageRenderer.render(baseImage, accentColor: appTheme.accent, tintScale: tintScale)
-            }) {
-                ThumbnailCache.store(tintedImage, forKey: resolvedCacheKey)
-                image = tintedImage
-            } else {
-                image = baseImage
-            }
+            image = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize)
         }
+    }
+
+    private func platformImage(_ image: PlatformImage) -> Image {
+        #if canImport(UIKit)
+        return Image(uiImage: image)
+        #elseif canImport(AppKit)
+        return Image(nsImage: image)
+        #endif
     }
 }

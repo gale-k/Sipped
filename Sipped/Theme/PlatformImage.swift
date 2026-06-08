@@ -36,8 +36,46 @@ enum SippedTintedImageRenderer {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return nil }
 
-        // Render the cached bitmap through the same radial tint recipe the live view modifier uses
-        // so the first tinted draw can be persisted and reused on later grid visits.
+        #if canImport(UIKit)
+        // Render into an opaque bitmap so cached tinted thumbnails do not carry unused alpha data.
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = image.scale
+        format.opaque = true
+
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let baseColor = UIColor(accentColor)
+        return renderer.image { context in
+            image.draw(in: CGRect(origin: .zero, size: size))
+
+            let cgContext = context.cgContext
+            let colors = [
+                baseColor.withAlphaComponent(0.0).cgColor,
+                baseColor.withAlphaComponent(0.34 * tintScale).cgColor,
+                baseColor.withAlphaComponent(0.92 * tintScale).cgColor
+            ] as CFArray
+
+            guard let gradient = CGGradient(
+                colorsSpace: baseColor.cgColor.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: [0.0, 0.55, 1.0]
+            ) else {
+                return
+            }
+
+            cgContext.saveGState()
+            cgContext.setBlendMode(.color)
+            cgContext.drawRadialGradient(
+                gradient,
+                startCenter: CGPoint(x: size.width / 2, y: size.height / 2),
+                startRadius: 28,
+                endCenter: CGPoint(x: size.width / 2, y: size.height / 2),
+                endRadius: max(size.width, size.height),
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+            cgContext.restoreGState()
+        }
+        #elseif canImport(AppKit)
+        // AppKit keeps the previous renderer path as a fallback for non-iOS builds.
         let content = Image(platformImage: image)
             .resizable()
             .scaledToFill()
@@ -59,11 +97,6 @@ enum SippedTintedImageRenderer {
             }
 
         let renderer = ImageRenderer(content: content)
-
-        #if canImport(UIKit)
-        renderer.scale = image.scale
-        return renderer.uiImage
-        #elseif canImport(AppKit)
         return renderer.nsImage
         #else
         return nil

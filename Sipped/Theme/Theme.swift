@@ -315,7 +315,6 @@ enum SippedImageTintPreference {
     }
 
     static func tintScale(for rawValue: Double) -> Double {
-        // The slider starts from a soft baseline so even low-intensity tints still read as deliberate.
         0.5 + normalizedIntensity(rawValue)
     }
 
@@ -323,7 +322,7 @@ enum SippedImageTintPreference {
         guard isEnabled else { return nil }
 
         // Quantise the slider before building cache keys so tiny floating-point drift does not
-        // explode the number of on-disk variants for the same visible tint strength.
+        // create a huge number of near-identical variants on disk.
         let quantizedIntensity = Int((normalizedIntensity(intensity) * 1000).rounded())
         return "\(theme.rawValue)-\(quantizedIntensity)"
     }

@@ -94,11 +94,12 @@ private struct SippedImageTintModifier: ViewModifier {
     }
 
     private var normalizedIntensity: Double {
-        SippedImageTintPreference.normalizedIntensity(imageTintIntensity)
+        min(max(imageTintIntensity, 0), 1)
     }
 
     private var tintScale: Double {
-        SippedImageTintPreference.tintScale(for: normalizedIntensity)
+        // The slider is an offset control: 0 keeps a gentle baseline tint and 1 pushes it up to the strongest version.
+        0.5 + normalizedIntensity
     }
 
     private var shouldTint: Bool {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -28,14 +29,39 @@ enum LaunchWarmup {
     private static func warmCollectionAndRandom(_ cans: [Can]) -> Int {
         // Collection and Random both start from the unfiltered default collection ordering.
         let defaultFilteredCans = CollectionFilter().apply(to: cans)
-        return defaultFilteredCans.reduce(defaultFilteredCans.count) { signature, can in
-            if let photoData = can.photoData,
-               let gridKey = ThumbnailCache.key(for: can.persistentModelID, photoData: photoData, variant: "grid") {
-                // The collection grid is the first screen most launches land on, so warm its thumbnails
-                // before the overlay disappears instead of making the first scroll generate them.
-                ThumbnailCache.warmImageIfNeeded(for: photoData, key: gridKey, maxPixelSize: 360)
+        let imageTintEnabled = UserDefaults.standard.bool(forKey: SippedImageTintPreference.enabledStorageKey)
+        let imageTintIntensity = UserDefaults.standard.double(forKey: SippedImageTintPreference.intensityStorageKey)
+        let themeRaw = UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue
+        let activeTheme = SippedAppTheme(rawValue: themeRaw) ?? .classic
+        let tintCacheSignature = SippedImageTintPreference.cacheSignature(
+            theme: activeTheme,
+            isEnabled: imageTintEnabled,
+            intensity: imageTintIntensity
+        )
+
+        let thumbnailJobs = defaultFilteredCans.compactMap { can -> ThumbnailWarmJob? in
+            guard let photoData = can.photoData,
+                  let gridKey = ThumbnailCache.key(for: can.persistentModelID, photoData: photoData, variant: "grid") else {
+                return nil
             }
-            return signature
+
+            // The collection grid is the first screen most launches land on, so we stage its work
+            // in the background instead of making launch wait for a long serial thumbnail chain.
+            let tintedKey = tintCacheSignature.map { "\(gridKey)-tint-\($0)" }
+            return ThumbnailWarmJob(
+                photoData: photoData,
+                baseKey: gridKey,
+                tintedKey: tintedKey,
+                themeRaw: themeRaw,
+                tintScale: SippedImageTintPreference.tintScale(for: imageTintIntensity),
+                maxPixelSize: 360
+            )
+        }
+
+        scheduleThumbnailWarmup(jobs: thumbnailJobs)
+
+        return defaultFilteredCans.reduce(defaultFilteredCans.count) { signature, can in
+            signature
                 ^ can.name.hashValue
                 ^ can.status.rawValue.hashValue
                 ^ can.flavourTags.count
@@ -314,5 +340,86 @@ enum LaunchWarmup {
     private static func sillyAverage(_ ratings: [Double]) -> Double? {
         guard !ratings.isEmpty else { return nil }
         return ratings.reduce(0, +) / Double(ratings.count)
+    }
+
+    private static func scheduleThumbnailWarmup(jobs: [ThumbnailWarmJob]) {
+        guard !jobs.isEmpty else { return }
+
+        // Detached work keeps launch responsive while the cache fills in the background.
+        Task.detached(priority: .utility) {
+            await warmThumbnailJobs(jobs)
+        }
+    }
+
+    private static func warmThumbnailJobs(_ jobs: [ThumbnailWarmJob]) async {
+        let batchSize = 3
+
+        for batch in jobs.chunked(into: batchSize) {
+            if Task.isCancelled { return }
+
+            await withTaskGroup(of: Void.self) { group in
+                for job in batch {
+                    group.addTask(priority: .utility) {
+                        await warmThumbnail(job)
+                    }
+                }
+
+                await group.waitForAll()
+            }
+
+            // Yield between batches so this never turns back into a single, long-running chain.
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+    }
+
+    private static func warmThumbnail(_ job: ThumbnailWarmJob) async {
+        guard let baseImage = await ThumbnailCache.image(
+            for: job.photoData,
+            key: job.baseKey,
+            maxPixelSize: CGFloat(job.maxPixelSize)
+        ) else {
+            return
+        }
+
+        guard let tintedKey = job.tintedKey,
+              ThumbnailCache.cachedImage(forKey: tintedKey) == nil else {
+            return
+        }
+
+        let theme = SippedAppTheme(rawValue: job.themeRaw) ?? .classic
+        guard let tintedImage = await MainActor.run(body: {
+            SippedTintedImageRenderer.render(baseImage, accentColor: theme.accent, tintScale: job.tintScale)
+        }) else {
+            return
+        }
+
+        ThumbnailCache.store(tintedImage, forKey: tintedKey)
+    }
+
+    private struct ThumbnailWarmJob: Sendable {
+        let photoData: Data
+        let baseKey: String
+        let tintedKey: String?
+        let themeRaw: String
+        let tintScale: Double
+        let maxPixelSize: Double
+    }
+}
+
+private extension Array {
+    func chunked(into size: Int) -> [[Element]] {
+        guard size > 0, !isEmpty else { return [] }
+
+        var chunks: [[Element]] = []
+        chunks.reserveCapacity((count + size - 1) / size)
+
+        var index = startIndex
+        while index < endIndex {
+            let nextIndex = self.index(index, offsetBy: size, limitedBy: endIndex) ?? endIndex
+            chunks.append(Array(self[index..<nextIndex]))
+            index = nextIndex
+        }
+        return chunks
     }
 }
