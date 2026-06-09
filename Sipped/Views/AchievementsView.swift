@@ -66,7 +66,12 @@ struct AchievementsView: View {
                     .padding()
                     .frame(maxWidth: .infinity)
                 }
+                // Navigation-bar drawers only exist on iOS, so macOS falls back to the default search affordance.
+                #if os(iOS)
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search achievements")
+                #else
+                .searchable(text: $searchText, prompt: "Search achievements")
+                #endif
                 .sippedScrollableBottomInset()
             }
         }

@@ -309,13 +309,28 @@ enum SippedBackgroundMotionPreference {
 enum SippedImageTintPreference {
     static let enabledStorageKey = "sippedImageTintEnabled"
     static let intensityStorageKey = "sippedImageTintIntensity"
+    static let snappedIntensityPoints: [Double] = [0.25, 0.5, 0.75]
+    private static let snapThreshold: Double = 0.04
 
     static func normalizedIntensity(_ rawValue: Double) -> Double {
         min(max(rawValue, 0), 1)
     }
 
+    static func snappedIntensity(for rawValue: Double) -> Double {
+        let normalized = normalizedIntensity(rawValue)
+
+        // The slider stays fluid across the whole range, but gently magnetises to the major
+        // quarter stops when the user gets close enough to them.
+        if let snappedPoint = snappedIntensityPoints.min(by: { abs($0 - normalized) < abs($1 - normalized) }),
+           abs(snappedPoint - normalized) <= snapThreshold {
+            return snappedPoint
+        }
+
+        return normalized
+    }
+
     static func tintScale(for rawValue: Double) -> Double {
-        0.5 + normalizedIntensity(rawValue)
+        0.5 + snappedIntensity(for: rawValue)
     }
 
     static func cacheSignature(theme: SippedAppTheme, isEnabled: Bool, intensity: Double) -> String? {
@@ -323,7 +338,7 @@ enum SippedImageTintPreference {
 
         // Quantise the slider before building cache keys so tiny floating-point drift does not
         // create a huge number of near-identical variants on disk.
-        let quantizedIntensity = Int((normalizedIntensity(intensity) * 1000).rounded())
+        let quantizedIntensity = Int((snappedIntensity(for: intensity) * 1000).rounded())
         return "\(theme.rawValue)-\(quantizedIntensity)"
     }
 }

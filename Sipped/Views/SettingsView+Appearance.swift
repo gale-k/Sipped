@@ -74,11 +74,17 @@ extension SettingsView {
 
                         Text(imageTintIntensity, format: .percent.precision(.fractionLength(0)))
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(imageTintEnabled ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                        .foregroundStyle(imageTintEnabled ? Color.monsterPrimaryText : Color.monsterSecondaryText)
                     }
 
                     // The slider stays visible while disabled so users can see the available range before turning tinting on.
-                    Slider(value: $imageTintIntensity, in: 0...1)
+                    Slider(
+                        value: Binding(
+                            get: { imageTintIntensity },
+                            set: { imageTintIntensity = SippedImageTintPreference.snappedIntensity(for: $0) }
+                        ),
+                        in: 0...1
+                    )
                         .tint(.monsterGreen)
                         .disabled(!imageTintEnabled)
                         .opacity(imageTintEnabled ? 1 : 0.45)
