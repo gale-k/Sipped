@@ -30,6 +30,8 @@ struct CanFormView: View {
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
     @State private var specialTags: [Tag] = []
+    @State private var occasionTag: CanOccasion? = nil
+    @State private var moodTag: CanMood? = nil
     @State private var temperature: DrinkTemperature = .cold
     @State private var size: CanSize = Can.defaultSize
     @State private var dateAdded: Date = .now
@@ -113,6 +115,8 @@ struct CanFormView: View {
         _flavourTags = State(initialValue: can?.flavourTags ?? [])
         _editionTags = State(initialValue: can?.editionTags ?? [])
         _specialTags = State(initialValue: can?.specialTags ?? [])
+        _occasionTag = State(initialValue: can?.occasionTag)
+        _moodTag = State(initialValue: can?.moodTag)
         _temperature = State(initialValue: can?.temperature ?? .cold)
         _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
@@ -240,6 +244,26 @@ struct CanFormView: View {
 
                     if showsConsumedFields {
                         ratingsCard
+                    }
+
+                    if showsConsumedFields {
+                        // These quick-pick menus stay tucked away until needed, which keeps the default
+                        // logging flow fast while still making the extra context easy to capture later.
+                        formCard(title: "Quick Context", systemImage: "sparkles") {
+                            VStack(alignment: .leading, spacing: 14) {
+                                optionalMenu("Occasion", selection: $occasionTag) {
+                                    ForEach(CanOccasion.allCases) { occasion in
+                                        Text(occasion.displayName).tag(Optional.some(occasion))
+                                    }
+                                }
+
+                                optionalMenu("Mood", selection: $moodTag) {
+                                    ForEach(CanMood.allCases) { mood in
+                                        Text(mood.displayName).tag(Optional.some(mood))
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     formDisclosureCard(
@@ -432,6 +456,25 @@ struct CanFormView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
             Picker(title, selection: selection) {
+                content()
+            }
+            .pickerStyle(.menu)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func optionalMenu<Selection: CanMetadataPreset, Content: View>(
+        _ title: String,
+        selection: Binding<Selection?>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+            // "Skip" keeps the field optional so the form still feels like a quick log screen.
+            Picker(title, selection: selection) {
+                Text("Skip").tag(nil as Selection?)
                 content()
             }
             .pickerStyle(.menu)
@@ -699,6 +742,8 @@ struct CanFormView: View {
             can.customTaurineMilligrams = parsedTaurineMilligrams
             can.customSugarGrams = parsedSugarGrams
             can.customSizeMilliliters = parsedSizeMilliliters
+            can.occasionTag = showsConsumedFields ? occasionTag : nil
+            can.moodTag = showsConsumedFields ? moodTag : nil
             can.temperature = showsConsumedFields ? temperature : nil
             can.displaySize = size
             can.flavourTags = flavourTags
@@ -729,6 +774,8 @@ struct CanFormView: View {
                 customTaurineMilligrams: parsedTaurineMilligrams,
                 customSugarGrams: parsedSugarGrams,
                 customSizeMilliliters: parsedSizeMilliliters,
+                occasionTag: showsConsumedFields ? occasionTag : nil,
+                moodTag: showsConsumedFields ? moodTag : nil,
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
                 flavourTags: flavourTags,

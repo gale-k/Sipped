@@ -16,6 +16,8 @@ struct CanDetailDisplayData {
     let editionTags: [Tag]
     let specialTags: [Tag]
     let flavourTags: [Tag]
+    let occasionTag: CanOccasion?
+    let moodTag: CanMood?
     let dateAdded: Date
     let dateBought: Date?
     let dateDrank: Date?
@@ -102,6 +104,8 @@ final class CanDetailCache: ObservableObject {
             editionTags: can.editionTags,
             specialTags: can.specialTags,
             flavourTags: can.flavourTags,
+            occasionTag: can.occasionTag,
+            moodTag: can.moodTag,
             dateAdded: can.dateAdded,
             dateBought: can.displayDateBought,
             dateDrank: can.dateDrank,

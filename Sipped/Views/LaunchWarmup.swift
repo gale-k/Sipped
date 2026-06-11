@@ -60,14 +60,17 @@ enum LaunchWarmup {
 
         scheduleThumbnailWarmup(jobs: thumbnailJobs)
 
-        return defaultFilteredCans.reduce(defaultFilteredCans.count) { signature, can in
-            signature
-                ^ can.name.hashValue
-                ^ can.status.rawValue.hashValue
-                ^ can.flavourTags.count
-                ^ can.editionTags.count
-                ^ can.specialTags.count
+        var signature = defaultFilteredCans.count
+        for can in defaultFilteredCans {
+            signature ^= can.name.hashValue
+            signature ^= can.status.rawValue.hashValue
+            signature ^= can.occasionTag?.rawValue.hashValue ?? 0
+            signature ^= can.moodTag?.rawValue.hashValue ?? 0
+            signature ^= can.flavourTags.count
+            signature ^= can.editionTags.count
+            signature ^= can.specialTags.count
         }
+        return signature
     }
 
     private static func warmDrinkLog(_ cans: [Can]) -> Int {
@@ -134,6 +137,8 @@ enum LaunchWarmup {
                 editionTags: can.editionTags,
                 specialTags: can.specialTags,
                 flavourTags: can.flavourTags,
+                occasionTag: can.occasionTag,
+                moodTag: can.moodTag,
                 dateAdded: can.dateAdded,
                 dateBought: can.displayDateBought,
                 dateDrank: can.dateDrank,
@@ -149,6 +154,8 @@ enum LaunchWarmup {
             displayByID[can.persistentModelID] = display
             signature ^= can.persistentModelID.hashValue
             signature ^= can.name.hashValue
+            signature ^= can.occasionTag?.rawValue.hashValue ?? 0
+            signature ^= can.moodTag?.rawValue.hashValue ?? 0
             signature ^= display.detailHeaderTags.count
 
             if can.status == .drank && can.rating > 0 {

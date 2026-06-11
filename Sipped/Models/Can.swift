@@ -35,6 +35,8 @@ final class Can {
     var isFavourite: Bool = false
     var shelfNames: [String]?
     var contextTags: [String]?
+    var occasionTag: CanOccasion?
+    var moodTag: CanMood?
     var temperature: DrinkTemperature?
     var size: CanSize?
 
@@ -71,6 +73,8 @@ final class Can {
         isFavourite: Bool = false,
         shelfNames: [String] = [],
         contextTags: [String] = [],
+        occasionTag: CanOccasion? = nil,
+        moodTag: CanMood? = nil,
         temperature: DrinkTemperature? = nil,
         size: CanSize = .ml500,
         flavourTags: [Tag] = [],
@@ -98,6 +102,8 @@ final class Can {
         self.isFavourite = isFavourite
         self.shelfNames = shelfNames
         self.contextTags = contextTags
+        self.occasionTag = occasionTag
+        self.moodTag = moodTag
         self.temperature = temperature
         self.size = size
         self.flavourTags = flavourTags

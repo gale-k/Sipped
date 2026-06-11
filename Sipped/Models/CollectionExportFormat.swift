@@ -60,6 +60,8 @@ nonisolated struct CanExport: Codable, Sendable {
     var isFavourite: Bool
     var shelfNames: [String]
     var contextTags: [String]
+    var occasionTag: String?
+    var moodTag: String?
     var temperature: String?
     var size: String?
     var photoFilename: String?
@@ -70,7 +72,7 @@ nonisolated struct CanExport: Codable, Sendable {
         case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes
-        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, temperature, size, photoFilename, photoBase64
+        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
@@ -78,7 +80,7 @@ nonisolated struct CanExport: Codable, Sendable {
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
-         contextTags: [String], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
+         contextTags: [String], occasionTag: String?, moodTag: String?, temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
         self.name = name
         self.flavourTags = flavourTags
         self.editionTags = editionTags
@@ -102,6 +104,8 @@ nonisolated struct CanExport: Codable, Sendable {
         self.isFavourite = isFavourite
         self.shelfNames = shelfNames
         self.contextTags = contextTags
+        self.occasionTag = occasionTag
+        self.moodTag = moodTag
         self.temperature = temperature
         self.size = size
         self.photoFilename = photoFilename
@@ -134,6 +138,8 @@ nonisolated struct CanExport: Codable, Sendable {
         isFavourite = try c.decodeIfPresent(Bool.self, forKey: .isFavourite) ?? false
         shelfNames = try c.decodeIfPresent([String].self, forKey: .shelfNames) ?? []
         contextTags = try c.decodeIfPresent([String].self, forKey: .contextTags) ?? []
+        occasionTag = try c.decodeIfPresent(String.self, forKey: .occasionTag)
+        moodTag = try c.decodeIfPresent(String.self, forKey: .moodTag)
         temperature = try c.decodeIfPresent(String.self, forKey: .temperature)
         size = try c.decodeIfPresent(String.self, forKey: .size)
         photoFilename = try c.decodeIfPresent(String.self, forKey: .photoFilename)
@@ -162,6 +168,8 @@ nonisolated struct CanExport: Codable, Sendable {
         try c.encode(isFavourite, forKey: .isFavourite)
         try c.encode(shelfNames, forKey: .shelfNames)
         try c.encode(contextTags, forKey: .contextTags)
+        try c.encodeIfPresent(occasionTag, forKey: .occasionTag)
+        try c.encodeIfPresent(moodTag, forKey: .moodTag)
         try c.encodeIfPresent(temperature, forKey: .temperature)
         try c.encodeIfPresent(size, forKey: .size)
         try c.encodeIfPresent(photoFilename, forKey: .photoFilename)
@@ -199,6 +207,8 @@ enum CollectionExporter {
         var isFavourite: Bool
         var shelfNames: [String]
         var contextTags: [String]
+        var occasionTag: String?
+        var moodTag: String?
         var temperature: String?
         var size: String?
         var photoData: Data?
@@ -207,7 +217,7 @@ enum CollectionExporter {
     static func makeJSONData(cans: [Can]) throws -> Data {
         let snapshot = makeSnapshot(from: cans)
         let exportCans = snapshot.cans.map { canExport(for: $0, includeInlinePhoto: true) }
-        let export = CollectionExport(version: 7, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
+        let export = CollectionExport(version: 8, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
         return try makeJSONEncoder().encode(export)
     }
 
@@ -230,7 +240,7 @@ enum CollectionExporter {
             return canExport(for: can, photoFilename: photoFilename)
         }
 
-        let export = CollectionExport(version: 7, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
+        let export = CollectionExport(version: 8, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
 
         var entries: [(name: String, data: Data)] = [
             ("collection.json", try makeJSONEncoder().encode(export))
@@ -284,6 +294,8 @@ enum CollectionExporter {
                     isFavourite: can.isFavourite,
                     shelfNames: can.displayShelfNames,
                     contextTags: can.status == .drank ? can.displayContextTags : [],
+                    occasionTag: can.occasionTag?.rawValue,
+                    moodTag: can.moodTag?.rawValue,
                     temperature: can.status == .drank ? can.temperature?.rawValue : nil,
                     size: can.displaySize.rawValue,
                     photoData: can.photoData.map { Data($0) }
@@ -334,6 +346,8 @@ enum CollectionExporter {
             isFavourite: can.isFavourite,
             shelfNames: can.displayShelfNames,
             contextTags: can.status == .drank ? can.displayContextTags : [],
+            occasionTag: can.occasionTag?.rawValue,
+            moodTag: can.moodTag?.rawValue,
             temperature: can.status == .drank ? can.temperature?.rawValue : nil,
             size: can.displaySize.rawValue,
             photoFilename: photoFilename,
@@ -371,6 +385,8 @@ enum CollectionExporter {
             isFavourite: can.isFavourite,
             shelfNames: can.shelfNames,
             contextTags: can.contextTags,
+            occasionTag: can.occasionTag,
+            moodTag: can.moodTag,
             temperature: can.temperature,
             size: can.size,
             photoFilename: photoFilename,
@@ -644,6 +660,8 @@ enum CollectionImporter {
             isFavourite: export.isFavourite,
             shelfNames: export.shelfNames,
             contextTags: status == .drank ? export.contextTags : [],
+            occasionTag: export.occasionTag.flatMap(CanOccasion.init(rawValue:)),
+            moodTag: export.moodTag.flatMap(CanMood.init(rawValue:)),
             temperature: status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
             size: export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour) },
@@ -675,6 +693,8 @@ enum CollectionImporter {
         can.isFavourite = export.isFavourite
         can.displayShelfNames = export.shelfNames
         can.displayContextTags = status == .drank ? export.contextTags : []
+        can.occasionTag = export.occasionTag.flatMap(CanOccasion.init(rawValue:))
+        can.moodTag = export.moodTag.flatMap(CanMood.init(rawValue:))
         can.temperature = status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil
         can.displaySize = export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500
         can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }

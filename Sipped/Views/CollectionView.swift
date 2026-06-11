@@ -57,6 +57,8 @@ struct CollectionView: View {
             hasher.combine(can.dateBought)
             hasher.combine(can.dateDrank)
             hasher.combine(can.notes)
+            hasher.combine(can.occasionTag?.rawValue)
+            hasher.combine(can.moodTag?.rawValue)
             hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
             hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
             hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())

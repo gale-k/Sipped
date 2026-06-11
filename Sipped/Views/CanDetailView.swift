@@ -98,6 +98,8 @@ struct CanDetailView: View {
             editionTags: can.editionTags,
             specialTags: can.specialTags,
             flavourTags: can.flavourTags,
+            occasionTag: can.occasionTag,
+            moodTag: can.moodTag,
             dateAdded: can.dateAdded,
             dateBought: can.displayDateBought,
             dateDrank: can.dateDrank,
@@ -141,6 +143,8 @@ struct CanDetailView: View {
                 if !usesCompactHeader {
                     tagsSection
                 }
+
+                contextSection
 
                 datesSection
 
@@ -477,6 +481,28 @@ struct CanDetailView: View {
         ].filter { !$0.tags.isEmpty }
     }
 
+    @ViewBuilder
+    private var contextSection: some View {
+        let chips = contextChips
+        if !chips.isEmpty {
+            compactSection(title: "Context", systemImage: "sparkles") {
+                FlowLayout(spacing: 7, lineSpacing: 7) {
+                    ForEach(Array(chips.enumerated()), id: \.offset) { indexedChip in
+                        let chip = indexedChip.element
+                        contextChip(label: chip.label, value: chip.value, tint: chip.tint)
+                    }
+                }
+            }
+        }
+    }
+
+    private var contextChips: [(label: String, value: String, tint: Color)] {
+        [
+            detail.occasionTag.map { ("Occasion", $0.displayName, $0.tint) },
+            detail.moodTag.map { ("Mood", $0.displayName, $0.tint) }
+        ].compactMap { $0 }
+    }
+
     private func tagChip(_ tag: Tag) -> some View {
         Text(tag.name)
             .font(.subheadline.weight(.medium))
@@ -487,6 +513,18 @@ struct CanDetailView: View {
             .foregroundStyle(tag.kind.tint)
             .background(tag.kind.tint.opacity(0.16), in: Capsule())
             .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
+    }
+
+    private func contextChip(label: String, value: String, tint: Color) -> some View {
+        // These optional chips mirror the tag style so the metadata stays readable without demanding attention.
+        Text("\(label): \(value)")
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(tint)
+            .background(tint.opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(tint.opacity(0.45), lineWidth: 1))
     }
 
     private var datesSection: some View {
