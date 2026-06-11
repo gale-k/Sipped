@@ -6,6 +6,7 @@ struct CollectionView: View {
     @Query private var cans: [Can]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
 
     @State private var searchText: String = ""
     @State private var debouncedSearchText: String = ""
@@ -168,6 +169,9 @@ struct CollectionView: View {
                 .sippedNavBarStyle()
         }
         .task {
+            // Let the collection UI appear first, then do the one-time cleanup and derived refresh
+            // so the first frame is not stalled by bookkeeping work.
+            await Task.yield()
             normalizeDateBoughtDefaults()
             updateDerivedResults()
         }
@@ -214,31 +218,11 @@ struct CollectionView: View {
                             collectionTopChrome
                                 .padding(.bottom, 6)
 
-                            LazyVGrid(columns: columns, spacing: 16) {
-                                ForEach(visibleCans) { can in
-                                    canGridButton(for: can)
-                                        .background {
-                                            if isSelecting {
-                                                cardFrameReporter(for: can)
-                                            }
-                                        }
-                                        // Cards shrink and fade when they fall out of the filtered set,
-                                        // while the grid's animated layout movement carries the surviving
-                                        // cards into place.
-                                        .transition(
-                                            .asymmetric(
-                                                insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
-                                                removal: .scale(scale: 0.72, anchor: .center).combined(with: .opacity)
-                                            )
-                                        )
-                                }
-                            }
-                            .padding(.horizontal)
-                            .padding(.top, 8)
-                            .padding(.bottom, 24)
+                            collectionGrid(for: visibleCans)
                             // Keying the layout animation to visible IDs lets sorting/filtering animate
                             // position changes instead of redrawing the grid as a hard swap.
                             .animation(filterAnimation, value: visibleCanIDs)
+                            .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
                             .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
                                 cardFrames = frames
                             }
@@ -257,6 +241,51 @@ struct CollectionView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
             .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private func collectionGrid(for visibleCans: [Can]) -> some View {
+        if collectionShelfViewEnabled {
+            CollectionShelfView(cans: visibleCans) { can in
+                canShelfButton(for: can)
+                    .background {
+                        if isSelecting {
+                            cardFrameReporter(for: can)
+                        }
+                    }
+                    .transition(
+                        .asymmetric(
+                            insertion: .scale(scale: 0.94, anchor: .center).combined(with: .opacity),
+                            removal: .scale(scale: 0.76, anchor: .center).combined(with: .opacity)
+                        )
+                    )
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.98)))
+        } else {
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(visibleCans) { can in
+                    canGridButton(for: can)
+                        .background {
+                            if isSelecting {
+                                cardFrameReporter(for: can)
+                            }
+                        }
+                        // Cards shrink and fade when they fall out of the filtered set,
+                        // while the grid's animated layout movement carries the surviving
+                        // cards into place.
+                        .transition(
+                            .asymmetric(
+                                insertion: .scale(scale: 0.92, anchor: .center).combined(with: .opacity),
+                                removal: .scale(scale: 0.72, anchor: .center).combined(with: .opacity)
+                            )
+                        )
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
     }
 
@@ -395,6 +424,53 @@ struct CollectionView: View {
             canQuickActions(for: can)
         } preview: {
             CanCardPreview(can: can)
+        }
+    }
+
+    private func canShelfButton(for can: Can) -> some View {
+        let isRecentlyAdded = recentlyAddedCanIDs.contains(can.persistentModelID)
+
+        return Button {
+            if isSelecting {
+                toggleSelection(for: can)
+            } else {
+                SippedHaptics.selection()
+                clearRecentlyAddedHighlight(for: can)
+                selectedHeroCanID = can.persistentModelID
+                navigationPath.append(can)
+            }
+        } label: {
+            CollectionShelfCard(
+                can: can,
+                heroNamespace: collectionHeroNamespace,
+                hidesMetadata: selectedHeroCanID == can.persistentModelID,
+                isRecentlyAdded: isRecentlyAdded
+            )
+            .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.035 : 1)
+            .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
+            .overlay(alignment: .topLeading) {
+                if isSelecting {
+                    selectionIndicator(isSelected: selectedCanIDs.contains(can.persistentModelID))
+                        .padding(8)
+                }
+            }
+            .overlay {
+                if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.successGreen.opacity(0.12))
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color.successGreen, lineWidth: 3)
+                }
+            }
+        }
+        .sippedPressableCard()
+        .contextMenu {
+            canQuickActions(for: can)
+        } preview: {
+            CollectionShelfCard(can: can)
+                .frame(width: 210)
+                .padding(18)
+                .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
         }
     }
 

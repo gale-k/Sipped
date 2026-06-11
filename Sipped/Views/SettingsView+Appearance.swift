@@ -39,6 +39,8 @@ extension SettingsView {
 
             detailHeaderLayoutSettings
 
+            collectionShelfSettings
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     Image(systemName: "camera.filters")
@@ -123,6 +125,36 @@ extension SettingsView {
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
         .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange)
+    }
+
+    var collectionShelfSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "rectangle.grid.3x2.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+                    .frame(width: 30, height: 30)
+                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Collection shelf view")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Show drinks as collectible shelf cards with tried/untried visual states.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Toggle("", isOn: $collectionShelfViewEnabled)
+                    .labelsHidden()
+                    .tint(.monsterGreen)
+            }
+        }
+        .padding(12)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
     func themeButton(_ theme: SippedAppTheme) -> some View {

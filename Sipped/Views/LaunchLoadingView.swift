@@ -6,10 +6,6 @@ struct LaunchLoadingView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Keep one ticker alive for the whole launch so progress smoothing survives loading-screen remounts.
     private let progressTicker = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
-    // Stop the optimistic fill just shy of done so only the real completion step can hit 100%.
-    private let preCompletionCeiling = 0.97
-    // This curve keeps long launches moving without racing to the end too early.
-    private let optimisticTimeConstant = 2.4
     // The launch state gates the app between the loading UI, the live app underneath the loading overlay,
     // and a visible startup error.
     @State private var launchState: LaunchState = .loading(progress: .starting)
@@ -54,8 +50,8 @@ struct LaunchLoadingView: View {
         }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
-        .onReceive(progressTicker) { tickDate in
-            updateDisplayedProgress(at: tickDate)
+        .onReceive(progressTicker) { _ in
+            updateDisplayedProgress()
         }
         .task {
             await prepareApp()
@@ -76,45 +72,56 @@ struct LaunchLoadingView: View {
         showLoading(progress: .starting)
         await waitForLoadingScreenToPaint()
 
-        do {
-            showLoading(progress: .preparingSchema)
-            let schema = Schema([Can.self, Tag.self])
-            await Task.yield()
+        Task(priority: .userInitiated) {
+            do {
+                await MainActor.run {
+                    showLoading(progress: .preparingSchema)
+                }
 
-            showLoading(progress: .openingStore)
-            let container = try makeModelContainer(schema: schema)
-            await Task.yield()
+                let schema = Schema([Can.self, Tag.self])
+                try Task.checkCancellation()
 
-            showRunning(container: container, overlayProgress: .buildingInterface)
-            await Task.yield()
+                await MainActor.run {
+                    showLoading(progress: .openingStore)
+                }
 
-            // Keep the loading overlay visible while the non-critical caches warm up, which gives the
-            // first detail tap precomputed metadata instead of making the navigation pay for it.
-            showRunning(container: container, overlayProgress: .warmingData)
-            await performNonCriticalWarmup(using: container)
+                let container = try makeModelContainer(schema: schema)
+                try Task.checkCancellation()
 
-            showRunning(container: container, overlayProgress: .warmingScreens)
-            await Task.yield()
-            // Let the mounted collection screen finish its first real layout pass while the loading
-            // overlay is still covering it, which softens the first scroll after launch.
-            try? await Task.sleep(for: .milliseconds(450))
+                await MainActor.run {
+                    showRunning(container: container, overlayProgress: .buildingInterface)
+                }
 
-            // Give the smoothed loading bar enough time to glide into its final 100% state before
-            // the overlay disappears, avoiding a last-frame jump or an "almost done" cutoff.
-            showRunning(container: container, overlayProgress: .complete)
-            await Task.yield()
-            try? await Task.sleep(for: .milliseconds(320))
+                // Keep the loading overlay visible while the non-critical caches warm up, which gives the
+                // first detail tap precomputed metadata instead of making the navigation pay for it.
+                await MainActor.run {
+                    showRunning(container: container, overlayProgress: .warmingData)
+                }
+                await performNonCriticalWarmup(using: container)
 
-            // Drop the loading overlay in one step so the live tab view does not bleed through as a
-            // half-faded composite on the final launch frame.
-            launchState = .running(container: container, overlayProgress: nil)
-        } catch {
-            launchState = .failed(message: error.localizedDescription)
+                await MainActor.run {
+                    showRunning(container: container, overlayProgress: .warmingScreens)
+                }
+
+                await MainActor.run {
+                    showRunning(container: container, overlayProgress: .complete)
+                }
+
+                await MainActor.run {
+                    // Drop the loading overlay in one step so the live tab view does not bleed through
+                    // as a half-faded composite on the final launch frame.
+                    launchState = .running(container: container, overlayProgress: nil)
+                }
+            } catch {
+                await MainActor.run {
+                    launchState = .failed(message: error.localizedDescription)
+                }
+            }
         }
     }
 
     private func resetDisplayedProgress() {
-        // Reset the smoothing model once per launch so the first visible frame is always a clean 0%.
+        // Reset the loading bar so the first visible frame always starts from the true beginning.
         displayedFraction = 0
         checkpointFraction = 0
         loadingStartedAt = Date()
@@ -134,26 +141,10 @@ struct LaunchLoadingView: View {
         launchState = .running(container: container, overlayProgress: overlayProgress)
     }
 
-    private func updateDisplayedProgress(at tickDate: Date) {
+    private func updateDisplayedProgress() {
         guard case .failed = launchState else {
-            let elapsed = max(0, tickDate.timeIntervalSince(loadingStartedAt))
-            let optimisticFraction = preCompletionCeiling * (1 - exp(-elapsed / optimisticTimeConstant))
-            let cappedCheckpointFraction = min(checkpointFraction, preCompletionCeiling)
-            let targetFraction = checkpointFraction >= 1
-                ? 1
-                : max(optimisticFraction, cappedCheckpointFraction)
-
-            // Advance toward the current target without ever stepping backward between launch phases.
-            let delta = targetFraction - displayedFraction
-            guard abs(delta) > 0.0005 else {
-                displayedFraction = targetFraction
-                return
-            }
-
-            let maxStep = checkpointFraction >= 1
-                ? 0.06
-                : max(0.0015, min(0.012, abs(delta) * 0.12))
-            displayedFraction += delta > 0 ? min(delta, maxStep) : -min(-delta, maxStep)
+            // The bar now mirrors the latest honest checkpoint instead of inventing a smooth curve.
+            displayedFraction = checkpointFraction
             return
         }
 
@@ -181,14 +172,20 @@ struct LaunchLoadingView: View {
     }
 
     private func performNonCriticalWarmup(using container: ModelContainer) async {
-        #if DEBUG
-        let startedAt = CFAbsoluteTimeGetCurrent()
-        #endif
-        try? LaunchWarmup.run(using: container)
-        #if DEBUG
-        let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
-        print("LaunchWarmup gated work finished in \(String(format: "%.1f", duration))ms")
-        #endif
+        // Schedule the remaining launch warmup after this phase advances so the loading overlay is
+        // not forced to wait for non-critical cache work before the real interface becomes visible.
+        Task(priority: .utility) {
+            #if DEBUG
+            let startedAt = CFAbsoluteTimeGetCurrent()
+            #endif
+            // Yield once so the live RootView and next progress checkpoint can render first.
+            await Task.yield()
+            try? LaunchWarmup.run(using: container)
+            #if DEBUG
+            let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
+            print("LaunchWarmup deferred work finished in \(String(format: "%.1f", duration))ms")
+            #endif
+        }
     }
 
     private func makeModelContainer(schema: Schema) throws -> ModelContainer {

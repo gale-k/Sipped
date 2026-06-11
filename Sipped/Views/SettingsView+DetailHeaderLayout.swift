@@ -25,8 +25,9 @@ extension SettingsView {
             }
 
             VStack(spacing: 10) {
-                detailHeaderLayoutCard(.fullHero)
-                detailHeaderLayoutCard(.compact)
+                ForEach(DrinkDetailHeaderLayout.allCases) { layout in
+                    detailHeaderLayoutCard(layout)
+                }
             }
         }
         .padding(12)

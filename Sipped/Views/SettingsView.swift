@@ -39,6 +39,7 @@ struct SettingsView: View {
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
+    @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
 

@@ -14,14 +14,13 @@ enum LaunchWarmup {
     static func run(using container: ModelContainer) throws {
         let context = ModelContext(container)
         let cans = try context.fetch(FetchDescriptor<Can>())
-        let tags = try context.fetch(FetchDescriptor<Tag>(sortBy: [SortDescriptor(\.name)]))
 
         var signature = 0
+        // Keep launch-time warmup focused on the screens users are most likely to hit first.
+        // The heavier stats, detail, and achievement caches now build lazily on demand so they
+        // do not pin the loading overlay near the opening progress marker for several seconds.
         signature ^= warmCollectionAndRandom(cans)
         signature ^= warmDrinkLog(cans)
-        signature ^= warmStats(cans: cans, tags: tags)
-        signature ^= warmCanDetail(cans)
-        signature ^= warmAchievements(cans: cans, tags: tags)
 
         lastSignature = signature
     }

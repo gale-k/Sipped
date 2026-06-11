@@ -59,33 +59,42 @@ struct RootView: View {
                 }
             )) {
                 CollectionView(navigationPath: $collectionPath)
+                    .opacity(selectedTab == 0 ? 1 : 0)
                     // Rebuild each tab's root screen when the palette changes without kicking the user
                     // back to the first tab or clearing every navigation state at once.
                     .id("\(themeRefreshID)-collection")
                     .tabItem { Label("Collection", systemImage: "square.grid.2x2.fill") }
                     .tag(0)
 
-                DrinkLogView(navigationPath: $logPath)
+                tabContent(isSelected: selectedTab == 1) {
+                    DrinkLogView(navigationPath: $logPath)
+                }
                     .id("\(themeRefreshID)-log")
                     .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
                     .tag(1)
 
-                RandomDrinkView(navigationPath: $randomPath)
+                tabContent(isSelected: selectedTab == 2) {
+                    RandomDrinkView(navigationPath: $randomPath)
+                }
                     .id("\(themeRefreshID)-random")
                     .tabItem { Label("Random", systemImage: "shuffle") }
                     .tag(2)
 
-                StatsView(
-                    navigationPath: $statsPath,
-                    preloadsAllStatsCards: preloadsStatsDuringLaunch,
-                    onPreloadComplete: finishLaunchStatsPreload,
-                    timelineReplayID: statsTimelineReplayID
-                )
+                tabContent(isSelected: selectedTab == 3) {
+                    StatsView(
+                        navigationPath: $statsPath,
+                        preloadsAllStatsCards: preloadsStatsDuringLaunch,
+                        onPreloadComplete: finishLaunchStatsPreload,
+                        timelineReplayID: statsTimelineReplayID
+                    )
+                }
                     .id("\(themeRefreshID)-stats")
                     .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
                     .tag(3)
 
-                SettingsView()
+                tabContent(isSelected: selectedTab == 4) {
+                    SettingsView()
+                }
                     .id("\(themeRefreshID)-settings")
                     .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                     .tag(4)
@@ -105,6 +114,16 @@ struct RootView: View {
         .sippedThemeResponsive()
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+    }
+
+    @ViewBuilder
+    private func tabContent<Content: View>(isSelected: Bool, @ViewBuilder content: () -> Content) -> some View {
+        if isSelected {
+            content()
+        } else {
+            // Hidden tabs keep their tab bar item without building expensive or crash-prone screen bodies at launch.
+            Color.clear
+        }
     }
 
     private func finishLaunchStatsPreload() {
