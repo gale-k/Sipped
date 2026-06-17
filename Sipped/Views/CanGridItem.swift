@@ -116,6 +116,7 @@ struct CanGridItem: View {
     }
 
     private var favouriteBadge: some View {
+        // Normal collection cards keep favourites red; the shelf/Pokedex card uses the separate collectible accent.
         Image(systemName: "heart.fill")
             .font(.caption2.weight(.bold))
             .foregroundStyle(Color.monsterOnAccent)

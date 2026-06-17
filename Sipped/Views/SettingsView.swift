@@ -26,7 +26,9 @@ struct SettingsView: View {
     @State private var showingTagDeleteConfirmation: Bool = false
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
+    @State private var settingsPath: [SettingsDestination] = []
     @State private var appearanceExpanded: Bool = true
+    @State private var missingDataExpanded: Bool = false
     @State private var nutritionExpanded: Bool = false
     @State private var defaultsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
@@ -40,8 +42,14 @@ struct SettingsView: View {
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
+    @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
+
+    private enum SettingsDestination: Hashable {
+        case missingData(MissingDataCategory)
+        case can(Can)
+    }
 
     init(showsNavigationChrome: Bool = true) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
@@ -132,6 +140,33 @@ struct SettingsView: View {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    private var activeMissingDataCategory: MissingDataCategory? {
+        // Detail navigation from a maintenance list keeps the same matching set so next/previous stays focused.
+        settingsPath.compactMap { destination in
+            if case .missingData(let category) = destination { return category }
+            return nil
+        }.last
+    }
+
+    private var settingsCanNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                // CanDetailView expects a can-only path; the settings stack also contains maintenance routes.
+                settingsPath.compactMap { destination in
+                    if case .can(let can) = destination { return can }
+                    return nil
+                }
+            },
+            set: { newPath in
+                settingsPath.removeAll { destination in
+                    if case .can = destination { return true }
+                    return false
+                }
+                settingsPath.append(contentsOf: newPath.map(SettingsDestination.can))
+            }
+        )
+    }
+
     var selectedEdition: Tag? {
         if let selectedEditionID,
            let tag = editionTags.first(where: { $0.persistentModelID == selectedEditionID }) {
@@ -171,10 +206,13 @@ struct SettingsView: View {
     }
 
     private var navigableSettingsScreen: some View {
-        NavigationStack {
+        NavigationStack(path: $settingsPath) {
             settingsScreenContent
                 .navigationTitle("Settings")
                 .sippedInlineNavigationTitle()
+                .navigationDestination(for: SettingsDestination.self) { destination in
+                    settingsDestinationView(for: destination)
+                }
                 .toolbar {
                     #if os(macOS)
                     // Keep the custom principal title on macOS, where toolbar titles do not inherit
@@ -273,6 +311,28 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private func settingsDestinationView(for destination: SettingsDestination) -> some View {
+        switch destination {
+        case .missingData(let category):
+            MissingDataDrinkListView(
+                category: category,
+                drinks: category.matchingCans(in: cans),
+                openDrink: { can in
+                    SippedHaptics.selection()
+                    settingsPath.append(.can(can))
+                }
+            )
+        case .can(let can):
+            CanDetailView(
+                can: can,
+                cans: activeMissingDataCategory?.matchingCans(in: cans) ?? cans,
+                allCans: cans,
+                navigationPath: settingsCanNavigationPath
+            )
+        }
+    }
+
     private var settingsScreenContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -289,6 +349,17 @@ struct SettingsView: View {
                     isExpanded: $appearanceExpanded
                 ) {
                     appearanceSettings
+                }
+
+                collapsibleSettingsCard(
+                    title: "Missing Data",
+                    systemImage: "checklist",
+                    isExpanded: $missingDataExpanded
+                ) {
+                    MissingDataSettingsSection(cans: cans) { category in
+                        SippedHaptics.selection()
+                        settingsPath.append(.missingData(category))
+                    }
                 }
 
                 collapsibleSettingsCard(

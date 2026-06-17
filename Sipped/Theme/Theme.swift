@@ -92,6 +92,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.88, green: 0.38, blue: 0.05),
                 danger: Color(red: 0.86, green: 0.12, blue: 0.20),
                 success: Color(red: 0.06, green: 0.62, blue: 0.22),
+                favourite: Color(red: 0.83, green: 0.64, blue: 0.12),
                 flavourTag: Color(red: 0.02, green: 0.45, blue: 0.74),
                 flavourRating: Color(red: 0.38, green: 0.24, blue: 0.86),
                 editionTag: Color(red: 0.72, green: 0.14, blue: 0.72)
@@ -107,6 +108,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.78, green: 0.30, blue: 0.00),
                 danger: Color(red: 0.82, green: 0.10, blue: 0.22),
                 success: Color(red: 0.04, green: 0.56, blue: 0.22),
+                favourite: Color(red: 0.94, green: 0.46, blue: 0.16),
                 flavourTag: Color(red: 0.00, green: 0.39, blue: 0.68),
                 flavourRating: Color(red: 0.48, green: 0.22, blue: 0.74),
                 editionTag: Color(red: 0.76, green: 0.12, blue: 0.46)
@@ -122,6 +124,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.82, green: 0.33, blue: 0.05),
                 danger: Color(red: 0.80, green: 0.08, blue: 0.18),
                 success: Color(red: 0.02, green: 0.54, blue: 0.28),
+                favourite: Color(red: 0.86, green: 0.64, blue: 0.14),
                 flavourTag: Color(red: 0.00, green: 0.42, blue: 0.70),
                 flavourRating: Color(red: 0.42, green: 0.24, blue: 0.82),
                 editionTag: Color(red: 0.66, green: 0.12, blue: 0.58)
@@ -137,6 +140,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.72, green: 0.26, blue: 0.02),
                 danger: Color(red: 0.78, green: 0.10, blue: 0.14),
                 success: Color(red: 0.03, green: 0.55, blue: 0.24),
+                favourite: Color(red: 0.88, green: 0.62, blue: 0.16),
                 flavourTag: Color(red: 0.00, green: 0.44, blue: 0.62),
                 flavourRating: Color(red: 0.34, green: 0.25, blue: 0.78),
                 editionTag: Color(red: 0.68, green: 0.16, blue: 0.52)
@@ -152,6 +156,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.86, green: 0.34, blue: 0.05),
                 danger: Color(red: 0.82, green: 0.10, blue: 0.20),
                 success: Color(red: 0.04, green: 0.56, blue: 0.26),
+                favourite: Color(red: 0.88, green: 0.68, blue: 0.14),
                 flavourTag: Color(red: 0.00, green: 0.42, blue: 0.72),
                 flavourRating: Color(red: 0.48, green: 0.22, blue: 0.84),
                 editionTag: Color(red: 0.72, green: 0.12, blue: 0.66)
@@ -167,6 +172,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 0.82, green: 0.30, blue: 0.02),
                 danger: Color(red: 0.82, green: 0.10, blue: 0.18),
                 success: Color(red: 0.02, green: 0.52, blue: 0.30),
+                favourite: Color(red: 0.84, green: 0.64, blue: 0.16),
                 flavourTag: Color(red: 0.00, green: 0.38, blue: 0.68),
                 flavourRating: Color(red: 0.38, green: 0.25, blue: 0.86),
                 editionTag: Color(red: 0.66, green: 0.14, blue: 0.60)
@@ -188,6 +194,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.55, blue: 0.18),
                 danger: Color(red: 1.00, green: 0.36, blue: 0.42),
                 success: Color(red: 0.18, green: 0.88, blue: 0.36),
+                favourite: Color(red: 1.00, green: 0.82, blue: 0.28),
                 flavourTag: Color(red: 0.22, green: 0.76, blue: 1.00),
                 flavourRating: Color(red: 0.62, green: 0.50, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.36, blue: 0.94)
@@ -203,6 +210,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.56, blue: 0.20),
                 danger: Color(red: 1.00, green: 0.38, blue: 0.45),
                 success: Color(red: 0.20, green: 0.90, blue: 0.40),
+                favourite: Color(red: 1.00, green: 0.58, blue: 0.26),
                 flavourTag: Color(red: 0.24, green: 0.78, blue: 1.00),
                 flavourRating: Color(red: 0.76, green: 0.56, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.42, blue: 0.78)
@@ -218,6 +226,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.54, blue: 0.18),
                 danger: Color(red: 1.00, green: 0.36, blue: 0.46),
                 success: Color(red: 0.20, green: 0.88, blue: 0.44),
+                favourite: Color(red: 1.00, green: 0.80, blue: 0.28),
                 flavourTag: Color(red: 0.26, green: 0.80, blue: 1.00),
                 flavourRating: Color(red: 0.70, green: 0.56, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.42, blue: 0.88)
@@ -233,6 +242,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.54, blue: 0.18),
                 danger: Color(red: 1.00, green: 0.34, blue: 0.40),
                 success: Color(red: 0.20, green: 0.88, blue: 0.40),
+                favourite: Color(red: 1.00, green: 0.78, blue: 0.30),
                 flavourTag: Color(red: 0.28, green: 0.82, blue: 1.00),
                 flavourRating: Color(red: 0.72, green: 0.58, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.46, blue: 0.82)
@@ -248,6 +258,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.56, blue: 0.18),
                 danger: Color(red: 1.00, green: 0.36, blue: 0.46),
                 success: Color(red: 0.22, green: 0.90, blue: 0.42),
+                favourite: Color(red: 1.00, green: 0.82, blue: 0.30),
                 flavourTag: Color(red: 0.28, green: 0.82, blue: 1.00),
                 flavourRating: Color(red: 0.76, green: 0.58, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.44, blue: 0.92)
@@ -263,6 +274,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
                 warning: Color(red: 1.00, green: 0.54, blue: 0.18),
                 danger: Color(red: 1.00, green: 0.36, blue: 0.44),
                 success: Color(red: 0.20, green: 0.88, blue: 0.44),
+                favourite: Color(red: 1.00, green: 0.80, blue: 0.30),
                 flavourTag: Color(red: 0.32, green: 0.82, blue: 1.00),
                 flavourRating: Color(red: 0.72, green: 0.58, blue: 1.00),
                 editionTag: Color(red: 1.00, green: 0.42, blue: 0.90)
@@ -442,6 +454,7 @@ struct SippedThemePalette {
     let warning: Color
     let danger: Color
     let success: Color
+    let favourite: Color
     let flavourTag: Color
     let flavourRating: Color
     let editionTag: Color
@@ -755,6 +768,16 @@ extension Color {
 
     static var successGreen: Color {
         themedColor(\.success)
+    }
+
+    static var monsterFavourite: Color {
+        // Favourites use their own accent so they can read as collectible highlights instead of error/destructive UI.
+        themedColor(\.favourite)
+    }
+
+    static var monsterOnFavourite: Color {
+        // Favourite accents intentionally stay warm and bright across themes, so a dark foreground keeps icons legible.
+        Color(red: 0.12, green: 0.09, blue: 0.04)
     }
 
     static var statOrange: Color {

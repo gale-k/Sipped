@@ -34,11 +34,6 @@ struct CollectionShelfCard: View {
         can.status == .drank
     }
 
-    private var loggedCount: Int {
-        // The current data model stores a single drink entry, so logged count maps to the tried state.
-        isTried ? 1 : 0
-    }
-
     private var brandText: String {
         // Sipped is a Monster collection app and does not yet store a separate brand field per drink.
         "Monster Energy"
@@ -86,9 +81,8 @@ struct CollectionShelfCard: View {
 
                 ratingOrStateRow
                 badgeRow
-                loggedRow
             }
-            .frame(height: 102, alignment: .topLeading)
+            .frame(height: 78, alignment: .topLeading)
             .opacity(hidesMetadata ? 0 : 1)
         }
         .padding(10)
@@ -103,7 +97,7 @@ struct CollectionShelfCard: View {
         .shelfHoverEffect(isHovered: $isHovered)
         .overlay(recentlyAddedOverlay)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(can.name), \(brandText), \(isTried ? "tried" : "untried"), \(loggedCount) logged")
+        .accessibilityLabel("\(can.name), \(brandText), \(isTried ? "tried" : "untried")")
         .sippedThemeResponsive()
     }
 
@@ -123,7 +117,7 @@ struct CollectionShelfCard: View {
             .overlay(untriedOverlay)
             .overlay(alignment: .topLeading) {
                 if can.isFavourite {
-                    iconBadge(systemImage: "heart.fill", color: .statRed)
+                    iconBadge(systemImage: "heart.fill", color: .monsterFavourite, foregroundColor: .monsterOnFavourite)
                         .padding(7)
                 }
             }
@@ -133,7 +127,7 @@ struct CollectionShelfCard: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
+                    .stroke(can.isFavourite ? Color.monsterFavourite.opacity(0.38) : Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
             )
 
         if let heroNamespace {
@@ -192,8 +186,8 @@ struct CollectionShelfCard: View {
 
         if !badges.isEmpty || can.isFavourite {
             ViewThatFits(in: .horizontal) {
-                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Favourite", color: .statRed) : nil].compactMap { $0 } + badges).prefix(3)))
-                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Fav", color: .statRed) : nil].compactMap { $0 } + badges).prefix(2)))
+                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Favourite", color: .monsterFavourite) : nil].compactMap { $0 } + badges).prefix(3)))
+                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Fav", color: .monsterFavourite) : nil].compactMap { $0 } + badges).prefix(2)))
             }
             .frame(height: 20, alignment: .leading)
         } else {
@@ -218,25 +212,10 @@ struct CollectionShelfCard: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private var loggedRow: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "checklist")
-                .font(.caption2.weight(.bold))
-            Text("\(loggedCount) logged")
-                .font(.caption.weight(.semibold))
-                .contentTransition(.numericText())
-            Spacer(minLength: 0)
-            Image(systemName: isTried ? "checkmark.seal.fill" : "circle.dashed")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(isTried ? Color.successGreen : Color.monsterSecondaryText)
-        }
-        .foregroundStyle(Color.monsterSecondaryText)
-    }
-
-    private func iconBadge(systemImage: String, color: Color) -> some View {
+    private func iconBadge(systemImage: String, color: Color, foregroundColor: Color = .monsterOnAccent) -> some View {
         Image(systemName: systemImage)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(foregroundColor)
             .padding(6)
             .background(color, in: Circle())
             .shadow(color: Color.monsterShadow.opacity(0.26), radius: 3, y: 1)
@@ -244,14 +223,15 @@ struct CollectionShelfCard: View {
 
     private var cardBackground: Color {
         if can.isFavourite {
-            return Color.statRed.opacity(isTried ? 0.13 : 0.08)
+            // Favourites get a warmer collector-shelf tint so they stay visibly special across the full theme set.
+            return Color.monsterFavourite.opacity(isTried ? 0.16 : 0.10)
         }
         return isTried ? Color.monsterCardElevated : Color.monsterCard.opacity(0.86)
     }
 
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: 8)
-            .stroke(can.isFavourite ? Color.statRed.opacity(0.42) : Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
+            .stroke(can.isFavourite ? Color.monsterFavourite.opacity(0.55) : Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
     }
 
     private var cardShadow: Color {

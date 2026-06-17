@@ -41,6 +41,8 @@ extension SettingsView {
 
             collectionShelfSettings
 
+            flavourTagCloudSettings
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     Image(systemName: "camera.filters")
@@ -125,6 +127,36 @@ extension SettingsView {
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
         .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange)
+    }
+
+    var flavourTagCloudSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "tag.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.flavourTag)
+                    .frame(width: 30, height: 30)
+                    .background(Color.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show flavour tag cloud")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Adds the flavour cloud button to the stats toolbar.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Toggle("", isOn: $showFlavourTagCloud)
+                    .labelsHidden()
+                    .tint(.monsterGreen)
+            }
+        }
+        .padding(12)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
     var collectionShelfSettings: some View {

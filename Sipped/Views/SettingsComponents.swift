@@ -73,6 +73,340 @@ struct SettingsActionLabel: View {
     }
 }
 
+enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
+    case image
+    case flavourTags
+    case caffeine
+    case sugar
+    case taurine
+    case rating
+    case originMarket
+    case price
+    case notes
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .image: "Image"
+        case .flavourTags: "Flavour tags"
+        case .caffeine: "Caffeine"
+        case .sugar: "Sugar"
+        case .taurine: "Taurine"
+        case .rating: "Rating"
+        case .originMarket: "Origin / market"
+        case .price: "Price"
+        case .notes: "Notes"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .image: "photo"
+        case .flavourTags: "tag"
+        case .caffeine: "bolt.fill"
+        case .sugar: "cube.fill"
+        case .taurine: "drop.fill"
+        case .rating: "star.fill"
+        case .originMarket: "globe.europe.africa.fill"
+        case .price: "sterlingsign.circle.fill"
+        case .notes: "note.text"
+        }
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .image: "Every drink has a picture ready for the shelf."
+        case .flavourTags: "Every drink has flavour tags to help browsing."
+        case .caffeine: "Every drink has a caffeine value or edition default."
+        case .sugar: "Every drink has a sugar value or edition default."
+        case .taurine: "Every drink has a taurine value or edition default."
+        case .rating: "Every consumed drink has a rating."
+        case .originMarket: "Every drink has an origin or market tag."
+        case .price: "Every drink has a saved price."
+        case .notes: "Every drink has a note tucked away."
+        }
+    }
+
+    var listSubtitle: String {
+        switch self {
+        case .image: "Drinks without shelf photos."
+        case .flavourTags: "Drinks that could use flavour tags."
+        case .caffeine: "Drinks using no saved caffeine value or edition nutrition."
+        case .sugar: "Drinks using no saved sugar value or edition nutrition."
+        case .taurine: "Drinks using no saved taurine value or edition nutrition."
+        case .rating: "Consumed drinks waiting for a rating."
+        case .originMarket: "Drinks without an edition, origin, or market tag."
+        case .price: "Drinks still using the overall default price."
+        case .notes: "Drinks without collection notes."
+        }
+    }
+
+    func matchingCans(in cans: [Can]) -> [Can] {
+        // The maintenance list is intentionally sorted by name so cleanup feels predictable.
+        cans
+            .filter(matches)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func matches(_ can: Can) -> Bool {
+        switch self {
+        case .image:
+            return can.photoData == nil
+        case .flavourTags:
+            return can.flavourTags.isEmpty
+        case .caffeine:
+            return can.customCaffeineMilligrams == nil && !can.editionTags.contains { $0.caffeineMilligrams != nil }
+        case .sugar:
+            return can.customSugarGrams == nil && !can.editionTags.contains { $0.sugarGrams != nil }
+        case .taurine:
+            return can.customTaurineMilligrams == nil && !can.editionTags.contains { $0.taurineMilligrams != nil }
+        case .rating:
+            return can.status == .drank && can.rating <= 0
+        case .originMarket:
+            return can.editionTags.isEmpty
+        case .price:
+            return can.customPrice == nil
+        case .notes:
+            return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+}
+
+struct MissingDataSettingsSection: View {
+    let cans: [Can]
+    let onSelect: (MissingDataCategory) -> Void
+
+    private var rows: [(category: MissingDataCategory, count: Int)] {
+        // Counts are derived live from the collection so the card updates after edits without extra state.
+        MissingDataCategory.allCases.map { category in
+            (category, category.matchingCans(in: cans).count)
+        }
+    }
+
+    private var totalMissing: Int {
+        rows.reduce(0) { $0 + $1.count }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Text("Find drinks that could use a little more collection detail.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 0)
+
+                Text(totalMissing == 0 ? "All tidy" : "\(totalMissing) to review")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(totalMissing == 0 ? Color.successGreen : Color.monsterSecondaryText)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.monsterCardElevated, in: Capsule())
+                    .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+            }
+
+            VStack(spacing: 8) {
+                ForEach(rows, id: \.category) { row in
+                    Button {
+                        onSelect(row.category)
+                    } label: {
+                        MissingDataCategoryRow(category: row.category, count: row.count)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sippedThemeResponsive()
+    }
+}
+
+private struct MissingDataCategoryRow: View {
+    let category: MissingDataCategory
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: category.systemImage)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterGreen)
+                .frame(width: 36, height: 36)
+                .background((count == 0 ? Color.successGreen : Color.monsterGreen).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(category.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                Text(count == 0 ? category.emptyMessage : "\(count) drink\(count == 1 ? "" : "s") to fill in")
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 0)
+
+            Text("\(count)")
+                .font(.callout.weight(.bold))
+                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterPrimaryText)
+                .monospacedDigit()
+                .frame(minWidth: 28, alignment: .trailing)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+        )
+    }
+}
+
+struct MissingDataDrinkListView: View {
+    let category: MissingDataCategory
+    let drinks: [Can]
+    let openDrink: (Can) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(category.title, systemImage: category.systemImage)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+
+                    Text(drinks.isEmpty ? category.emptyMessage : category.listSubtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+
+                if drinks.isEmpty {
+                    MissingDataEmptyState(category: category)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(drinks) { can in
+                            Button {
+                                openDrink(can)
+                            } label: {
+                                MissingDataDrinkRow(can: can, category: category)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(category.title)
+        .sippedInlineNavigationTitle()
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground()
+        .sippedThemeResponsive()
+    }
+}
+
+private struct MissingDataDrinkRow: View {
+    let can: Can
+    let category: MissingDataCategory
+
+    private var tagSummary: String {
+        let names = (can.editionTags + can.specialTags + can.flavourTags).map(\.name)
+        return names.isEmpty ? can.status.rawValue : names.joined(separator: ", ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CachedDrinkThumbnail(
+                photoData: can.photoData,
+                cacheKey: ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "missing-data")
+            ) {
+                AnyView(
+                    Image(systemName: category.systemImage)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.monsterGreen)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.monsterGreen.opacity(0.12))
+                )
+            }
+            .frame(width: 52, height: 68)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(can.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .lineLimit(1)
+
+                Text(tagSummary)
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .lineLimit(1)
+
+                if can.status == .drank, can.rating > 0 {
+                    StarRatingDisplay(rating: can.rating, size: 10, spacing: 1)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
+private struct MissingDataEmptyState: View {
+    let category: MissingDataCategory
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.largeTitle.weight(.bold))
+                .foregroundStyle(Color.successGreen)
+
+            Text(category.emptyMessage)
+                .font(.headline)
+                .foregroundStyle(Color.monsterPrimaryText)
+                .multilineTextAlignment(.center)
+
+            Text("Nothing needs attention here right now.")
+                .font(.subheadline)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.successGreen.opacity(0.28), lineWidth: 1)
+        )
+    }
+}
+
 enum ImportDuplicateDecision: String, CaseIterable, Identifiable {
     case skip = "Skip"
     case replace = "Replace"

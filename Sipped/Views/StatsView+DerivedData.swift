@@ -167,6 +167,53 @@ extension StatsView {
         return Array(bucket(by: \.flavourTags).prefix(5))
     }
 
+    var flavourTagCloudSourceCans: [Can] {
+        // The cloud should stay comparative after a chip is tapped, so it mirrors the other
+        // high-level filters but intentionally ignores the currently selected flavour.
+        cans.filter { can in
+            if let selectedStatus, can.status != selectedStatus { return false }
+            if selectedEditionName != Self.allTagSelection,
+               !can.editionTags.contains(where: { $0.name == selectedEditionName }) {
+                return false
+            }
+            if selectedSpecialName != Self.allTagSelection,
+               !can.specialTags.contains(where: { $0.name == selectedSpecialName }) {
+                return false
+            }
+            return true
+        }
+    }
+
+    var flavourTagCloudItems: [FlavourTagCloudItem] {
+        FlavourTagCloudCalculator.items(for: selectedFlavourTagCloudMode, cans: flavourTagCloudSourceCans)
+    }
+
+    var selectedFlavourTagCloudItem: FlavourTagCloudItem? {
+        guard selectedFlavourName != Self.allTagSelection else { return nil }
+        return flavourTagCloudItems.first { $0.name == selectedFlavourName }
+    }
+
+    var selectedFlavourTagCloudMatches: [Can] {
+        guard selectedFlavourName != Self.allTagSelection else { return [] }
+
+        if let item = selectedFlavourTagCloudItem {
+            return FlavourTagCloudCalculator.matchingCans(for: item, in: flavourTagCloudSourceCans)
+        }
+
+        // If the flavour is selected from somewhere outside the cloud, fall back to the same source
+        // filter the cloud itself uses so the menu still shows a consistent set of monsters.
+        return flavourTagCloudSourceCans
+            .filter { can in can.flavourTags.contains { $0.name == selectedFlavourName } }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    var selectedFlavourTagCloudDisplayStyle: Binding<FlavourTagCloudDisplayStyle> {
+        Binding(
+            get: { FlavourTagCloudDisplayStyle(rawValue: flavourTagCloudDisplayStyleRaw) ?? .wordCloud },
+            set: { flavourTagCloudDisplayStyleRaw = $0.rawValue }
+        )
+    }
+
     var editionRatingBreakdown: [AverageRatingBucket] {
         if let value = currentStatsSnapshot?.editionRatingBreakdown { return value }
         return averageRatingBuckets(by: \.editionTags, color: .editionTag)
@@ -399,6 +446,14 @@ extension StatsView {
                 return tags.contains { $0.name == category }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func selectFlavourFromCloud(_ item: FlavourTagCloudItem) {
+        // The stats screen already owns a flavour filter, so cloud taps reuse that shared state.
+        // Tapping the selected chip again clears the filter and returns the stats page to all flavours.
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            selectedFlavourName = selectedFlavourName == item.name ? Self.allTagSelection : item.name
+        }
     }
 
     var snappedRatingSelection: Double? {

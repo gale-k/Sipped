@@ -237,7 +237,14 @@ struct FilterSortSheet: View {
                                 workingFilter.favouritesOnly = false
                             }
                         }
-                        OptionChip(label: "Favourites", systemImage: "heart.fill", isSelected: workingFilter.favouritesOnly, accentColor: .statRed) {
+                        OptionChip(
+                            label: "Favourites",
+                            systemImage: "heart.fill",
+                            isSelected: workingFilter.favouritesOnly,
+                            accentColor: .monsterFavourite,
+                            selectedForegroundColor: .monsterOnFavourite,
+                            selectedStrokeColor: .monsterFavourite.opacity(0.46)
+                        ) {
                             withAnimation(.snappy(duration: 0.2)) {
                                 SippedHaptics.selection()
                                 workingFilter.favouritesOnly.toggle()
@@ -481,6 +488,8 @@ private struct OptionChip: View {
     var systemImage: String? = nil
     let isSelected: Bool
     var accentColor: Color = .monsterGreen
+    var selectedForegroundColor: Color = .monsterOnAccent
+    var selectedStrokeColor: Color? = nil
     let action: () -> Void
 
     var body: some View {
@@ -507,11 +516,11 @@ private struct OptionChip: View {
                     : Color.monsterCardElevated.opacity(0.9),
                 in: Capsule()
             )
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(isSelected ? selectedForegroundColor : Color.monsterPrimaryText)
             .overlay(
                 Capsule()
                     .stroke(
-                        isSelected ? Color.monsterOnAccent.opacity(0.4) : Color.monsterSurfaceStrokeStrong,
+                        isSelected ? (selectedStrokeColor ?? selectedForegroundColor.opacity(0.4)) : Color.monsterSurfaceStrokeStrong,
                         lineWidth: isSelected ? 1.5 : 1
                     )
                 )

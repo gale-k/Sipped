@@ -28,8 +28,12 @@ struct StatsView: View {
     @State var selectedSillyDrinkKey: String?
     @State var selectedSillyScatterKey: String?
     @State var didAnimateSillyAwards = false
+    @State var selectedFlavourTagCloudMode: FlavourTagCloudMode = .collection
+    @State var showingFlavourTagCloudMenu = false
     @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
     @StateObject var derivedStats = StatsDerivedResults()
+    @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
+    @AppStorage(FlavourTagCloudDisplayStyle.storageKey) var flavourTagCloudDisplayStyleRaw: String = FlavourTagCloudDisplayStyle.wordCloud.rawValue
     let timelineReplayID: UUID
 
     static let allTagSelection = "All"
@@ -105,8 +109,30 @@ struct StatsView: View {
                         Image(systemName: "rosette")
                     }
                 }
+                ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
+                    if showFlavourTagCloud {
+                        Button {
+                            SippedHaptics.selection()
+                            showingFlavourTagCloudMenu = true
+                        } label: {
+                            Image(systemName: "tag.fill")
+                        }
+                        .accessibilityLabel("Flavour tag cloud")
+                    }
+                }
             }
             .sippedNavBarStyle()
+            #if os(iOS)
+            // iPhone sheets keep system-owned rounded side edges; full-screen presentation lets
+            // the flavour cloud's animated theme background reach the actual screen edges.
+            .fullScreenCover(isPresented: $showingFlavourTagCloudMenu) {
+                flavourTagCloudMenu
+            }
+            #else
+            .popover(isPresented: $showingFlavourTagCloudMenu) {
+                flavourTagCloudMenu
+            }
+            #endif
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(can: can, cans: filteredCans, allCans: cans, navigationPath: $navigationPath)
             }
@@ -198,4 +224,12 @@ struct StatsView: View {
     @Previewable @State var path: [Can] = []
     StatsView(navigationPath: $path)
         .modelContainer(for: Can.self, inMemory: true)
+}
+
+private var sippedStatsLeadingToolbarPlacement: ToolbarItemPlacement {
+    #if os(iOS)
+    .topBarLeading
+    #else
+    .navigation
+    #endif
 }

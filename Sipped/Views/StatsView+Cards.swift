@@ -129,6 +129,140 @@ extension StatsView {
         }
     }
 
+    var flavourTagCloudMenu: some View {
+        #if os(iOS)
+        ZStack {
+            SippedThemeBackground()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    flavourTagCloudHeader
+                    flavourTagCloudControls
+                    flavourTagCloudMatchesSection
+                }
+                .padding()
+            }
+            .sippedScrollableBottomInset()
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+        #else
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    flavourTagCloudControls
+                    flavourTagCloudMatchesSection
+                }
+                .padding()
+            }
+            .frame(minWidth: 320, idealWidth: 390, maxWidth: 430)
+            .sippedScrollableBottomInset()
+            .sippedScreenBackground()
+            .navigationTitle("Flavour Cloud")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        showingFlavourTagCloudMenu = false
+                    }
+                    .foregroundStyle(Color.monsterGreen)
+                }
+            }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+        #endif
+    }
+
+    private var flavourTagCloudHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Flavour Cloud")
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.monsterPrimaryText)
+
+            Spacer(minLength: 12)
+
+            Button("Done") {
+                showingFlavourTagCloudMenu = false
+            }
+            .font(.headline.weight(.bold))
+            .foregroundStyle(Color.monsterGreen)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.monsterOnAccent.opacity(0.24), lineWidth: 1)
+            )
+        }
+        .padding(.top, 8)
+    }
+
+    private var flavourTagCloudControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("Flavour tag source", selection: $selectedFlavourTagCloudMode) {
+                ForEach(FlavourTagCloudMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker("Cloud style", selection: selectedFlavourTagCloudDisplayStyle) {
+                ForEach(FlavourTagCloudDisplayStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            FlavourTagCloudView(
+                items: flavourTagCloudItems,
+                emptyMessage: selectedFlavourTagCloudMode.emptyMessage,
+                selectedTagName: selectedFlavourName == Self.allTagSelection ? nil : selectedFlavourName,
+                displayStyle: selectedFlavourTagCloudDisplayStyle.wrappedValue,
+                maxItems: selectedFlavourTagCloudDisplayStyle.wrappedValue == .wordCloud ? 36 : 28,
+                onSelect: selectFlavourFromCloud
+            )
+            .padding(14)
+            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    @ViewBuilder
+    private var flavourTagCloudMatchesSection: some View {
+        if selectedFlavourName != Self.allTagSelection {
+            let matches = selectedFlavourTagCloudMatches
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(selectedFlavourName)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+
+                    Text("\(matches.count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.monsterOnAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.monsterGreen, in: Capsule())
+
+                    Spacer(minLength: 0)
+                }
+
+                if matches.isEmpty {
+                    Text("No drinks match this flavour in the current source mode.")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                } else {
+                    FlavourMatchingCanList(cans: matches)
+                }
+            }
+        } else {
+            Text("Tap a flavour to see the matching monsters.")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+    }
+
     var yearReviewSummary: YearReviewSummary {
         let calendar = Calendar.current
         let currentYear = calendar.component(.year, from: .now)
