@@ -2,6 +2,11 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 
+#if canImport(UIKit)
+import ImageIO
+import UIKit
+#endif
+
 struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -313,8 +318,7 @@ struct CanFormView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        focusedField = nil
-                        dismiss()
+                        dismissAfterTextInputSettles()
                     }
                         .foregroundStyle(Color.monsterGreen)
                 }
@@ -710,12 +714,45 @@ struct CanFormView: View {
     private func loadSelectedImage(_ item: PhotosPickerItem?) async {
         guard let item else { return }
         if let data = try? await item.loadTransferable(type: Data.self) {
-            await MainActor.run { photoData = data }
+            let preparedData = await Self.preparePhotoDataForStorage(data)
+            await MainActor.run {
+                photoData = preparedData
+                selectedItem = nil
+            }
         }
     }
 
+    private static func preparePhotoDataForStorage(_ data: Data) async -> Data {
+        #if canImport(UIKit)
+        await Task.detached(priority: .userInitiated) {
+            downsampledJPEGData(from: data, maxPixelSize: 1800) ?? data
+        }.value
+        #else
+        data
+        #endif
+    }
+
+    #if canImport(UIKit)
+    nonisolated private static func downsampledJPEGData(from data: Data, maxPixelSize: Int) -> Data? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+
+        let thumbnailOptions = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ] as CFDictionary
+
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
+        // Photos are displayed as app artwork rather than exported originals, so a bounded JPEG keeps
+        // form previews, detail headers, backups, and thumbnail generation from repeatedly touching huge files.
+        return UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.86)
+    }
+    #endif
+
     private func save() {
-        focusedField = nil
+        endTextInputSession()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
         SippedHaptics.notification(.success)
@@ -793,8 +830,7 @@ struct CanFormView: View {
             // highlight after the sheet closes, without writing any extra state into the model.
             onSaveCompletion?(savedCan)
         }
-        dismiss()
-        DispatchQueue.main.async {
+        dismissAfterTextInputSettles {
             onSave?(toast)
         }
     }
@@ -851,14 +887,31 @@ struct CanFormView: View {
     }
 
     private func deleteCan() {
-        focusedField = nil
+        endTextInputSession()
         if let can {
             ThumbnailCache.invalidate(for: can.persistentModelID)
             modelContext.delete(can)
         }
-        dismiss()
-        DispatchQueue.main.async {
+        dismissAfterTextInputSettles {
             onDelete?()
+        }
+    }
+
+    private func endTextInputSession() {
+        focusedField = nil
+        #if canImport(UIKit)
+        // The responder-chain call also catches nested fields, such as the tag picker's add field,
+        // so UIKit can close the keyboard session before SwiftUI removes the sheet.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
+    private func dismissAfterTextInputSettles(afterDismiss: (() -> Void)? = nil) {
+        endTextInputSession()
+        // Deferring by one main-loop pass gives remote text input time to detach before the sheet disappears.
+        DispatchQueue.main.async {
+            dismiss()
+            afterDismiss?()
         }
     }
 
