@@ -136,6 +136,31 @@ final class ExpeditionMatchingTests: XCTestCase {
         XCTAssertEqual(result.state, .missing)
     }
 
+    func testFuzzyCandidateFindsCloseNameWithoutChangingMatchState() throws {
+        let candidateID = UUID()
+        let drinks = [
+            ExpeditionDrinkSnapshot(backupID: candidateID, name: "Monster Energy Ultra Wite", statusRawValue: "Drank"),
+            ExpeditionDrinkSnapshot(backupID: UUID(), name: "Red Bull Original", statusRawValue: "Bought")
+        ]
+
+        let candidate = try XCTUnwrap(ExpeditionMatchingEngine.fuzzyCandidate(item: item, drinks: drinks))
+        XCTAssertEqual(candidate.drinkBackupID, candidateID)
+        XCTAssertGreaterThan(candidate.score, 0.8)
+
+        // A fuzzy suggestion must never count as ownership until the user confirms and saves an association.
+        let unresolved = ExpeditionMatchingEngine.match(item: item, drinks: drinks, associations: [])
+        XCTAssertNil(unresolved.drinkBackupID)
+        XCTAssertEqual(unresolved.state, .missing)
+    }
+
+    func testFuzzyCandidateRejectsUnrelatedNames() {
+        let drinks = [
+            ExpeditionDrinkSnapshot(backupID: UUID(), name: "Red Bull Original", statusRawValue: "Bought"),
+            ExpeditionDrinkSnapshot(backupID: UUID(), name: "Lucozade Orange", statusRawValue: "Drank")
+        ]
+        XCTAssertNil(ExpeditionMatchingEngine.fuzzyCandidate(item: item, drinks: drinks))
+    }
+
     func testRequestedOrderingUsesStatusThenPriorityThenJSONOrder() {
         struct Row: Equatable { let name: String; let state: ExpeditionItemState; let priority: Int; let order: Int }
         let input = [
@@ -147,6 +172,21 @@ final class ExpeditionMatchingTests: XCTestCase {
         ]
         let sorted = ExpeditionMatchingEngine.sorted(input, state: \.state, priority: \.priority, originalOrder: \.order)
         XCTAssertEqual(sorted.map(\.name), ["missing-first", "missing-second", "missing-low", "wishlist", "found"])
+    }
+}
+
+final class ExpeditionCountryFlagTests: XCTestCase {
+    func testCountryNamesAndAliasesResolveOffline() {
+        XCTAssertEqual(ExpeditionCountryFlag.emoji(for: "United Kingdom"), "🇬🇧")
+        XCTAssertEqual(ExpeditionCountryFlag.emoji(for: "Japan"), "🇯🇵")
+        XCTAssertEqual(ExpeditionCountryFlag.emoji(for: "USA"), "🇺🇸")
+        XCTAssertEqual(ExpeditionCountryFlag.emoji(for: "de"), "🇩🇪")
+    }
+
+    func testUnknownOrBlankCountryUsesFallback() {
+        XCTAssertNil(ExpeditionCountryFlag.emoji(for: "Atlantis"))
+        XCTAssertNil(ExpeditionCountryFlag.emoji(for: "  "))
+        XCTAssertNil(ExpeditionCountryFlag.emoji(for: nil))
     }
 }
 
@@ -250,6 +290,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
         let can = Can(name: "Monster Ultra White", backupID: UUID(), status: .bought)
         let pack = makePack()
         pack.isActive = true
+        pack.customIcon = "🧪"
         let link = GlobalDrinkAssociation(
             globalDrinkKey: "monster-energy:ultra-white",
             targetDrinkBackupID: can.backupID,
@@ -275,6 +316,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
 
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Can>()), 1)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<ExpeditionPack>()), 1)
+        XCTAssertEqual(try XCTUnwrap(context.fetch(FetchDescriptor<ExpeditionPack>()).first).customIcon, "🧪")
         let restoredLink = try XCTUnwrap(context.fetch(FetchDescriptor<GlobalDrinkAssociation>()).first)
         XCTAssertFalse(restoredLink.requiresResolution)
         XCTAssertEqual(restoredLink.targetDrinkBackupID, can.backupID)

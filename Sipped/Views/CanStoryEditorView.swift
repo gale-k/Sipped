@@ -1,0 +1,173 @@
+import SwiftData
+import SwiftUI
+
+struct CanStoryEditorView: View {
+    let can: Can
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @State private var story: String
+    @State private var saveError: String?
+    @FocusState private var isStoryFocused: Bool
+
+    init(can: Can) {
+        self.can = can
+        // A draft keeps Cancel non-destructive and prevents every keystroke from changing SwiftData.
+        _story = State(initialValue: can.story)
+    }
+
+    private var trimmedStory: String {
+        story.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasChanges: Bool {
+        story != can.story
+    }
+
+    private var wordCount: Int {
+        trimmedStory.split(whereSeparator: \.isWhitespace).count
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    storyHeader
+                    storyWritingCard
+                    writingHint
+                }
+                .padding(18)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .sippedScreenBackground()
+            .sippedThemeResponsive()
+            .navigationTitle(trimmedStory.isEmpty ? "Add Can Story" : "Edit Can Story")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                    .foregroundStyle(Color.monsterGreen)
+                }
+
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .fontWeight(.bold)
+                        .foregroundStyle(Color.monsterGreen)
+                        .disabled(!hasChanges)
+                }
+            }
+            .task {
+                // Focus after presentation so the editor is ready for immediate transcription.
+                await Task.yield()
+                isStoryFocused = true
+            }
+            .alert("Could not save story", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "Please try again.")
+            }
+            .sippedNavBarStyle()
+        }
+    }
+
+    private var storyHeader: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Color.monsterGreen.opacity(0.14))
+                    .frame(width: 78, height: 78)
+                Circle()
+                    .stroke(Color.monsterGreen.opacity(0.42), lineWidth: 1)
+                    .frame(width: 78, height: 78)
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(Color.monsterGreen)
+            }
+
+            Text(can.name)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Color.monsterPrimaryText)
+                .multilineTextAlignment(.center)
+
+            Text("The tale printed on the back of the can")
+                .font(.subheadline)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var storyWritingCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "quote.opening")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Color.monsterGreen.opacity(0.7))
+
+            ZStack(alignment: .topLeading) {
+                if story.isEmpty {
+                    Text("Write the can's story here…")
+                        .foregroundStyle(Color.monsterSecondaryText.opacity(0.75))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 8)
+                        .allowsHitTesting(false)
+                }
+
+                TextEditor(text: $story)
+                    .focused($isStoryFocused)
+                    .font(.body)
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 260)
+                    .tint(Color.monsterGreen)
+                    .accessibilityLabel("Can story")
+            }
+
+            HStack {
+                Text("\(wordCount) word\(wordCount == 1 ? "" : "s")")
+                Spacer()
+                Text("\(story.count) characters")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding(18)
+        .background(
+            LinearGradient(
+                colors: [Color.monsterGreen.opacity(0.1), Color.monsterCardElevated],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.monsterGreen.opacity(0.38), lineWidth: 1)
+        )
+    }
+
+    private var writingHint: some View {
+        Label("Paragraph breaks and punctuation will appear exactly as written on the can profile.", systemImage: "sparkles")
+            .font(.caption)
+            .foregroundStyle(Color.monsterSecondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+    }
+
+    private func save() {
+        can.story = story
+        do {
+            try modelContext.save()
+            SippedHaptics.notification(.success)
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+}

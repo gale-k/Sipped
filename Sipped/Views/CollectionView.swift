@@ -421,8 +421,8 @@ struct CollectionView: View {
                 showingAdd = true
             } label: {
                 Image(systemName: "plus.circle.fill")
-                    // Nudge the left-side glyphs down a touch so the capsule reads a little lighter than the default toolbar size.
-                    .font(.system(size: 17, weight: .semibold))
+                    // Match the compact visual scale of the native Filter and Select toolbar glyphs.
+                    .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Color.monsterGreen)
             }
@@ -437,9 +437,9 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 navigationPath.append(.expeditions)
             } label: {
-                Image(systemName: "map.fill")
-                    // Keep both leading icons matched while making the whole group slightly smaller.
-                    .font(.system(size: 17, weight: .semibold))
+                Image(systemName: "person.text.rectangle.fill")
+                    // Keep both leading icons matched at the same compact toolbar scale.
+                    .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Color.monsterGreen)
             }

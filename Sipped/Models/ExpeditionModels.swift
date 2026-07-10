@@ -39,6 +39,46 @@ nonisolated enum ExpeditionPackType: String, Codable, CaseIterable, Identifiable
     }
 }
 
+// Country flags are derived locally from ISO region codes, keeping pack artwork fully offline.
+nonisolated enum ExpeditionCountryFlag {
+    static func emoji(for countryName: String?) -> String? {
+        guard let countryName else { return nil }
+        let normalized = countryName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_GB"))
+            .lowercased()
+        guard !normalized.isEmpty else { return nil }
+
+        let commonAliases = [
+            "uk": "GB", "great britain": "GB", "britain": "GB", "united kingdom": "GB",
+            "usa": "US", "u.s.a.": "US", "united states": "US", "united states of america": "US",
+            "south korea": "KR", "north korea": "KP", "russia": "RU", "vietnam": "VN"
+        ]
+        let regionCode: String?
+        if let aliasCode = commonAliases[normalized] {
+            regionCode = aliasCode
+        } else if normalized.count == 2 {
+            regionCode = normalized.uppercased()
+        } else {
+            let englishLocale = Locale(identifier: "en_GB")
+            regionCode = Locale.Region.isoRegions.first { region in
+                guard let localizedName = englishLocale.localizedString(forRegionCode: region.identifier) else { return false }
+                return localizedName.folding(
+                    options: [.caseInsensitive, .diacriticInsensitive],
+                    locale: englishLocale
+                ).lowercased() == normalized
+            }?.identifier
+        }
+
+        guard let regionCode, regionCode.count == 2 else { return nil }
+        let scalars = regionCode.uppercased().unicodeScalars.compactMap { scalar in
+            UnicodeScalar(127_397 + scalar.value)
+        }
+        guard scalars.count == 2 else { return nil }
+        return String(String.UnicodeScalarView(scalars))
+    }
+}
+
 @Model
 final class ExpeditionPack {
     // The app-owned instance ID permits multiple copies of one public packID and makes ZIP restores idempotent.
@@ -49,6 +89,7 @@ final class ExpeditionPack {
     var countryOrRegion: String?
     var lastUpdated: Date
     var sourceNotes: String
+    var customIcon: String?
     var importedAt: Date
     var isActive: Bool
 
@@ -63,6 +104,7 @@ final class ExpeditionPack {
         countryOrRegion: String?,
         lastUpdated: Date,
         sourceNotes: String,
+        customIcon: String? = nil,
         importedAt: Date = .now,
         isActive: Bool = false,
         items: [ExpeditionItem] = []
@@ -74,6 +116,7 @@ final class ExpeditionPack {
         self.countryOrRegion = countryOrRegion
         self.lastUpdated = lastUpdated
         self.sourceNotes = sourceNotes
+        self.customIcon = customIcon
         self.importedAt = importedAt
         self.isActive = isActive
         self.items = items
@@ -354,6 +397,13 @@ nonisolated struct ExpeditionMatchResult: Sendable, Equatable {
     let isAmbiguous: Bool
 }
 
+// Fuzzy results are suggestions only. The UI must ask the user before turning one into an association.
+nonisolated struct ExpeditionFuzzyMatchCandidate: Sendable, Equatable {
+    let drinkBackupID: UUID
+    let drinkName: String
+    let score: Double
+}
+
 nonisolated enum ExpeditionMatchingEngine {
     static func match(
         item: ExpeditionItemSnapshot,
@@ -396,6 +446,29 @@ nonisolated enum ExpeditionMatchingEngine {
         }
     }
 
+    static func fuzzyCandidate(
+        item: ExpeditionItemSnapshot,
+        drinks: [ExpeditionDrinkSnapshot]
+    ) -> ExpeditionFuzzyMatchCandidate? {
+        let expeditionNames = ([item.canonicalName, "\(item.brand) \(item.canonicalName)"] + item.aliases + item.aliases.map { "\(item.brand) \($0)" })
+            .map(normalizedName)
+            .filter { !$0.isEmpty }
+
+        let candidates = drinks.compactMap { drink -> ExpeditionFuzzyMatchCandidate? in
+            let drinkName = normalizedName(drink.name)
+            guard !drinkName.isEmpty else { return nil }
+            let score = expeditionNames.map { fuzzySimilarity($0, drinkName) }.max() ?? 0
+            // Confirmation makes a wider search safe, but this floor avoids presenting clearly unrelated drinks.
+            guard score >= 0.58 else { return nil }
+            return ExpeditionFuzzyMatchCandidate(drinkBackupID: drink.backupID, drinkName: drink.name, score: score)
+        }
+
+        return candidates.sorted { lhs, rhs in
+            if abs(lhs.score - rhs.score) > 0.0001 { return lhs.score > rhs.score }
+            return normalizedName(lhs.drinkName) < normalizedName(rhs.drinkName)
+        }.first
+    }
+
     static func normalizedName(_ value: String) -> String {
         var tokens = value
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
@@ -411,6 +484,38 @@ nonisolated enum ExpeditionMatchingEngine {
             tokens.removeLast()
         }
         return tokens.joined(separator: " ")
+    }
+
+    private static func fuzzySimilarity(_ lhs: String, _ rhs: String) -> Double {
+        if lhs == rhs { return 1 }
+        let lhsCharacters = Array(lhs)
+        let rhsCharacters = Array(rhs)
+        let longestCount = max(lhsCharacters.count, rhsCharacters.count)
+        guard longestCount > 0 else { return 0 }
+
+        var previous = Array(0...rhsCharacters.count)
+        for (lhsIndex, lhsCharacter) in lhsCharacters.enumerated() {
+            var current = [lhsIndex + 1]
+            for (rhsIndex, rhsCharacter) in rhsCharacters.enumerated() {
+                current.append(min(
+                    current[rhsIndex] + 1,
+                    previous[rhsIndex + 1] + 1,
+                    previous[rhsIndex] + (lhsCharacter == rhsCharacter ? 0 : 1)
+                ))
+            }
+            previous = current
+        }
+        let editSimilarity = 1 - (Double(previous[rhsCharacters.count]) / Double(longestCount))
+
+        let lhsTokens = Set(lhs.split(separator: " ").map(String.init))
+        let rhsTokens = Set(rhs.split(separator: " ").map(String.init))
+        let tokenDenominator = lhsTokens.count + rhsTokens.count
+        let tokenSimilarity = tokenDenominator == 0
+            ? 0
+            : (2 * Double(lhsTokens.intersection(rhsTokens).count)) / Double(tokenDenominator)
+
+        // Token overlap handles optional brand words, while edit distance catches small spelling differences.
+        return max(editSimilarity, tokenSimilarity * 0.95)
     }
 
     private static func result(for drink: ExpeditionDrinkSnapshot, usedSavedAssociation: Bool) -> ExpeditionMatchResult {
@@ -439,6 +544,7 @@ nonisolated struct ExpeditionPackBackup: Codable, Sendable {
     var countryOrRegion: String?
     var lastUpdated: Date
     var sourceNotes: String
+    var customIcon: String?
     var importedAt: Date
     var items: [ExpeditionItemBackup]
 }

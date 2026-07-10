@@ -85,6 +85,13 @@ enum ExpeditionStore {
         return cans.first { $0.backupID == targetID }
     }
 
+    static func fuzzyCandidate(for item: ExpeditionItem, cans: [Can]) -> ExpeditionFuzzyMatchCandidate? {
+        ExpeditionMatchingEngine.fuzzyCandidate(
+            item: snapshot(item),
+            drinks: cans.map(drinkSnapshot)
+        )
+    }
+
     static func saveAutomaticMatches(
         for items: [ExpeditionItem],
         cans: [Can],
@@ -202,6 +209,7 @@ enum ExpeditionStore {
                     countryOrRegion: pack.countryOrRegion,
                     lastUpdated: pack.lastUpdated,
                     sourceNotes: pack.sourceNotes,
+                    customIcon: pack.customIcon,
                     importedAt: pack.importedAt,
                     items: pack.items.sorted { $0.originalOrder < $1.originalOrder }.map { item in
                         ExpeditionItemBackup(
@@ -250,6 +258,7 @@ enum ExpeditionStore {
                 countryOrRegion: backup.countryOrRegion,
                 lastUpdated: backup.lastUpdated,
                 sourceNotes: backup.sourceNotes,
+                customIcon: backup.customIcon,
                 importedAt: backup.importedAt
             )
             if packsByID[backup.instanceID] == nil { context.insert(pack) }
@@ -259,6 +268,7 @@ enum ExpeditionStore {
             pack.countryOrRegion = backup.countryOrRegion
             pack.lastUpdated = backup.lastUpdated
             pack.sourceNotes = backup.sourceNotes
+            pack.customIcon = backup.customIcon
             pack.importedAt = backup.importedAt
             for item in pack.items { context.delete(item) }
             pack.items = backup.items.map { item in

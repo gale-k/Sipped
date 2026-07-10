@@ -21,6 +21,8 @@ final class Can {
     var backupID: UUID = UUID()
     var status: CanStatus
     var notes: String
+    // The printed story belongs to the can itself, while notes remain the user's personal commentary.
+    var story: String = ""
     var rating: Double
     var tasteRating: Double?
     var canDesignRating: Double?
@@ -63,6 +65,7 @@ final class Can {
         status: CanStatus = .drank,
         buyAgain: BuyAgain? = nil,
         notes: String = "",
+        story: String = "",
         rating: Double = 0,
         tasteRating: Double? = nil,
         canDesignRating: Double? = nil,
@@ -94,6 +97,7 @@ final class Can {
         self.status = status
         self.buyAgain = buyAgain
         self.notes = notes
+        self.story = story
         self.rating = rating
         self.tasteRating = tasteRating
         self.canDesignRating = canDesignRating

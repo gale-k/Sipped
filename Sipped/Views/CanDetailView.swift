@@ -21,6 +21,7 @@ struct CanDetailView: View {
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
+    @State private var showingStoryEditor: Bool = false
     @State private var hasPlayedHeroEntrance: Bool = false
     @State private var saveToast: SaveToastPayload?
     @State private var saveError: String?
@@ -100,7 +101,8 @@ struct CanDetailView: View {
             caffeineMilligrams: can.caffeineMilligrams,
             taurineMilligrams: can.taurineMilligrams,
             sugarGrams: can.sugarGrams,
-            notes: can.notes
+            notes: can.notes,
+            story: can.story
         )
     }
 
@@ -142,6 +144,8 @@ struct CanDetailView: View {
                 infoSection
 
                 sillyBreakdownSection
+
+                storyCard
 
                 if !detail.trimmedNotes.isEmpty {
                     notesCard
@@ -212,6 +216,11 @@ struct CanDetailView: View {
                     dismiss()
                 }
             )
+        }
+        .sheet(isPresented: $showingStoryEditor, onDismiss: {
+            refreshDetailCache()
+        }) {
+            CanStoryEditorView(can: can)
         }
         .saveToast($saveToast)
         .alert("Could not save changes", isPresented: Binding(
@@ -447,6 +456,60 @@ struct CanDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .sippedCardStyle(stroke: Color.monsterSurfaceStroke)
+    }
+
+    private var storyCard: some View {
+        Button {
+            showingStoryEditor = true
+        } label: {
+            storyCardContent
+        }
+        .buttonStyle(.plain)
+        .sippedPressableCard()
+        .accessibilityHint(detail.trimmedStory.isEmpty ? "Opens the story editor" : "Opens this story for editing")
+    }
+
+    private var storyCardContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "book.closed.fill")
+                    .font(.headline)
+                Text("Can Story")
+                    .font(.headline)
+                Spacer()
+                if detail.trimmedStory.isEmpty {
+                    Image(systemName: "plus.circle.fill")
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "pencil.circle.fill")
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(Color.monsterGreen)
+
+            if detail.trimmedStory.isEmpty {
+                Text("Add the story printed on the back of this can")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+            } else {
+                Text(detail.trimmedStory)
+                    .font(.body)
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(
+            LinearGradient(
+                colors: [Color.monsterGreen.opacity(0.12), Color.monsterCard.opacity(0.94)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .sippedCardStyle(stroke: Color.monsterGreen.opacity(0.45))
     }
 
     @ViewBuilder

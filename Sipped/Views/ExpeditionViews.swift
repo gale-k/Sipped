@@ -37,8 +37,7 @@ struct ActiveExpeditionCard: View {
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                Image(systemName: pack.packType.systemImage)
-                    .foregroundStyle(Color.monsterGreen)
+                ExpeditionPackIcon(pack: pack)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Active Expedition")
                         .font(.caption.weight(.bold))
@@ -81,6 +80,7 @@ struct ExpeditionPacksView: View {
     @State private var showingPasteImporter = false
     @State private var pendingAnalysis: ExpeditionImportAnalysis?
     @State private var forcedReplacement: ExpeditionPack?
+    @State private var iconEditingPack: ExpeditionPack?
     @State private var packPendingDeletion: ExpeditionPack?
     @State private var message: String?
 
@@ -142,6 +142,9 @@ struct ExpeditionPacksView: View {
                 }
             )
         }
+        .sheet(item: $iconEditingPack) { pack in
+            ExpeditionPackIconEditor(pack: pack)
+        }
         .confirmationDialog(
             "Delete \(packPendingDeletion?.title ?? "this pack")?",
             isPresented: Binding(
@@ -173,9 +176,7 @@ struct ExpeditionPacksView: View {
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: pack.packType.systemImage)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
+                    ExpeditionPackIcon(pack: pack, font: .title3.weight(.bold))
                         .frame(width: 42, height: 42)
                         .background(Color.monsterGreen.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
                     VStack(alignment: .leading, spacing: 4) {
@@ -213,6 +214,14 @@ struct ExpeditionPacksView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Customise Icon", systemImage: "face.smiling") {
+                iconEditingPack = pack
+            }
+            if pack.customIcon != nil {
+                Button("Use Automatic Icon", systemImage: "arrow.uturn.backward") {
+                    clearCustomIcon(for: pack)
+                }
+            }
             Button(pack.isActive ? "Deactivate" : "Make Active", systemImage: pack.isActive ? "pause.circle" : "flag.fill") {
                 setActive(pack.isActive ? nil : pack)
             }
@@ -232,6 +241,15 @@ struct ExpeditionPacksView: View {
             Text(title).font(.caption2.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func clearCustomIcon(for pack: ExpeditionPack) {
+        do {
+            pack.customIcon = nil
+            try modelContext.save()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func handleFileImport(_ result: Result<URL, Error>) {
@@ -451,8 +469,7 @@ struct ExpeditionPackDetailView: View {
     let openLinks: () -> Void
 
     @State private var filter: ExpeditionDetailFilter = .all
-    @State private var linkItem: ExpeditionItem?
-    @State private var addRequest: ExpeditionAddRequest?
+    @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
 
     private var rows: [ExpeditionDisplayRow] {
@@ -495,9 +512,17 @@ struct ExpeditionPackDetailView: View {
         .sippedInlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(action: openLinks) { Label("Manage Links", systemImage: "link")
-                        // The expedition toolbar action should read as app chrome, not a default black system button.
-                        .foregroundStyle(Color.monsterGreen)
+                HStack {
+                    Button {
+                        presentedSheet = .customIcon(.init())
+                    } label: {
+                        Label("Customise Icon", systemImage: "face.smiling")
+                            .foregroundStyle(Color.monsterGreen)
+                    }
+                    Button(action: openLinks) { Label("Manage Links", systemImage: "link")
+                            // The expedition toolbar action should read as app chrome, not a default black system button.
+                            .foregroundStyle(Color.monsterGreen)
+                    }
                 }
             }
         }
@@ -509,18 +534,20 @@ struct ExpeditionPackDetailView: View {
                 context: modelContext
             )
         }
-        .sheet(item: $linkItem) { item in
-            DrinkLinkPicker(
-                globalDrinkKey: item.globalDrinkKey,
-                currentCan: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations),
-                onSelect: { can in setLink(item, can) }
-            )
-        }
-        .sheet(item: $addRequest) { request in
-            CanFormView(
-                draft: CanFormDraft(name: request.prefilledName, status: request.status),
-                onSaveCompletion: { can in setLink(request.item, can) }
-            )
+        .sheet(item: $presentedSheet, onDismiss: resetPresentedSheet) { sheet in
+            switch sheet {
+            case .link(let request):
+                DrinkLinkPicker(request: request)
+            case .add(let request):
+                CanFormView(
+                    draft: CanFormDraft(name: request.prefilledName, status: request.status),
+                    onSaveCompletion: { can in setLink(request.item, can) }
+                )
+            case .fuzzyReview(let request):
+                FuzzyMatchConfirmationView(request: request)
+            case .customIcon:
+                ExpeditionPackIconEditor(pack: pack)
+            }
         }
         .alert("Expedition", isPresented: Binding(
             get: { message != nil },
@@ -534,8 +561,11 @@ struct ExpeditionPackDetailView: View {
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(pack.packType.displayName, systemImage: pack.packType.systemImage)
-                    .font(.headline).foregroundStyle(Color.monsterGreen)
+                HStack(spacing: 7) {
+                    ExpeditionPackIcon(pack: pack)
+                    Text(pack.packType.displayName)
+                }
+                .font(.headline).foregroundStyle(Color.monsterGreen)
                 Spacer()
                 Text("\(summary.found)/\(summary.total)").font(.title3.monospacedDigit().weight(.bold))
             }
@@ -604,18 +634,18 @@ struct ExpeditionPackDetailView: View {
 
             if row.can == nil {
                 Menu("Add or Link") {
-                    Button("Add to Collection", systemImage: "checkmark.seal.fill") { addRequest = .init(item: row.item, status: .drank) }
-                    Button("Add as Bought", systemImage: "cart.fill") { addRequest = .init(item: row.item, status: .bought) }
-                    Button("Add to Wishlist", systemImage: "star.fill") { addRequest = .init(item: row.item, status: .wishlist) }
+                    Button("Add to Collection", systemImage: "checkmark.seal.fill") { presentedSheet = .add(.init(item: row.item, status: .drank)) }
+                    Button("Add as Bought", systemImage: "cart.fill") { presentedSheet = .add(.init(item: row.item, status: .bought)) }
+                    Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
                     Divider()
-                    Button("Link to Existing Drink", systemImage: "link") { linkItem = row.item }
+                    Button("Link to Existing Drink", systemImage: "link") { presentedSheet = .link(linkRequest(for: row.item)) }
                     Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
                 }
                 .sippedSecondaryAction()
             } else {
                 Menu("Manage Link") {
                     if let can = row.can { Button("View \(can.name)", systemImage: "arrow.right.circle") { openCan(can) } }
-                    Button("Change Linked Drink", systemImage: "link.badge.plus") { linkItem = row.item }
+                    Button("Change Linked Drink", systemImage: "link.badge.plus") { presentedSheet = .link(linkRequest(for: row.item)) }
                     Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { removeLink(row.item) }
                     Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
                 }
@@ -629,8 +659,14 @@ struct ExpeditionPackDetailView: View {
     private func setLink(_ item: ExpeditionItem, _ can: Can) {
         do {
             try ExpeditionStore.link(globalDrinkKey: item.globalDrinkKey, to: can, source: .manual, associations: associations, context: modelContext)
-            linkItem = nil
         } catch { message = error.localizedDescription }
+    }
+
+    private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {
+        ExpeditionLinkRequest(
+            globalDrinkKey: item.globalDrinkKey,
+            currentDrinkBackupID: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations)?.backupID
+        )
     }
 
     private func removeLink(_ item: ExpeditionItem) {
@@ -639,10 +675,16 @@ struct ExpeditionPackDetailView: View {
     }
 
     private func rerun(_ item: ExpeditionItem) {
-        do {
-            let result = try ExpeditionStore.rerunAutomaticMatch(for: item, cans: cans, associations: associations, context: modelContext)
-            message = result.drinkBackupID == nil ? "No unique automatic match was found." : "Automatic match updated."
-        } catch { message = error.localizedDescription }
+        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
+            message = "No similar collection drink was found."
+            return
+        }
+        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate))
+    }
+
+    private func resetPresentedSheet() {
+        // Interactive dismissal must clear the route so the same fuzzy search can be opened again immediately.
+        presentedSheet = nil
     }
 }
 
@@ -659,40 +701,262 @@ private struct ExpeditionAddRequest: Identifiable {
     }
 }
 
+private struct ExpeditionLinkRequest: Identifiable {
+    let id = UUID()
+    let globalDrinkKey: String
+    let currentDrinkBackupID: UUID?
+}
+
+private struct ExpeditionFuzzyReviewRequest: Identifiable {
+    let id = UUID()
+    let globalDrinkKey: String
+    let expeditionDrinkName: String
+    let candidateDrinkBackupID: UUID
+    let candidateDrinkName: String
+    let similarityScore: Double
+
+    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate) {
+        globalDrinkKey = item.globalDrinkKey
+        let canonical = item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        expeditionDrinkName = ExpeditionMatchingEngine.normalizedName(canonical).hasPrefix(ExpeditionMatchingEngine.normalizedName(brand))
+            ? canonical
+            : "\(brand) \(canonical)"
+        candidateDrinkBackupID = candidate.drinkBackupID
+        candidateDrinkName = candidate.drinkName
+        similarityScore = candidate.score
+    }
+
+    init(globalDrinkKey: String, expeditionDrinkName: String, candidate: ExpeditionFuzzyMatchCandidate) {
+        self.globalDrinkKey = globalDrinkKey
+        self.expeditionDrinkName = expeditionDrinkName
+        candidateDrinkBackupID = candidate.drinkBackupID
+        candidateDrinkName = candidate.drinkName
+        similarityScore = candidate.score
+    }
+}
+
+private struct ExpeditionIconEditorRequest: Identifiable {
+    let id = UUID()
+}
+
+private enum ExpeditionAssociationSheet: Identifiable {
+    case link(ExpeditionLinkRequest)
+    case add(ExpeditionAddRequest)
+    case fuzzyReview(ExpeditionFuzzyReviewRequest)
+    case customIcon(ExpeditionIconEditorRequest)
+
+    var id: UUID {
+        switch self {
+        case .link(let request): request.id
+        case .add(let request): request.id
+        case .fuzzyReview(let request): request.id
+        case .customIcon(let request): request.id
+        }
+    }
+}
+
 private struct DrinkLinkPicker: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Can.name) private var cans: [Can]
-    let globalDrinkKey: String
-    let currentCan: Can?
-    let onSelect: (Can) -> Void
+    @Query private var associations: [GlobalDrinkAssociation]
+    let request: ExpeditionLinkRequest
     @State private var searchText = ""
+    @State private var selectedDrinkBackupID: UUID?
+    @State private var saveError: String?
+
+    init(request: ExpeditionLinkRequest) {
+        self.request = request
+        // Existing links begin selected so changing a link remains deliberate and reversible.
+        _selectedDrinkBackupID = State(initialValue: request.currentDrinkBackupID)
+    }
 
     private var visibleCans: [Can] {
         guard !searchText.isEmpty else { return cans }
         return cans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
     }
 
+    private var selectedCan: Can? {
+        guard let selectedDrinkBackupID else { return nil }
+        return cans.first { $0.backupID == selectedDrinkBackupID }
+    }
+
     var body: some View {
         NavigationStack {
-            List(visibleCans) { can in
-                Button {
-                    onSelect(can)
-                    dismiss()
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(can.name).foregroundStyle(Color.monsterPrimaryText)
-                            Text(can.status.rawValue).font(.caption).foregroundStyle(can.status.tint)
+            ScrollView {
+                if visibleCans.isEmpty {
+                    ContentUnavailableView(
+                        "No Drinks Found",
+                        systemImage: "magnifyingglass",
+                        description: Text("Try another collection search.")
+                    )
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .padding(.top, 56)
+                } else {
+                    LazyVStack(spacing: 10) {
+                        ForEach(visibleCans) { can in
+                            Button {
+                                SippedHaptics.selection()
+                                selectedDrinkBackupID = can.backupID
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: can.backupID == selectedDrinkBackupID ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(can.backupID == selectedDrinkBackupID ? Color.monsterGreen : Color.monsterSecondaryText)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(can.name)
+                                            .font(.headline)
+                                            .foregroundStyle(Color.monsterPrimaryText)
+                                        Text(can.status.rawValue)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(can.status.tint)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(16)
+                                .contentShape(Rectangle())
+                                .sippedGlassCardStyle(cornerRadius: 16)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .stroke(
+                                            can.backupID == selectedDrinkBackupID ? Color.monsterGreen.opacity(0.8) : Color.clear,
+                                            lineWidth: 1.5
+                                        )
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Select \(can.name)")
+                            .accessibilityValue(can.backupID == selectedDrinkBackupID ? "Selected" : "Not selected")
                         }
-                        Spacer()
-                        if can.backupID == currentCan?.backupID { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.monsterGreen) }
                     }
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .sippedScrollableBottomInset(96)
+            .sippedScreenBackground()
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    if let selectedCan {
+                        Text("Link to \(selectedCan.name)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .lineLimit(1)
+                    }
+                    Button("Confirm Link", systemImage: "link", action: confirmSelection)
+                        .frame(maxWidth: .infinity)
+                        .sippedPrimaryAction()
+                        .disabled(selectedCan == nil)
+                        .opacity(selectedCan == nil ? 0.45 : 1)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background(.ultraThinMaterial)
             }
             .searchable(text: $searchText, prompt: "Search collection")
             .navigationTitle("Link Drink")
             .sippedInlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .alert("Could Not Link Drink", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "Please try again.")
+            }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+    }
+
+    private func confirmSelection() {
+        guard let can = selectedCan else { return }
+        do {
+            // The picker owns the transaction and only dismisses after SwiftData confirms the link was saved.
+            try ExpeditionStore.link(
+                globalDrinkKey: request.globalDrinkKey,
+                to: can,
+                source: .manual,
+                associations: associations,
+                context: modelContext
+            )
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+}
+
+private struct FuzzyMatchConfirmationView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Query private var cans: [Can]
+    @Query private var associations: [GlobalDrinkAssociation]
+    let request: ExpeditionFuzzyReviewRequest
+    @State private var saveError: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Label("Suggested Name Match", systemImage: "sparkles")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Expedition drink").font(.caption.weight(.bold)).foregroundStyle(Color.monsterSecondaryText)
+                    Text(request.expeditionDrinkName).font(.headline)
+                    Divider()
+                    Text("Collection drink").font(.caption.weight(.bold)).foregroundStyle(Color.monsterSecondaryText)
+                    Text(request.candidateDrinkName).font(.headline)
+                }
+                .padding(16)
+                .sippedGlassCardStyle(cornerRadius: 18)
+
+                Text("\(Int((request.similarityScore * 100).rounded()))% name similarity. Sipped will only save this global link if you confirm it.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                Button("Confirm Match", systemImage: "checkmark.circle.fill", action: confirm)
+                    .sippedPrimaryAction()
+                Button("Not a Match", role: .cancel) { dismiss() }
+                    .sippedSecondaryAction()
+                Spacer()
+            }
+            .padding(18)
+            .sippedScreenBackground()
+            .navigationTitle("Review Match")
+            .sippedInlineNavigationTitle()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .alert("Could Not Save Match", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "Please try again.")
+            }
+        }
+    }
+
+    private func confirm() {
+        guard let can = cans.first(where: { $0.backupID == request.candidateDrinkBackupID }) else {
+            saveError = "That collection drink is no longer available."
+            return
+        }
+        do {
+            try ExpeditionStore.link(
+                globalDrinkKey: request.globalDrinkKey,
+                to: can,
+                source: .automatic,
+                associations: associations,
+                context: modelContext
+            )
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 }
@@ -702,7 +966,7 @@ struct GlobalDrinkLinksView: View {
     @Query(sort: \GlobalDrinkAssociation.globalDrinkKey) private var associations: [GlobalDrinkAssociation]
     @Query private var cans: [Can]
     @Query private var items: [ExpeditionItem]
-    @State private var editingAssociation: GlobalDrinkAssociation?
+    @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
 
     var body: some View {
@@ -717,9 +981,16 @@ struct GlobalDrinkLinksView: View {
         }
         .navigationTitle("Global Drink Links")
         .sippedInlineNavigationTitle()
-        .sheet(item: $editingAssociation) { association in
-            DrinkLinkPicker(globalDrinkKey: association.globalDrinkKey, currentCan: linkedCan(association)) { can in
-                update(association, can: can)
+        .sheet(item: $presentedSheet, onDismiss: resetPresentedSheet) { sheet in
+            switch sheet {
+            case .link(let request):
+                DrinkLinkPicker(request: request)
+            case .fuzzyReview(let request):
+                FuzzyMatchConfirmationView(request: request)
+            case .add:
+                EmptyView()
+            case .customIcon:
+                EmptyView()
             }
         }
         .alert("Global Drink Links", isPresented: Binding(
@@ -743,7 +1014,9 @@ struct GlobalDrinkLinksView: View {
                     .font(.caption2.weight(.bold)).foregroundStyle(unresolved ? Color.statOrange : Color.successGreen)
             }
             Menu("Manage") {
-                Button("Change Linked Drink", systemImage: "link.badge.plus") { editingAssociation = association }
+                Button("Change Linked Drink", systemImage: "link.badge.plus") {
+                    presentedSheet = .link(.init(globalDrinkKey: association.globalDrinkKey, currentDrinkBackupID: can?.backupID))
+                }
                 Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { remove(association) }
                 Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(association) }
             }
@@ -757,13 +1030,6 @@ struct GlobalDrinkLinksView: View {
         return cans.first { $0.backupID == id }
     }
 
-    private func update(_ association: GlobalDrinkAssociation, can: Can) {
-        do {
-            try ExpeditionStore.link(globalDrinkKey: association.globalDrinkKey, to: can, source: .manual, associations: associations, context: modelContext)
-            editingAssociation = nil
-        } catch { message = error.localizedDescription }
-    }
-
     private func remove(_ association: GlobalDrinkAssociation) {
         do { try ExpeditionStore.remove(globalDrinkKey: association.globalDrinkKey, associations: associations, context: modelContext) }
         catch { message = error.localizedDescription }
@@ -774,10 +1040,20 @@ struct GlobalDrinkLinksView: View {
             message = "No imported expedition item currently uses this key."
             return
         }
-        do {
-            let result = try ExpeditionStore.rerunAutomaticMatch(for: item, cans: cans, associations: associations, context: modelContext)
-            message = result.drinkBackupID == nil ? "No unique automatic match was found." : "Automatic match updated."
-        } catch { message = error.localizedDescription }
+        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
+            message = "No similar collection drink was found."
+            return
+        }
+        presentedSheet = .fuzzyReview(.init(
+            globalDrinkKey: association.globalDrinkKey,
+            expeditionDrinkName: "\(item.brand) \(item.canonicalName)",
+            candidate: candidate
+        ))
+    }
+
+    private func resetPresentedSheet() {
+        // A cancelled or swiped-away suggestion is deliberately transient and never suppresses future retries.
+        presentedSheet = nil
     }
 }
 
@@ -794,6 +1070,121 @@ private func stateImage(_ state: ExpeditionItemState) -> String {
     case .missing: "questionmark.circle.fill"
     case .wishlisted: "star.fill"
     case .found: "checkmark.seal.fill"
+    }
+}
+
+private struct ExpeditionPackIcon: View {
+    let pack: ExpeditionPack
+    var font: Font = .body
+
+    var body: some View {
+        if let customIcon = pack.customIcon?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !customIcon.isEmpty {
+            Text(String(customIcon.prefix(1)))
+                .font(font)
+                .accessibilityHidden(true)
+        } else if pack.packType == .country,
+           let flag = ExpeditionCountryFlag.emoji(for: pack.countryOrRegion) {
+            Text(flag)
+                .font(font)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: pack.packType.systemImage)
+                .font(font)
+                .foregroundStyle(Color.monsterGreen)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct ExpeditionPackIconEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    let pack: ExpeditionPack
+    @State private var iconText: String
+    @State private var saveError: String?
+
+    private let suggestions = ["🥤", "🌍", "🗺️", "🧳", "❄️", "🎃", "🎁", "⭐️", "🔥", "🧪", "🏁", "🕰️"]
+
+    init(pack: ExpeditionPack) {
+        self.pack = pack
+        _iconText = State(initialValue: pack.customIcon ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Choose one emoji or symbol. It will override the automatic flag or pack-type icon.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                HStack(spacing: 14) {
+                    Text(iconText.isEmpty ? "?" : String(iconText.prefix(1)))
+                        .font(.system(size: 42))
+                        .frame(width: 70, height: 70)
+                        .sippedGlassCardStyle(cornerRadius: 18)
+                    TextField("Paste an emoji", text: $iconText)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: iconText) { _, newValue in
+                            // A Character preserves composed emoji such as flags and skin-tone variants as one icon.
+                            iconText = String(newValue.prefix(1))
+                        }
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+                    ForEach(suggestions, id: \.self) { suggestion in
+                        Button(suggestion) {
+                            SippedHaptics.selection()
+                            iconText = suggestion
+                        }
+                        .font(.title2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .sippedGlassCardStyle(cornerRadius: 12)
+                    }
+                }
+
+                if pack.customIcon != nil {
+                    Button("Use Automatic Icon", systemImage: "arrow.uturn.backward") {
+                        save(nil)
+                    }
+                    .sippedSecondaryAction()
+                }
+                Spacer()
+            }
+            .padding(18)
+            .sippedScreenBackground()
+            .navigationTitle("Pack Icon")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save(iconText) }
+                        .fontWeight(.bold)
+                        .disabled(iconText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .alert("Could Not Save Icon", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "Please try again.")
+            }
+        }
+        .tint(.monsterGreen)
+        .sippedThemeResponsive()
+    }
+
+    private func save(_ value: String?) {
+        do {
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            pack.customIcon = trimmed.isEmpty ? nil : String(trimmed.prefix(1))
+            try modelContext.save()
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 }
 

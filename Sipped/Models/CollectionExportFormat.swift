@@ -55,6 +55,7 @@ nonisolated struct CanExport: Codable, Sendable {
     var chaosRating: Double?
     var emotionalAttachmentRating: Double?
     var notes: String
+    var story: String
     var dateAdded: Date
     var dateBought: Date?
     var dateDrank: Date?
@@ -77,14 +78,14 @@ nonisolated struct CanExport: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
-        case notes
+        case notes, story
         case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
     init(id: UUID?, name: String, flavourTags: [String], editionTags: [String], specialTags: [String], status: String,
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
-         chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
+         chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, story: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
          contextTags: [String], occasionTag: String?, moodTag: String?, temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
         self.id = id
@@ -100,6 +101,7 @@ nonisolated struct CanExport: Codable, Sendable {
         self.chaosRating = chaosRating
         self.emotionalAttachmentRating = emotionalAttachmentRating
         self.notes = notes
+        self.story = story
         self.dateAdded = dateAdded
         self.dateBought = dateBought
         self.dateDrank = dateDrank
@@ -135,6 +137,8 @@ nonisolated struct CanExport: Codable, Sendable {
         chaosRating = try c.decodeIfPresent(Double.self, forKey: .chaosRating)
         emotionalAttachmentRating = try c.decodeIfPresent(Double.self, forKey: .emotionalAttachmentRating)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        // Backups created before stories were introduced remain valid and simply restore an empty story.
+        story = try c.decodeIfPresent(String.self, forKey: .story) ?? ""
         dateAdded = try c.decode(Date.self, forKey: .dateAdded)
         dateBought = try c.decodeIfPresent(Date.self, forKey: .dateBought)
         dateDrank = try c.decodeIfPresent(Date.self, forKey: .dateDrank)
@@ -169,6 +173,7 @@ nonisolated struct CanExport: Codable, Sendable {
         try c.encodeIfPresent(chaosRating, forKey: .chaosRating)
         try c.encodeIfPresent(emotionalAttachmentRating, forKey: .emotionalAttachmentRating)
         try c.encode(notes, forKey: .notes)
+        try c.encode(story, forKey: .story)
         try c.encode(dateAdded, forKey: .dateAdded)
         try c.encodeIfPresent(dateBought, forKey: .dateBought)
         try c.encodeIfPresent(dateDrank, forKey: .dateDrank)
@@ -190,7 +195,7 @@ nonisolated struct CanExport: Codable, Sendable {
 }
 
 enum CollectionExporter {
-    nonisolated static let currentVersion = 10
+    nonisolated static let currentVersion = 11
 
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -212,6 +217,7 @@ enum CollectionExporter {
         var chaosRating: Double?
         var emotionalAttachmentRating: Double?
         var notes: String
+        var story: String
         var dateAdded: Date
         var dateBought: Date?
         var dateDrank: Date?
@@ -296,6 +302,7 @@ enum CollectionExporter {
                     chaosRating: can.status == .drank ? can.chaosRating : nil,
                     emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
                     notes: can.notes,
+                    story: can.story,
                     dateAdded: can.dateAdded,
                     dateBought: exportDateBought(for: can),
                     dateDrank: can.status == .drank ? can.dateDrank : nil,
@@ -354,6 +361,7 @@ enum CollectionExporter {
             chaosRating: can.status == .drank ? can.chaosRating : nil,
             emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
             notes: can.notes,
+            story: can.story,
             dateAdded: can.dateAdded,
             dateBought: exportDateBought(for: can),
             dateDrank: can.status == .drank ? can.dateDrank : nil,
@@ -394,6 +402,7 @@ enum CollectionExporter {
             chaosRating: can.chaosRating,
             emotionalAttachmentRating: can.emotionalAttachmentRating,
             notes: can.notes,
+            story: can.story,
             dateAdded: can.dateAdded,
             dateBought: can.dateBought,
             dateDrank: can.dateDrank,
@@ -596,6 +605,7 @@ enum CollectionImporter {
             status: status,
             buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
+            story: export.story,
             rating: status == .drank ? export.rating : 0,
             tasteRating: status == .drank ? export.tasteRating : nil,
             canDesignRating: status == .drank ? export.canDesignRating : nil,
@@ -632,6 +642,7 @@ enum CollectionImporter {
         can.status = status
         can.buyAgain = try buyAgain(from: export.buyAgain, status: status)
         can.notes = export.notes
+        can.story = export.story
         can.rating = status == .drank ? export.rating : 0
         can.tasteRating = status == .drank ? export.tasteRating : nil
         can.canDesignRating = status == .drank ? export.canDesignRating : nil

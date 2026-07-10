@@ -29,9 +29,14 @@ struct CanDetailDisplayData {
     let taurineMilligrams: Int
     let sugarGrams: Int
     let notes: String
+    let story: String
 
     var trimmedNotes: String {
         notes.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var trimmedStory: String {
+        story.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var hasVisibleRating: Bool {
@@ -109,7 +114,8 @@ final class CanDetailCache: ObservableObject {
             caffeineMilligrams: can.caffeineMilligrams,
             taurineMilligrams: can.taurineMilligrams,
             sugarGrams: can.sugarGrams,
-            notes: can.notes
+            notes: can.notes,
+            story: can.story
         )
     }
 

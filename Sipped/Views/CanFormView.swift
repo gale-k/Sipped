@@ -330,14 +330,19 @@ struct CanFormView: View {
                         systemImage: "slider.horizontal.3",
                         isExpanded: $advancedMetadataExpanded
                     ) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            datesCard
-                            sizeCard
-                            priceCard
-                            nutritionCard
-                            sugarCard
-                            notesCard
-                        }
+                        // Erasing this unusually large view subtree keeps the collapsed form's stack
+                        // frame small when it is presented from another sheet, while still creating
+                        // the complete metadata UI only after the user expands the card.
+                        AnyView(
+                            VStack(alignment: .leading, spacing: 14) {
+                                datesCard
+                                sizeCard
+                                priceCard
+                                nutritionCard
+                                sugarCard
+                                notesCard
+                            }
+                        )
                     }
 
                     if isEditing {
@@ -471,11 +476,11 @@ struct CanFormView: View {
         )
     }
 
-    private func formDisclosureCard<Content: View>(
+    private func formDisclosureCard(
         title: String,
         systemImage: String,
         isExpanded: Binding<Bool>,
-        @ViewBuilder content: () -> Content
+        content: () -> AnyView
     ) -> some View {
         VStack(alignment: .leading, spacing: isExpanded.wrappedValue ? 14 : 0) {
             Button {
