@@ -85,8 +85,15 @@ struct CanFormView: View {
         }
         return "\(requiredFieldsRemaining) thing\(requiredFieldsRemaining == 1 ? "" : "s") needed before saving"
     }
+    // Blank nutrition fields inherit the selected edition's exact Settings values.
+    private var defaultCaffeineMilligramsForCurrentSelection: Int {
+        editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
+    }
+    private var defaultTaurineMilligramsForCurrentSelection: Int {
+        editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
+    }
     private var defaultSugarGramsForCurrentSelection: Int {
-        Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * sizeMultiplier).rounded())
+        editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams
     }
     private var isSaveDisabled: Bool {
         requiredFieldsRemaining > 0 || numericValidationMessage != nil
@@ -701,7 +708,7 @@ struct CanFormView: View {
                     .foregroundStyle(Color.monsterSecondaryText)
 
                 TextField(
-                    "Default \(Tag.defaultCaffeineMilligrams)mg",
+                    "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg",
                     text: $customCaffeineText
                 )
                 .sippedTextFieldStyle()
@@ -714,7 +721,7 @@ struct CanFormView: View {
                 }
 
                 TextField(
-                    "Default \(Tag.defaultTaurineMilligrams)mg",
+                    "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg",
                     text: $customTaurineText
                 )
                 .sippedTextFieldStyle()
@@ -732,7 +739,7 @@ struct CanFormView: View {
     private var sugarCard: some View {
         formCard(title: "Sugar", systemImage: "cube.fill") {
             TextField(
-                "Default \(defaultSugarGramsForCurrentSelection)g",
+                "Edition default \(defaultSugarGramsForCurrentSelection)g",
                 text: $customSugarText
             )
             .sippedTextFieldStyle()
@@ -1025,13 +1032,6 @@ struct CanFormView: View {
 
     private func hasNonEmptyInput(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var sizeMultiplier: Double {
-        if let parsedSizeMilliliters {
-            return Double(parsedSizeMilliliters) / 500.0
-        }
-        return size.caffeineMultiplier
     }
 
     private func storedRating(_ rating: Double) -> Double? {

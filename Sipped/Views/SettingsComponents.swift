@@ -76,12 +76,8 @@ struct SettingsActionLabel: View {
 enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
     case image
     case flavourTags
-    case caffeine
-    case sugar
-    case taurine
     case rating
     case originMarket
-    case price
     case notes
 
     var id: String { rawValue }
@@ -90,14 +86,10 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .image: "Image"
         case .flavourTags: "Flavour tags"
-        case .caffeine: "Caffeine"
-        case .sugar: "Sugar"
-        case .taurine: "Taurine"
         case .rating: "Rating"
         // The model does not store an origin or market field; an edition tag is the available
         // collection metadata this maintenance row can actually help the user complete.
         case .originMarket: "Edition tag"
-        case .price: "Price"
         case .notes: "Notes"
         }
     }
@@ -106,12 +98,8 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .image: "photo"
         case .flavourTags: "tag"
-        case .caffeine: "bolt.fill"
-        case .sugar: "cube.fill"
-        case .taurine: "drop.fill"
         case .rating: "star.fill"
         case .originMarket: "globe.europe.africa.fill"
-        case .price: "sterlingsign.circle.fill"
         case .notes: "note.text"
         }
     }
@@ -120,12 +108,8 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .image: "Every drink has a picture ready for the shelf."
         case .flavourTags: "Every drink has flavour tags to help browsing."
-        case .caffeine: "Every drink has a caffeine value or edition default."
-        case .sugar: "Every drink has a sugar value or edition default."
-        case .taurine: "Every drink has a taurine value or edition default."
         case .rating: "Every consumed drink has a rating."
         case .originMarket: "Every drink has an edition tag."
-        case .price: "Every drink has a saved price."
         case .notes: "Every drink has a note tucked away."
         }
     }
@@ -134,12 +118,8 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .image: "Drinks without shelf photos."
         case .flavourTags: "Drinks that could use flavour tags."
-        case .caffeine: "Drinks using no saved caffeine value or edition nutrition."
-        case .sugar: "Drinks using no saved sugar value or edition nutrition."
-        case .taurine: "Drinks using no saved taurine value or edition nutrition."
         case .rating: "Consumed drinks waiting for a rating."
         case .originMarket: "Drinks without an edition tag."
-        case .price: "Drinks still using the overall default price."
         case .notes: "Drinks without collection notes."
         }
     }
@@ -157,18 +137,10 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
             return can.photoData == nil
         case .flavourTags:
             return can.flavourTags.isEmpty
-        case .caffeine:
-            return can.customCaffeineMilligrams == nil && !can.editionTags.contains { $0.caffeineMilligrams != nil }
-        case .sugar:
-            return can.customSugarGrams == nil && !can.editionTags.contains { $0.sugarGrams != nil }
-        case .taurine:
-            return can.customTaurineMilligrams == nil && !can.editionTags.contains { $0.taurineMilligrams != nil }
         case .rating:
             return can.status == .drank && can.rating <= 0
         case .originMarket:
             return can.editionTags.isEmpty
-        case .price:
-            return can.customPrice == nil
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }

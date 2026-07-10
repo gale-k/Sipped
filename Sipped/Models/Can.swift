@@ -143,21 +143,18 @@ final class Can {
         customSizeMilliliters.map { "\($0)ml" } ?? (size ?? .ml500).rawValue
     }
 
-    // Custom nutrition overrides let a can break away from its edition defaults without changing the tag itself.
+    // Custom values win first; otherwise each can uses the exact defaults configured for its edition.
+    // The shared values are only a fallback for editions that have not been customised in Settings.
     var caffeineMilligrams: Int {
-        customCaffeineMilligrams ?? Int((Double(editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams) * displaySizeMultiplier).rounded())
+        customCaffeineMilligrams ?? editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
     }
 
     var taurineMilligrams: Int {
-        customTaurineMilligrams ?? Int((Double(editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams) * displaySizeMultiplier).rounded())
+        customTaurineMilligrams ?? editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
     }
 
     var sugarGrams: Int {
-        customSugarGrams ?? Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * displaySizeMultiplier).rounded())
-    }
-
-    private var displaySizeMultiplier: Double {
-        Double(displaySizeMilliliters) / 500.0
+        customSugarGrams ?? editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams
     }
 
     var displayShelfNames: [String] {

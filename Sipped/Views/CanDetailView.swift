@@ -70,10 +70,8 @@ struct CanDetailView: View {
     }
 
     private var hasCompactInfoContent: Bool {
-        if detail.status != .wishlist, detail.temperature != nil {
-            return true
-        }
-        return detail.status == .drank
+        // Every Monster has effective price and nutrition values, including records using defaults.
+        true
     }
 
     private var detail: CanDetailDisplayData {
@@ -538,48 +536,47 @@ struct CanDetailView: View {
             compactSection(title: "Info", systemImage: "info.circle.fill") {
                 VStack(alignment: .leading, spacing: 8) {
                     FlowLayout(spacing: 8, lineSpacing: 8) {
-                        // Compact headers already show size and price, so the info section only repeats them for the full hero layout.
                         if !usesCompactHeader {
                             metadataChip(label: "Size", value: detail.displaySizeDescription)
-                            metadataChip(
-                                label: "Price",
-                                value: String(format: "£%.2f", detail.estimatedPrice),
-                                numericValue: detail.estimatedPrice,
-                                numericStyle: .currency(code: "GBP"),
-                                isRecord: detail.estimatedPrice == detailCache.highestPrice && detailCache.highestPrice > 0
-                            )
                         }
+                        // Price belongs in Info for every layout, even when the compact header also surfaces it.
+                        metadataChip(
+                            label: "Price",
+                            value: String(format: "£%.2f", detail.estimatedPrice),
+                            numericValue: detail.estimatedPrice,
+                            numericStyle: .currency(code: "GBP"),
+                            isRecord: detail.estimatedPrice == detailCache.highestPrice && detailCache.highestPrice > 0
+                        )
                         if detail.status != .wishlist, let temperature = detail.temperature {
                             metadataChip(label: "Temp", value: temperature.rawValue)
                         }
                     }
 
-                    if detail.status == .drank {
-                        FlowLayout(spacing: 8, lineSpacing: 8) {
-                            metadataChip(
-                                label: "Caffeine",
-                                value: "\(detail.caffeineMilligrams)mg",
-                                numericValue: Double(detail.caffeineMilligrams),
-                                numericStyle: .integer,
-                                unit: "mg",
-                                isRecord: detail.caffeineMilligrams == detailCache.highestCaffeine && detailCache.highestCaffeine > 0
-                            )
-                            metadataChip(
-                                label: "Taurine",
-                                value: "\(detail.taurineMilligrams)mg",
-                                numericValue: Double(detail.taurineMilligrams),
-                                numericStyle: .integer,
-                                unit: "mg"
-                            )
-                            metadataChip(
-                                label: "Sugar",
-                                value: "\(detail.sugarGrams)g",
-                                numericValue: Double(detail.sugarGrams),
-                                numericStyle: .integer,
-                                unit: "g",
-                                isRecord: detail.sugarGrams == detailCache.highestSugar && detailCache.highestSugar > 0
-                            )
-                        }
+                    // Effective nutrition values include edition or app defaults, so they apply to every status.
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        metadataChip(
+                            label: "Caffeine",
+                            value: "\(detail.caffeineMilligrams)mg",
+                            numericValue: Double(detail.caffeineMilligrams),
+                            numericStyle: .integer,
+                            unit: "mg",
+                            isRecord: detail.caffeineMilligrams == detailCache.highestCaffeine && detailCache.highestCaffeine > 0
+                        )
+                        metadataChip(
+                            label: "Taurine",
+                            value: "\(detail.taurineMilligrams)mg",
+                            numericValue: Double(detail.taurineMilligrams),
+                            numericStyle: .integer,
+                            unit: "mg"
+                        )
+                        metadataChip(
+                            label: "Sugar",
+                            value: "\(detail.sugarGrams)g",
+                            numericValue: Double(detail.sugarGrams),
+                            numericStyle: .integer,
+                            unit: "g",
+                            isRecord: detail.sugarGrams == detailCache.highestSugar && detailCache.highestSugar > 0
+                        )
                     }
                 }
             }
