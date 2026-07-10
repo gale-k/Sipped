@@ -2,6 +2,10 @@ import Foundation
 
 // Minimal stored ZIP support keeps collection import/export independent of third-party packages.
 enum StoredZipArchive {
+    // Backups are local and photos are downsampled before export, so these caps are generous for
+    // real collections while preventing a malformed import from exhausting memory or looping forever.
+    nonisolated private static let maximumEntryCount = 10_000
+    nonisolated private static let maximumEntrySize = 64 * 1024 * 1024
     private struct CentralEntry {
         let name: String
         let data: Data
@@ -30,6 +34,7 @@ enum StoredZipArchive {
 
         for entry in entries {
             guard let nameData = entry.name.data(using: .utf8),
+                  nameData.count <= UInt16.max,
                   entry.data.count <= UInt32.max,
                   output.count <= UInt32.max else {
                 throw ZipError.entryTooLarge
@@ -54,7 +59,7 @@ enum StoredZipArchive {
             centralEntries.append(CentralEntry(name: entry.name, data: entry.data, crc: crc, offset: offset))
         }
 
-        guard output.count <= UInt32.max else { throw ZipError.entryTooLarge }
+        guard centralEntries.count <= UInt16.max, output.count <= UInt32.max else { throw ZipError.entryTooLarge }
         let centralDirectoryOffset = UInt32(output.count)
 
         for entry in centralEntries {
@@ -106,39 +111,75 @@ enum StoredZipArchive {
             throw ZipError.invalidArchive
         }
 
-        let entryCount = Int(data.uint16(at: endOffset + 10))
-        let centralDirectoryOffset = Int(data.uint32(at: endOffset + 16))
+        guard endOffset + 22 <= data.count,
+              let entryCountValue = data.uint16IfAvailable(at: endOffset + 10),
+              let centralDirectorySizeValue = data.uint32IfAvailable(at: endOffset + 12),
+              let centralDirectoryOffsetValue = data.uint32IfAvailable(at: endOffset + 16) else {
+            throw ZipError.invalidArchive
+        }
+
+        let entryCount = Int(entryCountValue)
+        let centralDirectorySize = Int(centralDirectorySizeValue)
+        let centralDirectoryOffset = Int(centralDirectoryOffsetValue)
+        guard entryCount <= maximumEntryCount,
+              centralDirectoryOffset <= endOffset,
+              centralDirectorySize <= endOffset - centralDirectoryOffset else {
+            throw ZipError.invalidArchive
+        }
+
+        let centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize
         var cursor = centralDirectoryOffset
         var entries: [String: Data] = [:]
 
         for _ in 0..<entryCount {
-            guard data.uint32(at: cursor) == 0x02014b50 else { throw ZipError.invalidArchive }
-            let method = data.uint16(at: cursor + 10)
+            guard cursor + 46 <= centralDirectoryEnd,
+                  let signature = data.uint32IfAvailable(at: cursor),
+                  signature == 0x02014b50,
+                  let method = data.uint16IfAvailable(at: cursor + 10),
+                  let expectedCRC = data.uint32IfAvailable(at: cursor + 16),
+                  let compressedSizeValue = data.uint32IfAvailable(at: cursor + 20),
+                  let nameLengthValue = data.uint16IfAvailable(at: cursor + 28),
+                  let extraLengthValue = data.uint16IfAvailable(at: cursor + 30),
+                  let commentLengthValue = data.uint16IfAvailable(at: cursor + 32),
+                  let localHeaderOffsetValue = data.uint32IfAvailable(at: cursor + 42) else {
+                throw ZipError.invalidArchive
+            }
             guard method == 0 else { throw ZipError.unsupportedCompression }
 
-            let compressedSize = Int(data.uint32(at: cursor + 20))
-            let nameLength = Int(data.uint16(at: cursor + 28))
-            let extraLength = Int(data.uint16(at: cursor + 30))
-            let commentLength = Int(data.uint16(at: cursor + 32))
-            let localHeaderOffset = Int(data.uint32(at: cursor + 42))
+            let compressedSize = Int(compressedSizeValue)
+            let nameLength = Int(nameLengthValue)
+            let extraLength = Int(extraLengthValue)
+            let commentLength = Int(commentLengthValue)
+            let localHeaderOffset = Int(localHeaderOffsetValue)
+            guard compressedSize <= maximumEntrySize else { throw ZipError.entryTooLarge }
             let nameStart = cursor + 46
             let nameEnd = nameStart + nameLength
-            guard nameEnd <= data.count,
+            let nextCursor = nameEnd + extraLength + commentLength
+            guard nameEnd <= centralDirectoryEnd,
+                  nextCursor <= centralDirectoryEnd,
                   let name = String(data: data[nameStart..<nameEnd], encoding: .utf8),
-                  data.uint32(at: localHeaderOffset) == 0x04034b50 else {
+                  entries[name] == nil,
+                  localHeaderOffset + 30 <= data.count,
+                  let localSignature = data.uint32IfAvailable(at: localHeaderOffset),
+                  localSignature == 0x04034b50,
+                  let localNameLengthValue = data.uint16IfAvailable(at: localHeaderOffset + 26),
+                  let localExtraLengthValue = data.uint16IfAvailable(at: localHeaderOffset + 28) else {
                 throw ZipError.invalidArchive
             }
 
-            let localNameLength = Int(data.uint16(at: localHeaderOffset + 26))
-            let localExtraLength = Int(data.uint16(at: localHeaderOffset + 28))
+            let localNameLength = Int(localNameLengthValue)
+            let localExtraLength = Int(localExtraLengthValue)
             let dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength
             let dataEnd = dataStart + compressedSize
-            guard dataEnd <= data.count else { throw ZipError.invalidArchive }
-            entries[name] = Data(data[dataStart..<dataEnd])
+            guard dataStart <= data.count, dataEnd <= data.count else { throw ZipError.invalidArchive }
+            let entryData = Data(data[dataStart..<dataEnd])
+            guard CRC32.checksum(entryData) == expectedCRC else { throw ZipError.invalidArchive }
+            entries[name] = entryData
 
-            cursor = nameEnd + extraLength + commentLength
+            cursor = nextCursor
         }
 
+        guard cursor == centralDirectoryEnd else { throw ZipError.invalidArchive }
         return entries
     }
 
@@ -147,7 +188,7 @@ enum StoredZipArchive {
         let minimumOffset = max(0, data.count - 65_557)
         var cursor = data.count - 22
         while cursor >= minimumOffset {
-            if data.uint32(at: cursor) == 0x06054b50 {
+            if data.uint32IfAvailable(at: cursor) == 0x06054b50 {
                 return cursor
             }
             cursor -= 1
@@ -190,12 +231,16 @@ private extension Data {
         append(UInt8((value >> 24) & 0xff))
     }
 
-    nonisolated func uint16(at offset: Int) -> UInt16 {
-        UInt16(self[offset]) | (UInt16(self[offset + 1]) << 8)
+    // Archive offsets are untrusted input. Returning nil here turns malformed files into a normal
+    // import error instead of a bounds trap which would terminate the app.
+    nonisolated func uint16IfAvailable(at offset: Int) -> UInt16? {
+        guard offset >= 0, offset <= count - 2 else { return nil }
+        return UInt16(self[offset]) | (UInt16(self[offset + 1]) << 8)
     }
 
-    nonisolated func uint32(at offset: Int) -> UInt32 {
-        UInt32(self[offset])
+    nonisolated func uint32IfAvailable(at offset: Int) -> UInt32? {
+        guard offset >= 0, offset <= count - 4 else { return nil }
+        return UInt32(self[offset])
             | (UInt32(self[offset + 1]) << 8)
             | (UInt32(self[offset + 2]) << 16)
             | (UInt32(self[offset + 3]) << 24)

@@ -16,6 +16,9 @@ final class Can {
     }
 
     var name: String
+    // This ID survives ZIP backup and restore, unlike SwiftData's store-local persistentModelID.
+    // It gives imports a durable way to recognise the same logged can without guessing from its name/date.
+    var backupID: UUID = UUID()
     var status: CanStatus
     var notes: String
     var rating: Double
@@ -24,6 +27,9 @@ final class Can {
     var chaosRating: Double?
     var emotionalAttachmentRating: Double?
     @Attribute(.externalStorage) var photoData: Data?
+    // Thumbnail keys use this persisted token instead of hashing the full photo during every
+    // SwiftUI redraw. It changes only when the stored photo changes, keeping cache lookup O(1).
+    var photoRevision: UUID = UUID()
     var dateAdded: Date
     var dateBought: Date?
     var dateDrank: Date?
@@ -53,6 +59,7 @@ final class Can {
 
     init(
         name: String = "",
+        backupID: UUID = UUID(),
         status: CanStatus = .drank,
         buyAgain: BuyAgain? = nil,
         notes: String = "",
@@ -62,6 +69,7 @@ final class Can {
         chaosRating: Double? = nil,
         emotionalAttachmentRating: Double? = nil,
         photoData: Data? = nil,
+        photoRevision: UUID = UUID(),
         dateAdded: Date = .now,
         dateBought: Date? = nil,
         dateDrank: Date? = nil,
@@ -82,6 +90,7 @@ final class Can {
         specialTags: [Tag] = []
     ) {
         self.name = name
+        self.backupID = backupID
         self.status = status
         self.buyAgain = buyAgain
         self.notes = notes
@@ -91,6 +100,7 @@ final class Can {
         self.chaosRating = chaosRating
         self.emotionalAttachmentRating = emotionalAttachmentRating
         self.photoData = photoData
+        self.photoRevision = photoRevision
         self.dateAdded = dateAdded
         self.dateBought = dateBought
         self.dateDrank = dateDrank
@@ -109,6 +119,16 @@ final class Can {
         self.flavourTags = flavourTags
         self.editionTags = editionTags
         self.specialTags = specialTags
+    }
+
+    @discardableResult
+    func replacePhotoData(with newPhotoData: Data?) -> Bool {
+        guard photoData != newPhotoData else { return false }
+        photoData = newPhotoData
+        // A fresh token makes every thumbnail variant miss the old key without reading or hashing
+        // the potentially multi-megabyte image on UI render paths.
+        photoRevision = UUID()
+        return true
     }
 
     var estimatedPrice: Double {
@@ -213,5 +233,49 @@ final class Can {
         canDesignRating = nil
         chaosRating = nil
         emotionalAttachmentRating = nil
+    }
+
+    // Keep status-only data in one place so form saves, bulk actions, detail actions, and imports
+    // cannot leave different combinations of dates, ratings, and drinking context behind.
+    func normalizeForStatus() {
+        switch status {
+        case .drank:
+            if dateBought == nil {
+                dateBought = dateAdded
+            }
+            if buyAgain == nil {
+                buyAgain = .unsure
+            }
+        case .bought:
+            clearRatings()
+            buyAgain = nil
+            dateDrank = nil
+            displayContextTags = []
+            occasionTag = nil
+            moodTag = nil
+            temperature = nil
+            if dateBought == nil {
+                dateBought = dateAdded
+            }
+        case .wishlist:
+            clearRatings()
+            buyAgain = nil
+            dateBought = nil
+            dateDrank = nil
+            displayContextTags = []
+            occasionTag = nil
+            moodTag = nil
+            temperature = nil
+        }
+    }
+
+    // Status transitions that represent drinking now can opt into recording today's date, while
+    // imported/form records retain an intentionally unknown drank date.
+    func transition(to newStatus: CanStatus, recordsDrankNow: Bool = false) {
+        status = newStatus
+        if newStatus == .drank, recordsDrankNow, dateDrank == nil {
+            dateDrank = .now
+        }
+        normalizeForStatus()
     }
 }

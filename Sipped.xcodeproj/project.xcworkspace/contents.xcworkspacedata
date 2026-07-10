@@ -4,11 +4,4 @@
    <FileRef
       location = "self:">
    </FileRef>
-   <Group
-      location = "group:Sipped iOS"
-      name = "Sipped iOS">
-      <FileRef
-         location = "group:Sipped_iOSApp.swift">
-      </FileRef>
-   </Group>
 </Workspace>

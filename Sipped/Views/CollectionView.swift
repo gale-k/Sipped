@@ -4,6 +4,7 @@ import SwiftData
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
+    @Query private var tags: [Tag]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
@@ -18,6 +19,7 @@ struct CollectionView: View {
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
     @State private var saveToast: SaveToastPayload?
+    @State private var saveError: String?
     @State private var selectedHeroCanID: PersistentIdentifier?
     @State private var editingCan: Can?
     @State private var noteCan: Can?
@@ -48,10 +50,14 @@ struct CollectionView: View {
     private var collectionDataSignature: Int {
         var hasher = Hasher()
         for can in cans {
-            hasher.combine(String(describing: can.persistentModelID))
+            hasher.combine(can.persistentModelID)
             hasher.combine(can.name)
             hasher.combine(can.status.rawValue)
             hasher.combine(can.rating)
+            hasher.combine(can.tasteRating)
+            hasher.combine(can.canDesignRating)
+            hasher.combine(can.chaosRating)
+            hasher.combine(can.emotionalAttachmentRating)
             hasher.combine(can.buyAgain?.rawValue)
             hasher.combine(can.isFavourite)
             hasher.combine(can.dateAdded)
@@ -60,11 +66,27 @@ struct CollectionView: View {
             hasher.combine(can.notes)
             hasher.combine(can.occasionTag?.rawValue)
             hasher.combine(can.moodTag?.rawValue)
-            hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
-            hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
-            hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
+            // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
+            // three temporary arrays whenever SwiftUI reevaluates this observation expression.
+            hasher.combine(unorderedTagSignature(can.flavourTags))
+            hasher.combine(unorderedTagSignature(can.editionTags))
+            hasher.combine(unorderedTagSignature(can.specialTags))
+        }
+        // Search snapshots contain tag names, so tag maintenance must invalidate collection results
+        // even when no can relationship itself has changed.
+        for tag in tags {
+            hasher.combine(tag.persistentModelID)
+            hasher.combine(tag.name)
+            hasher.combine(tag.kind.rawValue)
         }
         return hasher.finalize()
+    }
+
+    private func unorderedTagSignature(_ tags: [Tag]) -> Int {
+        // XOR is intentionally order-independent; the count distinguishes duplicate/cancellation cases.
+        tags.reduce(tags.count) { signature, tag in
+            signature ^ tag.persistentModelID.hashValue
+        }
     }
 
     private var animatedFilterBinding: Binding<CollectionFilter> {
@@ -186,8 +208,10 @@ struct CollectionView: View {
         .onChange(of: filter) { _, _ in
             updateDerivedResults()
         }
-        .onChange(of: collectionDataSignature) { _, _ in
-            updateDerivedResults()
+        .onChange(of: collectionDataSignature) { _, newSignature in
+            // Reuse the value SwiftUI already calculated for `onChange` instead of immediately
+            // walking the full collection a second time inside `updateDerivedResults`.
+            updateDerivedResults(dataSignature: newSignature)
         }
         .onDisappear {
             recentlyAddedCanRevealTasks.values.forEach { $0.cancel() }
@@ -195,6 +219,14 @@ struct CollectionView: View {
             recentlyAddedCanIDs.removeAll()
         }
         .saveToast($saveToast)
+        .alert("Could not save changes", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "Please try again.")
+        }
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
             if isEmpty {
                 selectedHeroCanID = nil
@@ -299,7 +331,7 @@ struct CollectionView: View {
                 selectionBanner
             }
 
-            if filter.isActive {
+            if filter.hasAppliedCriteria {
                 activeFilterBanner
                     .transition(
                         .move(edge: .top)
@@ -368,7 +400,7 @@ struct CollectionView: View {
             Button {
                 showingFilters = true
             } label: {
-                Label("Filter & Sort", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                Label("Filter & Sort", systemImage: filter.hasAppliedCriteria ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .labelStyle(.iconOnly)
             }
             .accessibilityLabel("Filter and Sort")
@@ -632,7 +664,9 @@ struct CollectionView: View {
             }
         }
         if didChange {
-            try? modelContext.save()
+            // Legacy date cleanup changes persisted records too, so report a failed save instead
+            // of leaving the visible state and on-disk collection out of sync without explanation.
+            _ = saveChanges()
         }
     }
 
@@ -640,32 +674,9 @@ struct CollectionView: View {
         let selectedCans = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
         SippedHaptics.notification(.success)
         for can in selectedCans {
-            can.status = status
-            switch status {
-            case .drank:
-                if can.dateBought == nil {
-                    can.dateBought = can.dateAdded
-                }
-                if can.dateDrank == nil {
-                    can.dateDrank = .now
-                }
-                if can.buyAgain == nil {
-                    can.buyAgain = .unsure
-                }
-            case .bought:
-                can.clearRatings()
-                can.buyAgain = nil
-                can.dateDrank = nil
-                if can.dateBought == nil {
-                    can.dateBought = can.dateAdded
-                }
-            case .wishlist:
-                can.clearRatings()
-                can.buyAgain = nil
-                can.dateBought = nil
-                can.dateDrank = nil
-            }
+            can.transition(to: status, recordsDrankNow: status == .drank)
         }
+        guard saveChanges() else { return }
         endSelection()
     }
 
@@ -687,17 +698,8 @@ struct CollectionView: View {
             snapshot: snapshot
         )
 
-        can.status = .drank
-        if can.dateBought == nil {
-            can.dateBought = can.dateAdded
-        }
-        if can.dateDrank == nil {
-            can.dateDrank = .now
-        }
-        if can.buyAgain == nil {
-            can.buyAgain = .unsure
-        }
-        try? modelContext.save()
+        can.transition(to: .drank, recordsDrankNow: true)
+        guard saveChanges() else { return }
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
     }
 
@@ -706,7 +708,7 @@ struct CollectionView: View {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
             can.isFavourite.toggle()
         }
-        try? modelContext.save()
+        guard saveChanges() else { return }
         saveToast = SaveToastPayload(
             message: can.isFavourite ? "favourite canned" : "favourite cleared",
             systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
@@ -752,7 +754,7 @@ struct CollectionView: View {
     private var statusQuickBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: derivedResults.totalCount, isSelected: filter.statuses.isEmpty) {
+                FilterChip(title: "Any Status", systemImage: "square.grid.2x2.fill", count: derivedResults.totalCount, isSelected: filter.statuses.isEmpty) {
                     SippedHaptics.selection()
                     updateFilter { draft in
                         draft.statuses.removeAll()
@@ -792,7 +794,9 @@ struct CollectionView: View {
                 Text("\(derivedResults.visibleCans.count) match\(derivedResults.visibleCans.count == 1 ? "" : "es")")
                     .font(.subheadline.weight(.bold))
                     .contentTransition(.numericText())
-                Text("\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortOrder.displayName)")
+                Text(filter.activeFilterCount > 0
+                    ? "\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortOrder.displayName)"
+                    : "Sort: \(filter.sortOrder.displayName)")
                     .font(.caption)
                     .foregroundStyle(Color.monsterSecondaryText)
                     .contentTransition(.numericText())
@@ -856,13 +860,39 @@ struct CollectionView: View {
         return variants[index]
     }
 
-    private func updateDerivedResults() {
+    private func updateDerivedResults(dataSignature: Int? = nil) {
+        pruneDeletedTagFilters()
         derivedResults.update(
             cans: cans,
             searchText: debouncedSearchText,
             filter: filter,
-            dataSignature: collectionDataSignature
+            dataSignature: dataSignature ?? collectionDataSignature
         )
+    }
+
+    private func saveChanges() -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func pruneDeletedTagFilters() {
+        let flavourIDs = Set(tags.filter { $0.kind == .flavour }.map(\.persistentModelID))
+        let editionIDs = Set(tags.filter { $0.kind == .edition }.map(\.persistentModelID))
+        let specialIDs = Set(tags.filter { $0.kind == .special }.map(\.persistentModelID))
+
+        var cleaned = filter
+        cleaned.flavourTagIDs.formIntersection(flavourIDs)
+        cleaned.editionTagIDs.formIntersection(editionIDs)
+        cleaned.specialTagIDs.formIntersection(specialIDs)
+        guard cleaned != filter else { return }
+
+        // Deleting a tag from Settings must not leave this long-lived tab filtered by an invisible ID.
+        filter = cleaned
     }
 }
 
@@ -968,6 +998,7 @@ private struct QuickNoteSheet: View {
     let onSave: () -> Void
 
     @State private var notes: String
+    @State private var saveError: String?
     @FocusState private var isFocused: Bool
 
     init(can: Can, onSave: @escaping () -> Void) {
@@ -1016,13 +1047,26 @@ private struct QuickNoteSheet: View {
             }
         }
         .frame(minWidth: 360, minHeight: 320)
+        .alert("Could not save note", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "Please try again.")
+        }
         .sippedThemeResponsive()
     }
 
     private func save() {
         SippedHaptics.notification(.success)
         can.notes = notes
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            saveError = error.localizedDescription
+            return
+        }
         dismiss()
         DispatchQueue.main.async {
             onSave()

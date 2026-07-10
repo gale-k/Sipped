@@ -89,6 +89,11 @@ struct CollectionFilter: Equatable {
             || favouritesOnly
     }
 
+    // Sorting changes what the user sees even when no filtering criterion is selected.
+    var hasAppliedCriteria: Bool {
+        isActive || sortOrder != CollectionFilter().sortOrder
+    }
+
     var activeFilterCount: Int {
         var count = 0
         if !statuses.isEmpty { count += 1 }

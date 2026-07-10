@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -46,6 +47,11 @@ struct CanFormView: View {
     @State private var showingDeleteCanConfirmation = false
     @State private var showingRemovePhotoConfirmation = false
     @State private var advancedMetadataExpanded = false
+    @State private var stagedTags: [Tag] = []
+    @State private var stagedTagsHaveBeenInserted = false
+    @State private var photoLoadTask: Task<Void, Never>?
+    @State private var activePhotoLoadID: UUID?
+    @State private var saveError: String?
     @FocusState private var focusedField: Field?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -54,19 +60,26 @@ struct CanFormView: View {
     private var isEditing: Bool { can != nil }
     private var showsBoughtFields: Bool { status != .wishlist }
     private var showsConsumedFields: Bool { status == .drank }
+    private var isNameMissing: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var isEditionMissing: Bool { editionTags.isEmpty }
     // The completion hint mirrors the actual save gate, so it stays honest as the user
     // fills in the required name and edition tag.
     private var requiredFieldsRemaining: Int {
         var remaining = 0
-        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if isNameMissing {
             remaining += 1
         }
-        if editionTags.isEmpty {
+        if isEditionMissing {
             remaining += 1
         }
         return remaining
     }
     private var saveReadinessCopy: String {
+        if let numericValidationMessage {
+            return numericValidationMessage
+        }
         if requiredFieldsRemaining == 0 {
             return "Ready to save"
         }
@@ -76,7 +89,34 @@ struct CanFormView: View {
         Int((Double(editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams) * sizeMultiplier).rounded())
     }
     private var isSaveDisabled: Bool {
-        requiredFieldsRemaining > 0
+        requiredFieldsRemaining > 0 || numericValidationMessage != nil
+    }
+
+    // Blank advanced values intentionally mean "use the default". Non-empty invalid values must
+    // never be converted into nil and overwrite a previously saved custom value.
+    private var numericValidationMessage: String? {
+        if hasInvalidPrice { return "Enter a valid non-negative price." }
+        if hasInvalidCaffeine { return "Enter a valid non-negative caffeine value." }
+        if hasInvalidTaurine { return "Enter a valid non-negative taurine value." }
+        if hasInvalidSugar { return "Enter a valid non-negative sugar value." }
+        if hasInvalidSize { return "Enter a whole custom size greater than 0ml." }
+        return nil
+    }
+
+    private var hasInvalidPrice: Bool {
+        hasNonEmptyInput(customPriceText) && (parsedPrice == nil || (parsedPrice ?? 0) < 0)
+    }
+    private var hasInvalidCaffeine: Bool {
+        hasNonEmptyInput(customCaffeineText) && (parsedCaffeineMilligrams == nil || (parsedCaffeineMilligrams ?? 0) < 0)
+    }
+    private var hasInvalidTaurine: Bool {
+        hasNonEmptyInput(customTaurineText) && (parsedTaurineMilligrams == nil || (parsedTaurineMilligrams ?? 0) < 0)
+    }
+    private var hasInvalidSugar: Bool {
+        hasNonEmptyInput(customSugarText) && (parsedSugarGrams == nil || (parsedSugarGrams ?? 0) < 0)
+    }
+    private var hasInvalidSize: Bool {
+        hasNonEmptyInput(customSizeText) && (parsedSizeMilliliters == nil || (parsedSizeMilliliters ?? 0) <= 0)
     }
 
     private enum Field: Hashable {
@@ -150,11 +190,11 @@ struct CanFormView: View {
 
                                     Text("Required")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(isSaveDisabled ? Color.statRed : Color.successGreen)
+                                        .foregroundStyle(isNameMissing ? Color.statRed : Color.successGreen)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
                                         .background(
-                                            Capsule().fill((isSaveDisabled ? Color.statRed : Color.successGreen).opacity(0.14))
+                                            Capsule().fill((isNameMissing ? Color.statRed : Color.successGreen).opacity(0.14))
                                         )
 
                                     Spacer()
@@ -171,7 +211,7 @@ struct CanFormView: View {
                                     .focused($focusedField, equals: .name)
                                     .frame(maxWidth: .infinity)
 
-                                if isSaveDisabled {
+                                if isNameMissing {
                                     Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Color.statRed)
@@ -220,14 +260,14 @@ struct CanFormView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
 
-                                TagPickerView(kind: .edition, selectedTags: $editionTags)
+                                TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
                             }
                         }
                         formCard(title: "Special Tags", systemImage: "seal.fill") {
-                            TagPickerView(kind: .special, selectedTags: $specialTags)
+                            TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
                         }
                         formCard(title: "Flavour Tags", systemImage: "tag") {
-                            TagPickerView(kind: .flavour, selectedTags: $flavourTags)
+                            TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
                         }
                     } else {
                         HStack(alignment: .top, spacing: 18) {
@@ -235,14 +275,14 @@ struct CanFormView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
 
-                                    TagPickerView(kind: .edition, selectedTags: $editionTags)
+                                    TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
                                 }
                             }
                             formCard(title: "Special Tags", systemImage: "seal.fill") {
-                                TagPickerView(kind: .special, selectedTags: $specialTags)
+                                TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
                             }
                             formCard(title: "Flavour Tags", systemImage: "tag") {
-                                TagPickerView(kind: .flavour, selectedTags: $flavourTags)
+                                TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
                             }
                         }
                     }
@@ -318,7 +358,7 @@ struct CanFormView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        dismissAfterTextInputSettles()
+                        cancelForm()
                     }
                         .foregroundStyle(Color.monsterGreen)
                 }
@@ -339,8 +379,19 @@ struct CanFormView: View {
                     dateBought = newDate
                 }
             }
+            .onChange(of: size) { _, _ in
+                // Choosing a preset is an explicit switch away from a free-form millilitre override.
+                customSizeText = ""
+            }
             .onChange(of: selectedItem) { _, newValue in
-                Task { await loadSelectedImage(newValue) }
+                startPhotoLoad(for: newValue)
+            }
+            .onDisappear {
+                // A picker task must not assign an old image after this sheet has gone away.
+                photoLoadTask?.cancel()
+                photoLoadTask = nil
+                activePhotoLoadID = nil
+                discardStagedTags()
             }
             .confirmationDialog(
                 "Delete this can?",
@@ -361,12 +412,23 @@ struct CanFormView: View {
             ) {
                 Button("Remove Photo", role: .destructive) {
                     focusedField = nil
+                    photoLoadTask?.cancel()
+                    photoLoadTask = nil
+                    activePhotoLoadID = nil
                     photoData = nil
                     selectedItem = nil
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This removes the photo from this can.")
+            }
+            .alert("Could not save can", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "Please try again.")
             }
         }
         .tint(.monsterGreen)
@@ -448,6 +510,13 @@ struct CanFormView: View {
             .background(
                 Capsule().fill((isSatisfied ? Color.successGreen : Color.statRed).opacity(0.14))
             )
+    }
+
+    private func numericValidationLabel(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.circle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.statRed)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func labeledMenu<Selection: Hashable, Content: View>(
@@ -580,14 +649,20 @@ struct CanFormView: View {
 
     private var priceCard: some View {
         formCard(title: "Price", systemImage: "sterlingsign.circle") {
-            TextField(
-                "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
-                text: $customPriceText
-            )
-            .sippedTextFieldStyle()
-            .sippedDecimalKeyboard()
-            .sippedNumericInputTraits()
-            .focused($focusedField, equals: .customPrice)
+            VStack(alignment: .leading, spacing: 8) {
+                TextField(
+                    "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
+                    text: $customPriceText
+                )
+                .sippedTextFieldStyle()
+                .sippedDecimalKeyboard()
+                .sippedNumericInputTraits()
+                .focused($focusedField, equals: .customPrice)
+
+                if hasInvalidPrice {
+                    numericValidationLabel("Use a non-negative number, for example 2.50.")
+                }
+            }
         }
     }
 
@@ -606,6 +681,10 @@ struct CanFormView: View {
                     .sippedNumberKeyboard()
                     .sippedNumericInputTraits()
                     .focused($focusedField, equals: .customSize)
+
+                if hasInvalidSize {
+                    numericValidationLabel("Use a whole number greater than 0, for example 500ml.")
+                }
 
                 Text("Use one of the defaults above, or type a custom milliliter amount.")
                     .font(.footnote)
@@ -630,6 +709,10 @@ struct CanFormView: View {
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customCaffeine)
 
+                if hasInvalidCaffeine {
+                    numericValidationLabel("Use a non-negative whole number of milligrams.")
+                }
+
                 TextField(
                     "Default \(Tag.defaultTaurineMilligrams)mg",
                     text: $customTaurineText
@@ -638,6 +721,10 @@ struct CanFormView: View {
                 .sippedNumberKeyboard()
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customTaurine)
+
+                if hasInvalidTaurine {
+                    numericValidationLabel("Use a non-negative whole number of milligrams.")
+                }
             }
         }
     }
@@ -652,6 +739,10 @@ struct CanFormView: View {
             .sippedNumberKeyboard()
             .sippedNumericInputTraits()
             .focused($focusedField, equals: .customSugar)
+
+            if hasInvalidSugar {
+                numericValidationLabel("Use a non-negative whole number of grams.")
+            }
         }
     }
 
@@ -711,13 +802,62 @@ struct CanFormView: View {
         }
     }
 
-    private func loadSelectedImage(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
+    private func stageTag(_ tag: Tag) {
+        // New tags remain local to this form until the parent can has passed validation and saved.
+        guard !stagedTags.contains(where: { $0 === tag }) else { return }
+        stagedTags.append(tag)
+    }
+
+    private func insertStagedTagsIfNeeded() {
+        guard !stagedTagsHaveBeenInserted else { return }
+        for tag in stagedTags {
+            modelContext.insert(tag)
+        }
+        stagedTagsHaveBeenInserted = true
+    }
+
+    private func discardStagedTags() {
+        guard stagedTagsHaveBeenInserted else { return }
+        // A failed save may have inserted the temporary tags into the context. Remove only those
+        // form-owned objects if the user abandons the form rather than leaving orphan tag records.
+        for tag in stagedTags {
+            modelContext.delete(tag)
+        }
+        stagedTagsHaveBeenInserted = false
+    }
+
+    private func cancelForm() {
+        discardStagedTags()
+        dismissAfterTextInputSettles()
+    }
+
+    private func startPhotoLoad(for item: PhotosPickerItem?) {
+        photoLoadTask?.cancel()
+        guard let item else {
+            photoLoadTask = nil
+            activePhotoLoadID = nil
+            return
+        }
+
+        let loadID = UUID()
+        activePhotoLoadID = loadID
+        photoLoadTask = Task {
+            await loadSelectedImage(item, loadID: loadID)
+        }
+    }
+
+    private func loadSelectedImage(_ item: PhotosPickerItem, loadID: UUID) async {
         if let data = try? await item.loadTransferable(type: Data.self) {
             let preparedData = await Self.preparePhotoDataForStorage(data)
+            guard !Task.isCancelled else { return }
             await MainActor.run {
+                // Only the newest picker request may update the form; an older, slower photo
+                // must not reappear after the user replaces or removes it.
+                guard activePhotoLoadID == loadID else { return }
                 photoData = preparedData
                 selectedItem = nil
+                photoLoadTask = nil
+                activePhotoLoadID = nil
             }
         }
     }
@@ -755,12 +895,17 @@ struct CanFormView: View {
         endTextInputSession()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
+        guard numericValidationMessage == nil else {
+            saveError = numericValidationMessage
+            return
+        }
         SippedHaptics.notification(.success)
         let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
         var savedCan: Can?
 
+        insertStagedTagsIfNeeded()
+
         if let can {
-            let previousPhotoData = can.photoData
             can.name = trimmedName
             can.status = status
             can.buyAgain = showsConsumedFields ? buyAgain : nil
@@ -770,7 +915,7 @@ struct CanFormView: View {
             can.canDesignRating = showsConsumedFields ? storedRating(canDesignRating) : nil
             can.chaosRating = showsConsumedFields ? storedRating(chaosRating) : nil
             can.emotionalAttachmentRating = showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil
-            can.photoData = photoData
+            let didReplacePhoto = can.replacePhotoData(with: photoData)
             can.dateAdded = dateAdded
             can.dateBought = showsBoughtFields ? dateBought : nil
             can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
@@ -786,8 +931,9 @@ struct CanFormView: View {
             can.flavourTags = flavourTags
             can.editionTags = editionTags
             can.specialTags = specialTags
+            can.transition(to: status)
             savedCan = can
-            if previousPhotoData != photoData {
+            if didReplacePhoto {
                 // Photo edits change the thumbnail key; clearing older files prevents stale disk thumbnails piling up.
                 ThumbnailCache.invalidate(for: can.persistentModelID)
             }
@@ -819,17 +965,25 @@ struct CanFormView: View {
                 editionTags: editionTags,
                 specialTags: specialTags
             )
+            newCan.transition(to: status)
             modelContext.insert(newCan)
             savedCan = newCan
         }
         // Form saves should be visible to the collection and log tabs immediately,
         // matching the quick-action paths that already persist their changes here.
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            saveError = error.localizedDescription
+            return
+        }
         if let savedCan {
             // The collection uses this callback to give newly added cans a short-lived "fresh"
             // highlight after the sheet closes, without writing any extra state into the model.
             onSaveCompletion?(savedCan)
         }
+        stagedTags.removeAll()
+        stagedTagsHaveBeenInserted = false
         dismissAfterTextInputSettles {
             onSave?(toast)
         }
@@ -840,7 +994,7 @@ struct CanFormView: View {
             .replacingOccurrences(of: "£", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return Double(trimmed)
+        return Decimal(string: trimmed, locale: .current).map { NSDecimalNumber(decimal: $0).doubleValue }
     }
 
     private var parsedCaffeineMilligrams: Int? {
@@ -861,10 +1015,16 @@ struct CanFormView: View {
 
     private func parsedInteger(from text: String) -> Int? {
         let trimmed = text
+            .replacingOccurrences(of: "mg", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: "g", with: "")
+            .replacingOccurrences(of: "ml", with: "", options: .caseInsensitive)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return Int(trimmed)
+    }
+
+    private func hasNonEmptyInput(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var sizeMultiplier: Double {
@@ -891,6 +1051,12 @@ struct CanFormView: View {
         if let can {
             ThumbnailCache.invalidate(for: can.persistentModelID)
             modelContext.delete(can)
+        }
+        do {
+            try modelContext.save()
+        } catch {
+            saveError = error.localizedDescription
+            return
         }
         dismissAfterTextInputSettles {
             onDelete?()

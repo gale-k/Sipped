@@ -6,21 +6,21 @@ A personal Monster Energy drink tracker for iOS, iPadOS, and macOS. Log your col
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
-- Search, filter, and sort by status, edition, flavour, and more
+- Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
 
 ### Logging
 Per-can fields include:
 - Overall star rating + four vibe ratings: **Taste**, **Can Design**, **Chaos Level**, **Emotional Attachment**
 - Buy-again decision (Yes / No / Unsure)
-- Photo, notes, can size, custom price, sugar content, drink temperature
+- Photo, notes, standard or custom can size, custom price, caffeine, taurine, sugar, and drink temperature
 - Date added, bought, and drank
-- Edition and flavour tags, shelf location, context tags
+- Edition, flavour, and special tags; optional occasion and mood context
 
 ### Stats
 - Summary cards: counts by status, unique tags, total caffeine/taurine/sugar
 - Rating histograms, flavour breakdowns, and rating-per-flavour charts
-- Drinking calendar, timeline, and monthly reports
+- Drinking calendar, growth timeline, monthly reports, and a Year in Review
 - Edition completion tracking
 - Head-to-head drink comparison
 - **Silly Stats** page with vibe rating charts, scatter plots, and silly awards
@@ -38,10 +38,10 @@ Unlockable badges based on collection milestones — counts, ratings, nutritiona
 - Similar drink recommendations based on shared tags
 - Shareable drink summary cards
 - Customisable edition nutrition values and completion totals
-- Dark theme with green Monster-inspired accent colour
+- Multiple Monster-inspired themes, appearance modes, image tinting, and grid or shelf collection layouts
 
 ## Tech Stack
 
 - **SwiftUI** + **SwiftData** for UI and persistence
 - **Swift Charts** for all data visualisations
-- Targets **iOS 17+** and **macOS 14+**
+- Deployment targets: **iOS/iPadOS 26.5+**, **macOS 26.4+**, and **visionOS 26.5+**

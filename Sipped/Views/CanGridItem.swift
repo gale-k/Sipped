@@ -58,7 +58,12 @@ struct CanGridItem: View {
 
     @ViewBuilder
     private var heroPhoto: some View {
-        let thumbnailKey = ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "grid")
+        let thumbnailKey = ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            variant: "grid"
+        )
         let photo = Color.monsterCard
             .aspectRatio(3/4, contentMode: .fit)
             .overlay {

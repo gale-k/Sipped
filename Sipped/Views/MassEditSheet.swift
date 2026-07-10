@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import SwiftData
 
@@ -36,10 +37,16 @@ struct MassEditSheet: View {
     @State private var newDateBought: Date = .now
     @State private var changeDateDrank = false
     @State private var newDateDrank: Date = .now
+    @State private var saveError: String?
 
     private var parsedCost: Double? {
         let clean = newCostText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "£", with: "")
-        return Double(clean)
+        guard !clean.isEmpty else { return nil }
+        return Decimal(string: clean, locale: .current).map { NSDecimalNumber(decimal: $0).doubleValue }
+    }
+
+    private var hasInvalidCost: Bool {
+        changeCost && (parsedCost == nil || (parsedCost ?? 0) < 0)
     }
 
     private var hasSelectedTags: Bool {
@@ -47,13 +54,15 @@ struct MassEditSheet: View {
     }
 
     private var canApplyChanges: Bool {
-        changeStatus
-            || changeSize
-            || changeCost
-            || changeBuyAgain
-            || changeTemperature
-            || (addTags && hasSelectedTags)
-            || (changeDates && (changeDateAdded || changeDateBought || changeDateDrank))
+        (
+            changeStatus
+                || changeSize
+                || changeCost
+                || changeBuyAgain
+                || changeTemperature
+                || (addTags && hasSelectedTags)
+                || (changeDates && (changeDateAdded || changeDateBought || changeDateDrank))
+        ) && !hasInvalidCost
     }
 
     var body: some View {
@@ -114,6 +123,11 @@ struct MassEditSheet: View {
                                 .sippedTextFieldStyle()
                                 .sippedDecimalKeyboard()
                         }
+                        if hasInvalidCost {
+                            Label("Enter a non-negative amount before applying.", systemImage: "exclamationmark.circle.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.statRed)
+                        }
                     }
 
                     massEditRow(title: "Buy Again", systemImage: "hand.thumbsup.fill", isOn: $changeBuyAgain) {
@@ -164,8 +178,9 @@ struct MassEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
-                        applyChanges()
-                        dismiss()
+                        if applyChanges() {
+                            dismiss()
+                        }
                     }
                     .fontWeight(.semibold)
                     .disabled(!canApplyChanges)
@@ -183,6 +198,14 @@ struct MassEditSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This cannot be undone.")
+        }
+        .alert("Could not save changes", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "Please try again.")
         }
         .tint(.monsterGreen)
         .sippedThemeResponsive()
@@ -240,37 +263,26 @@ struct MassEditSheet: View {
         .background(Color.monsterBackground, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func applyChanges() {
+    private func applyChanges() -> Bool {
         for can in selectedCans {
+            let targetStatus = changeStatus ? newStatus : can.status
+
             if changeStatus {
-                can.status = newStatus
-                switch newStatus {
-                case .drank:
-                    if can.dateBought == nil { can.dateBought = can.dateAdded }
-                    if can.dateDrank == nil { can.dateDrank = .now }
-                    if can.buyAgain == nil { can.buyAgain = .unsure }
-                case .bought:
-                    can.clearRatings()
-                    can.buyAgain = nil
-                    can.dateDrank = nil
-                    if can.dateBought == nil { can.dateBought = can.dateAdded }
-                case .wishlist:
-                    can.clearRatings()
-                    can.buyAgain = nil
-                    can.dateBought = nil
-                    can.dateDrank = nil
-                }
+                // Record today's date only for an explicit mass transition into Drank.
+                can.transition(to: targetStatus, recordsDrankNow: targetStatus == .drank)
             }
             if changeSize {
+                // A selected preset must win over any prior free-form override.
+                can.customSizeMilliliters = nil
                 can.displaySize = newSize
             }
             if changeCost {
                 can.customPrice = parsedCost
             }
-            if changeBuyAgain {
+            if changeBuyAgain, targetStatus == .drank {
                 can.buyAgain = newBuyAgain
             }
-            if changeTemperature {
+            if changeTemperature, targetStatus == .drank {
                 can.temperature = newTemperature
             }
             if addTags {
@@ -285,13 +297,25 @@ struct MassEditSheet: View {
                         can.dateBought = newDateAdded
                     }
                 }
-                if changeDateBought, can.status != .wishlist {
+                if changeDateBought, targetStatus != .wishlist {
                     can.dateBought = newDateBought
                 }
-                if changeDateDrank, can.status == .drank {
+                if changeDateDrank, targetStatus == .drank {
                     can.dateDrank = newDateDrank
                 }
             }
+
+            // Apply status invariants last so a combined edit cannot reintroduce a drinking-only
+            // field on a Bought or Wishlist record.
+            can.transition(to: targetStatus)
+        }
+
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
         }
     }
 
@@ -303,7 +327,14 @@ struct MassEditSheet: View {
 
     private func deleteSelectedCans() {
         for can in selectedCans {
+            ThumbnailCache.invalidate(for: can.persistentModelID)
             modelContext.delete(can)
+        }
+        do {
+            try modelContext.save()
+        } catch {
+            saveError = error.localizedDescription
+            return
         }
         dismiss()
         DispatchQueue.main.async {

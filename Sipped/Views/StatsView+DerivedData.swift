@@ -20,6 +20,10 @@ extension StatsView {
             hasher.combine(can.customCaffeineMilligrams)
             hasher.combine(can.customTaurineMilligrams)
             hasher.combine(can.customSugarGrams)
+            // Nutrition totals are scaled by the effective can size, so size-only edits must
+            // invalidate the cached Stats snapshot too.
+            hasher.combine(can.size?.rawValue)
+            hasher.combine(can.customSizeMilliliters)
             hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
             hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
             hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
@@ -40,7 +44,10 @@ extension StatsView {
         return hasher.finalize()
     }
 
-    func updateDerivedStats() {
+    func updateDerivedStats(signature: Int) {
+        // Store the already-computed signature before publishing the matching snapshot. Render-time
+        // getters can then validate the cache in O(1) rather than rebuilding this hash repeatedly.
+        activeStatsSignature = signature
         derivedStats.update(
             cans: cans,
             tags: allTags,
@@ -49,12 +56,12 @@ extension StatsView {
             selectedSpecialName: selectedSpecialName,
             selectedFlavourName: selectedFlavourName,
             allTagSelection: Self.allTagSelection,
-            signature: statsDataSignature
+            signature: signature
         )
     }
 
     var filteredCans: [Can] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature {
+        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature {
             return snapshot.filteredCans
         }
         return cans.filter { can in
@@ -75,23 +82,32 @@ extension StatsView {
         }
     }
 
+    var isShowingAllStats: Bool {
+        // The collection-total footer is meaningful only when no Stats filter narrows
+        // the dataset, so keep that condition in one named derived property.
+        selectedStatus == nil
+            && selectedEditionName == Self.allTagSelection
+            && selectedSpecialName == Self.allTagSelection
+            && selectedFlavourName == Self.allTagSelection
+    }
+
     var flavourNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.flavourNames }
+        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.flavourNames }
         return tagNames(for: .flavour)
     }
 
     var editionNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.editionNames }
+        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.editionNames }
         return tagNames(for: .edition)
     }
 
     var specialNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature { return snapshot.specialNames }
+        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.specialNames }
         return tagNames(for: .special)
     }
 
     var currentStatsSnapshot: StatsSnapshot? {
-        guard let snapshot = derivedStats.snapshot, snapshot.signature == statsDataSignature else { return nil }
+        guard let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature else { return nil }
         return snapshot
     }
 
@@ -142,19 +158,6 @@ extension StatsView {
             )
         ]
     }
-    var isShowingAllStats: Bool {
-        selectedStatus == nil
-            && selectedEditionName == Self.allTagSelection
-            && selectedSpecialName == Self.allTagSelection
-            && selectedFlavourName == Self.allTagSelection
-    }
-
-    var defaultPreloadedStats: StatsPreloadSnapshot? {
-        // Launch preloading only represents the default unfiltered stats screen; filtered views must
-        // keep deriving from the live SwiftData query so their numbers match the chosen controls.
-        isShowingAllStats ? launchPreloadedStats : nil
-    }
-
     var statusBreakdown: [StatusBucket] {
         if let value = currentStatsSnapshot?.statusBreakdown { return value }
         return CanStatus.allCases.map { status in
@@ -274,9 +277,6 @@ extension StatsView {
     var showBoughtLine: Bool { !growthTimeline.isEmpty }
 
     var ratingHistogram: [RatingBucket] {
-        if let preloaded = defaultPreloadedStats {
-            return preloaded.ratingHistogram
-        }
         if let value = currentStatsSnapshot?.ratingHistogram { return value }
 
         let rated = drankCansForStats.filter { $0.rating > 0 }
@@ -463,26 +463,8 @@ extension StatsView {
     }
 
     func cans(ratedAt rating: Double) -> [Can] {
-        if let ids = defaultPreloadedStats?.ratedCanIDsByRating[rating] {
-            let selectedIDs = Set(ids)
-            return cans
-                .filter { selectedIDs.contains($0.persistentModelID) }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        }
-
         return drankCansForStats
             .filter { $0.rating == rating }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    func calendarCans(on day: Date, fallback: [Can]) -> [Can] {
-        guard let ids = defaultPreloadedStats?.calendarCanIDsByDay[day] else {
-            return fallback
-        }
-
-        let selectedIDs = Set(ids)
-        return cans
-            .filter { selectedIDs.contains($0.persistentModelID) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -574,56 +556,6 @@ extension StatsView {
             return EditionCompletionRow(name: editionName, tried: tried, total: total)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    var monthlyReportRows: [MonthlyReportRow] {
-        if let value = currentStatsSnapshot?.monthlyReportRows { return value }
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: drankCansForStats) { can in
-            calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start ?? calendar.startOfDay(for: can.dateAdded)
-        }
-
-        return grouped.map { monthStart, cans in
-            let ratings = cans.map(\.rating).filter { $0 > 0 }
-            let average = ratings.isEmpty ? 0 : ratings.reduce(0, +) / Double(ratings.count)
-            let newFlavours = Set(cans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count
-            return MonthlyReportRow(
-                monthDate: monthStart,
-                month: monthStart.formatted(.dateTime.month(.abbreviated).year()),
-                count: cans.count,
-                averageRating: average,
-                newFlavours: newFlavours
-            )
-        }
-        .sorted { $0.monthDate > $1.monthDate }
-        .prefix(6)
-        .map { $0 }
-    }
-
-    func mostCommonTagName(in cans: [Can], keyPath: KeyPath<Can, [Tag]>) -> String? {
-        var counts: [String: Int] = [:]
-        for can in cans {
-            for tag in can[keyPath: keyPath] {
-                counts[tag.name, default: 0] += 1
-            }
-        }
-        return counts.max { $0.value < $1.value }?.key
-    }
-
-    func longestConsecutiveStreak(_ dates: [Date]) -> Int {
-        guard !dates.isEmpty else { return 0 }
-        var longest = 1
-        var current = 1
-        for index in dates.indices.dropFirst() {
-            let dayDelta = Calendar.current.dateComponents([.day], from: dates[index - 1], to: dates[index]).day ?? 0
-            if dayDelta == 1 {
-                current += 1
-                longest = max(longest, current)
-            } else if dayDelta > 1 {
-                current = 1
-            }
-        }
-        return longest
     }
 
     func heatmapColor(for count: Int) -> Color {

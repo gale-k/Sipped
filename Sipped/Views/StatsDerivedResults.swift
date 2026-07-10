@@ -28,7 +28,6 @@ struct StatsSnapshot {
     let drankGrowthTimeline: [GrowthPoint]
     let ratingHistogram: [RatingBucket]
     let editionCompletionRows: [EditionCompletionRow]
-    let monthlyReportRows: [MonthlyReportRow]
 }
 
 @MainActor
@@ -96,8 +95,7 @@ final class StatsDerivedResults: ObservableObject {
             growthTimeline: growth,
             drankGrowthTimeline: drankGrowth,
             ratingHistogram: Self.ratingHistogram(cans: drankCans),
-            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags), selectedStatus: selectedStatus),
-            monthlyReportRows: Self.monthlyReportRows(cans: drankCans)
+            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags), selectedStatus: selectedStatus)
         )
 
         #if DEBUG
@@ -204,19 +202,4 @@ final class StatsDerivedResults: ObservableObject {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private static func monthlyReportRows(cans: [Can]) -> [MonthlyReportRow] {
-        let calendar = Calendar.current
-        return Dictionary(grouping: cans) { can in
-            calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start ?? calendar.startOfDay(for: can.dateAdded)
-        }
-        .map { monthStart, cans in
-            let ratings = cans.map(\.rating).filter { $0 > 0 }
-            let average = ratings.isEmpty ? 0 : ratings.reduce(0, +) / Double(ratings.count)
-            let newFlavours = Set(cans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count
-            return MonthlyReportRow(monthDate: monthStart, month: monthStart.formatted(.dateTime.month(.abbreviated).year()), count: cans.count, averageRating: average, newFlavours: newFlavours)
-        }
-        .sorted { $0.monthDate > $1.monthDate }
-        .prefix(6)
-        .map { $0 }
-    }
 }

@@ -304,7 +304,7 @@ private struct AchievementContext {
             ),
             Achievement(
                 name: "Zero Archivist",
-                description: "Add 10 zero sugar drinks to your collection.",
+                description: "Add 15 zero sugar drinks to your collection.",
                 systemImage: "archivebox.fill",
                 unlockedAt: nthDate(from: zeroSugarCans, threshold: 15, date: Self.relevantDate)
             ),
@@ -788,14 +788,15 @@ private struct AchievementContext {
     }
 
     private func sizeQueenDate(_ cans: [Can]) -> Date? {
-        var seenSizes: Set<CanSize> = []
+        var seenSizes: Set<Int> = []
         let sorted = cans.compactMap { can -> (Can, Date)? in
             guard let date = can.dateDrank else { return nil }
             return (can, date)
         }.sorted { $0.1 < $1.1 }
 
         for (can, drankDate) in sorted {
-            seenSizes.insert(can.displaySize)
+            // Custom millilitre values are real can sizes, not merely the nearest preset enum.
+            seenSizes.insert(can.displaySizeMilliliters)
             if seenSizes.count >= 2 {
                 return drankDate
             }

@@ -94,7 +94,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .sugar: "Sugar"
         case .taurine: "Taurine"
         case .rating: "Rating"
-        case .originMarket: "Origin / market"
+        // The model does not store an origin or market field; an edition tag is the available
+        // collection metadata this maintenance row can actually help the user complete.
+        case .originMarket: "Edition tag"
         case .price: "Price"
         case .notes: "Notes"
         }
@@ -122,7 +124,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .sugar: "Every drink has a sugar value or edition default."
         case .taurine: "Every drink has a taurine value or edition default."
         case .rating: "Every consumed drink has a rating."
-        case .originMarket: "Every drink has an origin or market tag."
+        case .originMarket: "Every drink has an edition tag."
         case .price: "Every drink has a saved price."
         case .notes: "Every drink has a note tucked away."
         }
@@ -136,7 +138,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .sugar: "Drinks using no saved sugar value or edition nutrition."
         case .taurine: "Drinks using no saved taurine value or edition nutrition."
         case .rating: "Consumed drinks waiting for a rating."
-        case .originMarket: "Drinks without an edition, origin, or market tag."
+        case .originMarket: "Drinks without an edition tag."
         case .price: "Drinks still using the overall default price."
         case .notes: "Drinks without collection notes."
         }
@@ -329,7 +331,12 @@ private struct MissingDataDrinkRow: View {
         HStack(spacing: 12) {
             CachedDrinkThumbnail(
                 photoData: can.photoData,
-                cacheKey: ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "missing-data")
+                cacheKey: ThumbnailCache.key(
+                    for: can.persistentModelID,
+                    photoRevision: can.photoRevision,
+                    photoData: can.photoData,
+                    variant: "missing-data"
+                )
             ) {
                 AnyView(
                     Image(systemName: category.systemImage)

@@ -9,6 +9,7 @@ struct CanDetailDisplayData {
     let buyAgain: BuyAgain?
     let rating: Double
     let averageCatalogueRating: Double?
+    let averageSillyRating: Double?
     let tasteRating: Double?
     let canDesignRating: Double?
     let chaosRating: Double?
@@ -49,45 +50,37 @@ struct CanDetailDisplayData {
 
 @MainActor
 final class CanDetailCache: ObservableObject {
-    @Published private(set) var display: CanDetailDisplayData?
-    @Published private(set) var similarDrinks: [Can] = []
-    @Published private(set) var currentIndex: Int?
-    @Published private(set) var hasContextNavigation: Bool = false
-    @Published private(set) var previousCan: Can?
-    @Published private(set) var nextCan: Can?
-    @Published private(set) var highestRatedDrinkID: PersistentIdentifier?
-    @Published private(set) var highestPrice: Double = 0
-    @Published private(set) var highestCaffeine: Int = 0
-    @Published private(set) var highestSugar: Int = 0
+    // Publishing one immutable state prevents a refresh from invalidating the detail view once for
+    // every individual field while a navigation animation is still in progress.
+    @Published private var state = State.empty
 
-    func refresh(can: Can, cans: [Can], allCans: [Can], allowsPreloadedSnapshot: Bool = true) {
-        // The preload cache is useful when the detail view first opens, but after an edit or
-        // status change we want the live model to win so the action buttons and badges stay honest.
-        let preloadedSnapshot = allowsPreloadedSnapshot ? CanDetailPreloadCache.currentSnapshot() : nil
-        display = preloadedSnapshot?.displayByID[can.persistentModelID] ?? Self.makeDisplayData(for: can)
+    var display: CanDetailDisplayData? { state.display }
+    var similarDrinks: [Can] { state.similarDrinks }
+    var currentIndex: Int? { state.currentIndex }
+    var hasContextNavigation: Bool { state.hasContextNavigation }
+    var previousCan: Can? { state.previousCan }
+    var nextCan: Can? { state.nextCan }
+    var highestRatedDrinkID: PersistentIdentifier? { state.highestRatedDrinkID }
+    var highestPrice: Double { state.highestPrice }
+    var highestCaffeine: Int { state.highestCaffeine }
+    var highestSugar: Int { state.highestSugar }
 
-        currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
-        previousCan = currentIndex.flatMap { $0 > 0 ? cans[$0 - 1] : nil }
-        nextCan = currentIndex.flatMap { $0 + 1 < cans.endIndex ? cans[$0 + 1] : nil }
-        hasContextNavigation = cans.count > 1
+    func refresh(can: Can, cans: [Can], allCans: [Can]) {
+        let currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
+        let collectionSummary = Self.collectionSummary(for: can, allCans: allCans)
 
-        if let preloadedSnapshot {
-            highestRatedDrinkID = preloadedSnapshot.highestRatedDrinkID
-            highestPrice = preloadedSnapshot.highestPrice
-            highestCaffeine = preloadedSnapshot.highestCaffeine
-            highestSugar = preloadedSnapshot.highestSugar
-        } else {
-            highestRatedDrinkID = allCans
-                .filter { $0.status == .drank && $0.rating > 0 }
-                .sorted(by: Can.topRatedPrecedes)
-                .first?
-                .persistentModelID
-
-            highestPrice = allCans.compactMap(\.customPrice).max() ?? allCans.map(\.estimatedPrice).max() ?? 0
-            highestCaffeine = allCans.map(\.caffeineMilligrams).max() ?? 0
-            highestSugar = allCans.map(\.sugarGrams).max() ?? 0
-        }
-        similarDrinks = Self.similarDrinks(for: can, allCans: allCans)
+        state = State(
+            display: Self.makeDisplayData(for: can),
+            similarDrinks: collectionSummary.similarDrinks,
+            currentIndex: currentIndex,
+            hasContextNavigation: cans.count > 1,
+            previousCan: currentIndex.flatMap { $0 > 0 ? cans[$0 - 1] : nil },
+            nextCan: currentIndex.flatMap { $0 + 1 < cans.endIndex ? cans[$0 + 1] : nil },
+            highestRatedDrinkID: collectionSummary.highestRatedDrinkID,
+            highestPrice: collectionSummary.highestPrice,
+            highestCaffeine: collectionSummary.highestCaffeine,
+            highestSugar: collectionSummary.highestSugar
+        )
     }
 
     private static func makeDisplayData(for can: Can) -> CanDetailDisplayData {
@@ -97,6 +90,7 @@ final class CanDetailCache: ObservableObject {
             buyAgain: can.buyAgain,
             rating: can.rating,
             averageCatalogueRating: can.averageCatalogueRating,
+            averageSillyRating: can.averageSillyRating,
             tasteRating: can.tasteRating,
             canDesignRating: can.canDesignRating,
             chaosRating: can.chaosRating,
@@ -119,23 +113,87 @@ final class CanDetailCache: ObservableObject {
         )
     }
 
-    private static func similarDrinks(for can: Can, allCans: [Can]) -> [Can] {
+    private static func collectionSummary(for can: Can, allCans: [Can]) -> CollectionSummary {
         let tagIDs = Set((can.editionTags + can.specialTags + can.flavourTags).map(\.persistentModelID))
-        guard !tagIDs.isEmpty else { return [] }
+        var highestRatedDrink: Can?
+        var highestPrice: Double = 0
+        var highestCaffeine: Int = 0
+        var highestSugar: Int = 0
+        var similarCandidates: [(can: Can, overlap: Int)] = []
 
-        return allCans
-            .compactMap { other -> (Can, Int)? in
-                guard other.persistentModelID != can.persistentModelID else { return nil }
-                let otherTagIDs = Set((other.editionTags + other.specialTags + other.flavourTags).map(\.persistentModelID))
-                let overlap = otherTagIDs.intersection(tagIDs).count
-                guard overlap > 0 else { return nil }
-                return (other, overlap)
+        // All collection-wide records are calculated in one pass. The five similar-drink slots are
+        // maintained incrementally, avoiding a sort of the entire collection on every detail tap.
+        for other in allCans {
+            if other.status == .drank, other.rating > 0,
+               highestRatedDrink.map({ Can.topRatedPrecedes(other, $0) }) ?? true {
+                highestRatedDrink = other
             }
-            .sorted {
-                if $0.1 != $1.1 { return $0.1 > $1.1 }
-                return $0.0.name.localizedCaseInsensitiveCompare($1.0.name) == .orderedAscending
-            }
-            .prefix(5)
-            .map(\.0)
+            highestPrice = max(highestPrice, other.estimatedPrice)
+            highestCaffeine = max(highestCaffeine, other.caffeineMilligrams)
+            highestSugar = max(highestSugar, other.sugarGrams)
+
+            guard !tagIDs.isEmpty, other.persistentModelID != can.persistentModelID else { continue }
+            let overlap = (other.editionTags + other.specialTags + other.flavourTags)
+                .reduce(into: 0) { count, tag in
+                    if tagIDs.contains(tag.persistentModelID) { count += 1 }
+                }
+            guard overlap > 0 else { continue }
+
+            let candidate = (can: other, overlap: overlap)
+            let insertionIndex = similarCandidates.firstIndex { candidatePrecedes(candidate, $0) }
+                ?? similarCandidates.endIndex
+            similarCandidates.insert(candidate, at: insertionIndex)
+            if similarCandidates.count > 5 { similarCandidates.removeLast() }
+        }
+
+        return CollectionSummary(
+            highestRatedDrinkID: highestRatedDrink?.persistentModelID,
+            highestPrice: highestPrice,
+            highestCaffeine: highestCaffeine,
+            highestSugar: highestSugar,
+            similarDrinks: similarCandidates.map(\.can)
+        )
+    }
+
+    private static func candidatePrecedes(
+        _ lhs: (can: Can, overlap: Int),
+        _ rhs: (can: Can, overlap: Int)
+    ) -> Bool {
+        if lhs.overlap != rhs.overlap { return lhs.overlap > rhs.overlap }
+        return lhs.can.name.localizedCaseInsensitiveCompare(rhs.can.name) == .orderedAscending
+    }
+
+    private struct CollectionSummary {
+        let highestRatedDrinkID: PersistentIdentifier?
+        let highestPrice: Double
+        let highestCaffeine: Int
+        let highestSugar: Int
+        let similarDrinks: [Can]
+    }
+
+    private struct State {
+        let display: CanDetailDisplayData?
+        let similarDrinks: [Can]
+        let currentIndex: Int?
+        let hasContextNavigation: Bool
+        let previousCan: Can?
+        let nextCan: Can?
+        let highestRatedDrinkID: PersistentIdentifier?
+        let highestPrice: Double
+        let highestCaffeine: Int
+        let highestSugar: Int
+
+        static let empty = State(
+            display: nil,
+            similarDrinks: [],
+            currentIndex: nil,
+            hasContextNavigation: false,
+            previousCan: nil,
+            nextCan: nil,
+            highestRatedDrinkID: nil,
+            highestPrice: 0,
+            highestCaffeine: 0,
+            highestSugar: 0
+        )
     }
 }

@@ -103,7 +103,12 @@ struct CollectionShelfCard: View {
 
     @ViewBuilder
     private var artwork: some View {
-        let thumbnailKey = ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "collection-shelf")
+        let thumbnailKey = ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            variant: "collection-shelf"
+        )
         let image = Color.monsterCard
             .aspectRatio(1, contentMode: .fit)
             .overlay {

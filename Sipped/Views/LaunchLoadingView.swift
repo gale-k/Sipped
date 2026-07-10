@@ -13,8 +13,6 @@ struct LaunchLoadingView: View {
     @State private var fact: MonsterEnergyFact = .random()
     // Prevent SwiftUI task restarts from running launch preparation more than once.
     @State private var hasStartedPreparing = false
-    // Track whether the real eager stats render has actually completed before we leave the launch UI.
-    @State private var hasFinishedScreenPreload = false
     // Store the visible loading value outside the loading view so it never snaps back during state swaps.
     @State private var displayedFraction: Double = 0
     // Track the highest real checkpoint we have honestly reached during this launch.
@@ -29,14 +27,8 @@ struct LaunchLoadingView: View {
                 SippedLoadingScreen(progress: progress, displayedFraction: displayedFraction, fact: fact)
             case .running(let container, let overlayProgress):
                 ZStack {
-                    // Keep one real app tree alive from the preload phase onward. This lets the Stats tab
-                    // appear as soon as the persistent store is ready.
-                    RootView(
-                        initialSelectedTab: 0,
-                        preloadsStatsDuringLaunch: false,
-                        launchReturnTab: nil,
-                        onStatsPreloadComplete: nil
-                    )
+                    // Keep one real app tree alive while the loading overlay finishes its deferred warmup.
+                    RootView()
                         .modelContainer(container)
 
                     if let overlayProgress {
@@ -92,8 +84,7 @@ struct LaunchLoadingView: View {
                     showRunning(container: container, overlayProgress: .buildingInterface)
                 }
 
-                // Keep the loading overlay visible while the non-critical caches warm up, which gives the
-                // first detail tap precomputed metadata instead of making the navigation pay for it.
+                // Let the visible app tree mount before scheduling non-critical thumbnail work.
                 await MainActor.run {
                     showRunning(container: container, overlayProgress: .warmingData)
                 }
@@ -154,21 +145,6 @@ struct LaunchLoadingView: View {
     private func waitForLoadingScreenToPaint() async {
         // A tiny sleep gives SwiftUI a run-loop turn to commit the loading screen before heavier startup work.
         try? await Task.sleep(for: .milliseconds(120))
-    }
-
-    private func waitForScreensToPreload() async {
-        // Wait for the real Stats tab inside RootView to confirm it finished building, with a timeout so
-        // launch cannot hang forever if SwiftUI drops the preload callback for any reason.
-        let deadline = ContinuousClock.now + .seconds(12)
-        while !hasFinishedScreenPreload && ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-
-        if hasFinishedScreenPreload {
-            // Give SwiftUI/Charts one more short render window while the launch overlay is still up so
-            // the calendar cells and rating bars do their first layout before the user can open Stats.
-            try? await Task.sleep(for: .milliseconds(250))
-        }
     }
 
     private func performNonCriticalWarmup(using container: ModelContainer) async {

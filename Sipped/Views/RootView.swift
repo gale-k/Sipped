@@ -12,22 +12,6 @@ struct RootView: View {
     @State private var randomPath: [Can] = []
     @State private var statsPath: [Can] = []
     @State private var statsTimelineReplayID = UUID()
-    @State private var didFinishLaunchStatsPreload = false
-    let preloadsStatsDuringLaunch: Bool
-    let launchReturnTab: Int?
-    let onStatsPreloadComplete: (() -> Void)?
-
-    init(
-        initialSelectedTab: Int = 0,
-        preloadsStatsDuringLaunch: Bool = false,
-        launchReturnTab: Int? = nil,
-        onStatsPreloadComplete: (() -> Void)? = nil
-    ) {
-        _selectedTab = State(initialValue: initialSelectedTab)
-        self.preloadsStatsDuringLaunch = preloadsStatsDuringLaunch
-        self.launchReturnTab = launchReturnTab
-        self.onStatsPreloadComplete = onStatsPreloadComplete
-    }
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
@@ -59,7 +43,9 @@ struct RootView: View {
                 }
             )) {
                 CollectionView(navigationPath: $collectionPath)
-                    .opacity(selectedTab == 0 ? 1 : 0)
+                    // TabView owns selected-tab visibility. Fading this always-mounted Collection
+                    // child to zero during departure briefly exposed UIKit's white tab surface
+                    // before the newly selected Stats hierarchy had rendered.
                     // Rebuild each tab's root screen when the palette changes without kicking the user
                     // back to the first tab or clearing every navigation state at once.
                     .id("\(themeRefreshID)-collection")
@@ -83,8 +69,6 @@ struct RootView: View {
                 tabContent(isSelected: selectedTab == 3) {
                     StatsView(
                         navigationPath: $statsPath,
-                        preloadsAllStatsCards: preloadsStatsDuringLaunch,
-                        onPreloadComplete: finishLaunchStatsPreload,
                         timelineReplayID: statsTimelineReplayID
                     )
                 }
@@ -124,21 +108,6 @@ struct RootView: View {
             // Hidden tabs keep their tab bar item without building expensive or crash-prone screen bodies at launch.
             Color.clear
         }
-    }
-
-    private func finishLaunchStatsPreload() {
-        guard preloadsStatsDuringLaunch, !didFinishLaunchStatsPreload else {
-            onStatsPreloadComplete?()
-            return
-        }
-
-        didFinishLaunchStatsPreload = true
-        if let launchReturnTab {
-            // Startup intentionally opens the Stats tab behind the loading overlay, then returns to the
-            // normal landing tab before the overlay disappears so the user never sees the preload hop.
-            selectedTab = launchReturnTab
-        }
-        onStatsPreloadComplete?()
     }
 }
 

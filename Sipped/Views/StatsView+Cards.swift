@@ -263,45 +263,6 @@ extension StatsView {
         }
     }
 
-    var yearReviewSummary: YearReviewSummary {
-        let calendar = Calendar.current
-        let currentYear = calendar.component(.year, from: .now)
-        let allYearDrinks = cans.filter { $0.status == .drank && $0.dateDrank != nil }
-        let yearDrinks = allYearDrinks.filter {
-            guard let date = $0.dateDrank else { return false }
-            return calendar.component(.year, from: date) == currentYear
-        }
-        let topFlavour = mostCommonTagName(in: yearDrinks, keyPath: \.flavourTags)
-        let topRated = yearDrinks.filter { $0.rating > 0 }.sorted(by: Can.topRatedPrecedes).first
-        let streak = longestConsecutiveStreak(Array(Set(yearDrinks.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
-        let yearlySummaries = Dictionary(grouping: allYearDrinks) { can in
-            calendar.component(.year, from: can.dateDrank ?? can.dateAdded)
-        }
-        let bestYearCount = yearlySummaries.values.map(\.count).max() ?? 0
-        let bestYearRating = yearlySummaries.values.flatMap { $0.compactMap(\.rating).filter { $0 > 0 } }.max() ?? 0
-        let bestYearStreak = yearlySummaries.values
-            .map { yearCans in
-                longestConsecutiveStreak(Array(Set(yearCans.compactMap(\.dateDrank).map { calendar.startOfDay(for: $0) })).sorted())
-            }
-            .max() ?? 0
-        let bestYearSpend = yearlySummaries.values
-            .map { yearCans in yearCans.reduce(0) { $0 + $1.estimatedPrice } }
-            .max() ?? 0
-
-        return YearReviewSummary(
-            year: currentYear,
-            totalCans: yearDrinks.count,
-            topFlavour: topFlavour ?? "None",
-            topRated: topRated?.name ?? "None",
-            longestStreak: streak,
-            estimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice },
-            isRecordTotalCans: yearDrinks.count > 0 && yearDrinks.count == bestYearCount,
-            isRecordTopRated: (topRated?.rating ?? 0) > 0 && (topRated?.rating ?? 0) == bestYearRating,
-            isRecordLongestStreak: streak > 0 && streak == bestYearStreak,
-            isRecordEstimatedSpend: yearDrinks.reduce(0) { $0 + $1.estimatedPrice } == bestYearSpend && bestYearSpend > 0
-        )
-    }
-
     var selectedStatusBucket: StatusBucket? {
         guard let selectedStatusAngle else { return nil }
         var cumulative = 0
@@ -335,21 +296,17 @@ extension StatsView {
         // chronologically, so scrolling to the trailing edge reveals the newest data first.
         let latestWeekID = weeks.last?.first
 
-        let preloadedStats = defaultPreloadedStats
-        let liveCansByDate: [Date: [Can]] = preloadedStats == nil
-            ? drankCansForStats.reduce(into: [:]) { dict, can in
-                guard let date = can.dateDrank else { return }
-                dict[calendar.startOfDay(for: date), default: []].append(can)
-            }
-            : [:]
-        let counts = preloadedStats?.calendarCountsByDay ?? liveCansByDate.mapValues { cans in
+        let liveCansByDate = drankCansForStats.reduce(into: [Date: [Can]]()) { dict, can in
+            guard let date = can.dateDrank else { return }
+            dict[calendar.startOfDay(for: date), default: []].append(can)
+        }
+        let counts = liveCansByDate.mapValues { cans in
             Set(cans.map(\.persistentModelID)).count
         }
 
-        let earliestYear = preloadedStats?.calendarEarliestYear
-            ?? drankCansForStats.compactMap(\.dateDrank)
-                .map { calendar.component(.year, from: $0) }
-                .min()
+        let earliestYear = drankCansForStats.compactMap(\.dateDrank)
+            .map { calendar.component(.year, from: $0) }
+            .min()
             ?? currentYear
 
         return StatsCard(title: "Sip Happens Calendar") {
@@ -447,7 +404,7 @@ extension StatsView {
                                                         )) {
                                                             CalendarDayPopover(
                                                                 date: dayStart,
-                                                                cans: calendarCans(on: dayStart, fallback: liveCansByDate[dayStart] ?? []),
+                                                                cans: liveCansByDate[dayStart] ?? [],
                                                                 onSelectCan: { can in
                                                                     calendarSelectedDay = nil
                                                                     navigationPath.append(can)

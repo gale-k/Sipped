@@ -9,6 +9,7 @@ struct RandomDrinkView: View {
     @State private var selectedCan: Can?
     @State private var rouletteCan: Can?
     @State private var isShuffling = false
+    @State private var shuffleTask: Task<Void, Never>?
     @Binding var navigationPath: [Can]
     let showsNavigationChrome: Bool
 
@@ -45,6 +46,14 @@ struct RandomDrinkView: View {
         }
         .tint(.monsterGreen)
         .sippedThemeResponsive()
+        .onChange(of: filter) { _, _ in
+            // A result must always belong to the current filters, not a candidate list captured
+            // before the user changed the sheet.
+            cancelShuffle(clearingResult: true)
+        }
+        .onDisappear {
+            cancelShuffle()
+        }
     }
 
     private var navigableRandomScreen: some View {
@@ -289,6 +298,7 @@ struct RandomDrinkView: View {
 
             Button {
                 SippedHaptics.selection()
+                cancelShuffle()
                 showingFilters = true
             } label: {
                 Label("Choose Filters", systemImage: "slider.horizontal.3")
@@ -350,22 +360,37 @@ struct RandomDrinkView: View {
     }
 
     private func startShuffle() {
-        guard !isShuffling, !matchingCans.isEmpty else { return }
+        let candidates = matchingCans
+        guard !isShuffling, !candidates.isEmpty else { return }
         isShuffling = true
         selectedCan = nil
+        shuffleTask?.cancel()
 
-        Task { @MainActor in
+        shuffleTask = Task { @MainActor in
             // The picker cycles through real matches before landing so the result feels chosen, not teleported.
             for step in 0..<12 {
-                rouletteCan = matchingCans.randomElement()
+                guard !Task.isCancelled else { return }
+                rouletteCan = candidates.randomElement()
                 SippedHaptics.selection()
                 try? await Task.sleep(for: .milliseconds(Int64(55 + step * 10)))
             }
 
-            selectedCan = matchingCans.randomElement()
+            guard !Task.isCancelled else { return }
+            selectedCan = candidates.randomElement()
             rouletteCan = selectedCan
             isShuffling = false
+            shuffleTask = nil
             SippedHaptics.notification(.success)
+        }
+    }
+
+    private func cancelShuffle(clearingResult: Bool = false) {
+        shuffleTask?.cancel()
+        shuffleTask = nil
+        isShuffling = false
+        if clearingResult {
+            selectedCan = nil
+            rouletteCan = nil
         }
     }
 }

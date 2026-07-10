@@ -1,5 +1,12 @@
 import SwiftUI
 import SwiftData
+import CoreTransferable
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct CanDetailView: View {
     let can: Can
@@ -14,14 +21,12 @@ struct CanDetailView: View {
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
-    @State private var shareCardImage: Image?
     @State private var hasPlayedHeroEntrance: Bool = false
     @State private var saveToast: SaveToastPayload?
+    @State private var saveError: String?
     @State private var heroGlobalFrame: CGRect?
     @State private var headerScrollProgress: CGFloat = 0
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
-    @AppStorage(SippedShareCardStyle.themeStorageKey) private var shareCardThemeRaw: String = SippedShareCardStyle.current.theme.rawValue
-    @AppStorage(SippedShareCardAppearanceMode.storageKey) private var shareCardAppearanceRaw: String = SippedShareCardAppearanceMode.dark.rawValue
     private let detailScrollCoordinateSpace = "canDetailScroll"
 
     init(
@@ -36,19 +41,6 @@ struct CanDetailView: View {
         self.allCans = allCans
         self._navigationPath = navigationPath
         self.heroNamespace = heroNamespace
-    }
-
-    private func refreshShareCardImage() async {
-        await Task.yield()
-        shareCardImage = makeShareCardImage()
-    }
-
-    private func makeShareCardImage() -> Image? {
-        // The drink card gets a little more vertical room than the stats cards because it can include
-        // a photo, tag cloud, notes, and footer date all at once.
-        renderedShareImage(width: 460, height: 700) {
-            DrinkShareCardView(can: can, style: SippedShareCardStyle.current)
-        }
     }
 
     private var detailHeaderLayout: DrinkDetailHeaderLayout {
@@ -67,13 +59,13 @@ struct CanDetailView: View {
         var hasher = Hasher()
         hasher.combine(String(describing: can.persistentModelID))
         hasher.combine(cans.count)
-        for currentCan in cans {
-            hasher.combine(String(describing: currentCan.persistentModelID))
-        }
+        hasher.combine(cans.first.map { String(describing: $0.persistentModelID) })
+        hasher.combine(cans.last.map { String(describing: $0.persistentModelID) })
         hasher.combine(allCans.count)
-        for currentCan in allCans {
-            hasher.combine(String(describing: currentCan.persistentModelID))
-        }
+        // The selected record and list boundaries are enough to restart navigation context without
+        // walking both complete collections during every scroll-driven body update.
+        hasher.combine(allCans.first.map { String(describing: $0.persistentModelID) })
+        hasher.combine(allCans.last.map { String(describing: $0.persistentModelID) })
         return hasher.finalize()
     }
 
@@ -91,6 +83,7 @@ struct CanDetailView: View {
             buyAgain: can.buyAgain,
             rating: can.rating,
             averageCatalogueRating: can.averageCatalogueRating,
+            averageSillyRating: can.averageSillyRating,
             tasteRating: can.tasteRating,
             canDesignRating: can.canDesignRating,
             chaosRating: can.chaosRating,
@@ -175,15 +168,15 @@ struct CanDetailView: View {
         .heroNavigationTransition(sourceID: can.persistentModelID, namespace: heroNamespace)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if let shareCardImage {
-                    ShareLink(
-                        item: shareCardImage,
-                        preview: SharePreview(can.name, image: shareCardImage)
-                    ) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .foregroundStyle(Color.monsterGreen)
+                // Transferable renders the large card only after Share is tapped, keeping ordinary
+                // detail navigation and scrolling free of ImageRenderer work.
+                ShareLink(
+                    item: CanDetailShareItem(can: can),
+                    preview: SharePreview(can.name)
+                ) {
+                    Image(systemName: "square.and.arrow.up")
                 }
+                .foregroundStyle(Color.monsterGreen)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") {
@@ -204,14 +197,10 @@ struct CanDetailView: View {
         .onChange(of: can.status) { _, _ in
             // The detail screen can be kept alive while the sheet edits the same SwiftData model,
             // so we refresh from the live object whenever its status changes to keep the action row honest.
-            refreshDetailCache(allowingPreloadedSnapshot: false)
+            refreshDetailCache()
         }
         .sheet(isPresented: $showingEdit, onDismiss: {
-            refreshDetailCache(allowingPreloadedSnapshot: false)
-            Task {
-                try? await Task.sleep(for: .milliseconds(250))
-                await refreshShareCardImage()
-            }
+            refreshDetailCache()
         }) {
             CanFormView(
                 can: can,
@@ -225,13 +214,15 @@ struct CanDetailView: View {
                 }
             )
         }
-        .onChange(of: shareCardThemeRaw) {
-            Task { await refreshShareCardImage() }
-        }
-        .onChange(of: shareCardAppearanceRaw) {
-            Task { await refreshShareCardImage() }
-        }
         .saveToast($saveToast)
+        .alert("Could not save changes", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "Please try again.")
+        }
         .sippedNavBarStyle()
     }
 
@@ -671,7 +662,7 @@ struct CanDetailView: View {
 
     private var sillyMetrics: [SillyMetric] {
         [
-            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: detail.averageCatalogueRating, tint: .monsterGreen),
+            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: detail.averageSillyRating, tint: .monsterGreen),
             SillyMetric(label: "Taste", systemImage: "mouth.fill", value: detail.tasteRating, tint: .statYellow),
             SillyMetric(label: "Design", systemImage: "paintpalette.fill", value: detail.canDesignRating, tint: .flavourTag),
             SillyMetric(label: "Chaos", systemImage: "sparkles", value: detail.chaosRating, tint: .statRed),
@@ -745,45 +736,32 @@ struct CanDetailView: View {
             snapshot: snapshot
         )
 
-        can.status = .drank
-        if can.dateBought == nil {
-            can.dateBought = can.dateAdded
-        }
-        if can.dateDrank == nil {
-            can.dateDrank = .now
-        }
-        if can.buyAgain == nil {
-            can.buyAgain = .unsure
-        }
-        try? modelContext.save()
+        can.transition(to: .drank, recordsDrankNow: true)
+        guard saveChanges() else { return }
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
-        refreshDetailCache(allowingPreloadedSnapshot: false)
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            await refreshShareCardImage()
-        }
+        refreshDetailCache()
     }
 
     private func markBought() {
         SippedHaptics.notification(.success)
-        can.status = .bought
-        can.clearRatings()
-        can.buyAgain = nil
-        can.dateDrank = nil
-        if can.dateBought == nil {
-            can.dateBought = can.dateAdded
-        }
-        try? modelContext.save()
+        can.transition(to: .bought)
+        guard saveChanges() else { return }
         saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
-        refreshDetailCache(allowingPreloadedSnapshot: false)
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            await refreshShareCardImage()
-        }
+        refreshDetailCache()
     }
 
-    private func refreshDetailCache(allowingPreloadedSnapshot: Bool = true) {
-        detailCache.refresh(can: can, cans: cans, allCans: allCans, allowsPreloadedSnapshot: allowingPreloadedSnapshot)
+    private func refreshDetailCache() {
+        detailCache.refresh(can: can, cans: cans, allCans: allCans)
+    }
+
+    private func saveChanges() -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
     }
 
     private func refreshDetailContent() async {
@@ -791,9 +769,6 @@ struct CanDetailView: View {
         await MainActor.run {
             refreshDetailCache()
         }
-
-        try? await Task.sleep(for: .milliseconds(250))
-        await refreshShareCardImage()
     }
 
     private var scrollDepthReporter: some View {
@@ -806,9 +781,54 @@ struct CanDetailView: View {
         .onPreferenceChange(CanDetailScrollOffsetPreferenceKey.self) { minY in
             // We translate the scroll distance into a tiny 0...1 value so the header eases away instead of snapping.
             let rawProgress = max(0, min(-minY / 160, 1))
-            headerScrollProgress = reduceMotion ? 0 : rawProgress
+            // Quantising to 24 visual steps avoids rebuilding the full detail hierarchy for every
+            // pixel of movement while retaining a smooth-enough compact-header transition.
+            let quantisedProgress = (rawProgress * 24).rounded() / 24
+            let newProgress = reduceMotion ? 0 : quantisedProgress
+            if headerScrollProgress != newProgress {
+                headerScrollProgress = newProgress
+            }
         }
     }
+}
+
+// The model is accessed only inside MainActor.run during export. Marking this small wrapper as
+// unchecked allows Transferable's sendable export closure without moving SwiftData access off actor.
+private struct CanDetailShareItem: Transferable, @unchecked Sendable {
+    let can: Can
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { item in
+            try await MainActor.run {
+                let renderer = ImageRenderer(
+                    content: DrinkShareCardView(can: item.can, style: SippedShareCardStyle.current)
+                        .frame(width: 460, height: 700)
+                        .background(Color.clear)
+                )
+                renderer.scale = 3
+                renderer.isOpaque = false
+
+                #if canImport(UIKit)
+                guard let data = renderer.uiImage?.pngData() else { throw CanDetailShareError.renderFailed }
+                return data
+                #elseif canImport(AppKit)
+                guard let image = renderer.nsImage,
+                      let tiffData = image.tiffRepresentation,
+                      let bitmap = NSBitmapImageRep(data: tiffData),
+                      let data = bitmap.representation(using: .png, properties: [:]) else {
+                    throw CanDetailShareError.renderFailed
+                }
+                return data
+                #else
+                throw CanDetailShareError.renderFailed
+                #endif
+            }
+        }
+    }
+}
+
+private enum CanDetailShareError: Error {
+    case renderFailed
 }
 
 private struct SillyMetric: Identifiable {
@@ -885,7 +905,12 @@ private struct SimilarDrinkCard: View {
     private let photoSize: CGFloat = 112
 
     private var thumbnailKey: String? {
-        ThumbnailCache.key(for: can.persistentModelID, photoData: can.photoData, variant: "similar")
+        ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            variant: "similar"
+        )
     }
 
     var body: some View {

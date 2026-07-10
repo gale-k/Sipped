@@ -4,6 +4,9 @@ import SwiftData
 struct TagPickerView: View {
     let kind: TagKind
     @Binding var selectedTags: [Tag]
+    // Forms can stage a new tag until their parent record saves, while standalone pickers
+    // continue creating a global tag immediately.
+    var onCreateTag: ((Tag) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Tag.name) private var allTags: [Tag]
@@ -117,7 +120,7 @@ struct TagPickerView: View {
         isAddingTagFocused = false
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        if let existing = allTags.first(where: {
+        if let existing = (allTags + selectedTags).first(where: {
             $0.kind == kind && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
             if !selectedTags.contains(where: { $0.persistentModelID == existing.persistentModelID }) {
@@ -127,7 +130,12 @@ struct TagPickerView: View {
         } else {
             SippedHaptics.impact()
             let tag = Tag(name: trimmed, kind: kind)
-            modelContext.insert(tag)
+            if let onCreateTag {
+                // The caller owns persistence when a tag belongs to an unsaved parent form.
+                onCreateTag(tag)
+            } else {
+                modelContext.insert(tag)
+            }
             selectedTags.append(tag)
         }
     }

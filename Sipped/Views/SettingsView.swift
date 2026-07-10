@@ -850,7 +850,7 @@ struct SettingsView: View {
                 resolveCanFaults(can)
                 // The persisted thumbnail cache mirrors photoData, so collection wipes remove cached image files too.
                 ThumbnailCache.invalidate(for: can.persistentModelID)
-                can.photoData = nil
+                _ = can.replacePhotoData(with: nil)
                 can.flavourTags.removeAll()
                 can.editionTags.removeAll()
                 can.specialTags.removeAll()
@@ -909,7 +909,7 @@ struct SettingsView: View {
         exportError = nil
 
         // SwiftData models stay on the main actor; the immutable snapshot can safely cross into the detached export task.
-        let snapshot = CollectionExporter.makeSnapshot(from: cans)
+        let snapshot = CollectionExporter.makeSnapshot(from: cans, tags: tags)
 
         Task {
             do {
@@ -966,18 +966,24 @@ struct SettingsView: View {
     }
 
     private func completeImport(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>) {
-        CollectionImporter.execute(
-            analysis,
-            replacingIDs: replacingIDs,
-            context: modelContext,
-            existingTags: tags
-        )
-        pendingImport = nil
-        importMessage = .success(
-            added: analysis.newCans.count,
-            replaced: replacingIDs.count,
-            skipped: analysis.duplicates.count - replacingIDs.count
-        )
+        do {
+            _ = try CollectionImporter.execute(
+                analysis,
+                replacingIDs: replacingIDs,
+                context: modelContext,
+                existingTags: tags
+            )
+            // Import success is only shown after every new/updated model is durable on disk.
+            try modelContext.save()
+            pendingImport = nil
+            importMessage = .success(
+                added: analysis.newCans.count,
+                replaced: replacingIDs.count,
+                skipped: analysis.duplicates.count - replacingIDs.count
+            )
+        } catch {
+            importMessage = .failure(error.localizedDescription)
+        }
     }
 
     private func importSummary(added: Int, replaced: Int, skipped: Int) -> String {

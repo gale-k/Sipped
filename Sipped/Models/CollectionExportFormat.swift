@@ -37,6 +37,9 @@ struct TagNutritionExport: Codable, Sendable {
 }
 
 nonisolated struct CanExport: Codable, Sendable {
+    // Archives written from version 9 onward use this durable identity for duplicate detection.
+    // It remains optional so earlier name/date archives still import through the legacy fallback.
+    var id: UUID?
     var name: String
     var flavourTags: [String]
     var editionTags: [String]
@@ -69,18 +72,19 @@ nonisolated struct CanExport: Codable, Sendable {
 
     // Support importing archives written with the old "varietyTags" key
     enum CodingKeys: String, CodingKey {
-        case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
+        case id, name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes
         case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
-    init(name: String, flavourTags: [String], editionTags: [String], specialTags: [String], status: String,
+    init(id: UUID?, name: String, flavourTags: [String], editionTags: [String], specialTags: [String], status: String,
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
          contextTags: [String], occasionTag: String?, moodTag: String?, temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
+        self.id = id
         self.name = name
         self.flavourTags = flavourTags
         self.editionTags = editionTags
@@ -114,6 +118,7 @@ nonisolated struct CanExport: Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         flavourTags = try c.decodeIfPresent([String].self, forKey: .flavourTags) ?? []
         editionTags = try c.decodeIfPresent([String].self, forKey: .editionTags)
@@ -148,6 +153,7 @@ nonisolated struct CanExport: Codable, Sendable {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(flavourTags, forKey: .flavourTags)
         try c.encode(editionTags, forKey: .editionTags)
@@ -164,7 +170,10 @@ nonisolated struct CanExport: Codable, Sendable {
         try c.encodeIfPresent(dateBought, forKey: .dateBought)
         try c.encodeIfPresent(dateDrank, forKey: .dateDrank)
         try c.encodeIfPresent(customPrice, forKey: .customPrice)
+        try c.encodeIfPresent(customCaffeineMilligrams, forKey: .customCaffeineMilligrams)
+        try c.encodeIfPresent(customTaurineMilligrams, forKey: .customTaurineMilligrams)
         try c.encodeIfPresent(customSugarGrams, forKey: .customSugarGrams)
+        try c.encodeIfPresent(customSizeMilliliters, forKey: .customSizeMilliliters)
         try c.encode(isFavourite, forKey: .isFavourite)
         try c.encode(shelfNames, forKey: .shelfNames)
         try c.encode(contextTags, forKey: .contextTags)
@@ -178,12 +187,15 @@ nonisolated struct CanExport: Codable, Sendable {
 }
 
 enum CollectionExporter {
+    static let currentVersion = 9
+
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
         var tagNutrition: [TagNutritionExport]
     }
 
     struct CanSnapshot: Sendable {
+        var id: UUID
         var name: String
         var flavourTags: [String]
         var editionTags: [String]
@@ -214,17 +226,6 @@ enum CollectionExporter {
         var photoData: Data?
     }
 
-    static func makeJSONData(cans: [Can]) throws -> Data {
-        let snapshot = makeSnapshot(from: cans)
-        let exportCans = snapshot.cans.map { canExport(for: $0, includeInlinePhoto: true) }
-        let export = CollectionExport(version: 8, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
-        return try makeJSONEncoder().encode(export)
-    }
-
-    static func makeZipData(cans: [Can]) throws -> Data {
-        try makeZipData(snapshot: makeSnapshot(from: cans))
-    }
-
     nonisolated static func makeZipData(snapshot: Snapshot) throws -> Data {
         var imageEntries: [(name: String, data: Data)] = []
         let exportCans = snapshot.cans.enumerated().map { index, can in
@@ -240,17 +241,13 @@ enum CollectionExporter {
             return canExport(for: can, photoFilename: photoFilename)
         }
 
-        let export = CollectionExport(version: 8, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
+        let export = CollectionExport(version: currentVersion, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
 
         var entries: [(name: String, data: Data)] = [
             ("collection.json", try makeJSONEncoder().encode(export))
         ]
         entries.append(contentsOf: imageEntries)
         return try StoredZipArchive.makeData(entries: entries)
-    }
-
-    static func writeExportFile(cans: [Can]) throws -> URL {
-        try writeExportFile(snapshot: makeSnapshot(from: cans))
     }
 
     nonisolated static func writeExportFile(snapshot: Snapshot) throws -> URL {
@@ -266,11 +263,12 @@ enum CollectionExporter {
         return url
     }
 
-    static func makeSnapshot(from cans: [Can]) -> Snapshot {
+    static func makeSnapshot(from cans: [Can], tags: [Tag]) -> Snapshot {
         // Snapshot SwiftData models on the main actor before export work moves to a background task.
         Snapshot(
             cans: cans.map { can in
                 CanSnapshot(
+                    id: can.backupID,
                     name: can.name,
                     flavourTags: can.flavourTags.map(\.name),
                     editionTags: can.editionTags.map(\.name),
@@ -301,7 +299,8 @@ enum CollectionExporter {
                     photoData: can.photoData.map { Data($0) }
                 )
             },
-            tagNutrition: tagNutrition(from: cans)
+            // Tags are first-class collection data, including unused tags and their edition settings.
+            tagNutrition: tagExports(from: tags)
         )
     }
 
@@ -323,6 +322,7 @@ enum CollectionExporter {
     ) -> CanExport {
         // The single export mapper keeps JSON and ZIP archives in sync as the Can model evolves.
         CanExport(
+            id: can.backupID,
             name: can.name,
             flavourTags: can.flavourTags.map(\.name),
             editionTags: can.editionTags.map(\.name),
@@ -362,6 +362,7 @@ enum CollectionExporter {
     ) -> CanExport {
         // Use the immutable snapshot so background export never touches SwiftData-managed objects.
         CanExport(
+            id: can.id,
             name: can.name,
             flavourTags: can.flavourTags,
             editionTags: can.editionTags,
@@ -394,14 +395,9 @@ enum CollectionExporter {
         )
     }
 
-    private static func tagNutrition(from cans: [Can]) -> [TagNutritionExport] {
-        var seenIDs: Set<PersistentIdentifier> = []
-        var nutrition: [TagNutritionExport] = []
-
-        for tag in cans.flatMap(\.editionTags) {
-            guard !seenIDs.contains(tag.persistentModelID) else { continue }
-            seenIDs.insert(tag.persistentModelID)
-            nutrition.append(
+    private static func tagExports(from tags: [Tag]) -> [TagNutritionExport] {
+        tags
+            .map { tag in
                 TagNutritionExport(
                     name: tag.name,
                     kind: tag.kind.rawValue,
@@ -410,10 +406,11 @@ enum CollectionExporter {
                     sugarGrams: tag.sugarGrams,
                     completionTotal: tag.completionTotal
                 )
-            )
-        }
-
-        return nutrition.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }
+            .sorted {
+                if $0.kind != $1.kind { return $0.kind < $1.kind }
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
     }
 }
 
@@ -446,205 +443,133 @@ enum CollectionImporter {
         }
     }
 
-    @discardableResult
-    static func importFile(at url: URL, context: ModelContext, existingTags: [Tag], existingCans: [Can] = []) throws -> Int {
-        let data: Data
-        do { data = try Data(contentsOf: url) }
-        catch { throw ImportError.unreadableFile }
-
-        let archiveDataByName: [String: Data]
-        let exportData: Data
-        if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame {
-            do {
-                archiveDataByName = try StoredZipArchive.readEntries(from: data)
-                guard let jsonData = archiveDataByName["collection.json"] else {
-                    throw ImportError.missingCollectionJSON
-                }
-                exportData = jsonData
-            } catch let error as ImportError {
-                throw error
-            } catch {
-                throw ImportError.invalidFormat(error.localizedDescription)
-            }
-        } else {
-            archiveDataByName = [:]
-            exportData = data
-        }
-
-        let export: CollectionExport
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do { export = try decoder.decode(CollectionExport.self, from: exportData) }
-        catch { throw ImportError.invalidFormat(error.localizedDescription) }
-
-        let existingCanKeys = Set(existingCans.map { canKey($0.name, $0.dateAdded) })
-
-        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:], .special: [:]]
-        for tag in existingTags {
-            tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
-        }
-
-        func findOrCreateTag(name: String, kind: TagKind) -> Tag {
-            let key = name.lowercased()
-            if let existing = tagCache[kind]?[key] { return existing }
-            let tag = Tag(name: name, kind: kind)
-            context.insert(tag)
-            tagCache[kind, default: [:]][key] = tag
-            return tag
-        }
-
-        for nutrition in export.tagNutrition {
-            let kind = TagKind(rawValue: nutrition.kind) ?? .edition
-            let tag = findOrCreateTag(name: nutrition.name, kind: kind)
-            if kind == .edition {
-                tag.caffeineMilligrams = nutrition.caffeineMilligrams
-                tag.taurineMilligrams = nutrition.taurineMilligrams
-                tag.sugarGrams = nutrition.sugarGrams
-                tag.completionTotal = nutrition.completionTotal
-            }
-        }
-
-        var imported = 0
-        for canExport in export.cans {
-            guard !existingCanKeys.contains(canKey(canExport.name, canExport.dateAdded)) else { continue }
-            let flavourTags = canExport.flavourTags.map { findOrCreateTag(name: $0, kind: .flavour) }
-            let editionTags = canExport.editionTags.map { findOrCreateTag(name: $0, kind: .edition) }
-            let specialTags = canExport.specialTags.map { findOrCreateTag(name: $0, kind: .special) }
-            let status = CanStatus(rawValue: canExport.status) ?? .drank
-            let photoData: Data? = canExport.photoFilename.flatMap { archiveDataByName[$0] }
-                ?? canExport.photoBase64.flatMap { Data(base64Encoded: $0) }
-            let buyAgain = status == .drank ? (canExport.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil
-            let can = Can(
-                name: canExport.name,
-                status: status,
-                buyAgain: buyAgain,
-                notes: canExport.notes,
-                rating: status == .drank ? canExport.rating : 0,
-                tasteRating: status == .drank ? canExport.tasteRating : nil,
-                canDesignRating: status == .drank ? canExport.canDesignRating : nil,
-                chaosRating: status == .drank ? canExport.chaosRating : nil,
-                emotionalAttachmentRating: status == .drank ? canExport.emotionalAttachmentRating : nil,
-                photoData: photoData,
-                dateAdded: canExport.dateAdded,
-                dateBought: importDateBought(from: canExport, status: status),
-                dateDrank: status == .drank ? canExport.dateDrank : nil,
-                customPrice: canExport.customPrice,
-                customCaffeineMilligrams: canExport.customCaffeineMilligrams,
-                customTaurineMilligrams: canExport.customTaurineMilligrams,
-                customSugarGrams: canExport.customSugarGrams,
-                customSizeMilliliters: canExport.customSizeMilliliters,
-                isFavourite: canExport.isFavourite,
-                shelfNames: canExport.shelfNames,
-                contextTags: status == .drank ? canExport.contextTags : [],
-                temperature: status == .drank ? canExport.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
-                size: canExport.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
-                flavourTags: flavourTags,
-                editionTags: editionTags,
-                specialTags: specialTags
-            )
-            context.insert(can)
-            imported += 1
-        }
-        return imported
-    }
-
     static func analyze(at url: URL, existingCans: [Can]) throws -> ImportAnalysis {
-        let data: Data
-        do { data = try Data(contentsOf: url) }
-        catch { throw ImportError.unreadableFile }
+        let parsed = try parseArchive(at: url)
+        let requiresStableIDs = parsed.export.version >= CollectionExporter.currentVersion
 
-        let archiveDataByName: [String: Data]
-        let exportData: Data
-        if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame {
-            do {
-                archiveDataByName = try StoredZipArchive.readEntries(from: data)
-                guard let jsonData = archiveDataByName["collection.json"] else {
-                    throw ImportError.missingCollectionJSON
-                }
-                exportData = jsonData
-            } catch let error as ImportError {
-                throw error
-            } catch {
-                throw ImportError.invalidFormat(error.localizedDescription)
-            }
-        } else {
-            archiveDataByName = [:]
-            exportData = data
-        }
-
-        let export: CollectionExport
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do { export = try decoder.decode(CollectionExport.self, from: exportData) }
-        catch { throw ImportError.invalidFormat(error.localizedDescription) }
-
-        var existingCanMap: [String: Can] = [:]
+        var existingByID: [UUID: Can] = [:]
+        var existingByLegacyKey: [String: Can] = [:]
         for can in existingCans {
-            existingCanMap[canKey(can.name, can.dateAdded)] = can
+            // Keep the earliest local item if a corrupted store somehow has duplicate backup IDs.
+            existingByID[can.backupID] = existingByID[can.backupID] ?? can
+            existingByLegacyKey[legacyCanKey(name: can.name, date: can.dateAdded)] = can
         }
 
+        var incomingKeys: Set<String> = []
         var newCans: [(CanExport, Data?)] = []
         var duplicates: [ImportDuplicateItem] = []
-        for canExport in export.cans {
-            let photoData: Data? = canExport.photoFilename.flatMap { archiveDataByName[$0] }
-                ?? canExport.photoBase64.flatMap { Data(base64Encoded: $0) }
-            if let existing = existingCanMap[canKey(canExport.name, canExport.dateAdded)] {
+
+        for canExport in parsed.export.cans {
+            try validate(canExport, requiresStableID: requiresStableIDs)
+            let key = importIdentity(for: canExport)
+            guard incomingKeys.insert(key).inserted else {
+                throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
+            }
+
+            let photoData = try referencedPhotoData(for: canExport, entries: parsed.entries)
+            let existing = canExport.id.flatMap { existingByID[$0] }
+                ?? (canExport.id == nil ? existingByLegacyKey[legacyCanKey(name: canExport.name, date: canExport.dateAdded)] : nil)
+            if let existing {
                 duplicates.append(ImportDuplicateItem(existing: existing, incoming: canExport, photoData: photoData))
             } else {
                 newCans.append((canExport, photoData))
             }
         }
 
-        return ImportAnalysis(export: export, newCans: newCans, duplicates: duplicates)
+        for tag in parsed.export.tagNutrition {
+            _ = try tagKind(from: tag.kind)
+            guard !tag.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ImportError.invalidFormat("A tag has no name.")
+            }
+        }
+
+        return ImportAnalysis(export: parsed.export, newCans: newCans, duplicates: duplicates)
     }
 
     @discardableResult
-    static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) -> Int {
+    static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) throws -> Int {
         var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:], .special: [:]]
         for tag in existingTags {
-            tagCache[tag.kind, default: [:]][tag.name.lowercased()] = tag
+            let key = tagKey(tag.name)
+            tagCache[tag.kind, default: [:]][key] = tagCache[tag.kind]?[key] ?? tag
         }
 
         func findOrCreateTag(name: String, kind: TagKind) -> Tag {
-            let key = name.lowercased()
+            let key = tagKey(name)
             if let existing = tagCache[kind]?[key] { return existing }
-            let tag = Tag(name: name, kind: kind)
+            let tag = Tag(name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
             context.insert(tag)
             tagCache[kind, default: [:]][key] = tag
             return tag
         }
 
-        for nutrition in analysis.export.tagNutrition {
-            let kind = TagKind(rawValue: nutrition.kind) ?? .edition
-            let tag = findOrCreateTag(name: nutrition.name, kind: kind)
-            if kind == .edition {
-                tag.caffeineMilligrams = nutrition.caffeineMilligrams
-                tag.taurineMilligrams = nutrition.taurineMilligrams
-                tag.sugarGrams = nutrition.sugarGrams
-                tag.completionTotal = nutrition.completionTotal
-            }
+        // The archive carries every tag, including ones which are not currently attached to a can.
+        for exportedTag in analysis.export.tagNutrition {
+            let kind = try tagKind(from: exportedTag.kind)
+            let tag = findOrCreateTag(name: exportedTag.name, kind: kind)
+            tag.caffeineMilligrams = exportedTag.caffeineMilligrams
+            tag.taurineMilligrams = exportedTag.taurineMilligrams
+            tag.sugarGrams = exportedTag.sugarGrams
+            tag.completionTotal = exportedTag.completionTotal
         }
 
         var count = 0
         for (canExport, photoData) in analysis.newCans {
-            context.insert(buildCan(canExport, photoData: photoData, tagResolver: { findOrCreateTag(name: $0, kind: $1) }))
+            context.insert(try buildCan(canExport, photoData: photoData, tagResolver: findOrCreateTag))
             count += 1
         }
 
         for item in analysis.duplicates where replacingIDs.contains(item.id) {
-            applyExport(item.incoming, photoData: item.photoData, to: item.existing, tagResolver: { findOrCreateTag(name: $0, kind: $1) })
+            try applyExport(item.incoming, photoData: item.photoData, to: item.existing, tagResolver: findOrCreateTag)
             count += 1
         }
 
         return count
     }
 
-    private static func buildCan(_ export: CanExport, photoData: Data?, tagResolver: (String, TagKind) -> Tag) -> Can {
-        let status = CanStatus(rawValue: export.status) ?? .drank
-        return Can(
-            name: export.name,
+    private static func parseArchive(at url: URL) throws -> (export: CollectionExport, entries: [String: Data]) {
+        let fileData: Data
+        do { fileData = try Data(contentsOf: url) }
+        catch { throw ImportError.unreadableFile }
+
+        let entries: [String: Data]
+        let exportData: Data
+        if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame {
+            do {
+                entries = try StoredZipArchive.readEntries(from: fileData)
+                guard let jsonData = entries["collection.json"] else {
+                    throw ImportError.missingCollectionJSON
+                }
+                exportData = jsonData
+            } catch let error as ImportError {
+                throw error
+            } catch {
+                throw ImportError.invalidFormat(error.localizedDescription)
+            }
+        } else {
+            entries = [:]
+            exportData = fileData
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let export: CollectionExport
+        do { export = try decoder.decode(CollectionExport.self, from: exportData) }
+        catch { throw ImportError.invalidFormat(error.localizedDescription) }
+
+        guard (1...CollectionExporter.currentVersion).contains(export.version) else {
+            throw ImportError.invalidFormat("Unsupported backup version \(export.version).")
+        }
+        return (export, entries)
+    }
+
+    private static func buildCan(_ export: CanExport, photoData: Data?, tagResolver: (String, TagKind) -> Tag) throws -> Can {
+        let status = try status(from: export.status)
+        let can = Can(
+            name: export.name.trimmingCharacters(in: .whitespacesAndNewlines),
+            backupID: export.id ?? UUID(),
             status: status,
-            buyAgain: status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil,
+            buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
             rating: status == .drank ? export.rating : 0,
             tasteRating: status == .drank ? export.tasteRating : nil,
@@ -653,37 +578,46 @@ enum CollectionImporter {
             emotionalAttachmentRating: status == .drank ? export.emotionalAttachmentRating : nil,
             photoData: photoData,
             dateAdded: export.dateAdded,
-            dateBought: importDateBought(from: export, status: status),
+            dateBought: export.dateBought,
             dateDrank: status == .drank ? export.dateDrank : nil,
             customPrice: export.customPrice,
+            customCaffeineMilligrams: export.customCaffeineMilligrams,
+            customTaurineMilligrams: export.customTaurineMilligrams,
             customSugarGrams: export.customSugarGrams,
+            customSizeMilliliters: export.customSizeMilliliters,
             isFavourite: export.isFavourite,
             shelfNames: export.shelfNames,
             contextTags: status == .drank ? export.contextTags : [],
-            occasionTag: export.occasionTag.flatMap(CanOccasion.init(rawValue:)),
-            moodTag: export.moodTag.flatMap(CanMood.init(rawValue:)),
-            temperature: status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil,
-            size: export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500,
+            occasionTag: try occasion(from: export.occasionTag),
+            moodTag: try mood(from: export.moodTag),
+            temperature: try temperature(from: export.temperature, status: status),
+            size: try size(from: export.size),
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour) },
             editionTags: export.editionTags.map { tagResolver($0, .edition) },
             specialTags: export.specialTags.map { tagResolver($0, .special) }
         )
+        can.normalizeForStatus()
+        return can
     }
 
-    private static func applyExport(_ export: CanExport, photoData: Data?, to can: Can, tagResolver: (String, TagKind) -> Tag) {
-        let status = CanStatus(rawValue: export.status) ?? .drank
-        can.name = export.name
+    private static func applyExport(_ export: CanExport, photoData: Data?, to can: Can, tagResolver: (String, TagKind) -> Tag) throws {
+        let status = try status(from: export.status)
+        can.backupID = export.id ?? can.backupID
+        can.name = export.name.trimmingCharacters(in: .whitespacesAndNewlines)
         can.status = status
-        can.buyAgain = status == .drank ? (export.buyAgain.flatMap { BuyAgain(rawValue: $0) } ?? .unsure) : nil
+        can.buyAgain = try buyAgain(from: export.buyAgain, status: status)
         can.notes = export.notes
         can.rating = status == .drank ? export.rating : 0
         can.tasteRating = status == .drank ? export.tasteRating : nil
         can.canDesignRating = status == .drank ? export.canDesignRating : nil
         can.chaosRating = status == .drank ? export.chaosRating : nil
         can.emotionalAttachmentRating = status == .drank ? export.emotionalAttachmentRating : nil
-        can.photoData = photoData
+        if can.replacePhotoData(with: photoData) {
+            // Replacement imports receive a fresh cache revision and discard obsolete on-disk variants.
+            ThumbnailCache.invalidate(for: can.persistentModelID)
+        }
         can.dateAdded = export.dateAdded
-        can.dateBought = importDateBought(from: export, status: status)
+        can.dateBought = export.dateBought
         can.dateDrank = status == .drank ? export.dateDrank : nil
         can.customPrice = export.customPrice
         can.customCaffeineMilligrams = export.customCaffeineMilligrams
@@ -693,20 +627,127 @@ enum CollectionImporter {
         can.isFavourite = export.isFavourite
         can.displayShelfNames = export.shelfNames
         can.displayContextTags = status == .drank ? export.contextTags : []
-        can.occasionTag = export.occasionTag.flatMap(CanOccasion.init(rawValue:))
-        can.moodTag = export.moodTag.flatMap(CanMood.init(rawValue:))
-        can.temperature = status == .drank ? export.temperature.flatMap { DrinkTemperature(rawValue: $0) } : nil
-        can.displaySize = export.size.flatMap { CanSize(rawValue: $0) } ?? .ml500
+        can.occasionTag = try occasion(from: export.occasionTag)
+        can.moodTag = try mood(from: export.moodTag)
+        can.temperature = try temperature(from: export.temperature, status: status)
+        can.displaySize = try size(from: export.size)
         can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }
         can.editionTags = export.editionTags.map { tagResolver($0, .edition) }
         can.specialTags = export.specialTags.map { tagResolver($0, .special) }
+        can.normalizeForStatus()
     }
 
-    private static func importDateBought(from export: CanExport, status: CanStatus) -> Date? {
-        status == .wishlist ? nil : export.dateBought ?? export.dateAdded
+    private static func validate(_ export: CanExport, requiresStableID: Bool) throws {
+        guard !export.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ImportError.invalidFormat("A can has no name.")
+        }
+        guard !requiresStableID || export.id != nil else {
+            throw ImportError.invalidFormat("A version \(CollectionExporter.currentVersion) can is missing its stable ID.")
+        }
+        _ = try status(from: export.status)
+        _ = try size(from: export.size)
+        _ = try buyAgain(from: export.buyAgain, status: try status(from: export.status))
+        _ = try temperature(from: export.temperature, status: try status(from: export.status))
+        _ = try occasion(from: export.occasionTag)
+        _ = try mood(from: export.moodTag)
+        for value in [export.customPrice, export.rating, export.tasteRating, export.canDesignRating, export.chaosRating, export.emotionalAttachmentRating] {
+            guard value.map({ $0.isFinite && $0 >= 0 }) ?? true else {
+                throw ImportError.invalidFormat("A can contains an invalid numeric value.")
+            }
+        }
+        for value in [export.customCaffeineMilligrams, export.customTaurineMilligrams, export.customSugarGrams] {
+            guard value.map({ $0 >= 0 }) ?? true else {
+                throw ImportError.invalidFormat("A can contains a negative nutrition value.")
+            }
+        }
+        guard export.customSizeMilliliters.map({ $0 > 0 }) ?? true else {
+            throw ImportError.invalidFormat("A can contains an invalid custom size.")
+        }
     }
 
-    private static func canKey(_ name: String, _ date: Date) -> String {
-        "\(name)|\(Int(date.timeIntervalSince1970))"
+    private static func referencedPhotoData(for export: CanExport, entries: [String: Data]) throws -> Data? {
+        if let filename = export.photoFilename {
+            guard let data = entries[filename] else {
+                throw ImportError.invalidFormat("A can references a photo that is missing from the ZIP.")
+            }
+            return data
+        }
+        if let base64 = export.photoBase64 {
+            guard let data = Data(base64Encoded: base64) else {
+                throw ImportError.invalidFormat("A can contains invalid photo data.")
+            }
+            return data
+        }
+        return nil
+    }
+
+    private static func importIdentity(for export: CanExport) -> String {
+        export.id.map { "id-\($0.uuidString)" }
+            ?? "legacy-\(legacyCanKey(name: export.name, date: export.dateAdded))"
+    }
+
+    private static func legacyCanKey(name: String, date: Date) -> String {
+        "\(name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase)|\(Int(date.timeIntervalSince1970))"
+    }
+
+    private static func tagKey(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
+    }
+
+    private static func status(from rawValue: String) throws -> CanStatus {
+        guard let value = CanStatus(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown can status '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func tagKind(from rawValue: String) throws -> TagKind {
+        if rawValue == "variety" { return .edition }
+        guard let value = TagKind(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown tag kind '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func size(from rawValue: String?) throws -> CanSize {
+        guard let rawValue else { return .ml500 }
+        guard let value = CanSize(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown can size '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func buyAgain(from rawValue: String?, status: CanStatus) throws -> BuyAgain? {
+        guard status == .drank else { return nil }
+        guard let rawValue else { return .unsure }
+        guard let value = BuyAgain(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown buy-again value '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func temperature(from rawValue: String?, status: CanStatus) throws -> DrinkTemperature? {
+        guard status == .drank else { return nil }
+        guard let rawValue else { return nil }
+        guard let value = DrinkTemperature(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown temperature '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func occasion(from rawValue: String?) throws -> CanOccasion? {
+        guard let rawValue else { return nil }
+        guard let value = CanOccasion(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown occasion '\(rawValue)'.")
+        }
+        return value
+    }
+
+    private static func mood(from rawValue: String?) throws -> CanMood? {
+        guard let rawValue else { return nil }
+        guard let value = CanMood(rawValue: rawValue) else {
+            throw ImportError.invalidFormat("Unknown mood '\(rawValue)'.")
+        }
+        return value
     }
 }

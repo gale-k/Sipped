@@ -531,11 +531,13 @@ private struct FlavourMatchingCanRow: View {
     let can: Can
 
     private var thumbnailKey: String? {
-        // Reuse the same cached-photo fingerprinting as the collection cards so the row stays in sync
-        // with edited artwork, while gracefully skipping the cache when the can has no photo at all.
-        can.photoData.flatMap {
-            ThumbnailCache.key(for: can.persistentModelID, photoData: $0, variant: "flavour-match")
-        }
+        // Reuse the can's constant-time photo revision so this row stays in sync with edited artwork.
+        ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            variant: "flavour-match"
+        )
     }
 
     private var secondaryText: String {

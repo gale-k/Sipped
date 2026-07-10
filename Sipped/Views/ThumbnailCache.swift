@@ -11,7 +11,6 @@ enum ThumbnailCache {
     private static let memoryCache = NSCache<NSString, PlatformImage>()
     private static let fileManager = FileManager.default
     private static let diskFolderName = "DrinkThumbnails"
-    private static var rollingChecksumCache: [String: UInt64] = [:]
 
     static func cachedImage(forKey key: String) -> PlatformImage? {
         let cacheKey = key as NSString
@@ -35,7 +34,9 @@ enum ThumbnailCache {
 
         let generated = await generatedThumbnail(for: data, maxPixelSize: maxPixelSize)
 
-        guard let generated else { return nil }
+        // A replaced image cancels its view task; do not write that obsolete thumbnail after
+        // invalidation has already removed the old cache entry.
+        guard !Task.isCancelled, let generated else { return nil }
         let diskWriteMs = store(generated.image, forKey: key)
 
         #if DEBUG
@@ -78,13 +79,17 @@ enum ThumbnailCache {
         _ = store(generated.image, forKey: key)
     }
 
-    static func key(for id: PersistentIdentifier, photoData: Data?, variant: String = "default") -> String? {
-        guard let photoData else { return nil }
-        // The key combines stable model identity with cheap image fingerprints so edited photos invalidate naturally.
+    static func key(
+        for id: PersistentIdentifier,
+        photoRevision: UUID,
+        photoData: Data?,
+        variant: String = "default"
+    ) -> String? {
+        guard photoData != nil else { return nil }
+        // The persisted revision changes only during a photo mutation, avoiding a full Data scan
+        // whenever SwiftUI reevaluates a thumbnail-bearing view.
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
-        let fingerprintSeed = "\(idPart)-\(photoData.count)"
-        let checksum = cachedRollingChecksum(for: photoData, seed: fingerprintSeed)
-        return "\(variant)-\(fingerprintSeed)-\(checksum)"
+        return "\(variant)-\(idPart)-\(photoRevision.uuidString)"
     }
 
     static func invalidate(for id: PersistentIdentifier) {
@@ -128,23 +133,6 @@ enum ThumbnailCache {
 
     private static func thumbnailDirectoryURL() -> URL? {
         fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(diskFolderName)
-    }
-
-    private static func cachedRollingChecksum(for data: Data, seed: String) -> UInt64 {
-        if let cached = rollingChecksumCache[seed] {
-            return cached
-        }
-
-        let checksum = rollingChecksum(data)
-        rollingChecksumCache[seed] = checksum
-        return checksum
-    }
-
-    private static func rollingChecksum(_ data: Data) -> UInt64 {
-        data.enumerated().reduce(UInt64(1469598103934665603)) { result, pair in
-            let mixed = result ^ UInt64(pair.element) ^ UInt64(pair.offset & 0xff)
-            return mixed &* 1099511628211
-        }
     }
 
     struct ThumbnailGenerationResult {
@@ -235,17 +223,18 @@ struct CachedDrinkThumbnail: View {
             }
         }
         .task(id: cacheKey) {
+            // Never leave the previous key's artwork on screen while a replacement is loading.
+            image = nil
             guard let photoData, let cacheKey else {
-                image = nil
                 return
             }
 
-            if let cached = ThumbnailCache.cachedImage(forKey: cacheKey) {
-                image = cached
-                return
-            }
-
-            image = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize)
+            // `image` performs the single cache lookup and only generates on a genuine miss.
+            let generated = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize)
+            // `.task(id:)` cancels the previous load when a photo changes, but decoding may finish
+            // after cancellation. Do not let that older task overwrite the current thumbnail.
+            guard !Task.isCancelled else { return }
+            image = generated
         }
     }
 

@@ -30,7 +30,9 @@ struct StatsView: View {
     @State var didAnimateSillyAwards = false
     @State var selectedFlavourTagCloudMode: FlavourTagCloudMode = .collection
     @State var showingFlavourTagCloudMenu = false
-    @State var launchPreloadedStats = StatsPreloadCache.currentSnapshot()
+    // The expensive source signature is retained so card getters compare one integer instead of
+    // walking every can and tag again whenever a lazy card enters the viewport.
+    @State var activeStatsSignature: Int?
     @StateObject var derivedStats = StatsDerivedResults()
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @AppStorage(FlavourTagCloudDisplayStyle.storageKey) var flavourTagCloudDisplayStyleRaw: String = FlavourTagCloudDisplayStyle.wordCloud.rawValue
@@ -40,20 +42,14 @@ struct StatsView: View {
 
     @Binding var navigationPath: [Can]
     let showsNavigationChrome: Bool
-    let preloadsAllStatsCards: Bool
-    let onPreloadComplete: (() -> Void)?
 
     init(
         navigationPath: Binding<[Can]>,
         showsNavigationChrome: Bool = true,
-        preloadsAllStatsCards: Bool = false,
-        onPreloadComplete: (() -> Void)? = nil,
         timelineReplayID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
         self.showsNavigationChrome = showsNavigationChrome
-        self.preloadsAllStatsCards = preloadsAllStatsCards
-        self.onPreloadComplete = onPreloadComplete
         self.timelineReplayID = timelineReplayID
     }
 
@@ -68,13 +64,11 @@ struct StatsView: View {
         .tint(.monsterGreen)
         .sippedThemeResponsive()
         .task {
-            updateDerivedStats()
+            updateDerivedStats(signature: statsDataSignature)
         }
-        .onChange(of: statsDataSignature) { _, _ in updateDerivedStats() }
-        .onChange(of: selectedStatus) { _, _ in updateDerivedStats() }
-        .onChange(of: selectedEditionName) { _, _ in updateDerivedStats() }
-        .onChange(of: selectedSpecialName) { _, _ in updateDerivedStats() }
-        .onChange(of: selectedFlavourName) { _, _ in updateDerivedStats() }
+        .onChange(of: statsDataSignature) { _, signature in
+            updateDerivedStats(signature: signature)
+        }
         .onChange(of: selectedSillyHighlightCategory) { _, _ in
             // Changing the award category should never leave a hidden award selected behind.
             selectedSillyHighlightID = nil
@@ -158,17 +152,9 @@ struct StatsView: View {
 
     @ViewBuilder
     private var statsCardStack: some View {
-        if preloadsAllStatsCards {
-            // Launch preloading uses a regular VStack so lower cards such as Rating Breakdown are
-            // built during the loading screen instead of waiting for LazyVStack's first visible scroll.
-            VStack(spacing: 18) {
-                statsCardContent
-            }
-        } else {
-            // The visible screen stays lazy so large collections do not pay for every chart at once.
-            LazyVStack(spacing: 18) {
-                statsCardContent
-            }
+        // Keep the visible screen lazy so a large collection does not build every chart at once.
+        LazyVStack(spacing: 18) {
+            statsCardContent
         }
     }
 
@@ -191,15 +177,6 @@ struct StatsView: View {
             headToHeadCard
         }
         timelineChartCard
-        if preloadsAllStatsCards {
-            // This marker appears only after the eager launch-preload stack has been fully inserted.
-            Color.clear
-                .frame(height: 0)
-                .accessibilityHidden(true)
-                .onAppear {
-                    onPreloadComplete?()
-                }
-        }
     }
 
     var emptyState: some View {
