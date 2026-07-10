@@ -134,8 +134,10 @@ private struct CollectionFilterSnapshot: Sendable {
     let tagMatchAll: Bool
     let minimumRating: Double
     let dateDrankAfter: Date?
+    let dateDrankBefore: Date?
     let favouritesOnly: Bool
-    let sortOrderRawValue: String
+    let sortFieldRawValue: String
+    let sortDirectionRawValue: String
 
     init(_ filter: CollectionFilter) {
         statuses = Set(filter.statuses.map(\.rawValue))
@@ -146,8 +148,10 @@ private struct CollectionFilterSnapshot: Sendable {
         tagMatchAll = filter.tagMatchAll
         minimumRating = filter.minimumRating
         dateDrankAfter = filter.dateDrankAfter
+        dateDrankBefore = filter.dateDrankBefore
         favouritesOnly = filter.favouritesOnly
-        sortOrderRawValue = filter.sortOrder.rawValue
+        sortFieldRawValue = filter.sortField.rawValue
+        sortDirectionRawValue = filter.sortDirection.rawValue
     }
 
     nonisolated func apply(to snapshots: [CollectionSnapshot]) -> [CollectionSnapshot] {
@@ -162,6 +166,12 @@ private struct CollectionFilterSnapshot: Sendable {
             if let dateDrankAfter {
                 guard let dateDrank = snapshot.dateDrank, dateDrank >= dateDrankAfter else { return false }
             }
+            if let dateDrankBefore {
+                // The upper bound includes the whole selected date rather than stopping at midnight.
+                let calendar = Calendar.current
+                let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: dateDrankBefore)) ?? dateDrankBefore
+                guard let dateDrank = snapshot.dateDrank, dateDrank < nextDay else { return false }
+            }
             return true
         }
         return sort(filtered)
@@ -175,17 +185,22 @@ private struct CollectionFilterSnapshot: Sendable {
     nonisolated private func sort(_ snapshots: [CollectionSnapshot]) -> [CollectionSnapshot] {
         // Use persisted raw values in detached work so this value-only path never reaches
         // main-actor-isolated app model types under the project's default isolation setting.
-        switch sortOrderRawValue {
-        case "dateAddedNewest": return snapshots.sorted { $0.dateAdded > $1.dateAdded }
-        case "dateAddedOldest": return snapshots.sorted { $0.dateAdded < $1.dateAdded }
-        case "dateDrankNewest": return sortByOptionalDate(snapshots, date: \.dateDrank, newestFirst: true)
-        case "dateDrankOldest": return sortByOptionalDate(snapshots, date: \.dateDrank, newestFirst: false)
-        case "dateBoughtNewest": return sortByOptionalDate(snapshots, date: \.displayDateBought, newestFirst: true)
-        case "dateBoughtOldest": return sortByOptionalDate(snapshots, date: \.displayDateBought, newestFirst: false)
-        case "nameAZ": return snapshots.sorted { compareNames($0, $1) == .orderedAscending }
-        case "nameZA": return snapshots.sorted { compareNames($0, $1) == .orderedDescending }
-        case "ratingHighest": return snapshots.sorted(by: topRatedPrecedes)
-        case "ratingLowest": return snapshots.sorted { $0.rating < $1.rating }
+        let isAscending = sortDirectionRawValue == "ascending"
+        switch sortFieldRawValue {
+        case "dateDrank": return sortByOptionalDate(snapshots, date: \.dateDrank, newestFirst: !isAscending)
+        case "dateBought": return sortByOptionalDate(snapshots, date: \.displayDateBought, newestFirst: !isAscending)
+        case "name":
+            return snapshots.sorted {
+                let comparison = compareNames($0, $1)
+                return isAscending ? comparison == .orderedAscending : comparison == .orderedDescending
+            }
+        case "rating":
+            return isAscending
+                ? snapshots.sorted {
+                    if $0.rating == $1.rating { return compareNames($0, $1) == .orderedAscending }
+                    return $0.rating < $1.rating
+                }
+                : snapshots.sorted(by: topRatedPrecedes)
         default: return snapshots
         }
     }

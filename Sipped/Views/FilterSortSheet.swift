@@ -119,7 +119,7 @@ struct FilterSortSheet: View {
                     .frame(maxWidth: .infinity)
             }
             .sippedSecondaryAction()
-            .disabled(!workingFilter.isActive && workingFilter.sortOrder == CollectionFilter().sortOrder)
+            .disabled(!workingFilter.hasAppliedCriteria)
 
             Button {
                 SippedHaptics.notification(.success)
@@ -157,6 +157,9 @@ struct FilterSortSheet: View {
         if let date = workingFilter.dateDrankAfter {
             items.append("After \(date.formatted(date: .abbreviated, time: .omitted))")
         }
+        if let date = workingFilter.dateDrankBefore {
+            items.append("Before \(date.formatted(date: .abbreviated, time: .omitted))")
+        }
         items.append(contentsOf: selectedTagNames(in: workingFilter.editionTagIDs, from: editionTags))
         items.append(contentsOf: selectedTagNames(in: workingFilter.specialTagIDs, from: specialTags))
         items.append(contentsOf: selectedTagNames(in: workingFilter.flavourTagIDs, from: flavourTags))
@@ -184,13 +187,44 @@ struct FilterSortSheet: View {
 
     private var sortCard: some View {
         filterCard(title: "Sort", systemImage: "arrow.up.arrow.down") {
-            Picker("Sort by", selection: $workingFilter.sortOrder) {
-                ForEach(CollectionSortOrder.allCases) { order in
-                    Text(order.displayName).tag(order)
+            HStack(spacing: 10) {
+                Picker("Sort by", selection: $workingFilter.sortField) {
+                    ForEach(CollectionSortField.allCases) { field in
+                        Text(field.displayName).tag(field)
+                    }
                 }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    SippedHaptics.selection()
+                    withAnimation(.snappy(duration: 0.2)) {
+                        workingFilter.sortDirection.toggle()
+                    }
+                } label: {
+                    // Names use an alphabetic direction mark; numeric and date fields use
+                    // the more familiar ascending/descending arrow requested for the filter.
+                    Group {
+                        if workingFilter.sortField == .name {
+                            Text(workingFilter.sortDirection == .ascending ? "A–Z" : "Z–A")
+                                .font(.caption.weight(.bold))
+                                .monospaced()
+                        } else {
+                            Image(systemName: workingFilter.sortDirection == .ascending ? "arrow.up" : "arrow.down")
+                                .font(.body.weight(.bold))
+                        }
+                    }
+                    .frame(width: 44, height: 34)
+                    .background(Color.monsterCardElevated.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sort direction")
+                .accessibilityValue(workingFilter.sortDescription)
             }
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -256,25 +290,21 @@ struct FilterSortSheet: View {
                 Divider().opacity(0.4)
 
                 filterSection(label: "Min Rating") {
-                    Stepper(value: $workingFilter.minimumRating, in: 0...5, step: 0.5) {
-                        ZStack(alignment: .leading) {
-                            HStack(spacing: 6) {
-                                StarRatingDisplay(rating: 5, size: 13)
-                                Text("& above")
-                            }
-                            .hidden()
+                    VStack(alignment: .leading, spacing: 8) {
+                        // Reuse the app's half-star clicker so the threshold is faster and more
+                        // direct to set than the previous plus/minus stepper.
+                        StarRatingView(rating: $workingFilter.minimumRating, size: 24, spacing: 7)
 
-                            if workingFilter.minimumRating == 0 {
-                                Text("Any rating")
-                                    .foregroundStyle(Color.monsterSecondaryText)
-                            } else {
-                                HStack(spacing: 6) {
-                                    StarRatingDisplay(rating: workingFilter.minimumRating, size: 13)
-                                    Text("& above")
-                                        .foregroundStyle(Color.monsterSecondaryText)
-                                }
-                            }
-                        }
+                        Text(workingFilter.minimumRating == 0
+                            ? "Any rating"
+                            : String(format: "%.1f stars & above", workingFilter.minimumRating))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color.monsterSecondaryText)
+                            .contentTransition(.numericText())
+                            .accessibilityLabel("Minimum rating")
+                            .accessibilityValue(workingFilter.minimumRating == 0
+                                ? "Any rating"
+                                : String(format: "%.1f stars and above", workingFilter.minimumRating))
                     }
                 }
 
@@ -423,6 +453,20 @@ struct FilterSortSheet: View {
                     isEnabled: Binding(
                         get: { workingFilter.dateDrankAfter != nil },
                         set: { workingFilter.dateDrankAfter = $0 ? .now : nil }
+                    )
+                )
+
+                Divider().opacity(0.4)
+
+                dateFilterRow(
+                    title: "Drank before",
+                    date: Binding(
+                        get: { workingFilter.dateDrankBefore ?? .now },
+                        set: { workingFilter.dateDrankBefore = $0 }
+                    ),
+                    isEnabled: Binding(
+                        get: { workingFilter.dateDrankBefore != nil },
+                        set: { workingFilter.dateDrankBefore = $0 ? .now : nil }
                     )
                 )
             }

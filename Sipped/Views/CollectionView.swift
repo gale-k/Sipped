@@ -795,8 +795,8 @@ struct CollectionView: View {
                     .font(.subheadline.weight(.bold))
                     .contentTransition(.numericText())
                 Text(filter.activeFilterCount > 0
-                    ? "\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortOrder.displayName)"
-                    : "Sort: \(filter.sortOrder.displayName)")
+                    ? "\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortDescription)"
+                    : "Sort: \(filter.sortDescription)")
                     .font(.caption)
                     .foregroundStyle(Color.monsterSecondaryText)
                     .contentTransition(.numericText())
@@ -855,7 +855,7 @@ struct CollectionView: View {
             ("the shelves have gone dramatic", "maybe ask them a broader question")
         ]
         // Keep the joke stable for the same search/filter combination so the empty state feels intentional.
-        let signature = "\(debouncedSearchText)|\(filter.activeFilterCount)|\(filter.sortOrder.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
+        let signature = "\(debouncedSearchText)|\(filter.activeFilterCount)|\(filter.sortField.rawValue)|\(filter.sortDirection.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
         let index = abs(signature.hashValue) % variants.count
         return variants[index]
     }

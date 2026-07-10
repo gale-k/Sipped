@@ -1,47 +1,46 @@
 import Foundation
 import SwiftData
 
-enum CollectionSortOrder: String, CaseIterable, Identifiable {
-    case dateAddedNewest
-    case dateAddedOldest
-    case dateDrankNewest
-    case dateDrankOldest
-    case dateBoughtNewest
-    case dateBoughtOldest
-    case nameAZ
-    case nameZA
-    case ratingHighest
-    case ratingLowest
+// The field and direction are separate so the filter sheet can present one concise
+// sort picker plus a dedicated direction button instead of duplicating every option.
+enum CollectionSortField: String, CaseIterable, Identifiable {
+    case dateDrank
+    case dateBought
+    case name
+    case rating
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .dateAddedNewest: "Date Added (Newest)"
-        case .dateAddedOldest: "Date Added (Oldest)"
-        case .dateDrankNewest: "Date Drank (Newest)"
-        case .dateDrankOldest: "Date Drank (Oldest)"
-        case .dateBoughtNewest: "Date Bought (Newest)"
-        case .dateBoughtOldest: "Date Bought (Oldest)"
-        case .nameAZ: "Name (A–Z)"
-        case .nameZA: "Name (Z–A)"
-        case .ratingHighest: "Highest rated"
-        case .ratingLowest: "Lowest rated"
+        case .dateDrank: "Date Drank"
+        case .dateBought: "Date Bought"
+        case .name: "Name"
+        case .rating: "Rating"
         }
     }
 
-    func sort(_ cans: [Can]) -> [Can] {
+    func sort(_ cans: [Can], direction: CollectionSortDirection) -> [Can] {
         switch self {
-        case .dateAddedNewest: return cans.sorted { $0.dateAdded > $1.dateAdded }
-        case .dateAddedOldest: return cans.sorted { $0.dateAdded < $1.dateAdded }
-        case .dateDrankNewest: return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: true)
-        case .dateDrankOldest: return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: false)
-        case .dateBoughtNewest: return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: true)
-        case .dateBoughtOldest: return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: false)
-        case .nameAZ: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .nameZA: return cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
-        case .ratingHighest: return cans.sorted(by: Can.topRatedPrecedes)
-        case .ratingLowest: return cans.sorted { $0.rating < $1.rating }
+        case .dateDrank:
+            return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: direction == .descending)
+        case .dateBought:
+            return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: direction == .descending)
+        case .name:
+            return cans.sorted {
+                let comparison = $0.name.localizedCaseInsensitiveCompare($1.name)
+                return direction == .ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+            }
+        case .rating:
+            // Keep the app's richer tie-breakers for the familiar highest-rated order.
+            return direction == .descending
+                ? cans.sorted(by: Can.topRatedPrecedes)
+                : cans.sorted {
+                    if $0.rating == $1.rating {
+                        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                    }
+                    return $0.rating < $1.rating
+                }
         }
     }
 
@@ -66,6 +65,17 @@ enum CollectionSortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+// Ascending means oldest, A–Z, or lowest rating; descending means newest,
+// Z–A, or highest rating, depending on the selected field.
+enum CollectionSortDirection: String, CaseIterable {
+    case ascending
+    case descending
+
+    mutating func toggle() {
+        self = self == .ascending ? .descending : .ascending
+    }
+}
+
 struct CollectionFilter: Equatable {
     var statuses: Set<CanStatus> = []
     var buyAgain: BuyAgain?
@@ -75,8 +85,10 @@ struct CollectionFilter: Equatable {
     var tagMatchAll: Bool = false
     var minimumRating: Double = 0
     var dateDrankAfter: Date? = nil
+    var dateDrankBefore: Date? = nil
     var favouritesOnly: Bool = false
-    var sortOrder: CollectionSortOrder = .dateDrankNewest
+    var sortField: CollectionSortField = .dateDrank
+    var sortDirection: CollectionSortDirection = .descending
 
     var isActive: Bool {
         !statuses.isEmpty
@@ -86,12 +98,29 @@ struct CollectionFilter: Equatable {
             || !specialTagIDs.isEmpty
             || minimumRating > 0
             || dateDrankAfter != nil
+            || dateDrankBefore != nil
             || favouritesOnly
     }
 
     // Sorting changes what the user sees even when no filtering criterion is selected.
     var hasAppliedCriteria: Bool {
-        isActive || sortOrder != CollectionFilter().sortOrder
+        isActive
+            || sortField != CollectionFilter().sortField
+            || sortDirection != CollectionFilter().sortDirection
+    }
+
+    // The combined label keeps collection banners readable while the controls stay separate.
+    var sortDescription: String {
+        let directionLabel: String
+        switch (sortField, sortDirection) {
+        case (.name, .ascending): directionLabel = "A–Z"
+        case (.name, .descending): directionLabel = "Z–A"
+        case (.rating, .ascending): directionLabel = "Lowest"
+        case (.rating, .descending): directionLabel = "Highest"
+        case (_, .ascending): directionLabel = "Oldest"
+        case (_, .descending): directionLabel = "Newest"
+        }
+        return "\(sortField.displayName) (\(directionLabel))"
     }
 
     var activeFilterCount: Int {
@@ -103,6 +132,7 @@ struct CollectionFilter: Equatable {
         if !specialTagIDs.isEmpty { count += 1 }
         if minimumRating > 0 { count += 1 }
         if dateDrankAfter != nil { count += 1 }
+        if dateDrankBefore != nil { count += 1 }
         if favouritesOnly { count += 1 }
         return count
     }
@@ -140,8 +170,15 @@ struct CollectionFilter: Equatable {
             if let after = dateDrankAfter {
                 guard let dateDrank = can.dateDrank, dateDrank >= after else { return false }
             }
+            if let before = dateDrankBefore {
+                // Treat "before" as inclusive of the selected calendar day, even when a
+                // drink was logged later than midnight on that date.
+                let calendar = Calendar.current
+                let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: before)) ?? before
+                guard let dateDrank = can.dateDrank, dateDrank < nextDay else { return false }
+            }
             return true
         }
-        return sortOrder.sort(filtered)
+        return sortField.sort(filtered, direction: sortDirection)
     }
 }
