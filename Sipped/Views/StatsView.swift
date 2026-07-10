@@ -94,6 +94,8 @@ struct StatsView: View {
                         sillyStatsPage
                     } label: {
                         Image(systemName: "party.popper.fill")
+                            // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
+                            .foregroundStyle(Color.monsterGreen)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -101,6 +103,8 @@ struct StatsView: View {
                         AchievementsView()
                     } label: {
                         Image(systemName: "rosette")
+                            // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
+                            .foregroundStyle(Color.monsterGreen)
                     }
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
@@ -110,6 +114,8 @@ struct StatsView: View {
                             showingFlavourTagCloudMenu = true
                         } label: {
                             Image(systemName: "tag.fill")
+                                // Keep the flavour cloud button within the active theme instead of the stock toolbar tint.
+                                .foregroundStyle(Color.monsterGreen)
                         }
                         .accessibilityLabel("Flavour tag cloud")
                     }

@@ -1,0 +1,467 @@
+import Foundation
+import SwiftData
+
+// Pack types are part of the public JSON contract, so their raw values must remain stable.
+nonisolated enum ExpeditionPackType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case country
+    case region
+    case seasonal
+    case limitedEdition
+    case discontinued
+    case custom
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .country: "Country"
+        case .region: "Region"
+        case .seasonal: "Seasonal"
+        case .limitedEdition: "Limited Edition"
+        case .discontinued: "Discontinued"
+        case .custom: "Custom"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .country: "globe.europe.africa.fill"
+        case .region: "map.fill"
+        case .seasonal: "calendar.badge.clock"
+        case .limitedEdition: "sparkles"
+        case .discontinued: "archivebox.fill"
+        case .custom: "checklist"
+        }
+    }
+
+    var requiresGeography: Bool {
+        self == .country || self == .region
+    }
+}
+
+@Model
+final class ExpeditionPack {
+    // The app-owned instance ID permits multiple copies of one public packID and makes ZIP restores idempotent.
+    @Attribute(.unique) var instanceID: UUID
+    var packID: String
+    var packType: ExpeditionPackType
+    var title: String
+    var countryOrRegion: String?
+    var lastUpdated: Date
+    var sourceNotes: String
+    var importedAt: Date
+    var isActive: Bool
+
+    @Relationship(deleteRule: .cascade, inverse: \ExpeditionItem.pack)
+    var items: [ExpeditionItem] = []
+
+    init(
+        instanceID: UUID = UUID(),
+        packID: String,
+        packType: ExpeditionPackType,
+        title: String,
+        countryOrRegion: String?,
+        lastUpdated: Date,
+        sourceNotes: String,
+        importedAt: Date = .now,
+        isActive: Bool = false,
+        items: [ExpeditionItem] = []
+    ) {
+        self.instanceID = instanceID
+        self.packID = packID
+        self.packType = packType
+        self.title = title
+        self.countryOrRegion = countryOrRegion
+        self.lastUpdated = lastUpdated
+        self.sourceNotes = sourceNotes
+        self.importedAt = importedAt
+        self.isActive = isActive
+        self.items = items
+    }
+}
+
+@Model
+final class ExpeditionItem {
+    @Attribute(.unique) var storageID: UUID
+    var itemID: String
+    var globalDrinkKey: String
+    var canonicalName: String
+    var brand: String
+    var aliases: [String]
+    var availability: String
+    var rarity: String
+    var priority: Int
+    var bestStores: [String]
+    var itemNotes: String
+    // The source position is the final deterministic tie-breaker after status and priority.
+    var originalOrder: Int
+    var pack: ExpeditionPack?
+
+    init(
+        storageID: UUID = UUID(),
+        itemID: String,
+        globalDrinkKey: String,
+        canonicalName: String,
+        brand: String,
+        aliases: [String],
+        availability: String,
+        rarity: String,
+        priority: Int,
+        bestStores: [String],
+        itemNotes: String,
+        originalOrder: Int
+    ) {
+        self.storageID = storageID
+        self.itemID = itemID
+        self.globalDrinkKey = globalDrinkKey
+        self.canonicalName = canonicalName
+        self.brand = brand
+        self.aliases = aliases
+        self.availability = availability
+        self.rarity = rarity
+        self.priority = priority
+        self.bestStores = bestStores
+        self.itemNotes = itemNotes
+        self.originalOrder = originalOrder
+    }
+}
+
+nonisolated enum GlobalDrinkAssociationSource: String, Codable, Sendable {
+    case automatic
+    case manual
+    case restored
+}
+
+@Model
+final class GlobalDrinkAssociation {
+    @Attribute(.unique) var globalDrinkKey: String
+    var targetDrinkBackupID: UUID?
+    var lastKnownDrinkName: String
+    var source: GlobalDrinkAssociationSource
+    // Unresolved rows are retained rather than creating a drink during ZIP restore.
+    var requiresResolution: Bool
+    var updatedAt: Date
+
+    init(
+        globalDrinkKey: String,
+        targetDrinkBackupID: UUID?,
+        lastKnownDrinkName: String,
+        source: GlobalDrinkAssociationSource,
+        requiresResolution: Bool = false,
+        updatedAt: Date = .now
+    ) {
+        self.globalDrinkKey = globalDrinkKey
+        self.targetDrinkBackupID = targetDrinkBackupID
+        self.lastKnownDrinkName = lastKnownDrinkName
+        self.source = source
+        self.requiresResolution = requiresResolution
+        self.updatedAt = updatedAt
+    }
+}
+
+// These value types define schemaVersion 1 and are deliberately independent from SwiftData.
+nonisolated struct ExpeditionPackDocument: Codable, Sendable {
+    let schemaVersion: Int
+    let packID: String
+    let packType: ExpeditionPackType
+    let title: String
+    let countryOrRegion: String?
+    let lastUpdated: String
+    let sourceNotes: String
+    let items: [ExpeditionItemDocument]
+}
+
+nonisolated struct ExpeditionItemDocument: Codable, Sendable {
+    let itemID: String
+    let globalDrinkKey: String
+    let canonicalName: String
+    let brand: String
+    let aliases: [String]
+    let availability: String
+    let rarity: String
+    let priority: Int
+    let bestStores: [String]
+    let notes: String
+}
+
+nonisolated struct ExpeditionImportAnalysis: Identifiable, Sendable {
+    let id = UUID()
+    let document: ExpeditionPackDocument
+    let lastUpdated: Date
+    let warnings: [String]
+}
+
+nonisolated enum ExpeditionImportError: LocalizedError, Equatable {
+    case unreadableFile
+    case invalidJSON(String)
+    case validation([String])
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableFile:
+            "The selected JSON file could not be read."
+        case .invalidJSON(let detail):
+            "Invalid expedition JSON: \(detail)"
+        case .validation(let errors):
+            errors.joined(separator: "\n")
+        }
+    }
+}
+
+nonisolated enum ExpeditionPackParser {
+    static let currentSchemaVersion = 1
+    private static let packKeys: Set<String> = [
+        "schemaVersion", "packID", "packType", "title", "countryOrRegion", "lastUpdated", "sourceNotes", "items"
+    ]
+    private static let itemKeys: Set<String> = [
+        "itemID", "globalDrinkKey", "canonicalName", "brand", "aliases", "availability", "rarity", "priority", "bestStores", "notes"
+    ]
+
+    static func analyze(data: Data) throws -> ExpeditionImportAnalysis {
+        let document: ExpeditionPackDocument
+        do {
+            document = try JSONDecoder().decode(ExpeditionPackDocument.self, from: data)
+        } catch {
+            throw ExpeditionImportError.invalidJSON(error.localizedDescription)
+        }
+
+        var errors: [String] = []
+        var warnings: [String] = unknownKeyWarnings(in: data)
+        let trimmedPackID = document.packID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = document.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let geography = document.countryOrRegion?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if document.schemaVersion != currentSchemaVersion {
+            errors.append("schemaVersion must be 1.")
+        }
+        if trimmedPackID.isEmpty { errors.append("packID must not be empty.") }
+        if trimmedTitle.isEmpty { errors.append("title must not be empty.") }
+        if document.packType.requiresGeography, geography?.isEmpty != false {
+            errors.append("countryOrRegion is required for \(document.packType.rawValue) packs.")
+        }
+        if document.items.isEmpty { errors.append("items must contain at least one drink.") }
+
+        let lastUpdated: Date
+        do {
+            lastUpdated = try Date(document.lastUpdated, strategy: .iso8601.year().month().day())
+        } catch {
+            errors.append("lastUpdated must use YYYY-MM-DD.")
+            lastUpdated = .distantPast
+        }
+        if lastUpdated > Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now {
+            warnings.append("lastUpdated is in the future.")
+        }
+
+        var itemIDs: Set<String> = []
+        var globalKeys: Set<String> = []
+        for (index, item) in document.items.enumerated() {
+            let label = "items[\(index)]"
+            let itemID = item.itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if itemID.isEmpty { errors.append("\(label).itemID must not be empty.") }
+            if !itemIDs.insert(itemID).inserted { errors.append("Duplicate itemID '\(itemID)'.") }
+            if !isValidGlobalDrinkKey(key) { errors.append("\(label).globalDrinkKey is invalid.") }
+            if !globalKeys.insert(key).inserted { errors.append("Duplicate globalDrinkKey '\(key)'.") }
+            if item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors.append("\(label).canonicalName must not be empty.")
+            }
+            if item.brand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors.append("\(label).brand must not be empty.")
+            }
+            if item.availability.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors.append("\(label).availability must not be empty.")
+            }
+            if item.rarity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors.append("\(label).rarity must not be empty.")
+            }
+            if !(1...5).contains(item.priority) { errors.append("\(label).priority must be from 1 to 5.") }
+            if item.aliases.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                errors.append("\(label).aliases cannot contain blank values.")
+            }
+            if item.bestStores.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                errors.append("\(label).bestStores cannot contain blank values.")
+            }
+        }
+
+        guard errors.isEmpty else { throw ExpeditionImportError.validation(errors) }
+        return ExpeditionImportAnalysis(document: document, lastUpdated: lastUpdated, warnings: warnings)
+    }
+
+    static func analyze(at url: URL) throws -> ExpeditionImportAnalysis {
+        guard let data = try? Data(contentsOf: url) else { throw ExpeditionImportError.unreadableFile }
+        return try analyze(data: data)
+    }
+
+    private static func isValidGlobalDrinkKey(_ value: String) -> Bool {
+        value.range(of: #"^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$"#, options: .regularExpression) != nil
+    }
+
+    private static func unknownKeyWarnings(in data: Data) -> [String] {
+        guard
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let rawItems = root["items"] as? [[String: Any]]
+        else { return [] }
+
+        var warnings = Set(root.keys).subtracting(packKeys).map { "Unknown pack field '\($0)' will be ignored." }
+        for (index, item) in rawItems.enumerated() {
+            warnings.append(contentsOf: Set(item.keys).subtracting(itemKeys).map {
+                "Unknown field '\($0)' in items[\(index)] will be ignored."
+            })
+        }
+        return warnings.sorted()
+    }
+}
+
+nonisolated enum ExpeditionItemState: Int, Codable, CaseIterable, Sendable {
+    case missing = 0
+    case wishlisted = 1
+    case found = 2
+
+    var displayName: String {
+        switch self {
+        case .missing: "Missing"
+        case .wishlisted: "Wishlisted"
+        case .found: "Found"
+        }
+    }
+}
+
+nonisolated struct ExpeditionDrinkSnapshot: Sendable, Equatable {
+    let backupID: UUID
+    let name: String
+    let statusRawValue: String
+}
+
+nonisolated struct ExpeditionAssociationSnapshot: Sendable, Equatable {
+    let globalDrinkKey: String
+    let targetDrinkBackupID: UUID?
+    let requiresResolution: Bool
+}
+
+nonisolated struct ExpeditionItemSnapshot: Sendable, Equatable {
+    let globalDrinkKey: String
+    let canonicalName: String
+    let brand: String
+    let aliases: [String]
+    let priority: Int
+    let originalOrder: Int
+}
+
+nonisolated struct ExpeditionMatchResult: Sendable, Equatable {
+    let state: ExpeditionItemState
+    let drinkBackupID: UUID?
+    let usedSavedAssociation: Bool
+    let isAmbiguous: Bool
+}
+
+nonisolated enum ExpeditionMatchingEngine {
+    static func match(
+        item: ExpeditionItemSnapshot,
+        drinks: [ExpeditionDrinkSnapshot],
+        associations: [ExpeditionAssociationSnapshot]
+    ) -> ExpeditionMatchResult {
+        if let association = associations.first(where: {
+            $0.globalDrinkKey == item.globalDrinkKey && !$0.requiresResolution
+        }), let targetID = association.targetDrinkBackupID,
+           let drink = drinks.first(where: { $0.backupID == targetID }) {
+            return result(for: drink, usedSavedAssociation: true)
+        }
+
+        let candidateNames = Set(
+            ([item.canonicalName, "\(item.brand) \(item.canonicalName)"] + item.aliases + item.aliases.map { "\(item.brand) \($0)" })
+                .map(normalizedName)
+                .filter { !$0.isEmpty }
+        )
+        let candidates = drinks.filter { candidateNames.contains(normalizedName($0.name)) }
+        guard candidates.count == 1, let drink = candidates.first else {
+            return ExpeditionMatchResult(state: .missing, drinkBackupID: nil, usedSavedAssociation: false, isAmbiguous: candidates.count > 1)
+        }
+        return result(for: drink, usedSavedAssociation: false)
+    }
+
+    static func sorted<T>(
+        _ values: [T],
+        state: (T) -> ExpeditionItemState,
+        priority: (T) -> Int,
+        originalOrder: (T) -> Int
+    ) -> [T] {
+        values.sorted { lhs, rhs in
+            let lhsState = state(lhs)
+            let rhsState = state(rhs)
+            if lhsState != rhsState { return lhsState.rawValue < rhsState.rawValue }
+            let lhsPriority = priority(lhs)
+            let rhsPriority = priority(rhs)
+            if lhsPriority != rhsPriority { return lhsPriority > rhsPriority }
+            return originalOrder(lhs) < originalOrder(rhs)
+        }
+    }
+
+    static func normalizedName(_ value: String) -> String {
+        var tokens = value
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .split(separator: " ")
+            .map(String.init)
+
+        // Only remove explicit package/size suffixes; broader fuzzy stripping would risk false ownership matches.
+        let packageWords: Set<String> = ["can", "bottle"]
+        while let last = tokens.last,
+              packageWords.contains(last) || last.range(of: #"^\d+(?:ml|cl|l|oz)$"#, options: .regularExpression) != nil {
+            tokens.removeLast()
+        }
+        return tokens.joined(separator: " ")
+    }
+
+    private static func result(for drink: ExpeditionDrinkSnapshot, usedSavedAssociation: Bool) -> ExpeditionMatchResult {
+        let state: ExpeditionItemState = drink.statusRawValue == "Wishlist" ? .wishlisted : .found
+        return ExpeditionMatchResult(
+            state: state,
+            drinkBackupID: drink.backupID,
+            usedSavedAssociation: usedSavedAssociation,
+            isAmbiguous: false
+        )
+    }
+}
+
+// The backup payload is optional in collection archives so version 9 and older files remain readable.
+nonisolated struct ExpeditionBackupPayload: Codable, Sendable {
+    var packs: [ExpeditionPackBackup]
+    var activePackInstanceID: UUID?
+    var associations: [ExpeditionAssociationBackup]
+}
+
+nonisolated struct ExpeditionPackBackup: Codable, Sendable {
+    var instanceID: UUID
+    var packID: String
+    var packType: ExpeditionPackType
+    var title: String
+    var countryOrRegion: String?
+    var lastUpdated: Date
+    var sourceNotes: String
+    var importedAt: Date
+    var items: [ExpeditionItemBackup]
+}
+
+nonisolated struct ExpeditionItemBackup: Codable, Sendable {
+    var itemID: String
+    var globalDrinkKey: String
+    var canonicalName: String
+    var brand: String
+    var aliases: [String]
+    var availability: String
+    var rarity: String
+    var priority: Int
+    var bestStores: [String]
+    var notes: String
+    var originalOrder: Int
+}
+
+nonisolated struct ExpeditionAssociationBackup: Codable, Sendable {
+    var globalDrinkKey: String
+    var targetDrinkBackupID: UUID?
+    var lastKnownDrinkName: String
+    var source: GlobalDrinkAssociationSource
+    var requiresResolution: Bool
+    var updatedAt: Date
+}

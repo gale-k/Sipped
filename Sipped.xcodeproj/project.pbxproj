@@ -6,8 +6,19 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		AA1000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2A3FB3972FBE80A000B0D1D7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2A3FB39E2FBE80A000B0D1D7;
+			remoteInfo = Sipped;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		2A3FB39F2FBE80A000B0D1D7 /* Sipped.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sipped.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA1000000000000000000002 /* SippedTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SippedTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -29,10 +40,22 @@
 			path = Sipped;
 			sourceTree = "<group>";
 		};
+		AA1000000000000000000003 /* SippedTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SippedTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		2A3FB39C2FBE80A000B0D1D7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1000000000000000000004 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -46,6 +69,7 @@
 			isa = PBXGroup;
 			children = (
 				2A3FB3A12FBE80A000B0D1D7 /* Sipped */,
+				AA1000000000000000000003 /* SippedTests */,
 				2A3FB3A02FBE80A000B0D1D7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,6 +78,7 @@
 			isa = PBXGroup;
 			children = (
 				2A3FB39F2FBE80A000B0D1D7 /* Sipped.app */,
+				AA1000000000000000000002 /* SippedTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -83,6 +108,29 @@
 			productReference = 2A3FB39F2FBE80A000B0D1D7 /* Sipped.app */;
 			productType = "com.apple.product-type.application";
 		};
+		AA1000000000000000000005 /* SippedTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA100000000000000000000A /* Build configuration list for PBXNativeTarget "SippedTests" */;
+			buildPhases = (
+				AA1000000000000000000007 /* Sources */,
+				AA1000000000000000000004 /* Frameworks */,
+				AA1000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AA1000000000000000000008 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AA1000000000000000000003 /* SippedTests */,
+			);
+			name = SippedTests;
+			packageProductDependencies = (
+			);
+			productName = SippedTests;
+			productReference = AA1000000000000000000002 /* SippedTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -95,6 +143,10 @@
 				TargetAttributes = {
 					2A3FB39E2FBE80A000B0D1D7 = {
 						CreatedOnToolsVersion = 26.5;
+					};
+					AA1000000000000000000005 = {
+						CreatedOnToolsVersion = 26.5;
+						TestTargetID = 2A3FB39E2FBE80A000B0D1D7;
 					};
 				};
 			};
@@ -113,12 +165,20 @@
 			projectRoot = "";
 			targets = (
 				2A3FB39E2FBE80A000B0D1D7 /* Sipped */,
+				AA1000000000000000000005 /* SippedTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		2A3FB39D2FBE80A000B0D1D7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1000000000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -135,7 +195,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA1000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA1000000000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2A3FB39E2FBE80A000B0D1D7 /* Sipped */;
+			targetProxy = AA1000000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		2A3FB3AA2FBE80A100B0D1D7 /* Debug */ = {
@@ -370,6 +445,46 @@
 			};
 			name = Release;
 		};
+		AA100000000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YL2NUZBA69;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				PRODUCT_BUNDLE_IDENTIFIER = Kai.SippedTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sipped.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sipped";
+			};
+			name = Debug;
+		};
+		AA100000000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YL2NUZBA69;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				PRODUCT_BUNDLE_IDENTIFIER = Kai.SippedTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sipped.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sipped";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -387,6 +502,15 @@
 			buildConfigurations = (
 				2A3FB3AD2FBE80A100B0D1D7 /* Debug */,
 				2A3FB3AE2FBE80A100B0D1D7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA100000000000000000000A /* Build configuration list for PBXNativeTarget "SippedTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA100000000000000000000B /* Debug */,
+				AA100000000000000000000C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -917,6 +917,16 @@ extension View {
             .sippedThemeResponsive()
     }
 
+    func sippedGlassCardStyle(cornerRadius: CGFloat = 18) -> some View {
+        // Expedition surfaces reuse one translucent treatment so every theme keeps its own palette underneath.
+        background(Color.monsterCard.opacity(0.72), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(Color.monsterSurfaceStrokeStrong.opacity(0.8), lineWidth: 1)
+            )
+            .sippedThemeResponsive()
+    }
+
     func sippedScrollableBottomInset(_ extraPadding: CGFloat = 0) -> some View {
         // The shared bottom inset is now opt-in only, so screens only reserve extra space when they
         // explicitly ask for it.

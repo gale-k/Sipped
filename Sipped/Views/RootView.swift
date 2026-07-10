@@ -7,7 +7,7 @@ struct RootView: View {
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @State private var selectedTab: Int = 0
-    @State private var collectionPath: [Can] = []
+    @State private var collectionPath: [CollectionDestination] = []
     @State private var logPath: [Can] = []
     @State private var randomPath: [Can] = []
     @State private var statsPath: [Can] = []
@@ -113,5 +113,8 @@ struct RootView: View {
 
 #Preview {
     RootView()
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(
+            for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
+            inMemory: true
+        )
 }

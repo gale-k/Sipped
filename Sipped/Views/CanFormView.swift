@@ -8,6 +8,12 @@ import ImageIO
 import UIKit
 #endif
 
+// Expedition actions use a draft so the existing form remains the single authority for valid collection records.
+struct CanFormDraft {
+    let name: String
+    let status: CanStatus
+}
+
 struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -138,6 +144,7 @@ struct CanFormView: View {
 
     init(
         can: Can? = nil,
+        draft: CanFormDraft? = nil,
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil
@@ -149,14 +156,14 @@ struct CanFormView: View {
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
-        _name = State(initialValue: can?.name ?? "")
+        _name = State(initialValue: can?.name ?? draft?.name ?? "")
         _notes = State(initialValue: can?.notes ?? "")
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
         _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
         _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init) ?? "")
-        _status = State(initialValue: can?.status ?? .drank)
+        _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
         _tasteRating = State(initialValue: can?.tasteRating ?? 0)

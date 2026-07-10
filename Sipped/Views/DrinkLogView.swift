@@ -91,6 +91,8 @@ struct DrinkLogView: View {
                             MonthlyReportView(navigationPath: $navigationPath)
                         } label: {
                             Image(systemName: "calendar.badge.clock")
+                                // Keep the top-right log shortcut within the app's themed accent colour.
+                                .foregroundStyle(Color.monsterGreen)
                         }
                     }
 

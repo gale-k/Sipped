@@ -70,7 +70,14 @@ struct LaunchLoadingView: View {
                     showLoading(progress: .preparingSchema)
                 }
 
-                let schema = Schema([Can.self, Tag.self])
+                // Expedition models share the local store but never own or cascade-delete ordinary drinks.
+                let schema = Schema([
+                    Can.self,
+                    Tag.self,
+                    ExpeditionPack.self,
+                    ExpeditionItem.self,
+                    GlobalDrinkAssociation.self
+                ])
                 try Task.checkCancellation()
 
                 await MainActor.run {

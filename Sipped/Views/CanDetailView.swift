@@ -173,8 +173,9 @@ struct CanDetailView: View {
                     preview: SharePreview(can.name)
                 ) {
                     Image(systemName: "square.and.arrow.up")
+                        // The share action should match the theme accent used elsewhere in the app.
+                        .foregroundStyle(Color.monsterGreen)
                 }
-                .foregroundStyle(Color.monsterGreen)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") {

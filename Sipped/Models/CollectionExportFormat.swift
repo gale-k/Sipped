@@ -6,16 +6,18 @@ nonisolated struct CollectionExport: Codable, Sendable {
     var exportDate: Date
     var cans: [CanExport]
     var tagNutrition: [TagNutritionExport]
+    var expeditions: ExpeditionBackupPayload?
 
     enum CodingKeys: String, CodingKey {
-        case version, exportDate, cans, tagNutrition
+        case version, exportDate, cans, tagNutrition, expeditions
     }
 
-    init(version: Int, exportDate: Date, cans: [CanExport], tagNutrition: [TagNutritionExport] = []) {
+    init(version: Int, exportDate: Date, cans: [CanExport], tagNutrition: [TagNutritionExport] = [], expeditions: ExpeditionBackupPayload? = nil) {
         self.version = version
         self.exportDate = exportDate
         self.cans = cans
         self.tagNutrition = tagNutrition
+        self.expeditions = expeditions
     }
 
     init(from decoder: Decoder) throws {
@@ -24,6 +26,7 @@ nonisolated struct CollectionExport: Codable, Sendable {
         exportDate = try c.decode(Date.self, forKey: .exportDate)
         cans = try c.decode([CanExport].self, forKey: .cans)
         tagNutrition = try c.decodeIfPresent([TagNutritionExport].self, forKey: .tagNutrition) ?? []
+        expeditions = try c.decodeIfPresent(ExpeditionBackupPayload.self, forKey: .expeditions)
     }
 }
 
@@ -187,11 +190,12 @@ nonisolated struct CanExport: Codable, Sendable {
 }
 
 enum CollectionExporter {
-    static let currentVersion = 9
+    nonisolated static let currentVersion = 10
 
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
         var tagNutrition: [TagNutritionExport]
+        var expeditions: ExpeditionBackupPayload?
     }
 
     struct CanSnapshot: Sendable {
@@ -241,7 +245,13 @@ enum CollectionExporter {
             return canExport(for: can, photoFilename: photoFilename)
         }
 
-        let export = CollectionExport(version: currentVersion, exportDate: .now, cans: exportCans, tagNutrition: snapshot.tagNutrition)
+        let export = CollectionExport(
+            version: currentVersion,
+            exportDate: .now,
+            cans: exportCans,
+            tagNutrition: snapshot.tagNutrition,
+            expeditions: snapshot.expeditions
+        )
 
         var entries: [(name: String, data: Data)] = [
             ("collection.json", try makeJSONEncoder().encode(export))
@@ -263,7 +273,12 @@ enum CollectionExporter {
         return url
     }
 
-    static func makeSnapshot(from cans: [Can], tags: [Tag]) -> Snapshot {
+    static func makeSnapshot(
+        from cans: [Can],
+        tags: [Tag],
+        expeditionPacks: [ExpeditionPack] = [],
+        expeditionAssociations: [GlobalDrinkAssociation] = []
+    ) -> Snapshot {
         // Snapshot SwiftData models on the main actor before export work moves to a background task.
         Snapshot(
             cans: cans.map { can in
@@ -300,7 +315,11 @@ enum CollectionExporter {
                 )
             },
             // Tags are first-class collection data, including unused tags and their edition settings.
-            tagNutrition: tagExports(from: tags)
+            tagNutrition: tagExports(from: tags),
+            expeditions: ExpeditionStore.makeBackup(
+                packs: expeditionPacks,
+                associations: expeditionAssociations
+            )
         )
     }
 
@@ -445,7 +464,8 @@ enum CollectionImporter {
 
     static func analyze(at url: URL, existingCans: [Can]) throws -> ImportAnalysis {
         let parsed = try parseArchive(at: url)
-        let requiresStableIDs = parsed.export.version >= CollectionExporter.currentVersion
+        // Version 9 introduced durable drink IDs; later backup-version bumps must not weaken that validation.
+        let requiresStableIDs = parsed.export.version >= 9
 
         var existingByID: [UUID: Can] = [:]
         var existingByLegacyKey: [String: Can] = [:]
@@ -522,6 +542,11 @@ enum CollectionImporter {
         for item in analysis.duplicates where replacingIDs.contains(item.id) {
             try applyExport(item.incoming, photoData: item.photoData, to: item.existing, tagResolver: findOrCreateTag)
             count += 1
+        }
+
+        // Restore expedition state after inserting collection records so links can reconnect by backupID.
+        if let expeditions = analysis.export.expeditions {
+            try ExpeditionStore.restore(expeditions, context: context)
         }
 
         return count

@@ -1,10 +1,19 @@
 import SwiftUI
 import SwiftData
 
+enum CollectionDestination: Hashable {
+    case can(Can)
+    case expeditions
+    case pack(ExpeditionPack)
+    case links
+}
+
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
+    @Query private var expeditionPacks: [ExpeditionPack]
+    @Query private var expeditionAssociations: [GlobalDrinkAssociation]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
@@ -14,7 +23,7 @@ struct CollectionView: View {
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
-    @Binding var navigationPath: [Can]
+    @Binding var navigationPath: [CollectionDestination]
     @State private var isSelecting: Bool = false
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
@@ -102,9 +111,27 @@ struct CollectionView: View {
         )
     }
 
-    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+    init(navigationPath: Binding<[CollectionDestination]>, showsNavigationChrome: Bool = true) {
         self._navigationPath = navigationPath
         self.showsNavigationChrome = showsNavigationChrome
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { destination in
+                    if case .can(let can) = destination { return can }
+                    return nil
+                }
+            },
+            set: { newPath in
+                navigationPath.removeAll { destination in
+                    if case .can = destination { return true }
+                    return false
+                }
+                navigationPath.append(contentsOf: newPath.map(CollectionDestination.can))
+            }
+        )
     }
 
     var body: some View {
@@ -127,8 +154,9 @@ struct CollectionView: View {
                 .navigationTitle("Sipped")
                 .sippedInlineNavigationTitle()
                 .toolbar {
-                    ToolbarItem(placement: sippedCollectionLeadingToolbarPlacement) {
-                        collectionLeadingToolbarAction
+                    ToolbarItemGroup(placement: sippedCollectionLeadingToolbarPlacement) {
+                        collectionAddToolbarButton
+                        expeditionToolbarButton
                     }
 
                     #if os(macOS)
@@ -139,19 +167,35 @@ struct CollectionView: View {
                     }
                     #endif
 
-                    ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
-                        collectionTrailingToolbarActions(visibleCans: visibleCans)
-                    }
+            ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
+                collectionTrailingToolbarActions(visibleCans: visibleCans)
+            }
                 }
                 .searchable(text: $searchText, prompt: "Search by name")
-                .navigationDestination(for: Can.self) { can in
-                    CanDetailView(
-                        can: can,
-                        cans: visibleCans,
-                        allCans: cans,
-                        navigationPath: $navigationPath,
-                        heroNamespace: collectionHeroNamespace
-                    )
+                .navigationDestination(for: CollectionDestination.self) { destination in
+                    switch destination {
+                    case .can(let can):
+                        CanDetailView(
+                            can: can,
+                            cans: visibleCans,
+                            allCans: cans,
+                            navigationPath: canNavigationPath,
+                            heroNamespace: collectionHeroNamespace
+                        )
+                    case .expeditions:
+                        ExpeditionPacksView(
+                            openPack: { navigationPath.append(.pack($0)) },
+                            openLinks: { navigationPath.append(.links) }
+                        )
+                    case .pack(let pack):
+                        ExpeditionPackDetailView(
+                            pack: pack,
+                            openCan: { navigationPath.append(.can($0)) },
+                            openLinks: { navigationPath.append(.links) }
+                        )
+                    case .links:
+                        GlobalDrinkLinksView()
+                    }
                 }
                 .sheet(isPresented: $showingAdd) {
                     CanFormView(onSave: { toast in
@@ -241,15 +285,16 @@ struct CollectionView: View {
         return ZStack {
             SippedThemeBackground()
 
-            Group {
-                if visibleCans.isEmpty {
-                    emptyState
-                } else {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            collectionTopChrome
-                                .padding(.bottom, 6)
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Top chrome remains visible for an active expedition even when no cans match the collection filter.
+                    collectionTopChrome
+                        .padding(.bottom, 6)
 
+                    if visibleCans.isEmpty {
+                        emptyState
+                            .frame(minHeight: 430)
+                    } else {
                             collectionGrid(for: visibleCans)
                             // Keying the layout animation to visible IDs lets sorting/filtering animate
                             // position changes instead of redrawing the grid as a hard swap.
@@ -261,15 +306,12 @@ struct CollectionView: View {
                             .onPreferenceChange(CanCardGlobalFramePreferenceKey.self) { frames in
                                 cardGlobalFrames = frames
                             }
-                        }
                     }
-                    .coordinateSpace(name: selectionGridCoordinateSpace)
-                    .simultaneousGesture(dragSelectionGesture)
-                    // Selection mode adds its own bottom bar, so we give the grid a small extra
-                    // lift instead of the oversized fixed padding it used before.
-                    .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
                 }
             }
+            .coordinateSpace(name: selectionGridCoordinateSpace)
+            .simultaneousGesture(dragSelectionGesture)
+            .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
             .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
@@ -325,6 +367,22 @@ struct CollectionView: View {
         // The top chips stay in the scroll flow so they move with the grid and feel like part of the
         // same continuous surface.
         VStack(spacing: 0) {
+            if let activePack = expeditionPacks.first(where: \ExpeditionPack.isActive) {
+                Button {
+                    SippedHaptics.selection()
+                    navigationPath.append(.pack(activePack))
+                } label: {
+                    ActiveExpeditionCard(
+                        pack: activePack,
+                        cans: cans,
+                        associations: expeditionAssociations
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
+                .padding(.top, 10)
+            }
+
             statusQuickBar
 
             if isSelecting {
@@ -357,15 +415,35 @@ struct CollectionView: View {
     }
 
     @ViewBuilder
-    private var collectionLeadingToolbarAction: some View {
+    private var collectionAddToolbarButton: some View {
         if !isSelecting {
             Button {
                 showingAdd = true
             } label: {
-                Label("Add Can", systemImage: "plus.circle.fill")
+                Image(systemName: "plus.circle.fill")
+                    // Nudge the left-side glyphs down a touch so the capsule reads a little lighter than the default toolbar size.
+                    .font(.system(size: 17, weight: .semibold))
                     .labelStyle(.iconOnly)
+                    .foregroundStyle(Color.monsterGreen)
             }
             .accessibilityLabel("Add Can")
+        }
+    }
+
+    @ViewBuilder
+    private var expeditionToolbarButton: some View {
+        if !isSelecting {
+            Button {
+                SippedHaptics.selection()
+                navigationPath.append(.expeditions)
+            } label: {
+                Image(systemName: "map.fill")
+                    // Keep both leading icons matched while making the whole group slightly smaller.
+                    .font(.system(size: 17, weight: .semibold))
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(Color.monsterGreen)
+            }
+            .accessibilityLabel("Expedition Packs")
         }
     }
 
@@ -402,6 +480,8 @@ struct CollectionView: View {
             } label: {
                 Label("Filter & Sort", systemImage: filter.hasAppliedCriteria ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .labelStyle(.iconOnly)
+                    // Keep the toolbar icon inside the app's accent colour instead of falling back to the default black system tint.
+                    .foregroundStyle(Color.monsterGreen)
             }
             .accessibilityLabel("Filter and Sort")
 
@@ -409,6 +489,8 @@ struct CollectionView: View {
                 Button(action: beginSelection) {
                     Label("Select", systemImage: "checkmark.circle")
                         .labelStyle(.iconOnly)
+                        // The selection button uses the same themed foreground so the top-right actions read as part of the app chrome.
+                        .foregroundStyle(Color.monsterGreen)
                 }
                 .accessibilityLabel("Select Cans")
             }
@@ -425,7 +507,7 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(can)
+                navigationPath.append(.can(can))
             }
         } label: {
             CanGridItem(
@@ -469,7 +551,7 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(can)
+                navigationPath.append(.can(can))
             }
         } label: {
             CollectionShelfCard(
@@ -718,7 +800,7 @@ struct CollectionView: View {
     private func openDetail(for can: Can) {
         SippedHaptics.selection()
         selectedHeroCanID = can.persistentModelID
-        navigationPath.append(can)
+        navigationPath.append(.can(can))
     }
 
     private func markRecentlyAddedCan(_ can: Can) {
@@ -1091,8 +1173,8 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [CollectionDestination] = []
     CollectionView(navigationPath: $path)
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self], inMemory: true)
         .environmentObject(SipLoggingAnimationCoordinator())
 }

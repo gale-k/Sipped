@@ -7,6 +7,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
+    @Query private var expeditionPacks: [ExpeditionPack]
+    @Query private var expeditionAssociations: [GlobalDrinkAssociation]
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
@@ -909,7 +911,12 @@ struct SettingsView: View {
         exportError = nil
 
         // SwiftData models stay on the main actor; the immutable snapshot can safely cross into the detached export task.
-        let snapshot = CollectionExporter.makeSnapshot(from: cans, tags: tags)
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: cans,
+            tags: tags,
+            expeditionPacks: expeditionPacks,
+            expeditionAssociations: expeditionAssociations
+        )
 
         Task {
             do {
@@ -996,5 +1003,8 @@ struct SettingsView: View {
 
 #Preview {
     SettingsView()
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(
+            for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
+            inMemory: true
+        )
 }

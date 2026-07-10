@@ -32,6 +32,43 @@ Unlockable badges based on collection milestones — counts, ratings, nutritiona
 - Export full collection as a ZIP backup (images included)
 - Import from ZIP with duplicate detection — skip or replace existing cans
 - Import summary shows added / replaced / skipped counts
+- Expedition packs, active selection, and global drink links are included in ZIP backups
+
+### Expedition Packs
+- Import offline country, region, seasonal, limited-edition, discontinued, or custom JSON checklists
+- Compare every item with the global collection as **Found**, **Wishlisted**, or **Missing**
+- Manage automatic and manual `globalDrinkKey` links without creating duplicate drinks
+- Activate one pack to show its progress directly on the Collection screen
+
+Expedition JSON uses `schemaVersion: 1`, an ISO-8601 `YYYY-MM-DD` update date, and the following shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "packID": "monster-energy:uk-core-range",
+  "packType": "country",
+  "title": "United Kingdom Core Range",
+  "countryOrRegion": "United Kingdom",
+  "lastUpdated": "2026-07-10",
+  "sourceNotes": "Checked against current shop listings.",
+  "items": [
+    {
+      "itemID": "ultra-white",
+      "globalDrinkKey": "monster-energy:ultra-white",
+      "canonicalName": "Ultra White",
+      "brand": "Monster Energy",
+      "aliases": ["Monster Ultra White"],
+      "availability": "Current",
+      "rarity": "Common",
+      "priority": 5,
+      "bestStores": ["Tesco"],
+      "notes": ""
+    }
+  ]
+}
+```
+
+`countryOrRegion` is required for `country` and `region` packs and optional for `seasonal`, `limitedEdition`, `discontinued`, and `custom` packs.
 
 ### Other
 - Random drink picker
