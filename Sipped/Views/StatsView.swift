@@ -29,6 +29,9 @@ struct StatsView: View {
     @State var selectedSillyScatterKey: String?
     @State var didAnimateSillyAwards = false
     @State var selectedFlavourTagCloudMode: FlavourTagCloudMode = .collection
+    @State var selectedContextMode: ContextInsightsMode = .moods
+    @State var showsAllContextRows = false
+    @State var selectedContextDrinks: ContextDrinkSelection?
     @State var showingFlavourTagCloudMenu = false
     // The expensive source signature is retained so card getters compare one integer instead of
     // walking every can and tag again whenever a lazy card enters the viewport.
@@ -177,6 +180,7 @@ struct StatsView: View {
         if selectedStatus == nil || selectedStatus == .drank {
             drinkingCalendarCard
         }
+        contextInsightsCard
         collectionBreakdownCard
         if selectedStatus == nil {
             statusChartCard

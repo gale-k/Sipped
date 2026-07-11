@@ -42,8 +42,8 @@ struct CanFormView: View {
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
     @State private var specialTags: [Tag] = []
-    @State private var occasionTag: CanOccasion? = nil
-    @State private var moodTag: CanMood? = nil
+    @State private var occasionTags: Set<String> = []
+    @State private var moodTags: Set<String> = []
     @State private var temperature: DrinkTemperature = .cold
     @State private var size: CanSize = Can.defaultSize
     @State private var dateAdded: Date = .now
@@ -174,8 +174,8 @@ struct CanFormView: View {
         _flavourTags = State(initialValue: can?.flavourTags ?? [])
         _editionTags = State(initialValue: can?.editionTags ?? [])
         _specialTags = State(initialValue: can?.specialTags ?? [])
-        _occasionTag = State(initialValue: can?.occasionTag)
-        _moodTag = State(initialValue: can?.moodTag)
+        _occasionTags = State(initialValue: Set(can?.displayOccasionTags ?? []))
+        _moodTags = State(initialValue: Set(can?.displayMoodTags ?? []))
         _temperature = State(initialValue: can?.temperature ?? .cold)
         _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
@@ -310,17 +310,8 @@ struct CanFormView: View {
                         // logging flow fast while still making the extra context easy to capture later.
                         formCard(title: "Quick Context", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 14) {
-                                optionalMenu("Occasion", selection: $occasionTag) {
-                                    ForEach(CanOccasion.allCases) { occasion in
-                                        Text(occasion.displayName).tag(Optional.some(occasion))
-                                    }
-                                }
-
-                                optionalMenu("Mood", selection: $moodTag) {
-                                    ForEach(CanMood.allCases) { mood in
-                                        Text(mood.displayName).tag(Optional.some(mood))
-                                    }
-                                }
+                                contextPresetPicker(title: "Occasions", presets: CanOccasion.allCases, selection: $occasionTags)
+                                contextPresetPicker(title: "Moods", presets: CanMood.allCases, selection: $moodTags)
                             }
                         }
                     }
@@ -575,6 +566,41 @@ struct CanFormView: View {
             .pickerStyle(.menu)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func contextPresetPicker<Preset: CanMetadataPreset>(
+        title: String,
+        presets: [Preset],
+        selection: Binding<Set<String>>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+
+            // Wrapping chips keep every preset reachable at compact widths and expose each choice
+            // as an independent selected-state button to VoiceOver.
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(presets) { preset in
+                    let value = preset.rawValue
+                    let isSelected = selection.wrappedValue.contains(value)
+                    Button {
+                        if isSelected { selection.wrappedValue.remove(value) }
+                        else { selection.wrappedValue.insert(value) }
+                    } label: {
+                        Text(preset.displayName)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(isSelected ? Color.monsterOnAccent : preset.tint)
+                            .background(isSelected ? preset.tint : preset.tint.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func dateToggleRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {
@@ -946,8 +972,8 @@ struct CanFormView: View {
             can.customTaurineMilligrams = parsedTaurineMilligrams
             can.customSugarGrams = parsedSugarGrams
             can.customSizeMilliliters = parsedSizeMilliliters
-            can.occasionTag = showsConsumedFields ? occasionTag : nil
-            can.moodTag = showsConsumedFields ? moodTag : nil
+            can.displayOccasionTags = showsConsumedFields ? Array(occasionTags).sorted() : []
+            can.displayMoodTags = showsConsumedFields ? Array(moodTags).sorted() : []
             can.temperature = showsConsumedFields ? temperature : nil
             can.displaySize = size
             can.flavourTags = flavourTags
@@ -979,8 +1005,8 @@ struct CanFormView: View {
                 customTaurineMilligrams: parsedTaurineMilligrams,
                 customSugarGrams: parsedSugarGrams,
                 customSizeMilliliters: parsedSizeMilliliters,
-                occasionTag: showsConsumedFields ? occasionTag : nil,
-                moodTag: showsConsumedFields ? moodTag : nil,
+                occasionTags: showsConsumedFields ? Array(occasionTags).sorted() : [],
+                moodTags: showsConsumedFields ? Array(moodTags).sorted() : [],
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
                 flavourTags: flavourTags,

@@ -45,6 +45,10 @@ final class Can {
     var contextTags: [String]?
     var occasionTag: CanOccasion?
     var moodTag: CanMood?
+    // Arrays preserve every context value recorded on this drink. The legacy singular fields
+    // remain above so existing SwiftData stores can migrate without losing their saved context.
+    var occasionTags: [String]?
+    var moodTags: [String]?
     var temperature: DrinkTemperature?
     var size: CanSize?
 
@@ -86,6 +90,8 @@ final class Can {
         contextTags: [String] = [],
         occasionTag: CanOccasion? = nil,
         moodTag: CanMood? = nil,
+        occasionTags: [String]? = nil,
+        moodTags: [String]? = nil,
         temperature: DrinkTemperature? = nil,
         size: CanSize = .ml500,
         flavourTags: [Tag] = [],
@@ -118,6 +124,8 @@ final class Can {
         self.contextTags = contextTags
         self.occasionTag = occasionTag
         self.moodTag = moodTag
+        self.occasionTags = occasionTags
+        self.moodTags = moodTags
         self.temperature = temperature
         self.size = size
         self.flavourTags = flavourTags
@@ -169,6 +177,27 @@ final class Can {
     var displayContextTags: [String] {
         get { contextTags ?? [] }
         set { contextTags = newValue }
+    }
+
+    // New arrays take precedence, while singular values transparently migrate older records.
+    var displayOccasionTags: [String] {
+        get { Self.uniqueContextValues(occasionTags ?? occasionTag.map { [$0.rawValue] } ?? []) }
+        set { occasionTags = Self.uniqueContextValues(newValue) }
+    }
+
+    var displayMoodTags: [String] {
+        get { Self.uniqueContextValues(moodTags ?? moodTag.map { [$0.rawValue] } ?? []) }
+        set { moodTags = Self.uniqueContextValues(newValue) }
+    }
+
+    private static func uniqueContextValues(_ values: [String]) -> [String] {
+        var seen: Set<String> = []
+        return values.compactMap { value in
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let key = trimmed.localizedLowercase
+            return seen.insert(key).inserted ? trimmed : nil
+        }
     }
 
     var displaySize: CanSize {
@@ -254,6 +283,8 @@ final class Can {
             displayContextTags = []
             occasionTag = nil
             moodTag = nil
+            occasionTags = []
+            moodTags = []
             temperature = nil
             if dateBought == nil {
                 dateBought = dateAdded
@@ -266,6 +297,8 @@ final class Can {
             displayContextTags = []
             occasionTag = nil
             moodTag = nil
+            occasionTags = []
+            moodTags = []
             temperature = nil
         }
     }

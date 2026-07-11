@@ -118,7 +118,8 @@ private struct CollectionSnapshot: Sendable {
             + can.flavourTags.map(\.name)
             + can.editionTags.map(\.name)
             + can.specialTags.map(\.name)
-            + [can.occasionTag?.rawValue, can.moodTag?.rawValue].compactMap { $0 }
+            + can.displayOccasionTags
+            + can.displayMoodTags
         )
         .joined(separator: " ")
         .localizedLowercase
