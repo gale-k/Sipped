@@ -8,6 +8,8 @@ struct RandomDrinkView: View {
     @State private var showingFilters: Bool = false
     @State private var selectedCan: Can?
     @State private var rouletteCan: Can?
+    @State private var selectedOccasion: CanOccasion?
+    @State private var recommendationEvidence: OccasionRecommendationEvidence?
     @State private var isShuffling = false
     @State private var shuffleTask: Task<Void, Never>?
     @Binding var navigationPath: [Can]
@@ -20,6 +22,13 @@ struct RandomDrinkView: View {
 
     private var matchingCans: [Can] {
         filter.apply(to: cans)
+    }
+
+    private var availableOccasions: [CanOccasion] {
+        // Only offer contexts the user has actually logged, preserving the personal vocabulary of
+        // their collection instead of presenting unused presets as if evidence already existed.
+        let used = Set(cans.compactMap(\.occasionTag))
+        return CanOccasion.allCases.filter(used.contains)
     }
 
     private func matchCountText(for count: Int) -> String {
@@ -49,6 +58,10 @@ struct RandomDrinkView: View {
         .onChange(of: filter) { _, _ in
             // A result must always belong to the current filters, not a candidate list captured
             // before the user changed the sheet.
+            cancelShuffle(clearingResult: true)
+        }
+        .onChange(of: selectedOccasion) { _, _ in
+            // A result and its explanation belong to the context under which they were calculated.
             cancelShuffle(clearingResult: true)
         }
         .onDisappear {
@@ -140,6 +153,9 @@ struct RandomDrinkView: View {
                     .multilineTextAlignment(.center)
             }
 
+
+            occasionPicker
+
             if !showsResultHero {
                 // The intro card keeps the original first-pick action, then steps out once a result exists.
                 Button(action: startShuffle) {
@@ -160,6 +176,54 @@ struct RandomDrinkView: View {
         .frame(maxWidth: .infinity)
         .padding(20)
         .sippedCardStyle()
+    }
+
+    private var occasionPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What is this for?")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterPrimaryText)
+
+            Menu {
+                Button {
+                    selectedOccasion = nil
+                } label: {
+                    Label("Any Occasion", systemImage: selectedOccasion == nil ? "checkmark" : "shuffle")
+                }
+
+                if !availableOccasions.isEmpty {
+                    Divider()
+                    ForEach(availableOccasions) { occasion in
+                        Button {
+                            selectedOccasion = occasion
+                        } label: {
+                            Label(occasion.displayName, systemImage: selectedOccasion == occasion ? "checkmark" : occasionIcon(for: occasion))
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Label(
+                        selectedOccasion?.displayName ?? "Any Occasion",
+                        systemImage: selectedOccasion.map(occasionIcon) ?? "shuffle"
+                    )
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.bold))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .sippedSecondaryAction()
+            .accessibilityLabel("Occasion preference")
+            .accessibilityValue(selectedOccasion?.displayName ?? "Any occasion")
+
+            Text(availableOccasions.isEmpty
+                 ? "Log an occasion on a consumed drink to unlock context-aware picks."
+                 : "Choose one of your logged occasions, or keep normal random selection.")
+                .font(.caption)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func resultCard(can: Can, isFinal: Bool) -> some View {
@@ -196,6 +260,10 @@ struct RandomDrinkView: View {
                 }
             }
 
+            if isFinal, let selectedOccasion {
+                recommendationReason(for: selectedOccasion)
+            }
+
             if isFinal {
                 HStack(spacing: 10) {
                     Button {
@@ -230,7 +298,57 @@ struct RandomDrinkView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: isFinal)
     }
 
+    @ViewBuilder
+    private func recommendationReason(for occasion: CanOccasion) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(
+                recommendationEvidence == nil ? "Occasion: \(occasion.displayName)" : "Recommended for \(occasion.displayName)",
+                systemImage: occasionIcon(for: occasion)
+            )
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(occasion.tint)
+
+            if let evidence = recommendationEvidence {
+                Text("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1))))★ across \(evidence.ratedLogCount) \(occasion.displayName.lowercased()) logs.")
+                    .accessibilityLabel("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1)))) out of 5 across \(evidence.ratedLogCount) \(occasion.displayName.lowercased()) logs.")
+            } else {
+                Text("Not enough \(occasion.displayName) history yet, so this pick uses your normal random settings.")
+            }
+
+            Button("Clear Occasion") {
+                SippedHaptics.selection()
+                selectedOccasion = nil
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.monsterGreen)
+            .padding(.top, 3)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Color.monsterSecondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func occasionIcon(for occasion: CanOccasion) -> String {
+        // Occasion symbols are intentionally scoped to the Random picker so the existing tag
+        // presentation remains unchanged throughout logging, details, filters, and statistics.
+        switch occasion {
+        case .study: "book.fill"
+        case .coding: "chevron.left.forwardslash.chevron.right"
+        case .gaming: "gamecontroller.fill"
+        case .travel: "airplane"
+        case .tired: "bed.double.fill"
+        case .treat: "gift.fill"
+        case .work: "briefcase.fill"
+        case .workout: "figure.run"
+        case .social: "person.2.fill"
+        case .relaxing: "cup.and.saucer.fill"
+        }
+    }
+
     private func randomResultCaption(for can: Can) -> String {
+        if let selectedOccasion, recommendationEvidence != nil {
+            return "recommended for \(selectedOccasion.displayName)"
+        }
         let captions = [
             "the can oracle has spoken",
             "today's questionable cylinder",
@@ -364,7 +482,17 @@ struct RandomDrinkView: View {
         guard !isShuffling, !candidates.isEmpty else { return }
         isShuffling = true
         selectedCan = nil
+        recommendationEvidence = nil
         shuffleTask?.cancel()
+
+        let candidateSnapshots = candidates.map(recommendationSnapshot)
+        let historySnapshots = cans.map(recommendationSnapshot)
+        let result = OccasionRecommendationEngine.pick(
+            eligible: candidateSnapshots,
+            history: historySnapshots,
+            occasion: selectedOccasion,
+            excluding: rouletteCan?.backupID
+        )
 
         shuffleTask = Task { @MainActor in
             // The picker cycles through real matches before landing so the result feels chosen, not teleported.
@@ -376,12 +504,25 @@ struct RandomDrinkView: View {
             }
 
             guard !Task.isCancelled else { return }
-            selectedCan = candidates.randomElement()
+            selectedCan = result.flatMap { result in
+                candidates.first { $0.backupID == result.drinkID }
+            } ?? candidates.randomElement()
+            recommendationEvidence = result?.evidence
             rouletteCan = selectedCan
             isShuffling = false
             shuffleTask = nil
             SippedHaptics.notification(.success)
         }
+    }
+
+    private func recommendationSnapshot(for can: Can) -> OccasionRecommendationDrink {
+        // backupID is stable across launches and exports, unlike SwiftData's store-local identifier.
+        OccasionRecommendationDrink(
+            id: can.backupID,
+            name: can.name,
+            occasion: can.occasionTag,
+            rating: can.rating
+        )
     }
 
     private func cancelShuffle(clearingResult: Bool = false) {
@@ -391,6 +532,7 @@ struct RandomDrinkView: View {
         if clearingResult {
             selectedCan = nil
             rouletteCan = nil
+            recommendationEvidence = nil
         }
     }
 }
