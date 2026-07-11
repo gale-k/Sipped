@@ -40,6 +40,7 @@ struct SettingsView: View {
     @State private var missingDataExpanded: Bool = false
     @State private var nutritionExpanded: Bool = false
     @State private var defaultsExpanded: Bool = false
+    @State private var expeditionsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
     @State private var dangerZoneExpanded: Bool = false
     @State private var achievementNotificationsExpanded: Bool = true
@@ -458,6 +459,14 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity)
                             .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
                         }
+                    }
+
+                    collapsibleSettingsCard(
+                        title: "Expeditions",
+                        systemImage: "map.fill",
+                        isExpanded: $expeditionsExpanded
+                    ) {
+                        HomeBaseSettingsView(packs: expeditionPacks)
                     }
 
                     VStack(alignment: .leading, spacing: tagsExpanded ? 14 : 0) {
