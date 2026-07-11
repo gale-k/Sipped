@@ -17,7 +17,7 @@ struct CollectionShelfView<Card: View>: View {
         }
         .padding(.horizontal)
         .padding(.top, 8)
-        .padding(.bottom, 24)
+        .padding(.bottom, 16)
     }
 }
 
@@ -34,14 +34,20 @@ struct CollectionShelfCard: View {
         can.status == .drank
     }
 
-    private var brandText: String {
-        // Sipped is a Monster collection app and does not yet store a separate brand field per drink.
-        "Monster Energy"
-    }
+    private var badgeItems: [ShelfBadge] {
+        var items: [ShelfBadge] = []
 
-    private var rareBadges: [ShelfBadge] {
-        let tags = can.editionTags + can.specialTags + can.flavourTags
-        let badges = tags.compactMap { tag -> ShelfBadge? in
+        if can.isFavourite {
+            items.append(ShelfBadge(title: "Favourite", color: .monsterFavourite))
+        }
+
+        // Special tags are shown in full so the Pokédex card never hides assigned information.
+        items.append(contentsOf: can.specialTags.map { tag in
+            ShelfBadge(title: tag.name, color: tag.kind.tint)
+        })
+
+        // Keep the broader collectible context too, but still show every item rather than capping the row.
+        items.append(contentsOf: (can.editionTags + can.flavourTags).compactMap { tag -> ShelfBadge? in
             let lowercasedName = tag.name.localizedLowercase
             if lowercasedName.contains("discontinued") {
                 return ShelfBadge(title: "Discontinued", color: .statRed)
@@ -53,12 +59,12 @@ struct CollectionShelfCard: View {
                 return ShelfBadge(title: "Rare", color: .flavourTag)
             }
             return nil
-        }
+        })
 
-        // Preserve the first appearance of each collectible badge so repeated tags do not crowd the card.
-        return badges.reduce(into: []) { uniqueBadges, badge in
-            if !uniqueBadges.contains(where: { $0.title == badge.title }) {
-                uniqueBadges.append(badge)
+        // Remove duplicates by title while keeping the first occurrence so badge order stays stable.
+        return items.reduce(into: []) { uniqueItems, badge in
+            if !uniqueItems.contains(where: { $0.title == badge.title }) {
+                uniqueItems.append(badge)
             }
         }
     }
@@ -73,11 +79,6 @@ struct CollectionShelfCard: View {
                     .foregroundStyle(Color.monsterPrimaryText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
-
-                Text(brandText)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
-                    .lineLimit(1)
 
                 ratingOrStateRow
                 badgeRow
@@ -97,7 +98,7 @@ struct CollectionShelfCard: View {
         .shelfHoverEffect(isHovered: $isHovered)
         .overlay(recentlyAddedOverlay)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(can.name), \(brandText), \(isTried ? "tried" : "untried")")
+        .accessibilityLabel("\(can.name), \(isTried ? "tried" : "untried")")
         .sippedThemeResponsive()
     }
 
@@ -187,26 +188,22 @@ struct CollectionShelfCard: View {
 
     @ViewBuilder
     private var badgeRow: some View {
-        let badges = rareBadges
+        let badges = badgeItems
 
-        if !badges.isEmpty || can.isFavourite {
-            ViewThatFits(in: .horizontal) {
-                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Favourite", color: .monsterFavourite) : nil].compactMap { $0 } + badges).prefix(3)))
-                shelfBadges(Array(([can.isFavourite ? ShelfBadge(title: "Fav", color: .monsterFavourite) : nil].compactMap { $0 } + badges).prefix(2)))
-            }
-            .frame(height: 20, alignment: .leading)
+        if !badges.isEmpty {
+            shelfBadges(badges)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Color.clear.frame(height: 20)
         }
     }
 
     private func shelfBadges(_ badges: [ShelfBadge]) -> some View {
-        HStack(spacing: 4) {
+        FlowLayout(spacing: 4, lineSpacing: 4) {
             ForEach(badges) { badge in
                 Text(badge.title)
                     .font(.caption2.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(badge.color)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
@@ -214,7 +211,6 @@ struct CollectionShelfCard: View {
                     .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func iconBadge(systemImage: String, color: Color, foregroundColor: Color = .monsterOnAccent) -> some View {
