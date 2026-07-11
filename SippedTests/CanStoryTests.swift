@@ -35,6 +35,14 @@ final class CanStoryTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingDataIgnoresUntriedDrinks() {
+        // Untried drinks should not inflate missing-data cleanup counts for tried-drink fields.
+        let can = Can(name: "Untried Drink", status: .bought)
+
+        XCTAssertTrue(MissingDataCategory.allCases.allSatisfy { $0.matchingCans(in: [can]).isEmpty })
+    }
+
+    @MainActor
     func testSnapshotKeepsStorySeparateFromNotes() {
         let can = Can(name: "Monster Example", notes: "My tasting note", story: "The legend on the can")
 

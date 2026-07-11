@@ -142,6 +142,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
     }
 
     private func matches(_ can: Can) -> Bool {
+        // Missing-data cleanup only applies to drinks that have actually been tried.
+        guard can.status == .drank else { return false }
+
         switch self {
         case .image:
             return can.photoData == nil
