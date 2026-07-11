@@ -325,6 +325,10 @@ struct CanFormView: View {
                         }
                     }
 
+                    // Notes stay visible on their own so they are not buried inside the advanced
+                    // metadata disclosure, which remains the last section in the form.
+                    notesCard
+
                     formDisclosureCard(
                         title: "Advanced Metadata",
                         systemImage: "slider.horizontal.3",
@@ -340,7 +344,6 @@ struct CanFormView: View {
                                 priceCard
                                 nutritionCard
                                 sugarCard
-                                notesCard
                             }
                         )
                     }
