@@ -836,7 +836,7 @@ struct CollectionView: View {
     private var statusQuickBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                FilterChip(title: "Any Status", systemImage: "square.grid.2x2.fill", count: derivedResults.totalCount, isSelected: filter.statuses.isEmpty) {
+                FilterChip(title: "All", systemImage: "square.grid.2x2.fill", count: derivedResults.totalCount, isSelected: filter.statuses.isEmpty) {
                     SippedHaptics.selection()
                     updateFilter { draft in
                         draft.statuses.removeAll()

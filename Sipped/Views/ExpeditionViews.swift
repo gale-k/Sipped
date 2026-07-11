@@ -633,23 +633,33 @@ struct ExpeditionPackDetailView: View {
             }
 
             if row.can == nil {
-                Menu("Add or Link") {
-                    Button("Add to Collection", systemImage: "checkmark.seal.fill") { presentedSheet = .add(.init(item: row.item, status: .drank)) }
-                    Button("Add as Bought", systemImage: "cart.fill") { presentedSheet = .add(.init(item: row.item, status: .bought)) }
-                    Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
-                    Divider()
-                    Button("Link to Existing Drink", systemImage: "link") { presentedSheet = .link(linkRequest(for: row.item)) }
-                    Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
+                GlassEffectContainer {
+                    Menu {
+                        Button("Add to Collection", systemImage: "checkmark.seal.fill") { presentedSheet = .add(.init(item: row.item, status: .drank)) }
+                        Button("Add as Bought", systemImage: "cart.fill") { presentedSheet = .add(.init(item: row.item, status: .bought)) }
+                        Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
+                        Divider()
+                        Button("Link to Existing Drink", systemImage: "link") { presentedSheet = .link(linkRequest(for: row.item)) }
+                        Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
+                    } label: {
+                        ExpeditionMenuPillLabel(title: "Add or Link")
+                    }
+                    // The complete pill is drawn inside the label, so no outer button style can create a second drifting source.
+                    .buttonStyle(.plain)
                 }
-                .sippedSecondaryAction()
             } else {
-                Menu("Manage Link") {
-                    if let can = row.can { Button("View \(can.name)", systemImage: "arrow.right.circle") { openCan(can) } }
-                    Button("Change Linked Drink", systemImage: "link.badge.plus") { presentedSheet = .link(linkRequest(for: row.item)) }
-                    Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { removeLink(row.item) }
-                    Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
+                GlassEffectContainer {
+                    Menu {
+                        if let can = row.can { Button("View \(can.name)", systemImage: "arrow.right.circle") { openCan(can) } }
+                        Button("Change Linked Drink", systemImage: "link.badge.plus") { presentedSheet = .link(linkRequest(for: row.item)) }
+                        Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { removeLink(row.item) }
+                        Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
+                    } label: {
+                        ExpeditionMenuPillLabel(title: "Manage Link")
+                    }
+                    // Keep the matched-state menu on the same single, label-owned dismissal source.
+                    .buttonStyle(.plain)
                 }
-                .sippedSecondaryAction()
             }
         }
         .padding(16)
@@ -685,6 +695,25 @@ struct ExpeditionPackDetailView: View {
     private func resetPresentedSheet() {
         // Interactive dismissal must clear the route so the same fuzzy search can be opened again immediately.
         presentedSheet = nil
+    }
+}
+
+private struct ExpeditionMenuPillLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(Color.monsterPrimaryText)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .background(Color.monsterCardElevated.opacity(0.86), in: Capsule())
+            .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1.25))
+            .contentShape(Capsule())
+            .sippedThemeResponsive()
+            // Apply identity glass once, after every visual modifier, so text and capsule share one scrolling anchor.
+            .glassEffect(.identity)
     }
 }
 

@@ -493,9 +493,8 @@ struct CanDetailView: View {
                     .foregroundStyle(Color.monsterSecondaryText)
             } else {
                 Text(detail.trimmedStory)
-                    .font(.body)
+                    .sippedStoryTextStyle(size: 23)
                     .foregroundStyle(Color.monsterPrimaryText)
-                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
