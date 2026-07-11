@@ -375,6 +375,7 @@ struct CanDetailView: View {
                             .foregroundStyle(Color.monsterSecondaryText)
                     }
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -493,7 +494,7 @@ struct CanDetailView: View {
                     .foregroundStyle(Color.monsterSecondaryText)
             } else {
                 Text(detail.trimmedStory)
-                    .sippedStoryTextStyle(size: 23)
+                    .sippedStoryTextStyle(size: 20)
                     .foregroundStyle(Color.monsterPrimaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -671,34 +672,33 @@ struct CanDetailView: View {
         unit: String? = nil,
         isRecord: Bool = false
     ) -> some View {
-        VStack(alignment: .leading, spacing: isRecord ? 5 : 0) {
-            HStack(spacing: 6) {
-                Text(label)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
-                if let numericValue {
-                    RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+            if let numericValue {
+                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                if let unit {
+                    // The unit sits beside the animated value so the chip still reads correctly once the numeric label is rolling.
+                    Text(unit)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
-                    if let unit {
-                        // The unit sits beside the animated value so the chip still reads correctly once the numeric label is rolling.
-                        Text(unit)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.monsterSecondaryText)
-                    }
-                } else {
-                    Text(value)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(Color.monsterSecondaryText)
                 }
+            } else {
+                Text(value)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterPrimaryText)
             }
-            .lineLimit(1)
 
             if isRecord {
-                // Record badges become a second line inside the chip, which avoids overlaying neighboring chips or ratings.
+                // The record icon stays in the same intrinsic-width row so the pill expands instead of becoming two lines tall.
                 RecordBadgePill(text: "New record", playsHaptic: false)
             }
         }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))

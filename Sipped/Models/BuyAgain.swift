@@ -7,6 +7,14 @@ enum BuyAgain: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var displayLabel: String {
+        switch self {
+        case .yes: "Would Buy Again"
+        case .no: "Don't Buy Again"
+        case .unsure: "Unsure"
+        }
+    }
+
     var shortLabel: String {
         switch self {
         case .yes: "Yes"

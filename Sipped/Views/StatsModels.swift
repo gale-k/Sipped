@@ -55,7 +55,7 @@ struct SillyScatterPoint: Identifiable {
     let can: Can
     let taste: Double
     let chaos: Double
-    var buyAgainLabel: String { can.buyAgain?.shortLabel ?? "Unsure" }
+    var buyAgainLabel: String { can.buyAgain?.displayLabel ?? "Unsure" }
 }
 
 struct SillyCategoryAverage: Identifiable {

@@ -110,7 +110,7 @@ struct CompactDrinkHeader: View {
 
                     if can.status == .drank, let buyAgain = can.buyAgain {
                         DrinkDetailStateBadge(
-                            text: buyAgain.rawValue,
+                        text: buyAgain.displayLabel,
                             icon: buyAgain.systemImage,
                             tint: buyAgain.tint
                         )
