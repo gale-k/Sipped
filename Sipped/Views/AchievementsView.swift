@@ -13,8 +13,8 @@ struct AchievementsView: View {
     @State private var selectedCategory: AchievementCategory? = nil
     @State private var visibilityFilter: AchievementVisibilityFilter = .all
     @State private var selectedAchievement: Achievement?
-    @State private var celebratingAchievementIDs: Set<String> = []
-    @State private var previousUnlockedIDs: Set<String> = []
+    @State private var celebratingAchievementIDs: Set<AchievementID> = []
+    @State private var previousUnlockedIDs: Set<AchievementID> = []
     @State private var didSeedUnlockTracking = false
 
     private var achievementColumns: [GridItem] {

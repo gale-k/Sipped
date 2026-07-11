@@ -1,10 +1,17 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -35,6 +42,9 @@ struct SettingsView: View {
     @State private var defaultsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
     @State private var dangerZoneExpanded: Bool = false
+    @State private var achievementNotificationsExpanded: Bool = true
+    @State private var notificationDebugExpanded: Bool = false
+    @State private var notificationTestMessage: String?
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -45,6 +55,8 @@ struct SettingsView: View {
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
+    @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
+    @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
 
@@ -53,9 +65,13 @@ struct SettingsView: View {
         case can(Can)
     }
 
-    init(showsNavigationChrome: Bool = true) {
+    init(
+        notificationService: AchievementNotificationService,
+        showsNavigationChrome: Bool = true
+    ) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
         _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
+        _achievementNotificationService = ObservedObject(wrappedValue: notificationService)
         self.showsNavigationChrome = showsNavigationChrome
     }
 
@@ -204,6 +220,21 @@ struct SettingsView: View {
         .onChange(of: appThemeRaw) {
             // External theme changes should reset any uncommitted preview instead of leaving a stale draft selected.
             draftThemeRaw = appThemeRaw
+        }
+        .task {
+            await achievementNotificationService.refreshAuthorisationStatus()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await achievementNotificationService.refreshAuthorisationStatus() }
+        }
+        .onChange(of: normalAchievementNotificationsEnabled) { _, enabled in
+            guard enabled else { return }
+            Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
+        }
+        .onChange(of: sillyAchievementNotificationsEnabled) { _, enabled in
+            guard enabled else { return }
+            Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
         }
     }
 
@@ -467,6 +498,13 @@ struct SettingsView: View {
                     )
                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
 
+                    // Notification controls sit beside the other user-managed settings, immediately before backup tools.
+                    achievementNotificationSettings
+
+                    #if DEBUG
+                    notificationDebugSettings
+                    #endif
+
                     collapsibleSettingsCard(
                         title: "Backup & Restore",
                         systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
@@ -531,6 +569,112 @@ struct SettingsView: View {
         }
         .sippedScrollableBottomInset()
         .sippedScreenBackground()
+    }
+
+    private var achievementNotificationSettings: some View {
+        collapsibleSettingsCard(
+            title: "Achievement Notifications",
+            systemImage: "bell.badge.fill",
+            isExpanded: $achievementNotificationsExpanded
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Normal achievement notifications", isOn: $normalAchievementNotificationsEnabled)
+                    .accessibilityHint("Allows system notifications for standard achievement unlocks.")
+                Toggle("Silly achievement notifications", isOn: $sillyAchievementNotificationsEnabled)
+                    .accessibilityHint("Allows system notifications for silly-rating achievement unlocks.")
+
+                notificationPermissionStatus
+            }
+        }
+    }
+
+    #if DEBUG
+    private var notificationDebugSettings: some View {
+        // Debug builds expose both categories so their final system presentation can be checked without unlocking data.
+        collapsibleSettingsCard(
+            title: "Notification Debug",
+            systemImage: "wrench.and.screwdriver.fill",
+            isExpanded: $notificationDebugExpanded
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Send the same styled notification payload used by real achievement unlocks.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                HStack(spacing: 10) {
+                    notificationTestButton(title: "Test Normal", category: .normal, systemImage: "rosette")
+                    notificationTestButton(title: "Test Silly", category: .silly, systemImage: "party.popper.fill")
+                }
+
+                if let notificationTestMessage {
+                    Text(notificationTestMessage)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
+            }
+        }
+    }
+
+    private func notificationTestButton(
+        title: String,
+        category: AchievementNotificationCategory,
+        systemImage: String
+    ) -> some View {
+        Button {
+            Task {
+                // Route tests through the production notification service so permission and payload behaviour stay representative.
+                let sent = await achievementNotificationService.sendTestNotification(for: category)
+                notificationTestMessage = sent
+                    ? "Test sent. Background Sipped to view the notification presentation."
+                    : "Notification permission is unavailable. Check the system status above."
+            }
+        } label: {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(category == .normal ? Color.monsterGreen : Color.flavourTag)
+        .accessibilityHint("Sends a test \(category.rawValue) achievement system notification.")
+    }
+    #endif
+
+    @ViewBuilder
+    private var notificationPermissionStatus: some View {
+        switch achievementNotificationService.authorisationStatus {
+        case .denied:
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
+                    .foregroundStyle(Color.statRed)
+                Button("Open System Settings") {
+                    openNotificationSystemSettings()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Opens the system settings where Sipped notification permission can be changed.")
+            }
+        case .authorised, .provisional, .ephemeral:
+            Label("System notifications are allowed.", systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(Color.monsterGreen)
+        case .notDetermined:
+            Text("Permission will be requested when you enable either option.")
+                .font(.footnote)
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+    }
+
+    private func openNotificationSystemSettings() {
+        #if os(iOS)
+        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+        #elseif os(macOS)
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+        #endif
     }
 
     private func settingsCard<Content: View>(
@@ -982,6 +1126,7 @@ struct SettingsView: View {
             )
             // Import success is only shown after every new/updated model is durable on disk.
             try modelContext.save()
+            achievementNotificationService.suppressNextTransitionForExternalDataChange()
             pendingImport = nil
             importMessage = .success(
                 added: analysis.newCans.count,
@@ -1002,7 +1147,7 @@ struct SettingsView: View {
 
 
 #Preview {
-    SettingsView()
+    SettingsView(notificationService: AchievementNotificationService())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

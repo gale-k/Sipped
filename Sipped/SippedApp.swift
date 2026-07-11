@@ -6,11 +6,12 @@ import UIKit
 
 @main
 struct SippedApp: App {
-    #if os(iOS)
     init() {
+        AchievementNotificationDelegate.install()
+        #if os(iOS)
         configureNavigationBarTitleAppearance()
+        #endif
     }
-    #endif
 
     var body: some Scene {
         WindowGroup {
