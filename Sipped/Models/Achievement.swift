@@ -1,6 +1,38 @@
 import Foundation
 import SwiftData
 
+// Stable identifiers decouple persisted notification history from user-facing achievement copy.
+enum AchievementID: String, CaseIterable, Codable, Sendable {
+    case firstSip, brandNew, collector, hoarder, flavourExplorer, flavourMaster, editionHunter
+    case pickyDrinker, zeroStars, topShelf, critic, wishfulThinking, windowShopper, onAMission
+    case theCompletionist, dedicated, takingABreak, caffeineAddict, sugarRush, sweetReceipt
+    case syrupLedger, zeroEvidence, zeroArchivist, noSugarStillDramatic, sweetNothing
+    case loyalCustomer, onTheFence, shutterbug, wordsmith, weekendWarrior, mondayMotivation
+    case theLibrarian, tagTeam, varietyPack, oneOfEach, newYearNewCan, theHistorian
+    case globetrotter, sizeQueen, noNotesNoProblem, bigSpender, harshCritic, generousCritic
+    case fiveStarFreak, noSkipButton, extremelyOpinionated, tasteProfessional
+    case graphicDesignIsMyPassion, chaosResearcher, sentimentalLittleGuy, neverAgain
+    case cabinetGremlin, importGoblin, limitedLittleTreat, ancientRelic, museumCurator
+    case overclassified, essayist, loreKeeper, questComplete, receiptKeeper
+
+    var notificationCategory: AchievementNotificationCategory {
+        // These IDs mirror the app's established silly-rating achievement set; every other ID is normal.
+        switch self {
+        case .noSugarStillDramatic, .fiveStarFreak, .noSkipButton, .tasteProfessional,
+             .graphicDesignIsMyPassion, .chaosResearcher, .sentimentalLittleGuy:
+            return .silly
+        default:
+            return .normal
+        }
+    }
+}
+
+// Notification categories are deliberately separate from the existing display groupings.
+enum AchievementNotificationCategory: String, CaseIterable, Codable, Sendable {
+    case normal
+    case silly
+}
+
 enum AchievementCategory: String, CaseIterable, Identifiable {
     case collection
     case tracking
@@ -54,28 +86,32 @@ enum AchievementCategory: String, CaseIterable, Identifiable {
 }
 
 struct Achievement: Identifiable {
+    let id: AchievementID
     let name: String
     let description: String
     let systemImage: String
     let unlockedAt: Date?
     let progress: AchievementProgress?
 
-    var id: String { name }
     var isUnlocked: Bool { unlockedAt != nil }
     var category: AchievementCategory { AchievementCategory.category(for: name) }
+    let notificationCategory: AchievementNotificationCategory
 
     init(
+        id: AchievementID,
         name: String,
         description: String,
         systemImage: String,
         unlockedAt: Date?,
         progress: AchievementProgress? = nil
     ) {
+        self.id = id
         self.name = name
         self.description = description
         self.systemImage = systemImage
         self.unlockedAt = unlockedAt
         self.progress = progress
+        self.notificationCategory = id.notificationCategory
     }
 }
 
@@ -171,264 +207,308 @@ private struct AchievementContext {
     func makeAchievements() -> [Achievement] {
         [
             Achievement(
+                id: .firstSip,
                 name: "First Sip",
                 description: "Add your first Drank drink.",
                 systemImage: "cup.and.saucer.fill",
                 unlockedAt: nthDate(from: drankCans, threshold: 1, date: \.dateDrank)
             ),
             Achievement(
+                id: .brandNew,
                 name: "Brand New",
                 description: "Add your very first drink to the collection.",
                 systemImage: "plus.circle.fill",
                 unlockedAt: nthDate(from: cans, threshold: 1, date: Self.relevantDate)
             ),
             Achievement(
+                id: .collector,
                 name: "Collector",
                 description: "Add 10 drinks to your collection.",
                 systemImage: "square.grid.2x2.fill",
                 unlockedAt: nthDate(from: cans, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
+                id: .hoarder,
                 name: "Hoarder",
                 description: "Add 50 drinks to your collection.",
                 systemImage: "shippingbox.fill",
                 unlockedAt: nthDate(from: cans, threshold: 50, date: Self.relevantDate)
             ),
             Achievement(
+                id: .flavourExplorer,
                 name: "Flavour Explorer",
                 description: "Try 10 different Flavour tags.",
                 systemImage: "tag.fill",
                 unlockedAt: drankTagThresholdDate(from: drankCans, threshold: 10, keyPath: \.flavourTags)
             ),
             Achievement(
+                id: .flavourMaster,
                 name: "Flavour Master",
                 description: "Try 25 different Flavour tags.",
                 systemImage: "tag.fill",
                 unlockedAt: drankTagThresholdDate(from: drankCans, threshold: 25, keyPath: \.flavourTags)
             ),
             Achievement(
+                id: .editionHunter,
                 name: "Edition Hunter",
                 description: "Collect drinks across 5 different Edition tags.",
                 systemImage: "sparkles",
                 unlockedAt: uniqueTagThresholdDate(from: cans, threshold: 5, keyPath: \.editionTags)
             ),
             Achievement(
+                id: .pickyDrinker,
                 name: "Picky Drinker",
                 description: "Rate a drink 1 star.",
                 systemImage: "star.leadinghalf.filled",
                 unlockedAt: firstEvidenceDate(in: ratedCans.filter { $0.rating <= 1 })
             ),
             Achievement(
+                id: .zeroStars,
                 name: "Zero Stars",
                 description: "Mark at least one drink with Buy Again: No.",
                 systemImage: BuyAgain.no.systemImage,
                 unlockedAt: firstEvidenceDate(in: cans.filter { $0.buyAgain == .no })
             ),
             Achievement(
+                id: .topShelf,
                 name: "Top Shelf",
                 description: "Rate a drink 5 stars.",
                 systemImage: "star.fill",
                 unlockedAt: firstEvidenceDate(in: ratedCans.filter { $0.rating >= 5 })
             ),
             Achievement(
+                id: .critic,
                 name: "Critic",
                 description: "Rate 10 drinks.",
                 systemImage: "text.bubble.fill",
                 unlockedAt: nthDate(from: ratedCans, threshold: 10, date: \.dateDrank)
             ),
             Achievement(
+                id: .wishfulThinking,
                 name: "Wishful Thinking",
                 description: "Add 5 drinks to your Wishlist.",
                 systemImage: CanStatus.wishlist.systemImage,
                 unlockedAt: nthDate(from: cans.filter { $0.status == .wishlist }, threshold: 5, date: \.dateAdded)
             ),
             Achievement(
+                id: .windowShopper,
                 name: "Window Shopper",
                 description: "Add 10 drinks to Wishlist.",
                 systemImage: CanStatus.wishlist.systemImage,
                 unlockedAt: nthDate(from: cans.filter { $0.status == .wishlist }, threshold: 10, date: \.dateAdded)
             ),
             Achievement(
+                id: .onAMission,
                 name: "On a Mission",
                 description: "Have 10 drinks in Bought status at once.",
                 systemImage: CanStatus.bought.systemImage,
                 unlockedAt: nthDate(from: cans.filter { $0.status == .bought }, threshold: 10, date: \.dateAdded)
             ),
             Achievement(
+                id: .theCompletionist,
                 name: "The Completionist",
                 description: "Have zero drinks in Bought status and at least 1 Drank.",
                 systemImage: "checkmark.seal.fill",
                 unlockedAt: boughtCount == 0 && !drankCans.isEmpty ? drankEvidenceDate : nil
             ),
             Achievement(
+                id: .dedicated,
                 name: "Dedicated",
                 description: "Have at least one drank date in each of 4 consecutive calendar weeks.",
                 systemImage: "calendar",
                 unlockedAt: consecutiveWeekDate(uniqueDrankDates, minimumWeeks: 4)
             ),
             Achievement(
+                id: .takingABreak,
                 name: "Taking a Break",
                 description: "Have a 7-day gap between two consecutive drank dates.",
                 systemImage: "pause.circle.fill",
                 unlockedAt: drankDateGapDate(uniqueDrankDates, minimumGapDays: 7)
             ),
             Achievement(
+                id: .caffeineAddict,
                 name: "Caffeine Addict",
                 description: "Accumulate 5,000mg total caffeine from Drank drinks.",
                 systemImage: "bolt.fill",
                 unlockedAt: totalCaffeine >= 5_000 ? cumulativeCaffeineDate(drankCans, threshold: 5_000) : nil
             ),
             Achievement(
+                id: .sugarRush,
                 name: "Sugar Rush",
                 description: "Accumulate 2.5kg total sugar across all Drank drinks.",
                 systemImage: "cube.fill",
                 unlockedAt: totalSugar >= 2_500 ? cumulativeSugarDate(drankCans, threshold: 2_500) : nil
             ),
             Achievement(
+                id: .sweetReceipt,
                 name: "Sweet Receipt",
                 description: "Log 500g estimated total sugar.",
                 systemImage: "cube.fill",
                 unlockedAt: totalSugar >= 500 ? cumulativeSugarDate(drankCans, threshold: 500) : nil
             ),
             Achievement(
+                id: .syrupLedger,
                 name: "Syrup Ledger",
                 description: "Log 1,000g estimated total sugar.",
                 systemImage: "cube.fill",
                 unlockedAt: totalSugar >= 1_000 ? cumulativeSugarDate(drankCans, threshold: 1_000) : nil
             ),
             Achievement(
+                id: .zeroEvidence,
                 name: "Zero Evidence",
                 description: "Add 5 zero sugar drinks to your collection.",
                 systemImage: "0.circle.fill",
                 unlockedAt: nthDate(from: zeroSugarCans, threshold: 5, date: Self.relevantDate)
             ),
             Achievement(
+                id: .zeroArchivist,
                 name: "Zero Archivist",
                 description: "Add 15 zero sugar drinks to your collection.",
                 systemImage: "archivebox.fill",
                 unlockedAt: nthDate(from: zeroSugarCans, threshold: 15, date: Self.relevantDate)
             ),
             Achievement(
+                id: .noSugarStillDramatic,
                 name: "No Sugar, Still Dramatic",
                 description: "Rate a zero sugar drink 5 stars for Chaos.",
                 systemImage: "sparkles",
                 unlockedAt: firstEvidenceDate(in: zeroSugarCans.filter { $0.chaosRating == 5 })
             ),
             Achievement(
+                id: .sweetNothing,
                 name: "Sweet Nothing",
                 description: "Log a zero sugar drink as Buy Again: Yes.",
                 systemImage: BuyAgain.yes.systemImage,
                 unlockedAt: firstEvidenceDate(in: zeroSugarCans.filter { $0.buyAgain == .yes })
             ),
             Achievement(
+                id: .loyalCustomer,
                 name: "Loyal Customer",
                 description: "Mark 10 drinks with Buy Again: Yes.",
                 systemImage: BuyAgain.yes.systemImage,
                 unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .yes }, threshold: 10, date: \.dateDrank)
             ),
             Achievement(
+                id: .onTheFence,
                 name: "On the Fence",
                 description: "Mark 5 drinks with Buy Again: Unsure.",
                 systemImage: BuyAgain.unsure.systemImage,
                 unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .unsure }, threshold: 5, date: \.dateDrank)
             ),
             Achievement(
+                id: .shutterbug,
                 name: "Shutterbug",
                 description: "Attach a photo to 10 drinks.",
                 systemImage: "camera.fill",
                 unlockedAt: nthDate(from: cans.filter { $0.photoData != nil }, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
+                id: .wordsmith,
                 name: "Wordsmith",
                 description: "Add notes to 10 drinks.",
                 systemImage: "note.text",
                 unlockedAt: nthDate(from: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
+                id: .weekendWarrior,
                 name: "Weekend Warrior",
                 description: "Log drinks on both Saturday and Sunday of the same weekend.",
                 systemImage: "calendar.day.timeline.left",
                 unlockedAt: weekendWarriorDate(uniqueDrankDates)
             ),
             Achievement(
+                id: .mondayMotivation,
                 name: "Monday Motivation",
                 description: "Log any drink on a Monday.",
                 systemImage: "calendar.badge.clock",
                 unlockedAt: weekdayDrankDate(uniqueDrankDates, weekday: 2)
             ),
             Achievement(
+                id: .theLibrarian,
                 name: "The Librarian",
                 description: "Create 20 unique tags.",
                 systemImage: "books.vertical.fill",
                 unlockedAt: uniqueTagCount >= 20 ? collectionEvidenceDate : nil
             ),
             Achievement(
+                id: .tagTeam,
                 name: "Tag Team",
                 description: "Add both an edition and a flavour tag to a single drink.",
                 systemImage: "tag.circle.fill",
                 unlockedAt: cans.filter { !$0.editionTags.isEmpty && !$0.flavourTags.isEmpty }.map(Self.relevantDate).min()
             ),
             Achievement(
+                id: .varietyPack,
                 name: "Variety Pack",
                 description: "Have drinks from 10 different edition tags in your collection.",
                 systemImage: "sparkles",
                 unlockedAt: uniqueTagThresholdDate(from: cans, threshold: 10, keyPath: \.editionTags)
             ),
             Achievement(
+                id: .oneOfEach,
                 name: "One of Each",
                 description: "Have at least one drink in all three statuses at the same time.",
                 systemImage: "circle.grid.3x3.fill",
                 unlockedAt: CanStatus.allCases.allSatisfy({ status in cans.contains { $0.status == status } }) ? collectionEvidenceDate : nil
             ),
             Achievement(
+                id: .newYearNewCan,
                 name: "New Year, New Can",
                 description: "Log a drink on January 1st of any year.",
                 systemImage: "party.popper.fill",
                 unlockedAt: newYearDrankDate(uniqueDrankDates)
             ),
             Achievement(
+                id: .theHistorian,
                 name: "The Historian",
                 description: "Have drank dates spanning more than 365 days apart.",
                 systemImage: "clock.fill",
                 unlockedAt: historianDate(uniqueDrankDates)
             ),
             Achievement(
+                id: .globetrotter,
                 name: "Globetrotter",
                 description: "Log a drink with a note mentioning a country.",
                 systemImage: "globe.europe.africa.fill",
                 unlockedAt: firstEvidenceDate(in: drankCans.filter { mentionsCountry($0.notes) })
             ),
             Achievement(
+                id: .sizeQueen,
                 name: "Size Queen",
                 description: "Log two unique can sizes.",
                 systemImage: "ruler.fill",
                 unlockedAt: sizeQueenDate(drankCans)
             ),
             Achievement(
+                id: .noNotesNoProblem,
                 name: "No Notes No Problem",
                 description: "Have 20 drinks with zero notes.",
                 systemImage: "text.badge.xmark",
                 unlockedAt: nthDate(from: cans.filter { $0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, threshold: 20, date: Self.relevantDate)
             ),
             Achievement(
+                id: .bigSpender,
                 name: "Big Spender",
                 description: "Accumulate £100 estimated total spend.",
                 systemImage: "sterlingsign.circle.fill",
                 unlockedAt: totalSpend >= 100 ? cumulativeSpendDate(purchasedCans, threshold: 100) : nil
             ),
             Achievement(
+                id: .harshCritic,
                 name: "Harsh Critic",
                 description: "Rate 10 drinks with 2 stars or lower.",
                 systemImage: "hand.thumbsdown.circle.fill",
                 unlockedAt: nthDate(from: ratedCans.filter { $0.rating <= 2 }, threshold: 10, date: \.dateDrank)
             ),
             Achievement(
+                id: .generousCritic,
                 name: "Generous Critic",
                 description: "Rate 10 drinks with 4 stars or higher.",
                 systemImage: "hand.thumbsup.circle.fill",
                 unlockedAt: nthDate(from: ratedCans.filter { $0.rating >= 4 }, threshold: 10, date: \.dateDrank)
             ),
             Achievement(
+                id: .fiveStarFreak,
                 name: "Five Star Freak",
                 description: "Give 5 stars in every silly rating category for one drink.",
                 systemImage: "star.circle.fill",
@@ -437,6 +517,7 @@ private struct AchievementContext {
                 })
             ),
             Achievement(
+                id: .noSkipButton,
                 name: "No Skip Button",
                 description: "Rate every silly category on 10 drinks.",
                 systemImage: "checklist",
@@ -449,30 +530,35 @@ private struct AchievementContext {
                 )
             ),
             Achievement(
+                id: .extremelyOpinionated,
                 name: "Extremely Opinionated",
                 description: "Rate 25 drinks.",
                 systemImage: "bubble.left.and.bubble.right.fill",
                 unlockedAt: nthDate(from: ratedCans, threshold: 25, date: \.dateDrank)
             ),
             Achievement(
+                id: .tasteProfessional,
                 name: "Taste Professional",
                 description: "Give a Taste rating to 20 drinks.",
                 systemImage: "mouth.fill",
                 unlockedAt: nthDate(from: drankCans.filter { $0.tasteRating != nil }, threshold: 20, date: Self.relevantDate)
             ),
             Achievement(
+                id: .graphicDesignIsMyPassion,
                 name: "Graphic Design Is My Passion",
                 description: "Give a Can Design rating to 20 drinks.",
                 systemImage: "paintpalette.fill",
                 unlockedAt: nthDate(from: drankCans.filter { $0.canDesignRating != nil }, threshold: 20, date: Self.relevantDate)
             ),
             Achievement(
+                id: .chaosResearcher,
                 name: "Chaos Researcher",
                 description: "Give a Chaos rating to 20 drinks.",
                 systemImage: "sparkles",
                 unlockedAt: nthDate(from: drankCans.filter { $0.chaosRating != nil }, threshold: 20, date: Self.relevantDate)
             ),
             Achievement(
+                id: .sentimentalLittleGuy,
                 name: "Sentimental Little Guy",
                 description: "Give Emotional Attachment 4+ stars to 5 drinks.",
                 systemImage: "heart.fill",
@@ -482,18 +568,21 @@ private struct AchievementContext {
                 )
             ),
             Achievement(
+                id: .neverAgain,
                 name: "Never Again",
                 description: "Mark 10 drinks with Would Buy Again: No.",
                 systemImage: "hand.thumbsdown.fill",
                 unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .no }, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
+                id: .cabinetGremlin,
                 name: "Cabinet Gremlin",
                 description: "Add 25 drinks to your collection.",
                 systemImage: "cabinet.fill",
                 unlockedAt: nthDate(from: cans, threshold: 25, date: Self.relevantDate)
             ),
             Achievement(
+                id: .importGoblin,
                 name: "Import Goblin",
                 description: "Add 5 drinks with an Import tag.",
                 systemImage: "airplane.arrival",
@@ -507,6 +596,7 @@ private struct AchievementContext {
                 )
             ),
             Achievement(
+                id: .limitedLittleTreat,
                 name: "Limited Little Treat",
                 description: "Add 5 drinks tagged Limited Edition.",
                 systemImage: "star.fill",
@@ -520,6 +610,7 @@ private struct AchievementContext {
                 )
             ),
             Achievement(
+                id: .ancientRelic,
                 name: "Ancient Relic",
                 description: "Add a drink tagged Discontinued.",
                 systemImage: "clock.badge.xmark",
@@ -530,24 +621,28 @@ private struct AchievementContext {
                 }.map(Self.relevantDate).min()
             ),
             Achievement(
+                id: .museumCurator,
                 name: "Museum Curator",
                 description: "Add photos to 25 drinks.",
                 systemImage: "photo.on.rectangle.angled",
                 unlockedAt: nthDate(from: cans.filter { $0.photoData != nil }, threshold: 25, date: Self.relevantDate)
             ),
             Achievement(
+                id: .overclassified,
                 name: "Overclassified",
                 description: "Add 5 or more tags to a single drink.",
                 systemImage: "tag.fill",
                 unlockedAt: cans.filter { $0.editionTags.count + $0.specialTags.count + $0.flavourTags.count >= 5 }.map(Self.relevantDate).min()
             ),
             Achievement(
+                id: .essayist,
                 name: "Essayist",
                 description: "Write a note over 150 characters.",
                 systemImage: "doc.text.fill",
                 unlockedAt: cans.filter { $0.notes.count > 150 }.map(Self.relevantDate).min()
             ),
             Achievement(
+                id: .loreKeeper,
                 name: "Lore Keeper",
                 description: "Add notes to 25 drinks.",
                 systemImage: "note.text",
@@ -557,12 +652,14 @@ private struct AchievementContext {
                 )
             ),
             Achievement(
+                id: .questComplete,
                 name: "Quest Complete",
                 description: "Log a drink with a specific Drank date.",
                 systemImage: "checkmark.circle.fill",
                 unlockedAt: firstEvidenceDate(in: drankCans.filter { $0.dateDrank != nil })
             ),
             Achievement(
+                id: .receiptKeeper,
                 name: "Receipt Keeper",
                 description: "Add custom prices to 10 drinks.",
                 systemImage: "receipt.fill",
@@ -575,6 +672,7 @@ private struct AchievementContext {
         // Progress is layered after unlock-date calculation so achievement rules stay easy to audit.
         makeAchievements().map { achievement in
             Achievement(
+                id: achievement.id,
                 name: achievement.name,
                 description: achievement.description,
                 systemImage: achievement.systemImage,
