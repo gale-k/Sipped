@@ -1082,6 +1082,7 @@ struct SettingsView: View {
 
 #Preview {
     SettingsView()
+        .environmentObject(AchievementNotificationService())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

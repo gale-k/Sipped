@@ -85,7 +85,7 @@ enum AchievementCategory: String, CaseIterable, Identifiable {
     }
 }
 
-struct Achievement: Identifiable {
+struct Achievement: Identifiable, Sendable {
     let id: AchievementID
     let name: String
     let description: String
@@ -115,7 +115,7 @@ struct Achievement: Identifiable {
     }
 }
 
-struct AchievementProgress {
+struct AchievementProgress: Sendable {
     let current: Int
     let target: Int
 
