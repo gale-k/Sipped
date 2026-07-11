@@ -11,7 +11,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @EnvironmentObject private var achievementNotificationService: AchievementNotificationService
+    @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -42,6 +42,7 @@ struct SettingsView: View {
     @State private var defaultsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
     @State private var dangerZoneExpanded: Bool = false
+    @State private var notificationTestMessage: String?
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -62,9 +63,13 @@ struct SettingsView: View {
         case can(Can)
     }
 
-    init(showsNavigationChrome: Bool = true) {
+    init(
+        notificationService: AchievementNotificationService,
+        showsNavigationChrome: Bool = true
+    ) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
         _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
+        _achievementNotificationService = ObservedObject(wrappedValue: notificationService)
         self.showsNavigationChrome = showsNavigationChrome
     }
 
@@ -371,6 +376,10 @@ struct SettingsView: View {
 
                 achievementNotificationSettings
 
+                #if DEBUG
+                notificationDebugSettings
+                #endif
+
                 collapsibleSettingsCard(
                     title: "Appearance",
                     systemImage: "paintpalette.fill",
@@ -576,6 +585,52 @@ struct SettingsView: View {
             }
         }
     }
+
+    #if DEBUG
+    private var notificationDebugSettings: some View {
+        // Debug builds expose both categories so their final system presentation can be checked without unlocking data.
+        settingsCard(title: "Notification Debug", systemImage: "wrench.and.screwdriver.fill") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Send the same styled notification payload used by real achievement unlocks.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                HStack(spacing: 10) {
+                    notificationTestButton(title: "Test Normal", category: .normal, systemImage: "rosette")
+                    notificationTestButton(title: "Test Silly", category: .silly, systemImage: "party.popper.fill")
+                }
+
+                if let notificationTestMessage {
+                    Text(notificationTestMessage)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
+                }
+            }
+        }
+    }
+
+    private func notificationTestButton(
+        title: String,
+        category: AchievementNotificationCategory,
+        systemImage: String
+    ) -> some View {
+        Button {
+            Task {
+                // Route tests through the production notification service so permission and payload behaviour stay representative.
+                let sent = await achievementNotificationService.sendTestNotification(for: category)
+                notificationTestMessage = sent
+                    ? "Test sent. Background Sipped to view the notification presentation."
+                    : "Notification permission is unavailable. Check the system status above."
+            }
+        } label: {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(category == .normal ? Color.monsterGreen : Color.flavourTag)
+        .accessibilityHint("Sends a test \(category.rawValue) achievement system notification.")
+    }
+    #endif
 
     @ViewBuilder
     private var notificationPermissionStatus: some View {
@@ -1081,8 +1136,7 @@ struct SettingsView: View {
 
 
 #Preview {
-    SettingsView()
-        .environmentObject(AchievementNotificationService())
+    SettingsView(notificationService: AchievementNotificationService())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

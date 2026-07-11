@@ -28,7 +28,14 @@ enum AchievementNotificationPreference {
 protocol AchievementNotificationCentreClient: Sendable {
     func authorisationStatus() async -> AchievementNotificationAuthorisationStatus
     func requestAuthorisation() async throws -> Bool
-    func schedule(achievement: Achievement) async throws
+    func schedule(achievement: Achievement, requestIdentifier: String?) async throws
+}
+
+extension AchievementNotificationCentreClient {
+    // Production deliveries keep the stable achievement identifier; debug tests can override it so repeated taps remain visible.
+    func schedule(achievement: Achievement) async throws {
+        try await schedule(achievement: achievement, requestIdentifier: nil)
+    }
 }
 
 struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreClient {
@@ -49,17 +56,21 @@ struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreC
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    func schedule(achievement: Achievement) async throws {
+    func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         let content = UNMutableNotificationContent()
-        content.title = "Achievement Unlocked"
+        content.title = "🏆 Achievement Unlocked"
         content.subtitle = achievement.name
         content.body = achievement.description
         content.sound = .default
         content.userInfo = ["achievementID": achievement.id.rawValue]
+        content.threadIdentifier = "achievement-unlocks"
+        content.categoryIdentifier = "achievement-unlock"
+        content.relevanceScore = 1
+        content.interruptionLevel = .active
 
         // A stable request ID ensures the notification centre cannot accumulate duplicate pending entries.
         let request = UNNotificationRequest(
-            identifier: "achievement.\(achievement.id.rawValue)",
+            identifier: requestIdentifier ?? "achievement.\(achievement.id.rawValue)",
             content: content,
             trigger: nil
         )
@@ -111,6 +122,34 @@ final class AchievementNotificationService: ObservableObject {
         } catch {
             // Delivery is best-effort; an error must not undo or block the achievement itself.
             permissionError = error.localizedDescription
+        }
+    }
+
+    func sendTestNotification(for category: AchievementNotificationCategory) async -> Bool {
+        // The tester follows the real permission path, but uses synthetic content so it cannot alter achievement history.
+        await requestAuthorisationIfNeeded()
+        guard authorisationStatus.permitsDelivery else { return false }
+
+        let categoryName = category == .normal ? "Normal" : "Silly"
+        let testAchievement = Achievement(
+            id: category == .normal ? .firstSip : .chaosResearcher,
+            name: "\(categoryName) Notification Test",
+            description: "This is how a \(categoryName.lowercased()) achievement will look when it unlocks.",
+            systemImage: category == .normal ? "rosette" : "party.popper.fill",
+            unlockedAt: .now
+        )
+
+        do {
+            try await client.schedule(
+                achievement: testAchievement,
+                // A unique identifier prevents one debug notification from replacing a previous test in Notification Centre.
+                requestIdentifier: "achievement.test.\(UUID().uuidString)"
+            )
+            permissionError = nil
+            return true
+        } catch {
+            permissionError = error.localizedDescription
+            return false
         }
     }
 

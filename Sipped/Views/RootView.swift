@@ -90,7 +90,8 @@ struct RootView: View {
                     .tag(3)
 
                 tabContent(isSelected: selectedTab == 4) {
-                    SettingsView()
+                    // Explicit ownership avoids a fragile environment lookup while SwiftUI lazily constructs this tab.
+                    SettingsView(notificationService: achievementNotificationService)
                 }
                     .id("\(themeRefreshID)-settings")
                     .tabItem { Label("Settings", systemImage: "gearshape.fill") }

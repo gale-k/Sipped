@@ -5,6 +5,7 @@ actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
     var status: AchievementNotificationAuthorisationStatus
     var requestCount = 0
     var scheduledIDs: [AchievementID] = []
+    var requestIdentifiers: [String?] = []
     var schedulingError: Error?
 
     init(status: AchievementNotificationAuthorisationStatus) {
@@ -19,9 +20,10 @@ actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
         return true
     }
 
-    func schedule(achievement: Achievement) async throws {
+    func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         if let schedulingError { throw schedulingError }
         scheduledIDs.append(achievement.id)
+        requestIdentifiers.append(requestIdentifier)
     }
 }
 
@@ -67,6 +69,21 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         let failingService = AchievementNotificationService(client: failing)
         await failingService.deliver(achievement(.firstSip), categoryEnabled: true)
         XCTAssertNotNil(failingService.permissionError)
+    }
+
+    func testDebugNotificationUsesPermissionFlowAndUniqueRequest() async {
+        // A first test tap must request permission, schedule the chosen style, and avoid the stable production request ID.
+        let centre = MockAchievementNotificationCentre(status: .notDetermined)
+        let service = AchievementNotificationService(client: centre)
+
+        let sent = await service.sendTestNotification(for: .silly)
+        let requestCount = await centre.requestCount
+        let scheduledIDs = await centre.scheduledIDs
+        let requestIdentifiers = await centre.requestIdentifiers
+        XCTAssertTrue(sent)
+        XCTAssertEqual(requestCount, 1)
+        XCTAssertEqual(scheduledIDs, [.chaosResearcher])
+        XCTAssertTrue(requestIdentifiers.compactMap { $0 }.first?.hasPrefix("achievement.test.") == true)
     }
 
     private func achievement(_ id: AchievementID) -> Achievement {
