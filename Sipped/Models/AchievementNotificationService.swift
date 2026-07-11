@@ -18,6 +18,12 @@ enum AchievementNotificationAuthorisationStatus: String, Equatable, Sendable {
     }
 }
 
+enum AchievementNotificationPreference {
+    // AppStorage keys live beside the service so delivery and Settings always share one source of truth.
+    static let normalEnabledKey = "achievementNotifications.normalEnabled"
+    static let sillyEnabledKey = "achievementNotifications.sillyEnabled"
+}
+
 // A narrow client protocol lets tests model permission decisions without displaying a system prompt.
 protocol AchievementNotificationCentreClient: Sendable {
     func authorisationStatus() async -> AchievementNotificationAuthorisationStatus

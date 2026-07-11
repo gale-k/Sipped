@@ -1,10 +1,17 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var achievementNotificationService: AchievementNotificationService
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -45,6 +52,8 @@ struct SettingsView: View {
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
+    @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
+    @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State var draftThemeRaw: String
     let showsNavigationChrome: Bool
 
@@ -205,6 +214,21 @@ struct SettingsView: View {
             // External theme changes should reset any uncommitted preview instead of leaving a stale draft selected.
             draftThemeRaw = appThemeRaw
         }
+        .task {
+            await achievementNotificationService.refreshAuthorisationStatus()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await achievementNotificationService.refreshAuthorisationStatus() }
+        }
+        .onChange(of: normalAchievementNotificationsEnabled) { _, enabled in
+            guard enabled else { return }
+            Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
+        }
+        .onChange(of: sillyAchievementNotificationsEnabled) { _, enabled in
+            guard enabled else { return }
+            Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
+        }
     }
 
     private var navigableSettingsScreen: some View {
@@ -344,6 +368,8 @@ struct SettingsView: View {
                         SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
                     }
                 }
+
+                achievementNotificationSettings
 
                 collapsibleSettingsCard(
                     title: "Appearance",
@@ -531,6 +557,58 @@ struct SettingsView: View {
         }
         .sippedScrollableBottomInset()
         .sippedScreenBackground()
+    }
+
+    private var achievementNotificationSettings: some View {
+        settingsCard(title: "Achievement Notifications", systemImage: "bell.badge.fill") {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Normal achievement notifications", isOn: $normalAchievementNotificationsEnabled)
+                    .accessibilityHint("Allows system notifications for standard achievement unlocks.")
+                Toggle("Silly achievement notifications", isOn: $sillyAchievementNotificationsEnabled)
+                    .accessibilityHint("Allows system notifications for silly-rating achievement unlocks.")
+
+                notificationPermissionStatus
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notificationPermissionStatus: some View {
+        switch achievementNotificationService.authorisationStatus {
+        case .denied:
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
+                    .foregroundStyle(Color.statRed)
+                Button("Open System Settings") {
+                    openNotificationSystemSettings()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Opens the system settings where Sipped notification permission can be changed.")
+            }
+        case .authorised, .provisional, .ephemeral:
+            Label("System notifications are allowed.", systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(Color.monsterGreen)
+        case .notDetermined:
+            Text("Permission will be requested when you enable either option.")
+                .font(.footnote)
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+    }
+
+    private func openNotificationSystemSettings() {
+        #if os(iOS)
+        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+        #elseif os(macOS)
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+        #endif
     }
 
     private func settingsCard<Content: View>(

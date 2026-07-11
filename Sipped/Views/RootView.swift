@@ -6,6 +6,7 @@ struct RootView: View {
     // Listen to the app theme here so the entire tab hierarchy redraws immediately when the palette changes.
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
+    @StateObject private var achievementNotificationService = AchievementNotificationService()
     @State private var selectedTab: Int = 0
     @State private var collectionPath: [CollectionDestination] = []
     @State private var logPath: [Can] = []
@@ -84,6 +85,7 @@ struct RootView: View {
                     .tag(4)
             }
             .environmentObject(sipLogAnimator)
+            .environmentObject(achievementNotificationService)
 
             SipLogFlightOverlay()
                 .environmentObject(sipLogAnimator)
