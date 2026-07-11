@@ -1060,6 +1060,7 @@ struct SettingsView: View {
             )
             // Import success is only shown after every new/updated model is durable on disk.
             try modelContext.save()
+            achievementNotificationService.suppressNextTransitionForExternalDataChange()
             pendingImport = nil
             importMessage = .success(
                 added: analysis.newCans.count,

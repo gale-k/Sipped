@@ -28,6 +28,7 @@ enum AchievementNotificationPreference {
 protocol AchievementNotificationCentreClient: Sendable {
     func authorisationStatus() async -> AchievementNotificationAuthorisationStatus
     func requestAuthorisation() async throws -> Bool
+    func schedule(achievement: Achievement) async throws
 }
 
 struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreClient {
@@ -47,6 +48,23 @@ struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreC
         // Sipped only presents readable achievement alerts, so it requests no unused capabilities.
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
+
+    func schedule(achievement: Achievement) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = "Achievement Unlocked"
+        content.subtitle = achievement.name
+        content.body = achievement.description
+        content.sound = .default
+        content.userInfo = ["achievementID": achievement.id.rawValue]
+
+        // A stable request ID ensures the notification centre cannot accumulate duplicate pending entries.
+        let request = UNNotificationRequest(
+            identifier: "achievement.\(achievement.id.rawValue)",
+            content: content,
+            trigger: nil
+        )
+        try await UNUserNotificationCenter.current().add(request)
+    }
 }
 
 @MainActor
@@ -55,6 +73,7 @@ final class AchievementNotificationService: ObservableObject {
     @Published private(set) var permissionError: String?
 
     private let client: any AchievementNotificationCentreClient
+    private var shouldRebaselineOnNextChange = false
 
     init(client: any AchievementNotificationCentreClient) {
         self.client = client
@@ -80,5 +99,28 @@ final class AchievementNotificationService: ObservableObject {
             permissionError = error.localizedDescription
         }
         await refreshAuthorisationStatus()
+    }
+
+    func deliver(_ achievement: Achievement, categoryEnabled: Bool) async {
+        guard categoryEnabled else { return }
+        await refreshAuthorisationStatus()
+        guard authorisationStatus.permitsDelivery else { return }
+
+        do {
+            try await client.schedule(achievement: achievement)
+        } catch {
+            // Delivery is best-effort; an error must not undo or block the achievement itself.
+            permissionError = error.localizedDescription
+        }
+    }
+
+    func suppressNextTransitionForExternalDataChange() {
+        // Imports/restores change achievement truth but are never notification-worthy user unlock actions.
+        shouldRebaselineOnNextChange = true
+    }
+
+    func consumeExternalDataRebaselineRequest() -> Bool {
+        defer { shouldRebaselineOnNextChange = false }
+        return shouldRebaselineOnNextChange
     }
 }

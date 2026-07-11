@@ -2,17 +2,28 @@ import SwiftUI
 import SwiftData
 
 struct RootView: View {
+    @Query private var cans: [Can]
+    @Query(sort: \Tag.name) private var allTags: [Tag]
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Listen to the app theme here so the entire tab hierarchy redraws immediately when the palette changes.
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
+    @State private var achievementUnlockTracker = AchievementUnlockTracker()
+    @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
+    @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State private var selectedTab: Int = 0
     @State private var collectionPath: [CollectionDestination] = []
     @State private var logPath: [Can] = []
     @State private var randomPath: [Can] = []
     @State private var statsPath: [Can] = []
     @State private var statsTimelineReplayID = UUID()
+    @State private var showsAchievements = false
+
+    private var achievementSignature: String {
+        let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+        return snapshot.achievements.map { "\($0.id.rawValue):\($0.isUnlocked)" }.joined(separator: "|")
+    }
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
@@ -70,6 +81,7 @@ struct RootView: View {
                 tabContent(isSelected: selectedTab == 3) {
                     StatsView(
                         navigationPath: $statsPath,
+                        showsAchievements: $showsAchievements,
                         timelineReplayID: statsTimelineReplayID
                     )
                 }
@@ -93,6 +105,25 @@ struct RootView: View {
         }
         .onPreferenceChange(SipLogLandingTargetPreferenceKey.self) { frame in
             sipLogAnimator.updateLandingFrame(frame)
+        }
+        .task(id: achievementSignature) {
+            let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+            if achievementNotificationService.consumeExternalDataRebaselineRequest() {
+                achievementUnlockTracker.rebaseline(snapshot)
+                return
+            }
+            for achievement in achievementUnlockTracker.newlyEligibleAchievements(in: snapshot) {
+                let enabled = achievement.notificationCategory == .normal
+                    ? normalAchievementNotificationsEnabled
+                    : sillyAchievementNotificationsEnabled
+                await achievementNotificationService.deliver(achievement, categoryEnabled: enabled)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .achievementNotificationTapped)) { _ in
+            // Notification taps use the root navigation owner so every platform follows one route.
+            selectedTab = 3
+            statsPath = []
+            showsAchievements = true
         }
         // Keeping the root container themed prevents the default system background from peeking through transitions.
         .sippedScreenBackground()

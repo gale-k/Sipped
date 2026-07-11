@@ -41,14 +41,17 @@ struct StatsView: View {
     static let allTagSelection = "All"
 
     @Binding var navigationPath: [Can]
+    @Binding var showsAchievements: Bool
     let showsNavigationChrome: Bool
 
     init(
         navigationPath: Binding<[Can]>,
+        showsAchievements: Binding<Bool> = .constant(false),
         showsNavigationChrome: Bool = true,
         timelineReplayID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
+        self._showsAchievements = showsAchievements
         self.showsNavigationChrome = showsNavigationChrome
         self.timelineReplayID = timelineReplayID
     }
@@ -135,6 +138,9 @@ struct StatsView: View {
             #endif
             .navigationDestination(for: Can.self) { can in
                 CanDetailView(can: can, cans: filteredCans, allCans: cans, navigationPath: $navigationPath)
+            }
+            .navigationDestination(isPresented: $showsAchievements) {
+                AchievementsView()
             }
         }
     }
