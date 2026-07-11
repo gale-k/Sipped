@@ -42,6 +42,8 @@ struct SettingsView: View {
     @State private var defaultsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
     @State private var dangerZoneExpanded: Bool = false
+    @State private var achievementNotificationsExpanded: Bool = true
+    @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
@@ -570,7 +572,11 @@ struct SettingsView: View {
     }
 
     private var achievementNotificationSettings: some View {
-        settingsCard(title: "Achievement Notifications", systemImage: "bell.badge.fill") {
+        collapsibleSettingsCard(
+            title: "Achievement Notifications",
+            systemImage: "bell.badge.fill",
+            isExpanded: $achievementNotificationsExpanded
+        ) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled.")
                     .font(.subheadline)
@@ -590,7 +596,11 @@ struct SettingsView: View {
     #if DEBUG
     private var notificationDebugSettings: some View {
         // Debug builds expose both categories so their final system presentation can be checked without unlocking data.
-        settingsCard(title: "Notification Debug", systemImage: "wrench.and.screwdriver.fill") {
+        collapsibleSettingsCard(
+            title: "Notification Debug",
+            systemImage: "wrench.and.screwdriver.fill",
+            isExpanded: $notificationDebugExpanded
+        ) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Send the same styled notification payload used by real achievement unlocks.")
                     .font(.subheadline)
