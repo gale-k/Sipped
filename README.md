@@ -39,6 +39,7 @@ Unlockable badges based on collection milestones — counts, ratings, nutritiona
 - Compare every item with the global collection as **Found**, **Wishlisted**, or **Missing**
 - Manage automatic and manual `globalDrinkKey` links without creating duplicate drinks
 - Activate one pack to show its progress directly on the Collection screen
+- Optionally choose a recognised imported country or region as your **Home Base** for local, regional, or away expedition wording
 
 Expedition JSON uses `schemaVersion: 1`, an ISO-8601 `YYYY-MM-DD` update date, and the following shape:
 
@@ -69,6 +70,8 @@ Expedition JSON uses `schemaVersion: 1`, an ISO-8601 `YYYY-MM-DD` update date, a
 ```
 
 `countryOrRegion` is required for `country` and `region` packs and optional for `seasonal`, `limitedEdition`, `discontinued`, and `custom` packs.
+
+Home Base is stored locally and defaults to **Not Set**. It never uses device location or rewrites collection and expedition data. See [Home Base Expeditions](docs/HOME_BASE_EXPEDITIONS.md) for identity, compatibility, and matching details.
 
 ### Other
 - Random drink picker

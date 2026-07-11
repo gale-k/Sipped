@@ -190,6 +190,69 @@ final class ExpeditionCountryFlagTests: XCTestCase {
     }
 }
 
+final class ExpeditionHomeBaseTests: XCTestCase {
+    func testLegacyNamesAndStableIdentifiersResolveToSameCountry() throws {
+        let stable = try XCTUnwrap(ExpeditionLocationCatalogue.resolve("country:GB"))
+        XCTAssertEqual(ExpeditionLocationCatalogue.resolve("United Kingdom"), stable)
+        XCTAssertEqual(ExpeditionLocationCatalogue.resolve("UK"), stable)
+        XCTAssertEqual(stable.id, "country:GB")
+    }
+
+    func testExactRegionalAndAwayRelationshipsAreDeterministic() throws {
+        let uk = try XCTUnwrap(ExpeditionLocationCatalogue.resolve("United Kingdom"))
+        let france = try XCTUnwrap(ExpeditionLocationCatalogue.resolve("France"))
+        let europe = try XCTUnwrap(ExpeditionLocationCatalogue.resolve("Europe"))
+        let japan = try XCTUnwrap(ExpeditionLocationCatalogue.resolve("Japan"))
+
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: uk, home: uk), .exactHome)
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: france, home: uk), .withinHomeRegion)
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: europe, home: uk), .withinHomeRegion)
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: japan, home: uk), .away)
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: uk, home: nil), .unset)
+        XCTAssertEqual(ExpeditionLocationCatalogue.relationship(expedition: nil, home: uk), .unknown)
+    }
+
+    func testSelectableLocationsOnlyUseRecognisedImportedGeographyAndRetainSelection() {
+        let choices = ExpeditionLocationCatalogue.selectableLocations(
+            from: ["United Kingdom", "Atlantis", nil],
+            retaining: "country:JP"
+        )
+        XCTAssertEqual(Set(choices.map(\.id)), Set(["country:GB", "country:JP"]))
+    }
+
+    func testMalformedStoredIdentifierFallsBackWithoutRewritingRawValue() {
+        let raw = "country:retired-example"
+        XCTAssertNil(ExpeditionHomeBasePreference.resolvedLocation(rawIdentifier: raw))
+        XCTAssertEqual(raw, "country:retired-example")
+    }
+
+    func testPresentationCoversNeutralHomeRegionAwayAndUnknownStates() {
+        let neutral = presentation(geography: "France", home: "")
+        let home = presentation(geography: "United Kingdom", home: "country:GB")
+        let region = presentation(geography: "France", home: "country:GB")
+        let away = presentation(geography: "Japan", home: "country:GB")
+        let unknown = presentation(geography: "Atlantis", home: "country:GB")
+
+        XCTAssertEqual(neutral.relationship, .unset)
+        XCTAssertEqual(home.relationship, .exactHome)
+        XCTAssertEqual(region.relationship, .withinHomeRegion)
+        XCTAssertEqual(away.relationship, .away)
+        XCTAssertEqual(unknown.relationship, .unknown)
+        XCTAssertFalse(away.availabilityText.localizedCaseInsensitiveContains("import"))
+        XCTAssertFalse(away.availabilityText.localizedCaseInsensitiveContains("bought"))
+    }
+
+    private func presentation(geography: String, home: String) -> ExpeditionPresentation {
+        ExpeditionPresentationFormatter.presentation(
+            packType: .country,
+            geography: geography,
+            homeIdentifier: home,
+            missing: 2,
+            wishlisted: 1
+        )
+    }
+}
+
 @MainActor
 final class ExpeditionPersistenceTests: XCTestCase {
     func testBackupRestoreIsIdempotentAndDoesNotCreateDrinks() throws {

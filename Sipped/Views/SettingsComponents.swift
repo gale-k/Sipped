@@ -79,6 +79,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
     case rating
     case originMarket
     case notes
+    case story
 
     var id: String { rawValue }
 
@@ -91,6 +92,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         // collection metadata this maintenance row can actually help the user complete.
         case .originMarket: "Edition tag"
         case .notes: "Notes"
+        case .story: "Can Story"
         }
     }
 
@@ -101,6 +103,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .rating: "star.fill"
         case .originMarket: "globe.europe.africa.fill"
         case .notes: "note.text"
+        case .story: "book.closed.fill"
         }
     }
 
@@ -111,6 +114,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .rating: "Every consumed drink has a rating."
         case .originMarket: "Every drink has an edition tag."
         case .notes: "Every drink has a note tucked away."
+        case .story: "Every drink has its can story recorded."
         }
     }
 
@@ -121,6 +125,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .rating: "Consumed drinks waiting for a rating."
         case .originMarket: "Drinks without an edition tag."
         case .notes: "Drinks without collection notes."
+        case .story: "Drinks without their printed can story."
         }
     }
 
@@ -143,6 +148,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
             return can.editionTags.isEmpty
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .story:
+            // Empty and whitespace-only values are both incomplete, including the model's default story value.
+            return can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 }

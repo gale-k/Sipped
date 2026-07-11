@@ -32,14 +32,23 @@ struct ActiveExpeditionCard: View {
     let pack: ExpeditionPack
     let cans: [Can]
     let associations: [GlobalDrinkAssociation]
+    @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
     var body: some View {
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
+        let presentation = ExpeditionPresentationFormatter.presentation(
+            packType: pack.packType,
+            geography: pack.countryOrRegion,
+            homeIdentifier: homeBaseIdentifier,
+            missing: summary.missing,
+            wishlisted: summary.wishlisted
+        )
+        let previewTitle = presentation.relationship == .exactHome ? "Home Base Expedition" : "Active Expedition"
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
                 ExpeditionPackIcon(pack: pack)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Active Expedition")
+                    Text(previewTitle)
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Color.monsterSecondaryText)
                     Text(pack.title)
@@ -56,14 +65,18 @@ struct ActiveExpeditionCard: View {
             }
             ProgressView(value: summary.fraction)
                 .tint(.monsterGreen)
-            Text("\(summary.missing) missing • \(summary.wishlisted) wishlisted")
+            Text(presentation.progressText)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
+            Text(presentation.contextText)
+                .font(.caption)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .sippedGlassCardStyle(cornerRadius: 16)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Active expedition, \(pack.title), \(summary.found) of \(summary.total) found")
+        .accessibilityLabel("\(previewTitle), \(pack.title), \(summary.found) of \(summary.total) found")
     }
 }
 
@@ -72,6 +85,7 @@ struct ExpeditionPacksView: View {
     @Query(sort: \ExpeditionPack.importedAt, order: .reverse) private var packs: [ExpeditionPack]
     @Query private var cans: [Can]
     @Query private var associations: [GlobalDrinkAssociation]
+    @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
     let openPack: (ExpeditionPack) -> Void
     let openLinks: () -> Void
@@ -84,6 +98,14 @@ struct ExpeditionPacksView: View {
     @State private var packPendingDeletion: ExpeditionPack?
     @State private var message: String?
 
+    private var orderedPacks: [ExpeditionPack] {
+        // The active expedition remains discoverable even when newer packs are imported later.
+        packs.sorted { left, right in
+            if left.isActive != right.isActive { return left.isActive }
+            return left.importedAt > right.importedAt
+        }
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
@@ -95,7 +117,7 @@ struct ExpeditionPacksView: View {
                     )
                     .padding(.top, 70)
                 } else {
-                    ForEach(packs) { pack in
+                    ForEach(orderedPacks) { pack in
                         packCard(pack)
                     }
                 }
@@ -170,10 +192,18 @@ struct ExpeditionPacksView: View {
 
     private func packCard(_ pack: ExpeditionPack) -> some View {
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
-        return Button {
-            SippedHaptics.selection()
-            openPack(pack)
-        } label: {
+        let presentation = ExpeditionPresentationFormatter.presentation(
+            packType: pack.packType,
+            geography: pack.countryOrRegion,
+            homeIdentifier: homeBaseIdentifier,
+            missing: summary.missing,
+            wishlisted: summary.wishlisted
+        )
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                SippedHaptics.selection()
+                openPack(pack)
+            } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     ExpeditionPackIcon(pack: pack, font: .title3.weight(.bold))
@@ -203,16 +233,41 @@ struct ExpeditionPacksView: View {
                         .foregroundStyle(Color.monsterSecondaryText)
                 }
                 ProgressView(value: summary.fraction).tint(.monsterGreen)
+                Text(presentation.availabilityText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     metric("Found", summary.found, .successGreen)
                     metric("Wishlisted", summary.wishlisted, .statYellow)
                     metric("Missing", summary.missing, .statRed)
                 }
             }
-            .padding(16)
-            .sippedGlassCardStyle(cornerRadius: 18)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                SippedHaptics.selection()
+                setActive(pack.isActive ? nil : pack)
+            } label: {
+                Label(
+                    pack.isActive ? "Active Expedition — Tap to Deactivate" : "Set as Active Expedition",
+                    systemImage: pack.isActive ? "checkmark.circle.fill" : "flag.fill"
+                )
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(pack.isActive ? Color.monsterOnAccent : Color.monsterGreen)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(
+                    pack.isActive ? Color.monsterGreen : Color.monsterGreen.opacity(0.13),
+                    in: RoundedRectangle(cornerRadius: 11)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(pack.isActive ? "Stops showing this expedition on the Collection tab." : "Pins this expedition and shows its progress on the Collection tab.")
         }
-        .buttonStyle(.plain)
+        .padding(16)
+        .sippedGlassCardStyle(cornerRadius: 18)
         .contextMenu {
             Button("Customise Icon", systemImage: "face.smiling") {
                 iconEditingPack = pack
@@ -464,6 +519,7 @@ struct ExpeditionPackDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
     @Query private var associations: [GlobalDrinkAssociation]
+    @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
     let pack: ExpeditionPack
     let openCan: (Can) -> Void
     let openLinks: () -> Void
@@ -559,6 +615,13 @@ struct ExpeditionPackDetailView: View {
 
     private var header: some View {
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
+        let presentation = ExpeditionPresentationFormatter.presentation(
+            packType: pack.packType,
+            geography: pack.countryOrRegion,
+            homeIdentifier: homeBaseIdentifier,
+            missing: summary.missing,
+            wishlisted: summary.wishlisted
+        )
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 HStack(spacing: 7) {
@@ -570,9 +633,17 @@ struct ExpeditionPackDetailView: View {
                 Text("\(summary.found)/\(summary.total)").font(.title3.monospacedDigit().weight(.bold))
             }
             if let geography = pack.countryOrRegion { Text(geography).font(.subheadline.weight(.semibold)) }
+            Text(presentation.availabilityText)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.monsterPrimaryText)
+                .fixedSize(horizontal: false, vertical: true)
             ProgressView(value: summary.fraction).tint(.monsterGreen)
-            Text("\(summary.missing) missing • \(summary.wishlisted) wishlisted • updated \(pack.lastUpdated.formatted(date: .abbreviated, time: .omitted))")
+            Text("\(presentation.progressText) • updated \(pack.lastUpdated.formatted(date: .abbreviated, time: .omitted))")
                 .font(.caption).foregroundStyle(Color.monsterSecondaryText)
+            Text(presentation.contextText)
+                .font(.footnote)
+                .foregroundStyle(Color.monsterSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             if !pack.sourceNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(pack.sourceNotes).font(.footnote).foregroundStyle(Color.monsterSecondaryText)
             }
@@ -619,7 +690,7 @@ struct ExpeditionPackDetailView: View {
             .disabled(row.can == nil)
 
             HStack(spacing: 8) {
-                Label(row.item.availability, systemImage: "calendar")
+                Label(homeAwareAvailability(for: row.item), systemImage: "calendar")
                 Label(row.item.rarity, systemImage: "sparkles")
             }
             .font(.caption).foregroundStyle(Color.monsterSecondaryText)
@@ -670,6 +741,18 @@ struct ExpeditionPackDetailView: View {
         do {
             try ExpeditionStore.link(globalDrinkKey: item.globalDrinkKey, to: can, source: .manual, associations: associations, context: modelContext)
         } catch { message = error.localizedDescription }
+    }
+
+    private func homeAwareAvailability(for item: ExpeditionItem) -> String {
+        let presentation = ExpeditionPresentationFormatter.presentation(
+            packType: pack.packType,
+            geography: pack.countryOrRegion,
+            homeIdentifier: homeBaseIdentifier,
+            missing: 0,
+            wishlisted: 0
+        )
+        // The source availability remains visible; home context is appended without inventing acquisition history.
+        return "\(item.availability) • \(presentation.availabilityText)"
     }
 
     private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {

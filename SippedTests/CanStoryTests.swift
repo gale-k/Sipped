@@ -3,6 +3,38 @@ import XCTest
 
 final class CanStoryTests: XCTestCase {
     @MainActor
+    func testDefaultStoryIsIncludedInMissingData() {
+        // A newly created can inherits the empty model default and should be offered for story completion.
+        let can = Can(name: "Default Story")
+
+        XCTAssertEqual(MissingDataCategory.story.matchingCans(in: [can]).map(\.name), ["Default Story"])
+    }
+
+    @MainActor
+    func testExplicitlyEmptyStoryIsIncludedInMissingData() {
+        // An explicitly saved empty value has the same incomplete meaning as the model default.
+        let can = Can(name: "Empty Story", story: "")
+
+        XCTAssertEqual(MissingDataCategory.story.matchingCans(in: [can]).map(\.name), ["Empty Story"])
+    }
+
+    @MainActor
+    func testWhitespaceOnlyStoryIsIncludedInMissingData() {
+        // Trimming prevents invisible spaces and line breaks from making a story appear complete.
+        let can = Can(name: "Whitespace Story", story: "  \n\t  ")
+
+        XCTAssertEqual(MissingDataCategory.story.matchingCans(in: [can]).map(\.name), ["Whitespace Story"])
+    }
+
+    @MainActor
+    func testNonWhitespaceStoryIsExcludedFromMissingData() {
+        // Any meaningful printed story content completes the missing-data check.
+        let can = Can(name: "Complete Story", story: "  Unleash the beast.  ")
+
+        XCTAssertTrue(MissingDataCategory.story.matchingCans(in: [can]).isEmpty)
+    }
+
+    @MainActor
     func testSnapshotKeepsStorySeparateFromNotes() {
         let can = Can(name: "Monster Example", notes: "My tasting note", story: "The legend on the can")
 
