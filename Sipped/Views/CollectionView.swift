@@ -75,6 +75,8 @@ struct CollectionView: View {
             hasher.combine(can.notes)
             hasher.combine(can.occasionTag?.rawValue)
             hasher.combine(can.moodTag?.rawValue)
+            hasher.combine(can.displayOccasionTags)
+            hasher.combine(can.displayMoodTags)
             // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
             // three temporary arrays whenever SwiftUI reevaluates this observation expression.
             hasher.combine(unorderedTagSignature(can.flavourTags))

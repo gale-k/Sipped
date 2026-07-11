@@ -57,6 +57,8 @@ enum LaunchWarmup {
             signature ^= can.status.rawValue.hashValue
             signature ^= can.occasionTag?.rawValue.hashValue ?? 0
             signature ^= can.moodTag?.rawValue.hashValue ?? 0
+            signature ^= can.displayOccasionTags.hashValue
+            signature ^= can.displayMoodTags.hashValue
             signature ^= can.flavourTags.count
             signature ^= can.editionTags.count
             signature ^= can.specialTags.count

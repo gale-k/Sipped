@@ -92,6 +92,8 @@ struct CanDetailView: View {
             flavourTags: can.flavourTags,
             occasionTag: can.occasionTag,
             moodTag: can.moodTag,
+            occasionTags: can.displayOccasionTags,
+            moodTags: can.displayMoodTags,
             dateAdded: can.dateAdded,
             dateBought: can.displayDateBought,
             dateDrank: can.dateDrank,
@@ -550,10 +552,13 @@ struct CanDetailView: View {
     }
 
     private var contextChips: [(label: String, value: String, tint: Color)] {
-        [
-            detail.occasionTag.map { ("Occasion", $0.displayName, $0.tint) },
-            detail.moodTag.map { ("Mood", $0.displayName, $0.tint) }
-        ].compactMap { $0 }
+        let occasions = detail.occasionTags.map { value in
+            ("Occasion", ContextInsightsBuilder.displayName(value), CanOccasion(rawValue: value)?.tint ?? Color.statOrange)
+        }
+        let moods = detail.moodTags.map { value in
+            ("Mood", ContextInsightsBuilder.displayName(value), CanMood(rawValue: value)?.tint ?? Color.editionTag)
+        }
+        return occasions + moods
     }
 
     private func tagChip(_ tag: Tag) -> some View {

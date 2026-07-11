@@ -1,7 +1,7 @@
 import SwiftUI
 
 // These optional presets stay intentionally small so logging can remain a fast tap instead of a typing task.
-protocol CanMetadataPreset: CaseIterable, Codable, Identifiable, Hashable {
+protocol CanMetadataPreset: CaseIterable, Codable, Identifiable, Hashable, RawRepresentable where RawValue == String {
     var displayName: String { get }
     var tint: Color { get }
 }

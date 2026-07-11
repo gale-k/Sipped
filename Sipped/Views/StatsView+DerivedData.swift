@@ -16,6 +16,8 @@ extension StatsView {
             hasher.combine(can.dateAdded)
             hasher.combine(can.dateBought)
             hasher.combine(can.dateDrank)
+            hasher.combine(can.displayMoodTags)
+            hasher.combine(can.displayOccasionTags)
             hasher.combine(can.customPrice)
             hasher.combine(can.customCaffeineMilligrams)
             hasher.combine(can.customTaurineMilligrams)

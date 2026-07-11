@@ -1,5 +1,7 @@
 # Sipped
 
+Sipped includes Context Insights on the Stats page, summarising the moods, occasions, ratings, and same-log pairings behind consumed drinks. See [Context Insights](docs/CONTEXT_INSIGHTS.md) for calculation and backup details.
+
 A personal Monster Energy drink tracker for iOS, iPadOS, and macOS. Log your collection, rate every can, and dig into the stats.
 
 ## Features

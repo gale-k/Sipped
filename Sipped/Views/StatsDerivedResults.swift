@@ -28,6 +28,7 @@ struct StatsSnapshot {
     let drankGrowthTimeline: [GrowthPoint]
     let ratingHistogram: [RatingBucket]
     let editionCompletionRows: [EditionCompletionRow]
+    let contextInsights: ContextInsightsSummary
 }
 
 @MainActor
@@ -95,7 +96,8 @@ final class StatsDerivedResults: ObservableObject {
             growthTimeline: growth,
             drankGrowthTimeline: drankGrowth,
             ratingHistogram: Self.ratingHistogram(cans: drankCans),
-            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags), selectedStatus: selectedStatus)
+            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags), selectedStatus: selectedStatus),
+            contextInsights: ContextInsightsBuilder.build(from: drankCans)
         )
 
         #if DEBUG
