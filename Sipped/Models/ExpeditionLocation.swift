@@ -147,11 +147,11 @@ nonisolated enum ExpeditionPresentationFormatter {
 
         let locationName = expedition?.displayName ?? geography?.trimmingCharacters(in: .whitespacesAndNewlines)
         let availability: String
-        let context: String
+        let context: String?
         switch relationship {
         case .exactHome:
             availability = "Available at home"
-            context = "Part of your home selection"
+            context = nil
         case .withinHomeRegion:
             availability = "Available within your home region"
             context = locationName.map { "Available elsewhere in your home region: \($0)" } ?? "Available within your home region"
@@ -166,7 +166,7 @@ nonisolated enum ExpeditionPresentationFormatter {
             relationship: relationship,
             availabilityText: availability,
             progressText: "\(missing) missing • \(wishlisted) wishlisted",
-            contextText: context
+            contextText: context ?? ""
         )
     }
 }

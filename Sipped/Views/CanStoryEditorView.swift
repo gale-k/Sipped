@@ -113,7 +113,7 @@ struct CanStoryEditorView: View {
             ZStack(alignment: .topLeading) {
                 if story.isEmpty {
                     Text("Write the can's story here…")
-                        .sippedStoryTextStyle(size: 21)
+                        .sippedStoryTextStyle(size: 19.5)
                         .foregroundStyle(Color.monsterSecondaryText.opacity(0.75))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
@@ -122,7 +122,7 @@ struct CanStoryEditorView: View {
 
                 TextEditor(text: $story)
                     .focused($isStoryFocused)
-                    .sippedStoryTextStyle(size: 21)
+                    .sippedStoryTextStyle(size: 19.5)
                     .foregroundStyle(Color.monsterPrimaryText)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 260)

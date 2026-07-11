@@ -78,6 +78,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
     case flavourTags
     case rating
     case originMarket
+    case contextTags
     case notes
     case story
 
@@ -91,6 +92,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         // The model does not store an origin or market field; an edition tag is the available
         // collection metadata this maintenance row can actually help the user complete.
         case .originMarket: "Edition tag"
+        case .contextTags: "Context tags"
         case .notes: "Notes"
         case .story: "Can Story"
         }
@@ -102,6 +104,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .flavourTags: "tag"
         case .rating: "star.fill"
         case .originMarket: "globe.europe.africa.fill"
+        case .contextTags: "message.fill"
         case .notes: "note.text"
         case .story: "book.closed.fill"
         }
@@ -113,6 +116,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .flavourTags: "Every drink has flavour tags to help browsing."
         case .rating: "Every consumed drink has a rating."
         case .originMarket: "Every drink has an edition tag."
+        case .contextTags: "Every drink has context tags tucked away."
         case .notes: "Every drink has a note tucked away."
         case .story: "Every drink has its can story recorded."
         }
@@ -124,6 +128,7 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .flavourTags: "Drinks that could use flavour tags."
         case .rating: "Consumed drinks waiting for a rating."
         case .originMarket: "Drinks without an edition tag."
+        case .contextTags: "Drinks without context tags."
         case .notes: "Drinks without collection notes."
         case .story: "Drinks without their printed can story."
         }
@@ -146,6 +151,8 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
             return can.status == .drank && can.rating <= 0
         case .originMarket:
             return can.editionTags.isEmpty
+        case .contextTags:
+            return can.contextTags?.isEmpty ?? true
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .story:

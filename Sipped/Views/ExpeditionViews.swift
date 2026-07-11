@@ -43,7 +43,7 @@ struct ActiveExpeditionCard: View {
             missing: summary.missing,
             wishlisted: summary.wishlisted
         )
-        let previewTitle = presentation.relationship == .exactHome ? "Home Base Expedition" : "Active Expedition"
+        let previewTitle = presentation.relationship == .exactHome ? "Home Base" : "Active Expedition"
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
                 ExpeditionPackIcon(pack: pack)
@@ -68,10 +68,12 @@ struct ActiveExpeditionCard: View {
             Text(presentation.progressText)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
-            Text(presentation.contextText)
-                .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            if !presentation.contextText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(presentation.contextText)
+                    .font(.caption)
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(14)
         .sippedGlassCardStyle(cornerRadius: 16)
