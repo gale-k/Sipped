@@ -43,6 +43,27 @@ final class CanStoryTests: XCTestCase {
     }
 
     @MainActor
+    func testContextMissingDataIncludesDrinksWithoutQuickContext() {
+        let can = Can(name: "No Context", status: .drank)
+
+        XCTAssertEqual(MissingDataCategory.contextTags.matchingCans(in: [can]).map(\.name), ["No Context"])
+    }
+
+    @MainActor
+    func testContextMissingDataExcludesDrinksWithAnOccasion() {
+        let can = Can(name: "Occasion", status: .drank, occasionTags: [CanOccasion.social.rawValue])
+
+        XCTAssertTrue(MissingDataCategory.contextTags.matchingCans(in: [can]).isEmpty)
+    }
+
+    @MainActor
+    func testContextMissingDataExcludesDrinksWithAMood() {
+        let can = Can(name: "Mood", status: .drank, moodTags: [CanMood.focused.rawValue])
+
+        XCTAssertTrue(MissingDataCategory.contextTags.matchingCans(in: [can]).isEmpty)
+    }
+
+    @MainActor
     func testSnapshotKeepsStorySeparateFromNotes() {
         let can = Can(name: "Monster Example", notes: "My tasting note", story: "The legend on the can")
 

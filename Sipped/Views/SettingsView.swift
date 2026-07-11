@@ -390,7 +390,7 @@ struct SettingsView: View {
                     systemImage: "checklist",
                     isExpanded: $missingDataExpanded
                 ) {
-                    MissingDataSettingsSection(cans: cans) { category in
+                    MissingDataSettingsSection { category in
                         SippedHaptics.selection()
                         settingsPath.append(.missingData(category))
                     }

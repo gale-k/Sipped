@@ -155,7 +155,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .originMarket:
             return can.editionTags.isEmpty
         case .contextTags:
-            return can.contextTags?.isEmpty ?? true
+            // Quick Context persists its current selections as occasion and mood arrays.
+            // A drink has context as soon as either group contains a value, matching Stats.
+            return can.displayOccasionTags.isEmpty && can.displayMoodTags.isEmpty
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .story:
@@ -166,7 +168,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
 }
 
 struct MissingDataSettingsSection: View {
-    let cans: [Can]
+    // Keep the query beside the count UI so SwiftData invalidates this section whenever
+    // any persisted drink detail changes, rather than relying on a parent array snapshot.
+    @Query private var cans: [Can]
     let onSelect: (MissingDataCategory) -> Void
 
     private var rows: [(category: MissingDataCategory, count: Int)] {
