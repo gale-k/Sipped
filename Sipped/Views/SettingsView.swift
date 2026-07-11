@@ -374,12 +374,6 @@ struct SettingsView: View {
                     }
                 }
 
-                achievementNotificationSettings
-
-                #if DEBUG
-                notificationDebugSettings
-                #endif
-
                 collapsibleSettingsCard(
                     title: "Appearance",
                     systemImage: "paintpalette.fill",
@@ -501,6 +495,13 @@ struct SettingsView: View {
                             .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
                     )
                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
+
+                    // Notification controls sit beside the other user-managed settings, immediately before backup tools.
+                    achievementNotificationSettings
+
+                    #if DEBUG
+                    notificationDebugSettings
+                    #endif
 
                     collapsibleSettingsCard(
                         title: "Backup & Restore",

@@ -2,8 +2,28 @@ import SwiftUI
 
 extension SettingsView {
     // Appearance controls are isolated from the main settings body to keep the screen file light.
-    var appearanceSettings: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    var appearanceSettings: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 14) {
+            // Smaller opaque view boundaries prevent Swift's runtime metadata decoder from overflowing
+            // its stack when the complete Settings screen is instantiated on a physical device.
+            appearanceThemePickerSettings
+
+            detailHeaderLayoutSettings
+
+            collectionShelfSettings
+
+            flavourTagCloudSettings
+
+            imageTintSettings
+
+            reduceMotionSettings
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
+        .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange))
+    }
+
+    private var appearanceThemePickerSettings: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 14) {
             Picker("Appearance", selection: selectedAppearanceMode) {
                 ForEach(SippedAppearanceMode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -36,97 +56,93 @@ extension SettingsView {
                 .sippedPrimaryAction()
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+        })
+    }
 
-            detailHeaderLayoutSettings
+    private var imageTintSettings: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "camera.filters")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+                    .frame(width: 30, height: 30)
+                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
-            collectionShelfSettings
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tint images with theme colour")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Photos gently pick up the active theme accent without losing detail.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-            flavourTagCloudSettings
+                Spacer(minLength: 0)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    Image(systemName: "camera.filters")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
-                        .frame(width: 30, height: 30)
-                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                Toggle("", isOn: $imageTintEnabled)
+                    .labelsHidden()
+                    .tint(.monsterGreen)
+            }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Tint images with theme colour")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.monsterPrimaryText)
-                        Text("Photos gently pick up the active theme accent without losing detail.")
-                            .font(.caption)
-                            .foregroundStyle(Color.monsterSecondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("Intensity")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.monsterSecondaryText)
 
                     Spacer(minLength: 0)
 
-                    Toggle("", isOn: $imageTintEnabled)
-                        .labelsHidden()
-                        .tint(.monsterGreen)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text("Intensity")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
-
-                        Spacer(minLength: 0)
-
-                        Text(imageTintIntensity, format: .percent.precision(.fractionLength(0)))
-                            .font(.caption.weight(.semibold))
+                    Text(imageTintIntensity, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(imageTintEnabled ? Color.monsterPrimaryText : Color.monsterSecondaryText)
-                    }
-
-                    // The slider stays visible while disabled so users can see the available range before turning tinting on.
-                    Slider(
-                        value: Binding(
-                            get: { imageTintIntensity },
-                            set: { imageTintIntensity = SippedImageTintPreference.snappedIntensity(for: $0) }
-                        ),
-                        in: 0...1
-                    )
-                        .tint(.monsterGreen)
-                        .disabled(!imageTintEnabled)
-                        .opacity(imageTintEnabled ? 1 : 0.45)
                 }
+
+                // The slider stays visible while disabled so users can see the available range before turning tinting on.
+                Slider(
+                    value: Binding(
+                        get: { imageTintIntensity },
+                        set: { imageTintIntensity = SippedImageTintPreference.snappedIntensity(for: $0) }
+                    ),
+                    in: 0...1
+                )
+                .tint(.monsterGreen)
+                .disabled(!imageTintEnabled)
+                .opacity(imageTintEnabled ? 1 : 0.45)
             }
-            .padding(12)
-            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
-                        .frame(width: 30, height: 30)
-                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Reduce motion")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.monsterPrimaryText)
-                        Text("Keeps the background still and respects Accessibility motion features.")
-                            .font(.caption)
-                            .foregroundStyle(Color.monsterSecondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Toggle("", isOn: $reduceBackgroundMotion)
-                        .labelsHidden()
-                        .tint(.monsterGreen)
-                }
-            }
-            .padding(12)
-            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
-        .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange)
+        .padding(12)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10)))
+    }
+
+    private var reduceMotionSettings: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.monsterGreen)
+                    .frame(width: 30, height: 30)
+                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reduce motion")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Keeps the background still and respects Accessibility motion features.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Toggle("", isOn: $reduceBackgroundMotion)
+                    .labelsHidden()
+                    .tint(.monsterGreen)
+            }
+        }
+        .padding(12)
+        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10)))
     }
 
     var flavourTagCloudSettings: some View {
