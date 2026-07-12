@@ -144,18 +144,13 @@ final class CataloguePackValidationTests: XCTestCase {
     }
   }
 
-  func testLoaderReportsMalformedJSONAndUnavailableRegistryCatalogue() {
+  func testLoaderReportsMalformedJSONAndUnknownRegistryBrand() {
     XCTAssertThrowsError(try CataloguePackLoader.decode(data: Data("not json".utf8))) { error in
       guard case .invalidJSON = error as? CataloguePackLoaderError else {
         return XCTFail("Expected invalid JSON, got \(error)")
       }
     }
 
-    XCTAssertThrowsError(
-      try CataloguePackLoader.loadBundledCatalogue(for: .redBull)
-    ) { error in
-      XCTAssertEqual(error as? CataloguePackLoaderError, .catalogueUnavailable(.redBull))
-    }
     let unknown = BrandID(rawValue: "future-energy")
     XCTAssertThrowsError(
       try CataloguePackLoader.loadBundledCatalogue(for: unknown)

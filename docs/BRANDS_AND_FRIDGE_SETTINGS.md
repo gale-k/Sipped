@@ -7,8 +7,8 @@ collection, so changing a setting cannot delete a drink, tag, expedition, or ass
 ## Shipped behaviour
 
 - **Monster Energy** starts enabled and visible in the fridge.
-- **Red Bull** starts disabled and hidden. It cannot be enabled until its bundled catalogue and
-  onboarding flow ship; the readiness gate prevents a half-configured brand from becoming active.
+- **Red Bull** starts disabled and hidden. Enabling it opens the bundled-catalogue onboarding flow,
+  preventing a half-configured brand from becoming active.
 - Each supported brand has independent tracking, fridge visibility, logical order, and preferred
   theme values.
 - Brand changes are staged in the sheet. **Done** performs one verified atomic write; **Cancel**,

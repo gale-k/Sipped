@@ -15,7 +15,7 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(monster.selectedThemeRawID, "berry")
     XCTAssertFalse(redBull.isEnabled)
     XCTAssertFalse(redBull.isVisibleInFridge)
-    XCTAssertEqual(redBull.selectedThemeRawID, "ocean")
+    XCTAssertNil(redBull.selectedThemeRawID)
   }
 
   func testRepairRetainsUnknownBrandsAndDeterministicallyRepairsMalformedEntries() throws {

@@ -42,11 +42,10 @@ final class BrandRegistryTests: XCTestCase {
 
     XCTAssertEqual(monster.readiness, .fullySupported)
     XCTAssertEqual(monster.catalogueAvailability, .userManaged)
-    XCTAssertEqual(redBull.readiness, .recognised)
-    XCTAssertEqual(redBull.catalogueAvailability, .unavailable)
+    XCTAssertEqual(redBull.readiness, .onboardingAvailable)
+    XCTAssertEqual(redBull.catalogueAvailability, .bundled)
     XCTAssertEqual(redBull.cataloguePackID, "red-bull:gb-current-range")
-    // #39 promotes Red Bull only when its validated pack and onboarding flow land together.
-    XCTAssertEqual(registry.selectableBrands.map(\.id), [.monsterEnergy])
+    XCTAssertEqual(registry.selectableBrands.map(\.id), [.monsterEnergy, .redBull])
   }
 
   func testUnknownResolutionPreservesIdentityAndExposesNeutralFallback() {
