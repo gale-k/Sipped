@@ -706,8 +706,14 @@ struct CanDetailView: View {
             }
 
             if isRecord {
-                // The record icon stays in the same intrinsic-width row so the pill expands instead of becoming two lines tall.
-                RecordBadgePill(text: "New record", playsHaptic: false)
+                // A width-only slot keeps the sparkle inline without allowing its own capsule padding
+                // to increase the metadata chip's caption-driven height.
+                Color.clear
+                    .frame(width: 24, height: 1)
+                    .overlay {
+                        RecordBadgePill(text: "New record", playsHaptic: false)
+                            .accessibilityHidden(true)
+                    }
             }
         }
         .lineLimit(1)
@@ -717,6 +723,10 @@ struct CanDetailView: View {
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.monsterSurfaceStroke, lineWidth: 1))
         .shadow(color: isRecord ? Color.monsterGreen.opacity(0.16) : .clear, radius: isRecord ? 9 : 0, y: 3)
+        // VoiceOver reads the chip as one value and explains the decorative sparkle without focusing it separately.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(isRecord ? "\(value), highest value in collection" : value))
     }
 
     @ViewBuilder
