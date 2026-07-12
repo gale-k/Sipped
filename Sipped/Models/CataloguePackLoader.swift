@@ -111,7 +111,9 @@ nonisolated enum CataloguePackValidator {
       var nutritionSizes: Set<Int> = []
       for (nutritionIndex, nutrition) in drink.nutrition.enumerated() {
         let nutritionPath = "\(path).nutrition[\(nutritionIndex)]"
-        if !sizes.contains(nutrition.sizeMillilitres) {
+        // An official nutrition panel can name a serving size even when the product page omits
+        // its separate availability list. An explicit non-empty size list remains authoritative.
+        if !sizes.isEmpty, !sizes.contains(nutrition.sizeMillilitres) {
           issues.append(issue("\(nutritionPath).sizeMillilitres", "is not a supported size"))
         }
         if !nutritionSizes.insert(nutrition.sizeMillilitres).inserted {
@@ -266,9 +268,11 @@ nonisolated enum CataloguePackLoader {
       throw CataloguePackLoaderError.catalogueUnavailable(brandID)
     }
     let resourceName = packID.replacingOccurrences(of: ":", with: "-")
-    guard
-      let url = bundle.url(
-        forResource: resourceName, withExtension: "json", subdirectory: "Catalogues")
+    // Filesystem-synchronised Xcode groups normally preserve Catalogues as a subdirectory. The
+    // root fallback also supports test bundles and older build systems that flatten resources.
+    guard let url =
+      bundle.url(forResource: resourceName, withExtension: "json", subdirectory: "Catalogues")
+      ?? bundle.url(forResource: resourceName, withExtension: "json")
     else {
       throw CataloguePackLoaderError.missingResource(resourceName)
     }

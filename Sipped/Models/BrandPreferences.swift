@@ -57,9 +57,10 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         isVisibleInFridge: isMonster,
         logicalOrder: definition.defaultOrder,
         // Existing users keep their current theme as Monster's future per-brand selection.
+        // New brands follow the global theme until onboarding records an explicit choice.
         selectedThemeRawID: isMonster
           ? (legacyThemeRawID ?? definition.themeRecommendations.recommendedThemeRawID)
-          : definition.themeRecommendations.recommendedThemeRawID
+          : nil
       )
     }
     return BrandPreferencesDocument(brands: entries)

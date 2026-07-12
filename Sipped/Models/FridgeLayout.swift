@@ -85,6 +85,8 @@ nonisolated enum FridgeLayoutDocumentError: LocalizedError, Equatable {
   case negativePosition(String)
   case invalidSpan(String)
   case verificationFailed
+  case unresolvedLoadFailure
+  case staleWrite
 
   var errorDescription: String? {
     switch self {
@@ -102,6 +104,10 @@ nonisolated enum FridgeLayoutDocumentError: LocalizedError, Equatable {
       "The fridge span for '\(brandIDRaw)' is invalid."
     case .verificationFailed:
       "Sipped could not verify the saved fridge layout."
+    case .unresolvedLoadFailure:
+      "Sipped could not read the existing fridge layout, so it will not overwrite it."
+    case .staleWrite:
+      "The fridge layout changed in another window. Reopen this editor to use the latest layout."
     }
   }
 }

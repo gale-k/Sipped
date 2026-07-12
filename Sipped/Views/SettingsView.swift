@@ -49,6 +49,7 @@ struct SettingsView: View {
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
     @State private var showingBrandsAndFridge: Bool = false
+    @State private var startsRedBullOnboardingFromImport: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -206,13 +207,13 @@ struct SettingsView: View {
     }
 
     private enum ImportMessage: Identifiable {
-        case success(added: Int, replaced: Int, skipped: Int)
+        case success(added: Int, replaced: Int, skipped: Int, offersRedBullSetup: Bool)
         case failure(String)
 
         var id: String {
             switch self {
-            case .success(let added, let replaced, let skipped):
-                "success-\(added)-\(replaced)-\(skipped)"
+            case .success(let added, let replaced, let skipped, let offersRedBullSetup):
+                "success-\(added)-\(replaced)-\(skipped)-\(offersRedBullSetup)"
             case .failure(let s): "failure-\(s)"
             }
         }
@@ -248,12 +249,16 @@ struct SettingsView: View {
             guard enabled else { return }
             Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
         }
-        .sheet(isPresented: $showingBrandsAndFridge) {
+        .sheet(
+            isPresented: $showingBrandsAndFridge,
+            onDismiss: { startsRedBullOnboardingFromImport = false }
+        ) {
             // The sheet owns a draft until Done, so swiping it away or choosing Cancel cannot
             // partially persist enablement, visibility or order changes.
             BrandsAndFridgeSettingsView(
                 controller: brandPreferencesController,
-                footprints: brandDataFootprints
+                footprints: brandDataFootprints,
+                initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromImport
             )
         }
     }
@@ -301,7 +306,20 @@ struct SettingsView: View {
                 }
                 .alert(item: $importMessage) { message in
                     switch message {
-                    case .success(let added, let replaced, let skipped):
+                    case .success(let added, let replaced, let skipped, let offersRedBullSetup):
+                        if offersRedBullSetup {
+                            return Alert(
+                                title: Text("Import complete"),
+                                message: Text(
+                                    "\(importSummary(added: added, replaced: replaced, skipped: skipped)) Red Bull data was preserved and remains hidden until you enable the brand."
+                                ),
+                                primaryButton: .default(Text("Set Up Red Bull")) {
+                                    startsRedBullOnboardingFromImport = true
+                                    showingBrandsAndFridge = true
+                                },
+                                secondaryButton: .cancel(Text("Keep Stored & Hidden"))
+                            )
+                        }
                         return Alert(
                             title: Text("Import complete"),
                             message: Text(importSummary(added: added, replaced: replaced, skipped: skipped)),
@@ -1202,7 +1220,12 @@ struct SettingsView: View {
             importMessage = .success(
                 added: analysis.newCans.count,
                 replaced: replacingIDs.count,
-                skipped: analysis.duplicates.count - replacingIDs.count
+                skipped: analysis.duplicates.count - replacingIDs.count,
+                offersRedBullSetup: RedBullOnboardingPolicy.shouldOfferAfterImport(
+                    importedBrandIDRaws: importedBrandIDRaws(in: analysis.export),
+                    redBullIsEnabled: brandPreferencesController.document
+                        .preference(for: .redBull)?.isEnabled == true
+                )
             )
         } catch {
             importMessage = .failure(error.localizedDescription)
@@ -1213,6 +1236,18 @@ struct SettingsView: View {
         let addedText = "Added \(added) new can\(added == 1 ? "" : "s")."
         guard replaced > 0 || skipped > 0 else { return addedText }
         return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
+    }
+
+    private func importedBrandIDRaws(in export: CollectionExport) -> [String?] {
+        let expeditionBrands = export.expeditions.map { payload in
+            payload.packs.flatMap { pack in
+                [pack.brandIDRaw] + pack.items.map(\.brandIDRaw)
+            } + payload.associations.map(\.brandIDRaw)
+        } ?? []
+        // Only explicit backup fields are inspected; legacy display names never become identity.
+        return export.cans.map(\.brandIDRaw)
+            + export.tagNutrition.map(\.brandIDRaw)
+            + expeditionBrands
     }
 
     private var brandDataFootprints: [BrandID: BrandDataFootprint] {
@@ -1246,6 +1281,9 @@ struct SettingsView: View {
     SettingsView(notificationService: AchievementNotificationService())
         .environmentObject(BrandPreferencesController(
             document: .defaultDocument(legacyThemeRawID: SippedAppTheme.classic.rawValue)
+        ))
+        .environmentObject(FridgeLayoutController(
+            document: .defaultDocument(preferences: .defaultDocument())
         ))
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],

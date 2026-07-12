@@ -151,7 +151,9 @@ nonisolated struct FridgeLayoutFileStore: Sendable {
   }
 
   func load(defaultDocument: FridgeLayoutDocument) throws -> FridgeLayoutDocument {
-    guard FileManager.default.fileExists(atPath: fileURL.path) else { return defaultDocument }
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      return try defaultDocument.validated()
+    }
     let decoded = try LocalPreferenceFileIO.decoder().decode(
       FridgeLayoutDocument.self,
       from: Data(contentsOf: fileURL)
@@ -160,13 +162,112 @@ nonisolated struct FridgeLayoutFileStore: Sendable {
   }
 
   func save(_ document: FridgeLayoutDocument) throws {
+    _ = try write(document)
+  }
+
+  func save(
+    _ document: FridgeLayoutDocument,
+    replacing expectedCurrentData: Data?
+  ) throws -> Data {
+    guard try currentData() == expectedCurrentData else {
+      throw FridgeLayoutDocumentError.staleWrite
+    }
+    return try write(document)
+  }
+
+  func currentData() throws -> Data? {
+    guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+    return try Data(contentsOf: fileURL)
+  }
+
+  private func write(_ document: FridgeLayoutDocument) throws -> Data {
     let validated = try document.validated()
-    _ = try LocalPreferenceFileIO.write(
+    return try LocalPreferenceFileIO.write(
       validated,
       to: fileURL,
       verificationError: FridgeLayoutDocumentError.verificationFailed,
       prepublishValidator: prepublishValidator
     )
+  }
+}
+
+@MainActor
+final class FridgeLayoutController: ObservableObject {
+  @Published private(set) var document: FridgeLayoutDocument
+  @Published private(set) var loadErrorMessage: String?
+
+  private let store: FridgeLayoutFileStore?
+  private var persistedFileData: Data?
+
+  init(defaultDocument: FridgeLayoutDocument) {
+    document = defaultDocument
+    persistedFileData = nil
+    do {
+      let liveStore = try FridgeLayoutFileStore.live()
+      store = liveStore
+      do {
+        persistedFileData = try liveStore.currentData()
+        document = try liveStore.load(defaultDocument: defaultDocument)
+        loadErrorMessage = nil
+      } catch {
+        // Preserve an unreadable or future layout and block edits instead of replacing it.
+        loadErrorMessage = error.localizedDescription
+      }
+    } catch {
+      store = nil
+      loadErrorMessage = error.localizedDescription
+    }
+  }
+
+  init(
+    document: FridgeLayoutDocument,
+    store: FridgeLayoutFileStore? = nil
+  ) {
+    self.store = store
+    persistedFileData = try? store?.currentData()
+    self.document = (try? document.validated()) ?? FridgeLayoutDocument(placements: [])
+    loadErrorMessage = nil
+  }
+
+  func reload(defaultDocument: FridgeLayoutDocument) {
+    guard let store else { return }
+    do {
+      persistedFileData = try store.currentData()
+      document = try store.load(defaultDocument: defaultDocument)
+      loadErrorMessage = nil
+    } catch {
+      loadErrorMessage = error.localizedDescription
+    }
+  }
+
+  func commit(
+    _ draft: FridgeLayoutDocument,
+    expectedSource: FridgeLayoutDocument? = nil
+  ) throws {
+    guard loadErrorMessage == nil else {
+      throw FridgeLayoutDocumentError.unresolvedLoadFailure
+    }
+    if let expectedSource, expectedSource != document {
+      throw FridgeLayoutDocumentError.staleWrite
+    }
+    let validated = try draft.validated()
+    if let store {
+      persistedFileData = try store.save(validated, replacing: persistedFileData)
+    }
+    // Publish only after validation and the exact-byte compare-and-swap have succeeded.
+    document = validated
+  }
+
+  func preflightCommit(expectedSource: FridgeLayoutDocument) throws {
+    guard loadErrorMessage == nil else {
+      throw FridgeLayoutDocumentError.unresolvedLoadFailure
+    }
+    guard expectedSource == document else {
+      throw FridgeLayoutDocumentError.staleWrite
+    }
+    if let store, try store.currentData() != persistedFileData {
+      throw FridgeLayoutDocumentError.staleWrite
+    }
   }
 }
 
@@ -254,5 +355,17 @@ final class BrandPreferencesController: ObservableObject {
     }
     // Publish only after the complete atomic write and read-back verification succeeds.
     document = repaired
+  }
+
+  func preflightCommit(expectedSource: BrandPreferencesDocument) throws {
+    guard loadErrorMessage == nil else {
+      throw BrandPreferencesDocumentError.unresolvedLoadFailure
+    }
+    guard expectedSource == document else {
+      throw BrandPreferencesDocumentError.staleWrite
+    }
+    if let store, try store.currentData() != persistedFileData {
+      throw BrandPreferencesDocumentError.staleWrite
+    }
   }
 }

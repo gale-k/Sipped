@@ -107,6 +107,29 @@ final class FridgeLayoutTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
   }
 
+  @MainActor
+  func testTwoLayoutControllersRejectAStaleSecondWindow() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = FridgeLayoutFileStore(directoryURL: directory)
+    let original = FridgeLayoutDocument(placements: [])
+    let first = FridgeLayoutController(document: original, store: store)
+    let stale = FridgeLayoutController(document: original, store: store)
+    let firstLayout = FridgeLayoutDocument(placements: [
+      FridgePlacement(brandIDRaw: BrandID.monsterEnergy.rawValue, shelf: 0, slot: 0)
+    ])
+    try first.commit(firstLayout, expectedSource: original)
+    let staleLayout = FridgeLayoutDocument(placements: [
+      FridgePlacement(brandIDRaw: BrandID.redBull.rawValue, shelf: 0, slot: 0)
+    ])
+
+    XCTAssertThrowsError(try stale.commit(staleLayout, expectedSource: original)) { error in
+      XCTAssertEqual(error as? FridgeLayoutDocumentError, .staleWrite)
+    }
+    // The first window's complete logical placement remains authoritative on disk.
+    XCTAssertEqual(try store.load(defaultDocument: original), firstLayout)
+  }
+
   private func assertValidationError(
     _ document: FridgeLayoutDocument,
     equals expected: FridgeLayoutDocumentError,

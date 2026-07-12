@@ -9,12 +9,20 @@ struct SippedApp: App {
     // App-level ownership gives every WindowGroup scene one process-wide preference controller.
     // Hosted unit tests receive an in-memory controller and never inspect the developer's files.
     @StateObject private var brandPreferencesController: BrandPreferencesController
+    @StateObject private var fridgeLayoutController: FridgeLayoutController
 
     init() {
-        _brandPreferencesController = StateObject(
+        let brandController = SippedTestHostIsolation.isActive
+            ? BrandPreferencesController(document: .defaultDocument())
+            : BrandPreferencesController()
+        _brandPreferencesController = StateObject(wrappedValue: brandController)
+        let defaultLayout = FridgeLayoutDocument.defaultDocument(
+            preferences: brandController.document
+        )
+        _fridgeLayoutController = StateObject(
             wrappedValue: SippedTestHostIsolation.isActive
-                ? BrandPreferencesController(document: .defaultDocument())
-                : BrandPreferencesController()
+                ? FridgeLayoutController(document: defaultLayout)
+                : FridgeLayoutController(defaultDocument: defaultLayout)
         )
         if !SippedTestHostIsolation.isActive {
             // Hosted unit tests need only a process to load the test bundle. Avoid installing app
@@ -38,6 +46,7 @@ struct SippedApp: App {
             } else {
                 LaunchLoadingView()
                     .environmentObject(brandPreferencesController)
+                    .environmentObject(fridgeLayoutController)
             }
         }
     }

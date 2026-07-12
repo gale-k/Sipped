@@ -1,7 +1,10 @@
 import SwiftUI
+import SwiftData
 
 struct BrandsAndFridgeSettingsView: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.modelContext) private var modelContext
+  @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
   @ObservedObject private var controller: BrandPreferencesController
 
   private let registry: BrandRegistry
@@ -14,11 +17,13 @@ struct BrandsAndFridgeSettingsView: View {
   @State private var pendingDisableBrandID: BrandID?
   @State private var showsRestoreDefaultsConfirmation = false
   @State private var saveErrorMessage: String?
+  @State private var showingRedBullOnboarding: Bool
 
   init(
     controller: BrandPreferencesController,
     footprints: [BrandID: BrandDataFootprint],
     registry: BrandRegistry = .supported,
+    initiallyShowsRedBullOnboarding: Bool = false,
     legacyThemeRawID: String? = UserDefaults.standard.string(
       forKey: SippedAppTheme.storageKey
     )
@@ -29,6 +34,7 @@ struct BrandsAndFridgeSettingsView: View {
     self.legacyThemeRawID = legacyThemeRawID
     _draft = State(initialValue: controller.document)
     _sourceDocument = State(initialValue: controller.document)
+    _showingRedBullOnboarding = State(initialValue: initiallyShowsRedBullOnboarding)
   }
 
   var body: some View {
@@ -97,6 +103,13 @@ struct BrandsAndFridgeSettingsView: View {
       Button("OK", role: .cancel) { saveErrorMessage = nil }
     } message: {
       Text(saveErrorMessage ?? "Please try again.")
+    }
+    .sheet(isPresented: $showingRedBullOnboarding) {
+      RedBullOnboardingView(
+        preference: draft.preference(for: .redBull),
+        layout: fridgeLayoutController.document,
+        onComplete: completeRedBullOnboarding
+      )
     }
   }
 
@@ -236,6 +249,15 @@ struct BrandsAndFridgeSettingsView: View {
       get: { draft.preference(for: brandID)?.isEnabled ?? false },
       set: { requested in
         guard requested == false else {
+          if brandID == .redBull,
+            draft.preference(for: brandID)?.isEnabled != true,
+            registry.definition(for: brandID)?.readiness == .onboardingAvailable
+          {
+            // Red Bull publishes only through the validated staged flow; the toggle itself never
+            // creates a partially enabled preference or catalogue placeholder.
+            showingRedBullOnboarding = true
+            return
+          }
           draft.setEnabled(true, for: brandID)
           return
         }
@@ -288,6 +310,31 @@ struct BrandsAndFridgeSettingsView: View {
     }
   }
 
+  private func completeRedBullOnboarding(
+    onboardingDraft: RedBullOnboardingDraft,
+    selectedThemeRawID: String?,
+    catalogue: CataloguePack?,
+    expeditionAnalysis: ExpeditionImportAnalysis?
+  ) throws -> RedBullOnboardingCompletion {
+    let result = try RedBullOnboardingCoordinator.complete(
+      draft: onboardingDraft,
+      selectedThemeRawID: selectedThemeRawID,
+      catalogue: catalogue,
+      expeditionAnalysis: expeditionAnalysis,
+      basePreferences: draft,
+      expectedPreferences: sourceDocument,
+      preferencesController: controller,
+      layoutController: fridgeLayoutController,
+      modelContext: modelContext,
+      registry: registry
+    )
+    // Onboarding Done is a complete save boundary. Refresh both parent snapshots so a later Done
+    // cannot issue a stale write and Cancel cannot accidentally reapply its pre-onboarding copy.
+    sourceDocument = controller.document
+    draft = controller.document
+    return result
+  }
+
   private var disableDialogBinding: Binding<Bool> {
     Binding(
       get: { pendingDisableBrandID != nil },
@@ -329,6 +376,9 @@ struct BrandsAndFridgeSettingsView: View {
     if definition?.readiness.isReadyForSelection == false, !preference.isEnabled {
       return "Complete catalogue setup before enabling this brand."
     }
+    if definition?.readiness == .onboardingAvailable, !preference.isEnabled {
+      return "Opens a guided setup before enabling this brand."
+    }
     return "Disabling preserves all saved collection and expedition data."
   }
 }
@@ -362,7 +412,7 @@ private struct BrandSettingsDetailView: View {
             value: preference?.isVisibleInFridge == true ? "Visible" : "Hidden"
           )
           Picker("Preferred theme", selection: $selectedThemeRawID) {
-            Text("Recommended default").tag(String?.none)
+            Text("Use global app theme").tag(String?.none)
             ForEach(availableThemes(for: definition)) { theme in
               Text(theme.title).tag(Optional(theme.rawValue))
             }

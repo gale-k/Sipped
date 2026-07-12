@@ -402,9 +402,9 @@ extension BrandDefinition {
     displayName: "Red Bull",
     aliases: ["RedBull"],
     defaultOrder: 1,
-    // #39 promotes Red Bull to onboardingAvailable when the verified UK pack is bundled.
-    readiness: .recognised,
-    catalogueAvailability: .unavailable,
+    // The bundled UK pack is validated before onboarding can publish enablement.
+    readiness: .onboardingAvailable,
+    catalogueAvailability: .bundled,
     cataloguePackID: "red-bull:gb-current-range",
     capabilities: [
       .bundledCatalogue,
