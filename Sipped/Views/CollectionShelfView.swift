@@ -42,12 +42,8 @@ struct CollectionShelfCard: View {
         var items: [ShelfBadge] = []
 
         if can.isFavourite {
-            items.append(ShelfBadge(
-                title: "Favourite",
-                color: favouriteStyle.accent,
-                foregroundColor: favouriteStyle.foreground,
-                usesSolidFill: true
-            ))
+            // The favourite pill shares the same translucent fill, outline, and accent text as special tags.
+            items.append(ShelfBadge(title: "Favourite", color: favouriteStyle.accent))
         }
 
         // Special tags are shown in full so the Pokédex card never hides assigned information.
@@ -145,7 +141,8 @@ struct CollectionShelfCard: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(
                         can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.76) : Color.monsterSurfaceStrokeStrong,
-                        lineWidth: can.isFavourite ? (usesStrongerContrast ? 2.5 : 2) : 1
+                        // Keep the artwork outline lighter than the card edge so it does not compete with the can image.
+                        lineWidth: can.isFavourite ? (usesStrongerContrast ? 1.75 : 1.25) : 1
                     )
             )
 
@@ -217,11 +214,11 @@ struct CollectionShelfCard: View {
                 Text(badge.title)
                     .font(.caption2.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(badge.foregroundColor ?? badge.color)
+                    .foregroundStyle(badge.color)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(badge.color.opacity(badge.usesSolidFill ? 1 : 0.13), in: Capsule())
-                    .overlay(Capsule().stroke(badge.color.opacity(badge.usesSolidFill ? 1 : 0.34), lineWidth: 1))
+                    .background(badge.color.opacity(0.13), in: Capsule())
+                    .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
             }
         }
     }
@@ -256,7 +253,8 @@ struct CollectionShelfCard: View {
         RoundedRectangle(cornerRadius: 8)
             .stroke(
                 can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.88) : Color.monsterSurfaceStrokeStrong,
-                lineWidth: can.isFavourite ? (usesStrongerContrast ? 2.5 : 2) : 1
+                // The favourite colour remains distinct without giving the shelf card a heavy frame.
+                lineWidth: can.isFavourite ? (usesStrongerContrast ? 2 : 1.5) : 1
             )
     }
 
@@ -293,8 +291,6 @@ struct CollectionShelfCard: View {
 private struct ShelfBadge: Identifiable {
     let title: String
     let color: Color
-    var foregroundColor: Color? = nil
-    var usesSolidFill: Bool = false
 
     var id: String { title }
 }
