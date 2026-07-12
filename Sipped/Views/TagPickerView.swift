@@ -129,7 +129,13 @@ struct TagPickerView: View {
             }
         } else {
             SippedHaptics.impact()
-            let tag = Tag(name: trimmed, kind: kind)
+            // The pre-brand-aware picker still edits the Monster collection. Persist its scope
+            // explicitly so new flavour/edition tags cannot become accidental global records.
+            let tag = Tag(
+                name: trimmed,
+                kind: kind,
+                brandIDRaw: Tag.legacyCreationBrandIDRaw(for: kind)
+            )
             if let onCreateTag {
                 // The caller owns persistence when a tag belongs to an unsaved parent form.
                 onCreateTag(tag)

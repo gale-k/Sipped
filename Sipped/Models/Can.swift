@@ -57,14 +57,14 @@ final class Can {
 
     var buyAgain: BuyAgain?
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.flavourCans)
-    var flavourTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.flavourCans)
+    var flavourTags: [SippedSchemaV1.Tag] = []
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.editionCans)
-    var editionTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.editionCans)
+    var editionTags: [SippedSchemaV1.Tag] = []
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.specialCans)
-    var specialTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.specialCans)
+    var specialTags: [SippedSchemaV1.Tag] = []
 
     init(
         name: String = "",
@@ -97,9 +97,9 @@ final class Can {
         moodTags: [String]? = nil,
         temperature: DrinkTemperature? = nil,
         size: CanSize = .ml500,
-        flavourTags: [Tag] = [],
-        editionTags: [Tag] = [],
-        specialTags: [Tag] = []
+        flavourTags: [SippedSchemaV1.Tag] = [],
+        editionTags: [SippedSchemaV1.Tag] = [],
+        specialTags: [SippedSchemaV1.Tag] = []
     ) {
         self.name = name
         self.backupID = backupID
@@ -172,7 +172,7 @@ final class Can {
         customSugarGrams ?? Self.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
     }
 
-    static func nutritionEdition(from tags: [Tag]) -> Tag? {
+    static func nutritionEdition(from tags: [SippedSchemaV1.Tag]) -> SippedSchemaV1.Tag? {
         // SwiftData relationship order is not durable. A stable name order prevents relaunch or
         // import order from changing effective nutrition when legacy data has several editions.
         tags.min {
@@ -304,4 +304,6 @@ final class Can {
 }
 }
 
-typealias Can = SippedSchemaV1.Can
+// Feature code follows the current schema through this alias; migration and safety code always
+// names SippedSchemaV1.Can explicitly so the source contract remains immutable.
+typealias Can = SippedSchemaV2.Can

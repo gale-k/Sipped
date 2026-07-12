@@ -37,9 +37,13 @@ enum ExpeditionStore {
         }
 
         pack.items = document.items.enumerated().map { index, item in
+            let brandIDRaw = LegacyBrandCompatibility.provenBrandID(
+                fromGlobalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            )?.rawValue
             let stored = ExpeditionItem(
                 itemID: item.itemID.trimmingCharacters(in: .whitespacesAndNewlines),
                 globalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                brandIDRaw: brandIDRaw,
                 canonicalName: item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines),
                 brand: item.brand.trimmingCharacters(in: .whitespacesAndNewlines),
                 aliases: item.aliases.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
@@ -53,6 +57,9 @@ enum ExpeditionStore {
             context.insert(stored)
             return stored
         }
+        // A V1 document has no pack identity field. Derive it only when every newly stored item
+        // proves the same brand through its structured key; display brand remains compatibility text.
+        pack.brandIDRaw = exportedBrandIDRaw(for: pack)
         try context.saveWithRollback()
         return pack
     }
@@ -69,10 +76,33 @@ enum ExpeditionStore {
         cans: [Can],
         associations: [GlobalDrinkAssociation]
     ) -> ExpeditionMatchResult {
-        ExpeditionMatchingEngine.match(
+        let validAssociations = associations.filter { association in
+            guard let targetID = association.targetDrinkBackupID,
+                  let associationBrandIDRaw = association.brandIDRaw,
+                  let can = cans.first(where: {
+                      $0.backupID == targetID && $0.brandIDRaw == associationBrandIDRaw
+                  }),
+                  association.hasMatchingBrand(with: can) else {
+                return false
+            }
+            if let itemBrandIDRaw = item.brandIDRaw {
+                return itemBrandIDRaw == association.brandIDRaw
+            }
+            // A user can explicitly repair an unproven legacy item, but a nil item brand must
+            // never make ordinary name matching search every brand in the collection.
+            return association.globalDrinkKey == item.globalDrinkKey && association.source == .manual
+        }
+        let scopedCans: [Can]
+        if let itemBrandIDRaw = item.brandIDRaw {
+            scopedCans = cans.filter { $0.brandIDRaw == itemBrandIDRaw }
+        } else {
+            let manuallyLinkedIDs = Set(validAssociations.compactMap(\.targetDrinkBackupID))
+            scopedCans = cans.filter { manuallyLinkedIDs.contains($0.backupID) }
+        }
+        return ExpeditionMatchingEngine.match(
             item: snapshot(item),
-            drinks: cans.map(drinkSnapshot),
-            associations: associations.map(associationSnapshot)
+            drinks: scopedCans.map(drinkSnapshot),
+            associations: validAssociations.map(associationSnapshot)
         )
     }
 
@@ -82,13 +112,24 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation]
     ) -> Can? {
         guard let targetID = match(item: item, cans: cans, associations: associations).drinkBackupID else { return nil }
-        return cans.first { $0.backupID == targetID }
+        let associatedBrandIDRaw = associations.first {
+            $0.globalDrinkKey == item.globalDrinkKey && $0.targetDrinkBackupID == targetID
+        }?.brandIDRaw
+        let requiredBrandIDRaw = item.brandIDRaw ?? associatedBrandIDRaw
+        return cans.first { can in
+            can.backupID == targetID
+                && requiredBrandIDRaw.map { $0 == can.brandIDRaw } != false
+        }
     }
 
     static func fuzzyCandidate(for item: ExpeditionItem, cans: [Can]) -> ExpeditionFuzzyMatchCandidate? {
-        ExpeditionMatchingEngine.fuzzyCandidate(
+        guard let itemBrandIDRaw = item.brandIDRaw else {
+            // Fuzzy suggestions are not evidence of identity for an unresolved imported item.
+            return nil
+        }
+        return ExpeditionMatchingEngine.fuzzyCandidate(
             item: snapshot(item),
-            drinks: cans.map(drinkSnapshot)
+            drinks: cans.filter { $0.brandIDRaw == itemBrandIDRaw }.map(drinkSnapshot)
         )
     }
 
@@ -103,9 +144,18 @@ enum ExpeditionStore {
             association.requiresResolution ? nil : association.targetDrinkBackupID
         })
         for item in items where known[item.globalDrinkKey] == nil {
+            guard let itemBrandIDRaw = item.brandIDRaw else {
+                // Automatic matching cannot turn an unproven imported display brand into identity.
+                continue
+            }
+            guard LegacyBrandCompatibility.structurallyEncodedBrandID(
+                fromGlobalDrinkKey: item.globalDrinkKey
+            ).map({ $0.rawValue == itemBrandIDRaw }) ?? true else {
+                continue
+            }
             let result = ExpeditionMatchingEngine.match(
                 item: snapshot(item),
-                drinks: cans.map(drinkSnapshot),
+                drinks: cans.filter { $0.brandIDRaw == itemBrandIDRaw }.map(drinkSnapshot),
                 associations: []
             )
             guard !result.isAmbiguous,
@@ -115,6 +165,7 @@ enum ExpeditionStore {
             else { continue }
             let association = GlobalDrinkAssociation(
                 globalDrinkKey: item.globalDrinkKey,
+                brandIDRaw: itemBrandIDRaw,
                 targetDrinkBackupID: can.backupID,
                 lastKnownDrinkName: can.name,
                 source: .automatic
@@ -133,6 +184,16 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation],
         context: ModelContext
     ) throws {
+        if let provenKeyBrand = LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: globalDrinkKey
+        ), provenKeyBrand.rawValue != can.brandIDRaw {
+            throw ExpeditionStoreError.crossBrandAssociation
+        }
+        // A manual selection is explicit user evidence for an otherwise unstructured key. Exact
+        // structured keys still win and are checked above before any existing link is modified.
+        let associationBrandIDRaw = LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: globalDrinkKey
+        )?.rawValue ?? can.brandIDRaw
         // A collection drink represents one global identity. Moving it to a new key keeps older keys visible for repair.
         for association in associations where
             association.globalDrinkKey != globalDrinkKey &&
@@ -144,6 +205,7 @@ enum ExpeditionStore {
             association.updatedAt = .now
         }
         if let existing = associations.first(where: { $0.globalDrinkKey == globalDrinkKey }) {
+            existing.brandIDRaw = associationBrandIDRaw
             existing.targetDrinkBackupID = can.backupID
             existing.lastKnownDrinkName = can.name
             existing.source = source
@@ -152,6 +214,7 @@ enum ExpeditionStore {
         } else {
             context.insert(GlobalDrinkAssociation(
                 globalDrinkKey: globalDrinkKey,
+                brandIDRaw: associationBrandIDRaw,
                 targetDrinkBackupID: can.backupID,
                 lastKnownDrinkName: can.name,
                 source: source
@@ -189,9 +252,26 @@ enum ExpeditionStore {
         context: ModelContext
     ) throws -> ExpeditionMatchResult {
         try remove(globalDrinkKey: item.globalDrinkKey, associations: associations, context: context)
+        guard let itemBrandIDRaw = item.brandIDRaw else {
+            // Fuzzy names cannot assign identity to an unproven imported expedition item.
+            return ExpeditionMatchingEngine.match(
+                item: snapshot(item),
+                drinks: [],
+                associations: []
+            )
+        }
+        guard LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: item.globalDrinkKey
+        ).map({ $0.rawValue == itemBrandIDRaw }) ?? true else {
+            return ExpeditionMatchingEngine.match(
+                item: snapshot(item),
+                drinks: [],
+                associations: []
+            )
+        }
         let result = ExpeditionMatchingEngine.match(
             item: snapshot(item),
-            drinks: cans.map(drinkSnapshot),
+            drinks: cans.filter { $0.brandIDRaw == itemBrandIDRaw }.map(drinkSnapshot),
             associations: []
         )
         if let targetID = result.drinkBackupID,
@@ -235,9 +315,11 @@ enum ExpeditionStore {
                             priority: item.priority,
                             bestStores: item.bestStores,
                             notes: item.itemNotes,
-                            originalOrder: item.originalOrder
+                            originalOrder: item.originalOrder,
+                            brandIDRaw: exportedBrandIDRaw(for: item)
                         )
-                    }
+                    },
+                    brandIDRaw: exportedBrandIDRaw(for: pack)
                 )
             },
             activePackInstanceID: packs.first(where: \ExpeditionPack.isActive)?.instanceID,
@@ -248,10 +330,33 @@ enum ExpeditionStore {
                     lastKnownDrinkName: association.lastKnownDrinkName,
                     source: association.source,
                     requiresResolution: association.requiresResolution,
-                    updatedAt: association.updatedAt
+                    updatedAt: association.updatedAt,
+                    brandIDRaw: association.brandIDRaw
+                        ?? LegacyBrandCompatibility.provenBrandID(
+                            fromGlobalDrinkKey: association.globalDrinkKey
+                        )?.rawValue
                 )
             }
         )
+    }
+
+    private static func exportedBrandIDRaw(for item: ExpeditionItem) -> String? {
+        // V1-compatible documents may still create a V2 item without the new field. Only the
+        // exact app-owned key grammar may fill that omission; display-brand text is never used.
+        item.brandIDRaw
+            ?? LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: item.globalDrinkKey)?.rawValue
+    }
+
+    private static func exportedBrandIDRaw(for pack: ExpeditionPack) -> String? {
+        if let brandIDRaw = pack.brandIDRaw { return brandIDRaw }
+        let itemBrands = pack.items.map { exportedBrandIDRaw(for: $0) }
+        let provenBrands = Set(itemBrands.compactMap { $0 })
+        guard !itemBrands.isEmpty,
+              itemBrands.allSatisfy({ $0 != nil }),
+              provenBrands.count == 1 else {
+            return nil
+        }
+        return provenBrands.first
     }
 
     static func restore(
@@ -266,6 +371,7 @@ enum ExpeditionStore {
             let pack = packsByID[backup.instanceID] ?? ExpeditionPack(
                 instanceID: backup.instanceID,
                 packID: backup.packID,
+                brandIDRaw: backup.brandIDRaw,
                 packType: backup.packType,
                 title: backup.title,
                 countryOrRegion: backup.countryOrRegion,
@@ -276,6 +382,7 @@ enum ExpeditionStore {
             )
             if packsByID[backup.instanceID] == nil { context.insert(pack) }
             pack.packID = backup.packID
+            pack.brandIDRaw = backup.brandIDRaw
             pack.packType = backup.packType
             pack.title = backup.title
             pack.countryOrRegion = backup.countryOrRegion
@@ -288,6 +395,7 @@ enum ExpeditionStore {
                 let stored = ExpeditionItem(
                     itemID: item.itemID,
                     globalDrinkKey: item.globalDrinkKey,
+                    brandIDRaw: item.brandIDRaw,
                     canonicalName: item.canonicalName,
                     brand: item.brand,
                     aliases: item.aliases,
@@ -308,23 +416,30 @@ enum ExpeditionStore {
         var byKey = Dictionary(uniqueKeysWithValues: existingAssociations.map { ($0.globalDrinkKey, $0) })
         for backup in payload.associations {
             let targetExists = backup.targetDrinkBackupID.map { id in cans.contains { $0.backupID == id } } ?? false
+            let targetMatchesBrand = backup.targetDrinkBackupID.flatMap { targetID in
+                cans.first(where: { $0.backupID == targetID })
+            }.map { linkedCan in
+                backup.brandIDRaw != nil && backup.brandIDRaw == linkedCan.brandIDRaw
+            } ?? false
             if let existing = byKey[backup.globalDrinkKey] {
                 let existingTargetExists = existing.targetDrinkBackupID.map { id in cans.contains { $0.backupID == id } } ?? false
                 // A healthy local link wins a conflict; otherwise the restored record remains available for repair.
                 if !existingTargetExists || existing.targetDrinkBackupID == backup.targetDrinkBackupID {
                     existing.targetDrinkBackupID = backup.targetDrinkBackupID
+                    existing.brandIDRaw = backup.brandIDRaw
                     existing.lastKnownDrinkName = backup.lastKnownDrinkName
                     existing.source = backup.source
-                    existing.requiresResolution = backup.requiresResolution || !targetExists
+                    existing.requiresResolution = backup.requiresResolution || !targetExists || !targetMatchesBrand
                     existing.updatedAt = backup.updatedAt
                 }
             } else {
                 let association = GlobalDrinkAssociation(
                     globalDrinkKey: backup.globalDrinkKey,
+                    brandIDRaw: backup.brandIDRaw,
                     targetDrinkBackupID: backup.targetDrinkBackupID,
                     lastKnownDrinkName: backup.lastKnownDrinkName,
                     source: backup.source,
-                    requiresResolution: backup.requiresResolution || !targetExists,
+                    requiresResolution: backup.requiresResolution || !targetExists || !targetMatchesBrand,
                     updatedAt: backup.updatedAt
                 )
                 context.insert(association)
@@ -390,5 +505,16 @@ enum ExpeditionStore {
     private static func normalizedOptional(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
+    }
+}
+
+nonisolated enum ExpeditionStoreError: LocalizedError, Equatable {
+    case crossBrandAssociation
+
+    var errorDescription: String? {
+        switch self {
+        case .crossBrandAssociation:
+            "This expedition drink belongs to a different brand and cannot be linked."
+        }
     }
 }

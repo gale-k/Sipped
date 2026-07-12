@@ -95,8 +95,8 @@ final class ExpeditionPack {
     var importedAt: Date
     var isActive: Bool
 
-    @Relationship(deleteRule: .cascade, inverse: \ExpeditionItem.pack)
-    var items: [ExpeditionItem] = []
+    @Relationship(deleteRule: .cascade, inverse: \SippedSchemaV1.ExpeditionItem.pack)
+    var items: [SippedSchemaV1.ExpeditionItem] = []
 
     init(
         instanceID: UUID = UUID(),
@@ -109,7 +109,7 @@ final class ExpeditionPack {
         customIcon: String? = nil,
         importedAt: Date = .now,
         isActive: Bool = false,
-        items: [ExpeditionItem] = []
+        items: [SippedSchemaV1.ExpeditionItem] = []
     ) {
         self.instanceID = instanceID
         self.packID = packID
@@ -126,7 +126,7 @@ final class ExpeditionPack {
 }
 }
 
-typealias ExpeditionPack = SippedSchemaV1.ExpeditionPack
+typealias ExpeditionPack = SippedSchemaV2.ExpeditionPack
 
 extension SippedSchemaV1 {
 // The legacy display-brand field remains untouched until #36 performs evidence-based migration.
@@ -145,7 +145,7 @@ final class ExpeditionItem {
     var itemNotes: String
     // The source position is the final deterministic tie-breaker after status and priority.
     var originalOrder: Int
-    var pack: ExpeditionPack?
+    var pack: SippedSchemaV1.ExpeditionPack?
 
     init(
         storageID: UUID = UUID(),
@@ -177,7 +177,7 @@ final class ExpeditionItem {
 }
 }
 
-typealias ExpeditionItem = SippedSchemaV1.ExpeditionItem
+typealias ExpeditionItem = SippedSchemaV2.ExpeditionItem
 
 nonisolated enum GlobalDrinkAssociationSource: String, Codable, Sendable {
     case automatic
@@ -215,7 +215,7 @@ final class GlobalDrinkAssociation {
 }
 }
 
-typealias GlobalDrinkAssociation = SippedSchemaV1.GlobalDrinkAssociation
+typealias GlobalDrinkAssociation = SippedSchemaV2.GlobalDrinkAssociation
 
 // These value types define schemaVersion 1 and are deliberately independent from SwiftData.
 nonisolated struct ExpeditionPackDocument: Codable, Sendable {
@@ -562,6 +562,8 @@ nonisolated struct ExpeditionPackBackup: Codable, Sendable {
     var customIcon: String?
     var importedAt: Date
     var items: [ExpeditionItemBackup]
+    // Nil is meaningful for legacy or structurally unproven third-party packs.
+    var brandIDRaw: String? = nil
 }
 
 nonisolated struct ExpeditionItemBackup: Codable, Sendable {
@@ -576,6 +578,8 @@ nonisolated struct ExpeditionItemBackup: Codable, Sendable {
     var bestStores: [String]
     var notes: String
     var originalOrder: Int
+    // The old display `brand` is retained for compatibility but never establishes identity.
+    var brandIDRaw: String? = nil
 }
 
 nonisolated struct ExpeditionAssociationBackup: Codable, Sendable {
@@ -585,4 +589,6 @@ nonisolated struct ExpeditionAssociationBackup: Codable, Sendable {
     var source: GlobalDrinkAssociationSource
     var requiresResolution: Bool
     var updatedAt: Date
+    // Association scope is explicit in V13; older payloads prove it only from app-owned keys.
+    var brandIDRaw: String? = nil
 }

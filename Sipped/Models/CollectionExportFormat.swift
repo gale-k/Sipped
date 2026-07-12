@@ -37,12 +37,22 @@ struct TagNutritionExport: Codable, Sendable {
     var taurineMilligrams: Int?
     var sugarGrams: Int?
     var completionTotal: Int?
+    // V13 stores the stable raw identifier and deliberately permits nil for global tag scopes.
+    var brandIDRaw: String? = nil
 }
 
 nonisolated struct CanExport: Codable, Sendable {
     // Archives written from version 9 onward use this durable identity for duplicate detection.
     // It remains optional so earlier name/date archives still import through the legacy fallback.
     var id: UUID?
+    // Brand identity is optional in the Codable shape so v1-v12 remains readable. V13 validation
+    // requires a non-empty value before any record is applied to the live store.
+    var brandIDRaw: String?
+    var catalogueDrinkIDRaw: String?
+    // Optional arrays preserve the persisted distinction between an unset legacy value and an
+    // explicitly empty user-managed value rather than normalising either during export.
+    var aliases: [String]?
+    var manuallyStoredBarcodes: [String]?
     var name: String
     var flavourTags: [String]
     var editionTags: [String]
@@ -78,19 +88,27 @@ nonisolated struct CanExport: Codable, Sendable {
 
     // Support importing archives written with the old "varietyTags" key
     enum CodingKeys: String, CodingKey {
-        case id, name, flavourTags, editionTags, specialTags, status, buyAgain, rating
+        case id, brandIDRaw, catalogueDrinkIDRaw, aliases, manuallyStoredBarcodes
+        case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes, story
         case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64
         case legacyVarietyTags = "varietyTags"
     }
 
-    init(id: UUID?, name: String, flavourTags: [String], editionTags: [String], specialTags: [String], status: String,
+    init(id: UUID?, brandIDRaw: String? = BrandID.monsterEnergy.rawValue,
+         catalogueDrinkIDRaw: String? = nil, aliases: [String]? = nil,
+         manuallyStoredBarcodes: [String]? = nil, name: String, flavourTags: [String],
+         editionTags: [String], specialTags: [String], status: String,
          buyAgain: String?, rating: Double, tasteRating: Double?, canDesignRating: Double?,
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, story: String, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
-         contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
+        contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
         self.id = id
+        self.brandIDRaw = brandIDRaw
+        self.catalogueDrinkIDRaw = catalogueDrinkIDRaw
+        self.aliases = aliases
+        self.manuallyStoredBarcodes = manuallyStoredBarcodes
         self.name = name
         self.flavourTags = flavourTags
         self.editionTags = editionTags
@@ -128,6 +146,10 @@ nonisolated struct CanExport: Codable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id)
+        brandIDRaw = try c.decodeIfPresent(String.self, forKey: .brandIDRaw)
+        catalogueDrinkIDRaw = try c.decodeIfPresent(String.self, forKey: .catalogueDrinkIDRaw)
+        aliases = try c.decodeIfPresent([String].self, forKey: .aliases)
+        manuallyStoredBarcodes = try c.decodeIfPresent([String].self, forKey: .manuallyStoredBarcodes)
         name = try c.decode(String.self, forKey: .name)
         flavourTags = try c.decodeIfPresent([String].self, forKey: .flavourTags) ?? []
         editionTags = try c.decodeIfPresent([String].self, forKey: .editionTags)
@@ -168,6 +190,10 @@ nonisolated struct CanExport: Codable, Sendable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(brandIDRaw, forKey: .brandIDRaw)
+        try c.encodeIfPresent(catalogueDrinkIDRaw, forKey: .catalogueDrinkIDRaw)
+        try c.encodeIfPresent(aliases, forKey: .aliases)
+        try c.encodeIfPresent(manuallyStoredBarcodes, forKey: .manuallyStoredBarcodes)
         try c.encode(name, forKey: .name)
         try c.encode(flavourTags, forKey: .flavourTags)
         try c.encode(editionTags, forKey: .editionTags)
@@ -204,7 +230,12 @@ nonisolated struct CanExport: Codable, Sendable {
 }
 
 enum CollectionExporter {
-    nonisolated static let currentVersion = 12
+    // Normal user exports advance independently from the pre-migration V1 safety archive, whose
+    // frozen private Codable shapes continue to write exactly version 12.
+    nonisolated static let currentVersion = 13
+    // This boundary is a compatibility contract: later format bumps must never make a missing
+    // brand field look like a legacy Monster record.
+    nonisolated static let lastBrandlessVersion = 12
 
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -214,6 +245,10 @@ enum CollectionExporter {
 
     struct CanSnapshot: Sendable {
         var id: UUID
+        var brandIDRaw: String
+        var catalogueDrinkIDRaw: String?
+        var aliases: [String]?
+        var manuallyStoredBarcodes: [String]?
         var name: String
         var flavourTags: [String]
         var editionTags: [String]
@@ -301,6 +336,10 @@ enum CollectionExporter {
             cans: cans.map { can in
                 CanSnapshot(
                     id: can.backupID,
+                    brandIDRaw: can.brandIDRaw,
+                    catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
+                    aliases: can.aliases,
+                    manuallyStoredBarcodes: can.manuallyStoredBarcodes,
                     name: can.name,
                     flavourTags: can.flavourTags.map(\.name),
                     editionTags: can.editionTags.map(\.name),
@@ -362,6 +401,10 @@ enum CollectionExporter {
         // Use the immutable snapshot so background export never touches SwiftData-managed objects.
         CanExport(
             id: can.id,
+            brandIDRaw: can.brandIDRaw,
+            catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
+            aliases: can.aliases,
+            manuallyStoredBarcodes: can.manuallyStoredBarcodes,
             name: can.name,
             flavourTags: can.flavourTags,
             editionTags: can.editionTags,
@@ -406,11 +449,15 @@ enum CollectionExporter {
                     caffeineMilligrams: tag.caffeineMilligrams,
                     taurineMilligrams: tag.taurineMilligrams,
                     sugarGrams: tag.sugarGrams,
-                    completionTotal: tag.completionTotal
+                    completionTotal: tag.completionTotal,
+                    brandIDRaw: tag.brandIDRaw
                 )
             }
             .sorted {
                 if $0.kind != $1.kind { return $0.kind < $1.kind }
+                if $0.brandIDRaw != $1.brandIDRaw {
+                    return ($0.brandIDRaw ?? "") < ($1.brandIDRaw ?? "")
+                }
                 return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
     }
@@ -431,6 +478,12 @@ struct ImportAnalysis: Identifiable {
 }
 
 enum CollectionImporter {
+    private struct TagImportKey: Hashable {
+        let kindRaw: String
+        let brandIDRaw: String?
+        let normalisedName: String
+    }
+
     enum ImportError: LocalizedError {
         case unreadableFile
         case invalidFormat(String)
@@ -447,44 +500,21 @@ enum CollectionImporter {
 
     static func analyze(at url: URL, existingCans: [Can]) throws -> ImportAnalysis {
         let parsed = try parseArchive(at: url)
+        var export = parsed.export
         // Version 9 introduced durable drink IDs; later backup-version bumps must not weaken that validation.
-        let requiresStableIDs = parsed.export.version >= 9
+        let requiresStableIDs = export.version >= 9
 
-        var existingByID: [UUID: Can] = [:]
-        var existingByLegacyKey: [String: Can] = [:]
-        for can in existingCans {
-            // Keep the earliest local item if a corrupted store somehow has duplicate backup IDs.
-            existingByID[can.backupID] = existingByID[can.backupID] ?? can
-            existingByLegacyKey[legacyCanKey(name: can.name, date: can.dateAdded)] = can
-        }
-
-        var incomingKeys: Set<String> = []
-        var newCans: [(CanExport, Data?)] = []
-        var duplicates: [ImportDuplicateItem] = []
-
-        for canExport in parsed.export.cans {
+        // Validate the established Sipped fields before assigning any implicit legacy identity.
+        // Successfully decoding a version number alone is not treated as evidence of provenance.
+        for canExport in export.cans {
             try validate(
                 canExport,
                 requiresStableID: requiresStableIDs,
-                backupVersion: parsed.export.version
+                backupVersion: export.version
             )
-            let key = importIdentity(for: canExport)
-            guard incomingKeys.insert(key).inserted else {
-                throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
-            }
-
-            let photoData = try referencedPhotoData(for: canExport, entries: parsed.entries)
-            let existing = canExport.id.flatMap { existingByID[$0] }
-                ?? (canExport.id == nil ? existingByLegacyKey[legacyCanKey(name: canExport.name, date: canExport.dateAdded)] : nil)
-            if let existing {
-                duplicates.append(ImportDuplicateItem(existing: existing, incoming: canExport, photoData: photoData))
-            } else {
-                newCans.append((canExport, photoData))
-            }
         }
-
-        for tag in parsed.export.tagNutrition {
-            _ = try tagKind(from: tag.kind)
+        for tag in export.tagNutrition {
+            let kind = try tagKind(from: tag.kind)
             guard !tag.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ImportError.invalidFormat("A tag has no name.")
             }
@@ -496,32 +526,102 @@ enum CollectionImporter {
             guard tag.completionTotal.map({ $0 > 0 }) ?? true else {
                 throw ImportError.invalidFormat("A tag contains an invalid completion total.")
             }
+            try validateOptionalBrandID(tag.brandIDRaw, field: "tag")
+            if export.version > CollectionExporter.lastBrandlessVersion {
+                // V13 writes the taxonomy contract explicitly: collection tags belong to a
+                // brand, while special tags remain global and therefore carry no brand ID.
+                if kind == .special, tag.brandIDRaw != nil {
+                    throw ImportError.invalidFormat("A version 13 special tag must remain global.")
+                }
+                if kind != .special, tag.brandIDRaw == nil {
+                    throw ImportError.invalidFormat("A version 13 flavour or edition tag is missing its brand scope.")
+                }
+            }
+        }
+        try validateExpeditionBrandIDs(export.expeditions)
+
+        var existingByID: [UUID: Can] = [:]
+        var existingByLegacyKey: [String: Can] = [:]
+        for can in existingCans {
+            // Keep the earliest local item if a corrupted store somehow has duplicate backup IDs.
+            existingByID[can.backupID] = existingByID[can.backupID] ?? can
+            existingByLegacyKey[legacyCanKey(name: can.name, date: can.dateAdded)] = can
         }
 
-        return ImportAnalysis(export: parsed.export, newCans: newCans, duplicates: duplicates)
+        var incomingKeys: Set<String> = []
+        var validatedCanInputs: [(photoData: Data?, existing: Can?)] = []
+        var newCans: [(CanExport, Data?)] = []
+        var duplicates: [ImportDuplicateItem] = []
+
+        for canExport in export.cans {
+            let key = importIdentity(for: canExport)
+            guard incomingKeys.insert(key).inserted else {
+                throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
+            }
+
+            let photoData = try referencedPhotoData(for: canExport, entries: parsed.entries)
+            let existing = canExport.id.flatMap { existingByID[$0] }
+                ?? (canExport.id == nil ? existingByLegacyKey[legacyCanKey(name: canExport.name, date: canExport.dateAdded)] : nil)
+            validatedCanInputs.append((photoData, existing))
+        }
+
+        // Brand compatibility is applied only after every established collection field, duplicate
+        // identity and referenced photo has validated. A rejected archive therefore never reaches
+        // even the immutable import-analysis stage with inferred brand metadata.
+        try applyCompatibleBrandIdentity(to: &export)
+        for (index, input) in validatedCanInputs.enumerated() {
+            let canExport = export.cans[index]
+            if let existing = input.existing {
+                duplicates.append(ImportDuplicateItem(
+                    existing: existing,
+                    incoming: canExport,
+                    photoData: input.photoData
+                ))
+            } else {
+                newCans.append((canExport, input.photoData))
+            }
+        }
+
+        return ImportAnalysis(export: export, newCans: newCans, duplicates: duplicates)
     }
 
     @discardableResult
     static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) throws -> Int {
-        var tagCache: [TagKind: [String: Tag]] = [.flavour: [:], .edition: [:], .special: [:]]
+        var tagCache: [TagImportKey: Tag] = [:]
         for tag in existingTags {
-            let key = tagKey(tag.name)
-            tagCache[tag.kind, default: [:]][key] = tagCache[tag.kind]?[key] ?? tag
+            let key = TagImportKey(
+                kindRaw: tag.kind.rawValue,
+                brandIDRaw: tag.brandIDRaw,
+                normalisedName: tagKey(tag.name)
+            )
+            tagCache[key] = tagCache[key] ?? tag
         }
 
-        func findOrCreateTag(name: String, kind: TagKind) -> Tag {
-            let key = tagKey(name)
-            if let existing = tagCache[kind]?[key] { return existing }
-            let tag = Tag(name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
+        func findOrCreateTag(name: String, kind: TagKind, brandIDRaw: String?) -> Tag {
+            let key = TagImportKey(
+                kindRaw: kind.rawValue,
+                brandIDRaw: brandIDRaw,
+                normalisedName: tagKey(name)
+            )
+            if let existing = tagCache[key] { return existing }
+            let tag = Tag(
+                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                kind: kind,
+                brandIDRaw: brandIDRaw
+            )
             context.insert(tag)
-            tagCache[kind, default: [:]][key] = tag
+            tagCache[key] = tag
             return tag
         }
 
         // The archive carries every tag, including ones which are not currently attached to a can.
         for exportedTag in analysis.export.tagNutrition {
             let kind = try tagKind(from: exportedTag.kind)
-            let tag = findOrCreateTag(name: exportedTag.name, kind: kind)
+            let tag = findOrCreateTag(
+                name: exportedTag.name,
+                kind: kind,
+                brandIDRaw: exportedTag.brandIDRaw
+            )
             tag.caffeineMilligrams = exportedTag.caffeineMilligrams
             tag.taurineMilligrams = exportedTag.taurineMilligrams
             tag.sugarGrams = exportedTag.sugarGrams
@@ -588,11 +688,22 @@ enum CollectionImporter {
         return (export, entries)
     }
 
-    private static func buildCan(_ export: CanExport, photoData: Data?, tagResolver: (String, TagKind) -> Tag) throws -> Can {
+    private static func buildCan(
+        _ export: CanExport,
+        photoData: Data?,
+        tagResolver: (String, TagKind, String?) -> Tag
+    ) throws -> Can {
         let status = try status(from: export.status)
+        guard let brandIDRaw = export.brandIDRaw else {
+            throw ImportError.invalidFormat("A can is missing its stable brand ID.")
+        }
         let can = Can(
             name: export.name.trimmingCharacters(in: .whitespacesAndNewlines),
             backupID: export.id ?? UUID(),
+            brandIDRaw: brandIDRaw,
+            catalogueDrinkIDRaw: export.catalogueDrinkIDRaw,
+            aliases: export.aliases,
+            manuallyStoredBarcodes: export.manuallyStoredBarcodes,
             status: status,
             buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
@@ -620,17 +731,29 @@ enum CollectionImporter {
             moodTags: status == .drank ? export.moodTags : [],
             temperature: try temperature(from: export.temperature, status: status),
             size: try size(from: export.size),
-            flavourTags: export.flavourTags.map { tagResolver($0, .flavour) },
-            editionTags: export.editionTags.map { tagResolver($0, .edition) },
-            specialTags: export.specialTags.map { tagResolver($0, .special) }
+            flavourTags: export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) },
+            editionTags: export.editionTags.map { tagResolver($0, .edition, brandIDRaw) },
+            specialTags: export.specialTags.map { tagResolver($0, .special, nil) }
         )
         can.normalizeForStatus()
         return can
     }
 
-    private static func applyExport(_ export: CanExport, photoData: Data?, to can: Can, tagResolver: (String, TagKind) -> Tag) throws {
+    private static func applyExport(
+        _ export: CanExport,
+        photoData: Data?,
+        to can: Can,
+        tagResolver: (String, TagKind, String?) -> Tag
+    ) throws {
         let status = try status(from: export.status)
+        guard let brandIDRaw = export.brandIDRaw else {
+            throw ImportError.invalidFormat("A can is missing its stable brand ID.")
+        }
         can.backupID = export.id ?? can.backupID
+        can.brandIDRaw = brandIDRaw
+        can.catalogueDrinkIDRaw = export.catalogueDrinkIDRaw
+        can.aliases = export.aliases
+        can.manuallyStoredBarcodes = export.manuallyStoredBarcodes
         can.name = export.name.trimmingCharacters(in: .whitespacesAndNewlines)
         can.status = status
         can.buyAgain = try buyAgain(from: export.buyAgain, status: status)
@@ -662,10 +785,121 @@ enum CollectionImporter {
         can.displayMoodTags = status == .drank ? export.moodTags : []
         can.temperature = try temperature(from: export.temperature, status: status)
         can.displaySize = try size(from: export.size)
-        can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour) }
-        can.editionTags = export.editionTags.map { tagResolver($0, .edition) }
-        can.specialTags = export.specialTags.map { tagResolver($0, .special) }
+        can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) }
+        can.editionTags = export.editionTags.map { tagResolver($0, .edition, brandIDRaw) }
+        can.specialTags = export.specialTags.map { tagResolver($0, .special, nil) }
         can.normalizeForStatus()
+    }
+
+    private static func applyCompatibleBrandIdentity(to export: inout CollectionExport) throws {
+        let isStructurallyValidatedLegacyBackup =
+            (1...CollectionExporter.lastBrandlessVersion).contains(export.version)
+
+        for index in export.cans.indices {
+            if isStructurallyValidatedLegacyBackup, export.cans[index].brandIDRaw == nil {
+                // Can rows from a validated legacy Sipped collection are the app's original
+                // Monster records. An explicit unknown raw value is always preserved unchanged.
+                export.cans[index].brandIDRaw = BrandID.monsterEnergy.rawValue
+            }
+            guard export.cans[index].brandIDRaw != nil else {
+                throw ImportError.invalidFormat("A version 13 can is missing its stable brand ID.")
+            }
+        }
+
+        for index in export.tagNutrition.indices {
+            guard isStructurallyValidatedLegacyBackup,
+                  export.tagNutrition[index].brandIDRaw == nil,
+                  try tagKind(from: export.tagNutrition[index].kind) != .special else {
+                continue
+            }
+            // Legacy flavour and edition tags describe the original Monster collection. Special
+            // tags remain global and therefore intentionally retain a nil brand scope.
+            export.tagNutrition[index].brandIDRaw = BrandID.monsterEnergy.rawValue
+        }
+
+        guard isStructurallyValidatedLegacyBackup, var expeditions = export.expeditions else { return }
+        for packIndex in expeditions.packs.indices {
+            for itemIndex in expeditions.packs[packIndex].items.indices {
+                if expeditions.packs[packIndex].items[itemIndex].brandIDRaw == nil {
+                    let key = expeditions.packs[packIndex].items[itemIndex].globalDrinkKey
+                    expeditions.packs[packIndex].items[itemIndex].brandIDRaw =
+                        LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: key)?.rawValue
+                }
+            }
+
+            if expeditions.packs[packIndex].brandIDRaw == nil {
+                let itemBrands = expeditions.packs[packIndex].items.map(\.brandIDRaw)
+                let provenBrands = Set(itemBrands.compactMap { $0 })
+                // Empty, mixed-brand and partially unproven packs keep nil rather than borrowing
+                // identity from the pack title, country or old display-brand strings.
+                if !itemBrands.isEmpty, itemBrands.allSatisfy({ $0 != nil }), provenBrands.count == 1 {
+                    expeditions.packs[packIndex].brandIDRaw = provenBrands.first
+                }
+            }
+        }
+        for index in expeditions.associations.indices where expeditions.associations[index].brandIDRaw == nil {
+            let key = expeditions.associations[index].globalDrinkKey
+            expeditions.associations[index].brandIDRaw =
+                LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: key)?.rawValue
+        }
+        export.expeditions = expeditions
+    }
+
+    private static func validateOptionalBrandID(_ rawValue: String?, field: String) throws {
+        guard let rawValue else { return }
+        // Unknown raw values are accepted byte-for-byte; only an empty identifier is unusable.
+        guard !rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ImportError.invalidFormat("A \(field) contains an empty brand ID.")
+        }
+    }
+
+    private static func validateExpeditionBrandIDs(_ payload: ExpeditionBackupPayload?) throws {
+        guard let payload else { return }
+        for pack in payload.packs {
+            try validateOptionalBrandID(pack.brandIDRaw, field: "pack")
+            for item in pack.items {
+                try validateOptionalBrandID(item.brandIDRaw, field: "expedition item")
+                if let packBrandIDRaw = pack.brandIDRaw,
+                   let itemBrandIDRaw = item.brandIDRaw,
+                   packBrandIDRaw != itemBrandIDRaw {
+                    // A scoped pack cannot contain an explicitly different brand. Partially
+                    // unresolved legacy packs may keep nil until the dedicated V2 pack upgrade.
+                    throw ImportError.invalidFormat(
+                        "An expedition pack brand does not match one of its item brands."
+                    )
+                }
+                try validateStructuredKeyBrand(
+                    globalDrinkKey: item.globalDrinkKey,
+                    explicitBrandIDRaw: item.brandIDRaw,
+                    field: "expedition item"
+                )
+            }
+        }
+        for association in payload.associations {
+            try validateOptionalBrandID(association.brandIDRaw, field: "drink association")
+            try validateStructuredKeyBrand(
+                globalDrinkKey: association.globalDrinkKey,
+                explicitBrandIDRaw: association.brandIDRaw,
+                field: "drink association"
+            )
+        }
+    }
+
+    private static func validateStructuredKeyBrand(
+        globalDrinkKey: String,
+        explicitBrandIDRaw: String?,
+        field: String
+    ) throws {
+        guard let keyBrand = LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: globalDrinkKey
+        ), let explicitBrandIDRaw else {
+            return
+        }
+        guard keyBrand.rawValue == explicitBrandIDRaw else {
+            throw ImportError.invalidFormat(
+                "An \(field) brand does not match its global drink key."
+            )
+        }
     }
 
     private static func validate(_ export: CanExport, requiresStableID: Bool, backupVersion: Int) throws {
@@ -674,6 +908,11 @@ enum CollectionImporter {
         }
         guard !requiresStableID || export.id != nil else {
             throw ImportError.invalidFormat("A version \(backupVersion) can is missing its stable ID.")
+        }
+        try validateOptionalBrandID(export.brandIDRaw, field: "can")
+        if let catalogueDrinkIDRaw = export.catalogueDrinkIDRaw,
+           catalogueDrinkIDRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ImportError.invalidFormat("A can contains an empty catalogue drink ID.")
         }
         _ = try status(from: export.status)
         _ = try size(from: export.size)

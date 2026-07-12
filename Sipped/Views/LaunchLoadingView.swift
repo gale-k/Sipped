@@ -42,8 +42,11 @@ struct LaunchLoadingView: View {
                             .transition(.opacity)
                     }
                 }
-            case .failed(let message):
-                SippedLaunchFailureView(message: message) {
+            case .failed(let message, let safetyBackupURL):
+                SippedLaunchFailureView(
+                    message: message,
+                    safetyBackupURL: safetyBackupURL
+                ) {
                     // A transient disk or protection error should not permanently lock this app
                     // process. Resetting the guard starts the complete verified launch path again.
                     hasStartedPreparing = false
@@ -81,27 +84,18 @@ struct LaunchLoadingView: View {
             showLoading(progress: .preparingSchema)
             await waitForLoadingScreenToPaint()
 
-            // Materialise the frozen V1 schema before opening the existing default store. #36 can
-            // add V2 only through the shared migration plan rather than mutating this source schema.
-            _ = SippedStoreConfiguration.v1Schema
-            try Task.checkCancellation()
-
-            showLoading(progress: .openingStore)
-            await waitForLoadingScreenToPaint()
-
-            // Opening and migrating SwiftData can be the longest launch operation. Running it in a detached
-            // task keeps the loading screen responsive while the store performs synchronous disk work.
-            let container = try await Task.detached(priority: .userInitiated) {
-                try SippedStoreConfiguration.makeV1Container()
-            }.value
+            // Materialise V2's explicit schema before migration. The coordinator alone is allowed
+            // to open V1 first, force-refresh its safety archive and release that source container.
+            _ = SippedStoreConfiguration.v2Schema
             try Task.checkCancellation()
 
             showLoading(progress: .protectingCollection)
             await waitForLoadingScreenToPaint()
 
-            // Snapshot and verify a durable v12 archive while this exact V1 container is live.
-            // A future V2 container is not allowed to open unless this gate has succeeded.
-            _ = try await V1SafetyBackupCoordinator().ensureVerifiedBackup(for: container)
+            // The coordinator does not return its V2 container until counts, identities, photos,
+            // relationships, brand metadata and the external ledger all verify successfully.
+            let migration = try await SippedMigrationCoordinator().prepareContainer()
+            let container = migration.container
             try Task.checkCancellation()
 
             interfaceDidAppear = false
@@ -128,9 +122,15 @@ struct LaunchLoadingView: View {
             // A cancelled SwiftUI task should stop quietly rather than replacing a disappearing view with an error.
             progressPredictionTask?.cancel()
             return
+        } catch let migrationError as SippedMigrationLaunchError {
+            progressPredictionTask?.cancel()
+            launchState = .failed(
+                message: migrationError.localizedDescription,
+                safetyBackupURL: migrationError.safetyBackupURL
+            )
         } catch {
             progressPredictionTask?.cancel()
-            launchState = .failed(message: error.localizedDescription)
+            launchState = .failed(message: error.localizedDescription, safetyBackupURL: nil)
         }
     }
 
@@ -224,7 +224,7 @@ private enum LaunchState {
     case loading(progress: LaunchProgress)
     // The optional overlay progress lets the same RootView remain mounted while the loading screen fades away.
     case running(container: ModelContainer, overlayProgress: LaunchProgress?)
-    case failed(message: String)
+    case failed(message: String, safetyBackupURL: URL?)
 
     var visibleProgress: LaunchProgress? {
         // Centralising extraction keeps prediction logic independent of the view's loading/running layout swap.
@@ -359,6 +359,7 @@ private struct SippedLoadingScreen: View {
 
 private struct SippedLaunchFailureView: View {
     let message: String
+    let safetyBackupURL: URL?
     let retry: () -> Void
 
     var body: some View {
@@ -375,6 +376,26 @@ private struct SippedLaunchFailureView: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.monsterInverseText.opacity(0.72))
 
+                Text("Your collection has not been opened in a partially migrated state.")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.monsterInverseText.opacity(0.64))
+
+                if let safetyBackupURL {
+                    // ShareLink exports the already verified frozen v12 ZIP; recovery never runs
+                    // a normalised import or replaces the store automatically.
+                    ShareLink(item: safetyBackupURL) {
+                        Label("Save Safety Backup", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.monsterGreen)
+                    .accessibilityHint("Shares the verified backup created before migration")
+
+                    Text(safetyBackupDetails(for: safetyBackupURL))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Color.monsterInverseText.opacity(0.56))
+                }
+
                 Button("Try Again", action: retry)
                     .buttonStyle(.borderedProminent)
                     .tint(.monsterGreen)
@@ -382,6 +403,17 @@ private struct SippedLaunchFailureView: View {
             }
             .padding(32)
         }
+    }
+
+    private func safetyBackupDetails(for url: URL) -> String {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = values?.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+            ?? "size unavailable"
+        let date = values?.contentModificationDate?.formatted(
+            date: .abbreviated,
+            time: .shortened
+        ) ?? "date unavailable"
+        return "Verified backup: \(date) · \(size)"
     }
 }
 

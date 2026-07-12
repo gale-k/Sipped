@@ -6,14 +6,23 @@ nonisolated enum LegacyBrandCompatibility {
   static func provenBrandID(fromGlobalDrinkKey key: String) -> BrandID? {
     // Only the exact app-owned key prefix is accepted. Display names, aliases and fuzzy matches
     // must never assign an unknown imported brand to Monster.
+    guard structurallyEncodedBrandID(fromGlobalDrinkKey: key) == .monsterEnergy else {
+      return nil
+    }
+    return .monsterEnergy
+  }
+
+  static func structurallyEncodedBrandID(fromGlobalDrinkKey key: String) -> BrandID? {
+    // V2 validators can compare an explicit brand with any well-formed raw key prefix while the
+    // legacy migration helper above remains deliberately Monster-only.
     let parts = key.split(separator: ":", omittingEmptySubsequences: false)
     guard parts.count == 2,
-      parts[0] == Substring(BrandID.monsterEnergy.rawValue),
+      isSlug(String(parts[0])),
       isSlug(String(parts[1]))
     else {
       return nil
     }
-    return .monsterEnergy
+    return BrandID(rawValue: String(parts[0]))
   }
 
   private static func isSlug(_ value: String) -> Bool {

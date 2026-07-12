@@ -207,7 +207,9 @@ struct V1SafetyBackupCoordinator {
     return true
   }
 
-  nonisolated private static func verifiedExistingBackup(
+  // Launch recovery can expose the most recent manifest-verified archive even when a later
+  // migration step fails. This check does not need the live V1 store or rebuild large photos.
+  nonisolated static func verifiedExistingBackup(
     in recoveryDirectoryURL: URL
   ) throws -> V1SafetyBackupResult? {
     let manifestURL = recoveryDirectoryURL.appendingPathComponent(manifestFilename)
@@ -267,7 +269,7 @@ struct V1SafetyBackupCoordinator {
     return try decoder.decode(Date.self, from: data)
   }
 
-  nonisolated private static func defaultRecoveryDirectoryURL() throws -> URL {
+  nonisolated static func defaultRecoveryDirectoryURL() throws -> URL {
     guard
       let applicationSupport = FileManager.default.urls(
         for: .applicationSupportDirectory,

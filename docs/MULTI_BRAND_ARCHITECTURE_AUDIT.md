@@ -1,5 +1,11 @@
 # Multi-Brand Architecture Audit
 
+> Implementation status: #35 introduced the frozen V1 identity/safety boundary, #37 added the
+> immutable two-brand registry and catalogue validation, and #36 implemented the V2 migration,
+> external evidence ledger, recovery launch gate and minimum backup v13 fields. Sections describing
+> the pre-overhaul baseline remain intentionally historical; see
+> [Multi-brand data migration](MULTI_BRAND_MIGRATION.md) for the live migration contract.
+
 Issue: [#34](https://github.com/gale-k/Sipped/issues/34)  
 Epic: [#25](https://github.com/gale-k/Sipped/issues/25)  
 Audit date: 12 July 2026  
