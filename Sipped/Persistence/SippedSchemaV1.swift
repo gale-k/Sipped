@@ -17,9 +17,9 @@ nonisolated enum SippedSchemaV1: VersionedSchema {
   }
 }
 
-// #35 has no schema transition yet. Registering V1 now lets launch open the current store through
-// the same migration-plan entry point that #36 will extend with the V1-to-V2 stage.
-nonisolated enum SippedMigrationPlan: SchemaMigrationPlan {
+// Backup creation must never know about V2: this source-only plan guarantees that opening the
+// legacy store for its final safety snapshot cannot begin migration as a side effect.
+nonisolated enum SippedV1OnlyMigrationPlan: SchemaMigrationPlan {
   static var schemas: [any VersionedSchema.Type] {
     [SippedSchemaV1.self]
   }
@@ -42,7 +42,7 @@ nonisolated enum SippedStoreConfiguration {
       schema: schema, isStoredInMemoryOnly: isStoredInMemoryOnly)
     return try ModelContainer(
       for: schema,
-      migrationPlan: SippedMigrationPlan.self,
+      migrationPlan: SippedV1OnlyMigrationPlan.self,
       configurations: [configuration]
     )
   }
@@ -59,7 +59,7 @@ nonisolated enum SippedStoreConfiguration {
     )
     return try ModelContainer(
       for: schema,
-      migrationPlan: SippedMigrationPlan.self,
+      migrationPlan: SippedV1OnlyMigrationPlan.self,
       configurations: [configuration]
     )
   }

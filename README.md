@@ -35,6 +35,11 @@ Unlockable badges based on collection milestones — counts, ratings, nutritiona
 - Import from ZIP with duplicate detection — skip or replace existing cans
 - Import summary shows added / replaced / skipped counts
 - Expedition packs, active selection, and global drink links are included in ZIP backups
+- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata while remaining compatible with v1-v12 files
+
+Sipped protects the original local collection with a verified v12 safety archive before its
+versioned multi-brand schema migration. See [Multi-brand data migration](docs/MULTI_BRAND_MIGRATION.md)
+for the evidence rules, interruption recovery, backup boundary, and device safety procedure.
 
 ### Expedition Packs
 - Import offline country, region, seasonal, limited-edition, discontinued, or custom JSON checklists

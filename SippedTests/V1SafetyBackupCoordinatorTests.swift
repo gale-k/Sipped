@@ -155,7 +155,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
     let context = fixture.container.mainContext
     let historicalDate = Date(timeIntervalSinceReferenceDate: 700_000_000.123_456)
     let dormantID = UUID()
-    let dormant = Can(
+    let dormant = SippedSchemaV1.Can(
       name: "Wishlist with history",
       backupID: dormantID,
       status: .wishlist,
@@ -179,9 +179,10 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
     dormant.contextTags = nil
     dormant.occasionTags = nil
     dormant.moodTags = nil
-    let duplicateMalformed = Can(name: "", backupID: dormantID, status: .bought)
+    let duplicateMalformed = SippedSchemaV1.Can(
+      name: "", backupID: dormantID, status: .bought)
     let orphanStorageID = UUID()
-    let orphan = ExpeditionItem(
+    let orphan = SippedSchemaV1.ExpeditionItem(
       storageID: orphanStorageID,
       itemID: "orphan",
       globalDrinkKey: "unknown-brand:orphan",
@@ -195,7 +196,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
       itemNotes: "Malformed but fetchable",
       originalOrder: -1
     )
-    let secondActivePack = ExpeditionPack(
+    let secondActivePack = SippedSchemaV1.ExpeditionPack(
       packID: "second-active",
       packType: .custom,
       title: "Second active pack",
@@ -292,7 +293,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
 
   private func makePopulatedFixture() throws -> (
     container: ModelContainer,
-    can: Can,
+    can: SippedSchemaV1.Can,
     backupID: UUID,
     photoData: Data
   ) {
@@ -300,10 +301,11 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
     let context = container.mainContext
     let backupID = UUID()
     let photoData = Data([0x53, 0x49, 0x50, 0x50, 0x45, 0x44])
-    let flavour = Tag(name: "Citrus", kind: .flavour, caffeineMilligrams: 160)
-    let edition = Tag(name: "Ultra", kind: .edition, completionTotal: 12)
-    let special = Tag(name: "Imported", kind: .special)
-    let can = Can(
+    let flavour = SippedSchemaV1.Tag(
+      name: "Citrus", kind: .flavour, caffeineMilligrams: 160)
+    let edition = SippedSchemaV1.Tag(name: "Ultra", kind: .edition, completionTotal: 12)
+    let special = SippedSchemaV1.Tag(name: "Imported", kind: .special)
+    let can = SippedSchemaV1.Can(
       name: "Safety fixture",
       backupID: backupID,
       status: .drank,
@@ -335,7 +337,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
       editionTags: [edition],
       specialTags: [special]
     )
-    let item = ExpeditionItem(
+    let item = SippedSchemaV1.ExpeditionItem(
       itemID: "fixture-item",
       globalDrinkKey: "monster-energy:safety-fixture",
       canonicalName: "Safety fixture",
@@ -348,7 +350,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
       itemNotes: "Backup this item",
       originalOrder: 0
     )
-    let pack = ExpeditionPack(
+    let pack = SippedSchemaV1.ExpeditionPack(
       packID: "fixture-pack",
       packType: .country,
       title: "Fixture expedition",
@@ -358,7 +360,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
       isActive: true,
       items: [item]
     )
-    let association = GlobalDrinkAssociation(
+    let association = SippedSchemaV1.GlobalDrinkAssociation(
       globalDrinkKey: item.globalDrinkKey,
       targetDrinkBackupID: backupID,
       lastKnownDrinkName: can.name,
@@ -387,9 +389,9 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
     let sharedBackupID = UUID()
     let sharedPhotoRevision = UUID()
     let sharedDate = Date(timeIntervalSince1970: 1_690_000_000)
-    let upperTag = Tag(name: "Citrus", kind: .flavour)
-    let lowerTag = Tag(name: "citrus", kind: .flavour)
-    let first = Can(
+    let upperTag = SippedSchemaV1.Tag(name: "Citrus", kind: .flavour)
+    let lowerTag = SippedSchemaV1.Tag(name: "citrus", kind: .flavour)
+    let first = SippedSchemaV1.Can(
       name: "Collision",
       backupID: sharedBackupID,
       status: .bought,
@@ -400,7 +402,7 @@ final class V1SafetyBackupCoordinatorTests: XCTestCase {
       dateAdded: sharedDate,
       flavourTags: [upperTag]
     )
-    let second = Can(
+    let second = SippedSchemaV1.Can(
       name: "Collision",
       backupID: sharedBackupID,
       status: .bought,

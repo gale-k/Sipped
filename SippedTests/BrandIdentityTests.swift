@@ -118,16 +118,22 @@ final class CatalogueContractsTests: XCTestCase {
 @MainActor
 final class LegacyBrandCompatibilityTests: XCTestCase {
   func testLegacyCanResolvesToMonsterWithoutInventingCatalogueIdentity() {
-    let can = Can(name: "Legacy record")
+    let can = SippedSchemaV1.Can(name: "Legacy record")
 
     XCTAssertEqual(can.resolvedBrandID, .monsterEnergy)
     XCTAssertNil(can.catalogueDrinkKey)
   }
 
   func testTagScopeKeepsSpecialTagsGlobal() {
-    XCTAssertEqual(Tag(name: "Ultra", kind: .edition).resolvedBrandID, .monsterEnergy)
-    XCTAssertEqual(Tag(name: "Citrus", kind: .flavour).resolvedBrandID, .monsterEnergy)
-    XCTAssertNil(Tag(name: "Imported", kind: .special).resolvedBrandID)
+    XCTAssertEqual(
+      SippedSchemaV1.Tag(name: "Ultra", kind: .edition).resolvedBrandID,
+      .monsterEnergy
+    )
+    XCTAssertEqual(
+      SippedSchemaV1.Tag(name: "Citrus", kind: .flavour).resolvedBrandID,
+      .monsterEnergy
+    )
+    XCTAssertNil(SippedSchemaV1.Tag(name: "Imported", kind: .special).resolvedBrandID)
   }
 
   func testExpeditionCompatibilityUsesStructuredKeyNotDisplayBrand() {
@@ -164,8 +170,32 @@ final class LegacyBrandCompatibilityTests: XCTestCase {
     )
   }
 
+  func testStructuredKeyParserPreservesExplicitUnknownBrandPrefixes() {
+    XCTAssertEqual(
+      LegacyBrandCompatibility.structurallyEncodedBrandID(
+        fromGlobalDrinkKey: "red-bull:original"
+      ),
+      .redBull
+    )
+    XCTAssertEqual(
+      LegacyBrandCompatibility.structurallyEncodedBrandID(
+        fromGlobalDrinkKey: "future-brand:drink-one"
+      ),
+      BrandID(rawValue: "future-brand")
+    )
+    XCTAssertNil(
+      LegacyBrandCompatibility.structurallyEncodedBrandID(
+        fromGlobalDrinkKey: "future brand:drink-one"
+      )
+    )
+    // The V1 migration adapter remains Monster-only even when another key is well formed.
+    XCTAssertNil(
+      LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: "red-bull:original")
+    )
+  }
+
   func testPackRequiresEveryItemToHaveTheSameProvenBrand() {
-    let pack = ExpeditionPack(
+    let pack = SippedSchemaV1.ExpeditionPack(
       packID: "compatibility",
       packType: .custom,
       title: "Compatibility",
@@ -180,8 +210,8 @@ final class LegacyBrandCompatibilityTests: XCTestCase {
     XCTAssertNil(pack.resolvedBrandID)
   }
 
-  private func makeItem(key: String, displayBrand: String) -> ExpeditionItem {
-    ExpeditionItem(
+  private func makeItem(key: String, displayBrand: String) -> SippedSchemaV1.ExpeditionItem {
+    SippedSchemaV1.ExpeditionItem(
       itemID: UUID().uuidString,
       globalDrinkKey: key,
       canonicalName: "Fixture",

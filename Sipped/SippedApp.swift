@@ -7,15 +7,28 @@ import UIKit
 @main
 struct SippedApp: App {
     init() {
-        AchievementNotificationDelegate.install()
+        if !SippedTestHostIsolation.isActive {
+            // Hosted unit tests need only a process to load the test bundle. Avoid installing app
+            // services that could read notifications or preferences from the developer's account.
+            AchievementNotificationDelegate.install()
+        }
         #if os(iOS)
-        configureNavigationBarTitleAppearance()
+        if !SippedTestHostIsolation.isActive {
+            configureNavigationBarTitleAppearance()
+        }
         #endif
     }
 
     var body: some Scene {
         WindowGroup {
-            LaunchLoadingView()
+            if SippedTestHostIsolation.isActive {
+                // The macOS unit-test bundle is app-hosted. A deliberately inert root prevents
+                // XCTest from opening or migrating the real store before the first test begins.
+                Color.clear
+                    .accessibilityIdentifier("sipped-unit-test-host")
+            } else {
+                LaunchLoadingView()
+            }
         }
     }
 
@@ -30,4 +43,19 @@ struct SippedApp: App {
         UINavigationBar.appearance().compactAppearance?.titleTextAttributes = titleAttributes
     }
     #endif
+}
+
+// This detector is kept independent from XCTest so production builds never link the test
+// framework. UI tests launch a separate app process and do not carry these injected-host signals.
+nonisolated enum SippedTestHostIsolation {
+    static var isActive: Bool {
+        shouldUseIsolatedHost(environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func shouldUseIsolatedHost(environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestSessionIdentifier"] != nil
+            || environment["XCInjectBundleInto"] != nil
+            || environment["DYLD_INSERT_LIBRARIES"]?.contains("XCTestBundleInject") == true
+    }
 }

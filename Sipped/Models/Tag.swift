@@ -65,9 +65,9 @@ final class Tag {
     var taurineMilligrams: Int?
     var sugarGrams: Int?
     var completionTotal: Int?
-    var flavourCans: [Can] = []
-    var editionCans: [Can] = []
-    var specialCans: [Can] = []
+    var flavourCans: [SippedSchemaV1.Can] = []
+    var editionCans: [SippedSchemaV1.Can] = []
+    var specialCans: [SippedSchemaV1.Can] = []
 
     init(
         name: String,
@@ -87,4 +87,5 @@ final class Tag {
 }
 }
 
-typealias Tag = SippedSchemaV1.Tag
+// All live feature code uses V2. Frozen V1 code names its nested type explicitly.
+typealias Tag = SippedSchemaV2.Tag

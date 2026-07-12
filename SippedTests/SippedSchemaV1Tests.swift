@@ -117,7 +117,7 @@ final class SippedSchemaV1Tests: XCTestCase {
     try createUnversionedV1Fixture(at: storeURL, backupID: backupID, dateAdded: added)
 
     let container = try SippedStoreConfiguration.makeV1Container(at: storeURL)
-    let cans = try container.mainContext.fetch(FetchDescriptor<Can>())
+    let cans = try container.mainContext.fetch(FetchDescriptor<SippedSchemaV1.Can>())
     let stored = try XCTUnwrap(cans.first)
 
     // Opening through VersionedSchema must not perform a migration or rewrite user values.
@@ -129,10 +129,18 @@ final class SippedSchemaV1Tests: XCTestCase {
     XCTAssertEqual(stored.dateAdded, added)
     XCTAssertEqual(stored.flavourTags.map(\.name), ["Citrus"])
     XCTAssertEqual(stored.photoData, Data([0x56, 0x31]))
-    XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<ExpeditionPack>()), 1)
-    XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<ExpeditionItem>()), 1)
     XCTAssertEqual(
-      try container.mainContext.fetchCount(FetchDescriptor<GlobalDrinkAssociation>()),
+      try container.mainContext.fetchCount(FetchDescriptor<SippedSchemaV1.ExpeditionPack>()),
+      1
+    )
+    XCTAssertEqual(
+      try container.mainContext.fetchCount(FetchDescriptor<SippedSchemaV1.ExpeditionItem>()),
+      1
+    )
+    XCTAssertEqual(
+      try container.mainContext.fetchCount(
+        FetchDescriptor<SippedSchemaV1.GlobalDrinkAssociation>()
+      ),
       1
     )
   }
