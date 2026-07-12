@@ -2,9 +2,21 @@
 
 Sipped includes Context Insights on the Stats page, summarising the moods, occasions, ratings, and same-log pairings behind consumed drinks. See [Context Insights](docs/CONTEXT_INSIGHTS.md) for calculation and backup details.
 
-A personal Monster Energy drink tracker for iOS, iPadOS, and macOS. Log your collection, rate every can, and dig into the stats.
+A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped currently preserves the full
+Monster Energy collection while its multi-brand foundation adds stable brand identity, safe data
+migration, and local brand/fridge preferences.
 
 ## Features
+
+### Brands & Fridge
+- Enable supported brands independently without creating or deleting collection records
+- Choose fridge visibility, logical order, and a preferred theme for each brand
+- Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
+- Keep unknown or temporarily unavailable brand preferences intact across app versions
+
+Monster Energy is enabled by default. Red Bull remains readiness-gated until its bundled UK
+catalogue and onboarding flow are installed. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md)
+for the local document contracts, repair rules, and data-preservation guarantees.
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**

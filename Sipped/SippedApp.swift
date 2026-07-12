@@ -6,7 +6,16 @@ import UIKit
 
 @main
 struct SippedApp: App {
+    // App-level ownership gives every WindowGroup scene one process-wide preference controller.
+    // Hosted unit tests receive an in-memory controller and never inspect the developer's files.
+    @StateObject private var brandPreferencesController: BrandPreferencesController
+
     init() {
+        _brandPreferencesController = StateObject(
+            wrappedValue: SippedTestHostIsolation.isActive
+                ? BrandPreferencesController(document: .defaultDocument())
+                : BrandPreferencesController()
+        )
         if !SippedTestHostIsolation.isActive {
             // Hosted unit tests need only a process to load the test bundle. Avoid installing app
             // services that could read notifications or preferences from the developer's account.
@@ -28,6 +37,7 @@ struct SippedApp: App {
                     .accessibilityIdentifier("sipped-unit-test-host")
             } else {
                 LaunchLoadingView()
+                    .environmentObject(brandPreferencesController)
             }
         }
     }

@@ -41,7 +41,9 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     case grape
     case midnight
 
-    static let storageKey = "sippedAppTheme"
+    // The storage key is immutable process-wide metadata, so background preference loaders may
+    // safely read it without crossing the main actor used by SwiftUI theme resolution.
+    nonisolated static let storageKey = "sippedAppTheme"
 
     var id: String { rawValue }
 

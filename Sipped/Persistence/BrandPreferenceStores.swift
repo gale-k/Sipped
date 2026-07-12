@@ -1,0 +1,258 @@
+import Combine
+import Foundation
+
+// Both preference documents share deterministic, atomic JSON I/O while retaining separate files
+// and types. This keeps future backup selection explicit rather than hiding state in UserDefaults.
+nonisolated private enum LocalPreferenceFileIO {
+  static func decoder() -> JSONDecoder { JSONDecoder() }
+
+  static func encoder() -> JSONEncoder {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    return encoder
+  }
+
+  static func write<T: Codable & Equatable>(
+    _ value: T,
+    to fileURL: URL,
+    verificationError: Error,
+    prepublishValidator: @Sendable (Data) -> Bool
+  ) throws -> Data {
+    let encoder = encoder()
+    let data = try encoder.encode(value)
+    // Decode before touching disk so an encoder/schema mistake can never replace a valid file.
+    guard try decoder().decode(T.self, from: data) == value else { throw verificationError }
+    let fileManager = FileManager.default
+    try fileManager.createDirectory(
+      at: fileURL.deletingLastPathComponent(),
+      withIntermediateDirectories: true
+    )
+
+    // Verify a same-directory staging file before the one atomic publish. A failed verification
+    // therefore removes only the staging file and leaves the previous live bytes untouched.
+    let stagingURL = fileURL.deletingLastPathComponent().appendingPathComponent(
+      ".\(fileURL.lastPathComponent).\(UUID().uuidString).staged"
+    )
+    defer { try? fileManager.removeItem(at: stagingURL) }
+    try data.write(to: stagingURL, options: .atomic)
+    let stagedData = try Data(contentsOf: stagingURL)
+    guard
+      prepublishValidator(stagedData),
+      try decoder().decode(T.self, from: stagedData) == value
+    else {
+      throw verificationError
+    }
+
+    if fileManager.fileExists(atPath: fileURL.path) {
+      _ = try fileManager.replaceItemAt(fileURL, withItemAt: stagingURL)
+    } else {
+      try fileManager.moveItem(at: stagingURL, to: fileURL)
+    }
+    return stagedData
+  }
+
+  static func defaultDirectoryURL() throws -> URL {
+    try FileManager.default.url(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask,
+      appropriateFor: nil,
+      create: true
+    )
+    .appendingPathComponent("Sipped", isDirectory: true)
+    .appendingPathComponent("Preferences", isDirectory: true)
+  }
+}
+
+nonisolated struct BrandPreferencesFileStore: Sendable {
+  static let filename = "brand-preferences-v1.json"
+
+  let fileURL: URL
+  private let prepublishValidator: @Sendable (Data) -> Bool
+
+  init(
+    directoryURL: URL,
+    prepublishValidator: @escaping @Sendable (Data) -> Bool = { _ in true }
+  ) {
+    fileURL = directoryURL.appendingPathComponent(Self.filename)
+    self.prepublishValidator = prepublishValidator
+  }
+
+  static func live() throws -> BrandPreferencesFileStore {
+    BrandPreferencesFileStore(directoryURL: try LocalPreferenceFileIO.defaultDirectoryURL())
+  }
+
+  func load(
+    registry: BrandRegistry = .supported,
+    legacyThemeRawID: String? = nil
+  ) throws -> BrandPreferencesDocument {
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      return .defaultDocument(registry: registry, legacyThemeRawID: legacyThemeRawID)
+    }
+    let decoded = try LocalPreferenceFileIO.decoder().decode(
+      BrandPreferencesDocument.self,
+      from: Data(contentsOf: fileURL)
+    )
+    guard decoded.formatVersion == BrandPreferencesDocument.currentFormatVersion else {
+      throw BrandPreferencesDocumentError.unsupportedVersion(decoded.formatVersion)
+    }
+    return decoded.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
+  }
+
+  func save(_ document: BrandPreferencesDocument) throws {
+    _ = try write(document)
+  }
+
+  func save(
+    _ document: BrandPreferencesDocument,
+    replacing expectedCurrentData: Data?
+  ) throws -> Data {
+    // Compare the exact bytes originally loaded by this controller. This detects both another
+    // window's commit and external replacement without normalising away unknown future fields.
+    guard try currentData() == expectedCurrentData else {
+      throw BrandPreferencesDocumentError.staleWrite
+    }
+    return try write(document)
+  }
+
+  func currentData() throws -> Data? {
+    guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+    return try Data(contentsOf: fileURL)
+  }
+
+  private func write(_ document: BrandPreferencesDocument) throws -> Data {
+    guard document.formatVersion == BrandPreferencesDocument.currentFormatVersion else {
+      throw BrandPreferencesDocumentError.unsupportedVersion(document.formatVersion)
+    }
+    return try LocalPreferenceFileIO.write(
+      document,
+      to: fileURL,
+      verificationError: BrandPreferencesDocumentError.verificationFailed,
+      prepublishValidator: prepublishValidator
+    )
+  }
+}
+
+nonisolated struct FridgeLayoutFileStore: Sendable {
+  static let filename = "fridge-layout-v1.json"
+
+  let fileURL: URL
+  private let prepublishValidator: @Sendable (Data) -> Bool
+
+  init(
+    directoryURL: URL,
+    prepublishValidator: @escaping @Sendable (Data) -> Bool = { _ in true }
+  ) {
+    fileURL = directoryURL.appendingPathComponent(Self.filename)
+    self.prepublishValidator = prepublishValidator
+  }
+
+  static func live() throws -> FridgeLayoutFileStore {
+    FridgeLayoutFileStore(directoryURL: try LocalPreferenceFileIO.defaultDirectoryURL())
+  }
+
+  func load(defaultDocument: FridgeLayoutDocument) throws -> FridgeLayoutDocument {
+    guard FileManager.default.fileExists(atPath: fileURL.path) else { return defaultDocument }
+    let decoded = try LocalPreferenceFileIO.decoder().decode(
+      FridgeLayoutDocument.self,
+      from: Data(contentsOf: fileURL)
+    )
+    return try decoded.validated()
+  }
+
+  func save(_ document: FridgeLayoutDocument) throws {
+    let validated = try document.validated()
+    _ = try LocalPreferenceFileIO.write(
+      validated,
+      to: fileURL,
+      verificationError: FridgeLayoutDocumentError.verificationFailed,
+      prepublishValidator: prepublishValidator
+    )
+  }
+}
+
+@MainActor
+final class BrandPreferencesController: ObservableObject {
+  @Published private(set) var document: BrandPreferencesDocument
+  @Published private(set) var loadErrorMessage: String?
+
+  private let registry: BrandRegistry
+  private let legacyThemeRawID: String?
+  private let store: BrandPreferencesFileStore?
+  private var persistedFileData: Data?
+
+  init(
+    registry: BrandRegistry = .supported,
+    legacyThemeRawID: String? = UserDefaults.standard.string(
+      forKey: SippedAppTheme.storageKey
+    )
+  ) {
+    self.registry = registry
+    self.legacyThemeRawID = legacyThemeRawID
+    document = .defaultDocument(registry: registry, legacyThemeRawID: legacyThemeRawID)
+    persistedFileData = nil
+
+    do {
+      let liveStore = try BrandPreferencesFileStore.live()
+      store = liveStore
+      do {
+        persistedFileData = try liveStore.currentData()
+        document = try liveStore.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+        loadErrorMessage = nil
+      } catch {
+        // Keep the unreadable/future file untouched. The settings UI exposes the problem and
+        // blocks writes rather than silently replacing state with the shown in-memory defaults.
+        loadErrorMessage = error.localizedDescription
+      }
+    } catch {
+      store = nil
+      persistedFileData = nil
+      loadErrorMessage = error.localizedDescription
+    }
+  }
+
+  init(
+    document: BrandPreferencesDocument,
+    registry: BrandRegistry = .supported,
+    store: BrandPreferencesFileStore? = nil,
+    legacyThemeRawID: String? = nil
+  ) {
+    self.registry = registry
+    self.store = store
+    self.legacyThemeRawID = legacyThemeRawID
+    persistedFileData = try? store?.currentData()
+    self.document = document.repaired(
+      registry: registry,
+      legacyThemeRawID: legacyThemeRawID
+    )
+    loadErrorMessage = nil
+  }
+
+  func reload() {
+    guard let store else { return }
+    do {
+      persistedFileData = try store.currentData()
+      document = try store.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+      loadErrorMessage = nil
+    } catch {
+      loadErrorMessage = error.localizedDescription
+    }
+  }
+
+  func commit(
+    _ draft: BrandPreferencesDocument,
+    expectedSource: BrandPreferencesDocument? = nil
+  ) throws {
+    guard loadErrorMessage == nil else {
+      throw BrandPreferencesDocumentError.unresolvedLoadFailure
+    }
+    if let expectedSource, expectedSource != document {
+      throw BrandPreferencesDocumentError.staleWrite
+    }
+    let repaired = draft.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
+    if let store {
+      persistedFileData = try store.save(repaired, replacing: persistedFileData)
+    }
+    // Publish only after the complete atomic write and read-back verification succeeds.
+    document = repaired
+  }
+}
