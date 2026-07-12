@@ -3,6 +3,8 @@ import SwiftData
 
 struct LaunchLoadingView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    // Reuse an exponentially smoothed real launch duration so future launches have an evidence-based prediction.
+    @AppStorage("launchLoading.estimatedDuration") private var estimatedLaunchDuration: Double = 2.5
     // The launch state gates the app between the loading UI, the live app underneath the loading overlay,
     // and a visible startup error.
     @State private var launchState: LaunchState = .loading(progress: .starting)
@@ -12,10 +14,13 @@ struct LaunchLoadingView: View {
     @State private var hasStartedPreparing = false
     // Store the visible loading value outside the loading view so it never snaps back during state swaps.
     @State private var displayedFraction: Double = 0
-    // Track the highest real checkpoint we have honestly reached during this launch.
-    @State private var checkpointFraction: Double = 0
-    // Remember when the current launch began so optimistic smoothing stays continuous across phases.
+    // The final checkpoint waits for the real app tree to mount instead of guessing when it is ready.
+    @State private var interfaceDidAppear = false
+    // These values own the prediction loop for exactly one launch and are cancelled once loading finishes.
     @State private var loadingStartedAt = Date()
+    @State private var predictionPhaseStartedAt = Date()
+    @State private var predictionPhaseStartFraction: Double = 0
+    @State private var progressPredictionTask: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -24,9 +29,13 @@ struct LaunchLoadingView: View {
                 SippedLoadingScreen(progress: progress, displayedFraction: displayedFraction, fact: fact)
             case .running(let container, let overlayProgress):
                 ZStack {
-                    // Keep one real app tree alive while the loading overlay finishes its deferred warmup.
+                    // Keep one real app tree alive while the loading overlay verifies its first usable appearance.
                     RootView()
                         .modelContainer(container)
+                        .onAppear {
+                            // This is the first concrete signal that SwiftUI has mounted the usable app tree.
+                            interfaceDidAppear = true
+                        }
 
                     if let overlayProgress {
                         SippedLoadingScreen(progress: overlayProgress, displayedFraction: displayedFraction, fact: fact)
@@ -42,6 +51,10 @@ struct LaunchLoadingView: View {
         .task {
             await prepareApp()
         }
+        .onDisappear {
+            // Do not leave a progress updater alive if SwiftUI removes the launch host unexpectedly.
+            progressPredictionTask?.cancel()
+        }
     }
 
     private var appearanceMode: SippedAppearanceMode {
@@ -56,83 +69,90 @@ struct LaunchLoadingView: View {
         fact = .random()
         resetDisplayedProgress()
         showLoading(progress: .starting)
+        startProgressPrediction()
         await waitForLoadingScreenToPaint()
 
-        Task(priority: .userInitiated) {
-            do {
-                await MainActor.run {
-                    showLoading(progress: .preparingSchema)
-                }
+        do {
+            showLoading(progress: .preparingSchema)
+            await waitForLoadingScreenToPaint()
 
-                // Expedition models share the local store but never own or cascade-delete ordinary drinks.
-                let schema = Schema([
-                    Can.self,
-                    Tag.self,
-                    ExpeditionPack.self,
-                    ExpeditionItem.self,
-                    GlobalDrinkAssociation.self
-                ])
-                try Task.checkCancellation()
+            // Build the complete schema before reporting that the app has moved on to opening its store.
+            let schema = Schema([
+                Can.self,
+                Tag.self,
+                ExpeditionPack.self,
+                ExpeditionItem.self,
+                GlobalDrinkAssociation.self
+            ])
+            try Task.checkCancellation()
 
-                await MainActor.run {
-                    showLoading(progress: .openingStore)
-                }
+            showLoading(progress: .openingStore)
+            await waitForLoadingScreenToPaint()
 
-                let container = try makeModelContainer(schema: schema)
-                try Task.checkCancellation()
+            // Opening and migrating SwiftData can be the longest launch operation. Running it in a detached
+            // task keeps the loading screen responsive while the store performs synchronous disk work.
+            let container = try await Task.detached(priority: .userInitiated) {
+                let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+                return try ModelContainer(for: schema, configurations: [localConfig])
+            }.value
+            try Task.checkCancellation()
 
-                await MainActor.run {
-                    showRunning(container: container, overlayProgress: .buildingInterface)
-                }
+            interfaceDidAppear = false
+            showRunning(container: container, overlayProgress: .buildingInterface)
 
-                // Let the visible app tree mount before scheduling non-critical thumbnail work.
-                await MainActor.run {
-                    showRunning(container: container, overlayProgress: .warmingData)
-                }
-                await performNonCriticalWarmup(using: container)
+            // Do not claim readiness until RootView has actually mounted. This also keeps its first expensive
+            // query and achievement pass hidden behind the existing loading UI instead of exposing a frozen tab.
+            try await waitForInterfaceToAppear()
+            try Task.checkCancellation()
 
-                await MainActor.run {
-                    showRunning(container: container, overlayProgress: .warmingScreens)
-                }
+            // Let the visible value catch up through the interface phase instead of jumping from the store
+            // checkpoint straight to completion when RootView mounts quickly.
+            await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 90)
 
-                await MainActor.run {
-                    showRunning(container: container, overlayProgress: .complete)
-                }
+            showRunning(container: container, overlayProgress: .complete)
+            await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 30)
+            displayedFraction = 1
+            await waitForLoadingScreenToPaint()
 
-                await MainActor.run {
-                    // Drop the loading overlay in one step so the live tab view does not bleed through
-                    // as a half-faded composite on the final launch frame.
-                    launchState = .running(container: container, overlayProgress: nil)
-                }
-            } catch {
-                await MainActor.run {
-                    launchState = .failed(message: error.localizedDescription)
-                }
-            }
+            // Drop the overlay only after the 100% frame has painted over the already-mounted interface.
+            launchState = .running(container: container, overlayProgress: nil)
+            finishProgressPrediction()
+        } catch is CancellationError {
+            // A cancelled SwiftUI task should stop quietly rather than replacing a disappearing view with an error.
+            progressPredictionTask?.cancel()
+            return
+        } catch {
+            progressPredictionTask?.cancel()
+            launchState = .failed(message: error.localizedDescription)
         }
     }
 
     private func resetDisplayedProgress() {
         // Reset the loading bar so the first visible frame always starts from the true beginning.
+        progressPredictionTask?.cancel()
         displayedFraction = 0
-        checkpointFraction = 0
+        interfaceDidAppear = false
         loadingStartedAt = Date()
+        predictionPhaseStartedAt = loadingStartedAt
+        predictionPhaseStartFraction = 0
     }
 
     private func showLoading(progress: LaunchProgress) {
-        // Record the latest checkpoint before the loading screen renders it.
-        checkpointFraction = max(checkpointFraction, progress.fraction)
-        displayedFraction = checkpointFraction
         launchState = .loading(progress: progress)
+        beginPredictionPhase()
     }
 
     private func showRunning(container: ModelContainer, overlayProgress: LaunchProgress?) {
-        // Keep the visible fill in sync with whichever overlay phase is currently on screen.
-        if let overlayProgress {
-            checkpointFraction = max(checkpointFraction, overlayProgress.fraction)
-            displayedFraction = checkpointFraction
-        }
         launchState = .running(container: container, overlayProgress: overlayProgress)
+        if overlayProgress != nil {
+            beginPredictionPhase()
+        }
+    }
+
+    private func beginPredictionPhase() {
+        // Every phase starts from the exact number already on screen, preventing checkpoint transitions from jumping.
+        predictionPhaseStartFraction = displayedFraction
+        predictionPhaseStartedAt = Date()
     }
 
     private func waitForLoadingScreenToPaint() async {
@@ -140,27 +160,56 @@ struct LaunchLoadingView: View {
         try? await Task.sleep(for: .milliseconds(120))
     }
 
-    private func performNonCriticalWarmup(using container: ModelContainer) async {
-        // Schedule the remaining launch warmup after this phase advances so the loading overlay is
-        // not forced to wait for non-critical cache work before the real interface becomes visible.
-        Task(priority: .utility) {
-            #if DEBUG
-            let startedAt = CFAbsoluteTimeGetCurrent()
-            #endif
-            // Yield once so the live RootView and next progress checkpoint can render first.
-            await Task.yield()
-            try? LaunchWarmup.run(using: container)
-            #if DEBUG
-            let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
-            print("LaunchWarmup deferred work finished in \(String(format: "%.1f", duration))ms")
-            #endif
+    private func startProgressPrediction() {
+        // The detached store task leaves MainActor free, allowing this lightweight updater to keep the UI moving.
+        progressPredictionTask = Task { @MainActor in
+            while !Task.isCancelled {
+                updatePredictedProgress()
+                try? await Task.sleep(for: .milliseconds(33))
+            }
         }
     }
 
-    private func makeModelContainer(schema: Schema) throws -> ModelContainer {
-        // Keep persistence local-only so the app always opens a single on-device store.
-        let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        return try ModelContainer(for: schema, configurations: [localConfig])
+    private func updatePredictedProgress() {
+        guard let progress = launchState.visibleProgress else { return }
+
+        let phaseElapsed = Date().timeIntervalSince(predictionPhaseStartedAt)
+        let safeEstimate = min(max(estimatedLaunchDuration, 0.5), 12)
+        let phaseDuration = progress.predictedDuration(totalLaunchEstimate: safeEstimate)
+        let phaseCompletion = min(max(phaseElapsed / phaseDuration, 0), 1)
+        let predictedFraction = predictionPhaseStartFraction
+            + ((progress.predictionCeiling - predictionPhaseStartFraction) * phaseCompletion)
+
+        // Phase-local interpolation starts moving immediately while its ceiling still prevents unverified progress.
+        displayedFraction = max(displayedFraction, min(predictedFraction, progress.predictionCeiling))
+    }
+
+    private func finishProgressPrediction() {
+        progressPredictionTask?.cancel()
+
+        let measuredDuration = Date().timeIntervalSince(loadingStartedAt)
+        let clampedDuration = min(max(measuredDuration, 0.5), 12)
+        // Weight the latest real launch strongly enough to adapt while avoiding a single outlier rewriting the estimate.
+        estimatedLaunchDuration = (estimatedLaunchDuration * 0.65) + (clampedDuration * 0.35)
+    }
+
+    private func waitForInterfaceToAppear() async throws {
+        // A bounded wait prevents a missed lifecycle callback from turning into an infinite loading screen.
+        for _ in 0..<300 {
+            try Task.checkCancellation()
+            if interfaceDidAppear { return }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+
+        throw LaunchPreparationError.interfaceMountTimedOut
+    }
+
+    private func waitForDisplayedProgress(toReach target: Double, maximumFrames: Int) async {
+        // Keep the overlay present while the 30 fps predictor visibly crosses the requested threshold.
+        for _ in 0..<maximumFrames {
+            if Task.isCancelled || displayedFraction >= target { return }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
     }
 }
 
@@ -169,6 +218,26 @@ private enum LaunchState {
     // The optional overlay progress lets the same RootView remain mounted while the loading screen fades away.
     case running(container: ModelContainer, overlayProgress: LaunchProgress?)
     case failed(message: String)
+
+    var visibleProgress: LaunchProgress? {
+        // Centralising extraction keeps prediction logic independent of the view's loading/running layout swap.
+        switch self {
+        case .loading(let progress): progress
+        case .running(_, let overlayProgress): overlayProgress
+        case .failed: nil
+        }
+    }
+}
+
+private enum LaunchPreparationError: LocalizedError {
+    case interfaceMountTimedOut
+
+    var errorDescription: String? {
+        switch self {
+        case .interfaceMountTimedOut:
+            "The app interface took too long to become ready. Please try opening Sipped again."
+        }
+    }
 }
 
 private enum LaunchProgress {
@@ -176,33 +245,38 @@ private enum LaunchProgress {
     case starting
     case preparingSchema
     case openingStore
-    case warmingData
-    case warmingScreens
     case buildingInterface
     case complete
-
-    var fraction: Double {
-        // These checkpoints map to startup work the app can measure honestly.
-        switch self {
-        case .starting: 0.05
-        case .preparingSchema: 0.2
-        case .openingStore: 0.45
-        case .buildingInterface: 0.65
-        case .warmingData: 0.8
-        case .warmingScreens: 0.92
-        case .complete: 1.0
-        }
-    }
 
     var label: String {
         switch self {
         case .starting: "Starting up"
         case .preparingSchema: "Preparing collection"
         case .openingStore: "Opening local store"
-        case .warmingData: "Warming up stats"
-        case .warmingScreens: "Priming screens"
         case .buildingInterface: "Building interface"
         case .complete: "Ready"
+        }
+    }
+
+    var predictionCeiling: Double {
+        // Each ceiling is the next real checkpoint, so predicted time can smooth a phase without skipping it.
+        switch self {
+        case .starting: 0.1
+        case .preparingSchema: 0.25
+        case .openingStore: 0.8
+        case .buildingInterface: 0.99
+        case .complete: 1.0
+        }
+    }
+
+    func predictedDuration(totalLaunchEstimate: Double) -> Double {
+        // Short UI phases use stable visual timings; the store phase adapts to measured launch history.
+        switch self {
+        case .starting: 0.18
+        case .preparingSchema: 0.24
+        case .openingStore: min(max(totalLaunchEstimate * 0.55, 0.45), 1.8)
+        case .buildingInterface: 0.45
+        case .complete: 0.12
         }
     }
 
@@ -243,8 +317,12 @@ private struct SippedLoadingScreen: View {
                     Text("\(Int(displayedFraction * 100))%")
                         .font(.caption.monospacedDigit().weight(.semibold))
                         .foregroundStyle(Color.monsterInverseText.opacity(0.7))
+                        .contentTransition(.numericText(value: displayedFraction))
                 }
                 .frame(maxWidth: 320)
+                // Animate only between verified checkpoints; no timer invents progress the app has not reached.
+                // Keep interpolation shorter than the final paint allowance so 100% is visible before dismissal.
+                .animation(.linear(duration: 0.1), value: displayedFraction)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Loading progress")
                 .accessibilityValue("\(Int(displayedFraction * 100)) percent, \(progress.label)")
