@@ -9,69 +9,50 @@ extension StatsView {
 
         return StatsCard(title: "Rating Breakdown") {
             StatsRevealProgress { revealProgress in
-            Chart(sillyRatingComparison) { bucket in
-                BarMark(
-                    x: .value("Rating", bucket.ratingLabel),
-                    y: .value("Count", animatedChartValue(bucket.count == 0 ? 0.2 : Double(bucket.count), progress: revealProgress)),
-                    width: .fixed(12)
-                )
-                .foregroundStyle(by: .value("Series", bucket.series))
-                .position(by: .value("Series", bucket.series))
-                .cornerRadius(3)
-                .opacity(sillyRatingBreakdownOpacity(for: bucket))
-            }
-            .chartForegroundStyleScale([
-                "Rating": Color.statYellow,
-                "Silly Avg": Color.monsterGreen
-            ])
-            .chartXAxis {
-                AxisMarks(values: ["1.0★", "2.0★", "3.0★", "4.0★", "5.0★"]) { value in
-                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
-                    AxisValueLabel {
-                        if let label = value.as(String.self) {
-                            Text(label.replacingOccurrences(of: ".0", with: ""))
-                                .font(.caption)
-                                .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
-                        }
-                    }
-                }
-            }
-            .chartXScale(domain: Self.ratingBreakdownValues.map { String(format: "%.1f★", $0) })
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
-                    AxisValueLabel()
-                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
-                        .font(.caption)
-                }
-            }
-            .chartLegend(position: .bottom, alignment: .center)
-            .chartYScale(domain: 0.0...maxBreakdownCount)
-            .chartOverlay { proxy in
-                GeometryReader { geometry in
-                    Rectangle()
-                        .fill(Color.clear)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            SpatialTapGesture()
-                                .onEnded { value in
-                                    updateSelectedSillyRatingLabel(at: value.location, proxy: proxy, geometry: geometry)
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(Self.ratingBreakdownValues, id: \.self) { rating in
+                        let label = String(format: "%.1f★", rating)
+                        let buckets = sillyRatingComparison.filter { $0.rating == rating }
+
+                        Button {
+                            selectedSillyRatingLabel = selectedSillyRatingLabel == label ? nil : label
+                        } label: {
+                            VStack(spacing: 5) {
+                                HStack(alignment: .bottom, spacing: 2) {
+                                    ForEach(buckets) { bucket in
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(bucket.series == "Rating" ? Color.statYellow : Color.monsterGreen)
+                                            .frame(
+                                                height: max(
+                                                    2,
+                                                    CGFloat(Double(bucket.count) / maxBreakdownCount)
+                                                        * 112
+                                                        * revealProgress
+                                                )
+                                            )
+                                            .opacity(sillyRatingBreakdownOpacity(for: bucket))
+                                    }
                                 }
-                        )
-                        .onContinuousHover { phase in
-                            switch phase {
-                            case .active(let location):
-                                updateSelectedSillyRatingLabel(at: location, proxy: proxy, geometry: geometry)
-                            case .ended:
-                                selectedSillyRatingLabel = nil
+                                .frame(maxHeight: 112, alignment: .bottom)
+
+                                Text(rating.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(rating))★" : "")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .frame(height: 12)
                             }
                         }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                    }
                 }
+                .frame(height: 132)
             }
-            .frame(height: 160)
+
+            HStack(spacing: 14) {
+                sillyLegendItem(label: "Rating", color: .statYellow)
+                sillyLegendItem(label: "Silly Avg", color: .monsterGreen)
             }
+            .frame(maxWidth: .infinity)
 
             if let selectedSillyRatingBreakdown {
                 SillyRatingBreakdownPopover(details: selectedSillyRatingBreakdown)
@@ -109,6 +90,7 @@ extension StatsView {
                 .padding(.vertical, 8)
             }
         } else {
+            // Keep lower chart cards lazy so opening the page does not render every chart at once.
             LazyVStack(alignment: .leading, spacing: 18) {
                 StatsCard(title: "Silly Awards") {
                     VStack(alignment: .leading, spacing: 12) {
@@ -187,12 +169,15 @@ extension StatsView {
                     }
                 }
 
-                sillyRatingBreakdownCard
-                ratingVsSillyAverageCard
-                sillyTopChartsCard
-                tasteVsChaosCard
-                editionSillyAveragesCard
-                sillyScorecardCard
+                // Erase each chart card's large generic SwiftUI type before the lazy stack creates it.
+                // On iPhone, retaining the complete nested Chart type tree here can overflow SwiftUI's
+                // runtime metadata stack as lower cards enter the viewport during scrolling.
+                AnyView(sillyRatingBreakdownCard)
+                AnyView(ratingVsSillyAverageCard)
+                AnyView(sillyTopChartsCard)
+                AnyView(tasteVsChaosCard)
+                AnyView(editionSillyAveragesCard)
+                AnyView(sillyScorecardCard)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -228,60 +213,57 @@ extension StatsView {
         if !sillyScatterRows.isEmpty {
             StatsCard(title: "Taste vs Chaos") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Chart(sillyScatterRows) { point in
-                        PointMark(
-                            x: .value("Taste", point.taste),
-                            y: .value("Chaos", point.chaos)
-                        )
-                        .foregroundStyle(by: .value("Buy Again", point.buyAgainLabel))
-                        .symbolSize(selectedSillyScatterPoint?.id == point.id ? 140 : 80)
-                        .opacity(selectedSillyScatterPoint == nil || selectedSillyScatterPoint?.id == point.id ? 1.0 : 0.3)
+                    GeometryReader { geometry in
+                        let inset: CGFloat = 18
+                        let plotWidth = max(geometry.size.width - inset * 2, 1)
+                        let plotHeight = max(geometry.size.height - inset * 2, 1)
 
-                        if selectedSillyScatterPoint?.id == point.id {
-                            RuleMark(
-                                x: .value("Selected Taste", point.taste),
-                                yStart: .value("Chaos Start", 0),
-                                yEnd: .value("Chaos End", point.chaos)
-                            )
-                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.25))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
-                        }
-                    }
-                    .chartForegroundStyleScale([
-                        "Yes": Color.successGreen,
-                        "No": Color.statRed,
-                        "Unsure": Color.statOrange
-                    ])
-                    .chartLegend(position: .bottom, alignment: .center)
-                    .chartXAxisLabel(position: .bottom, alignment: .center) {
-                        Text("Taste")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.statYellow)
-                    }
-                    .chartYAxisLabel(position: .leading, alignment: .center) {
-                        Text("Chaos")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.statRed)
-                    }
-                    .chartXAxis { ratingXAxis() }
-                    .chartYAxis { ratingXAxis() }
-                    .chartXScale(domain: 0...5)
-                    .chartYScale(domain: 0...5)
-                    .chartOverlay { proxy in
-                        GeometryReader { geometry in
-                            Rectangle()
-                                .fill(Color.clear)
-                                .contentShape(Rectangle())
-                                .gesture(
-                                    SpatialTapGesture()
-                                        .onEnded { value in
-                                            let tappedKey = nearestScatterKey(at: value.location, proxy: proxy, geometry: geometry)
-                                            selectedSillyScatterKey = tappedKey == selectedSillyScatterKey ? nil : tappedKey
-                                        }
+                        ZStack {
+                            // Draw a lightweight five-step grid without invoking Swift Charts.
+                            ForEach(0...5, id: \.self) { step in
+                                Path { path in
+                                    let x = inset + plotWidth * CGFloat(step) / 5
+                                    path.move(to: CGPoint(x: x, y: inset))
+                                    path.addLine(to: CGPoint(x: x, y: inset + plotHeight))
+                                }
+                                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+
+                                Path { path in
+                                    let y = inset + plotHeight * CGFloat(step) / 5
+                                    path.move(to: CGPoint(x: inset, y: y))
+                                    path.addLine(to: CGPoint(x: inset + plotWidth, y: y))
+                                }
+                                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                            }
+
+                            ForEach(sillyScatterRows) { point in
+                                Button {
+                                    selectedSillyScatterKey = selectedSillyScatterKey == point.id ? nil : point.id
+                                } label: {
+                                    Circle()
+                                        .fill(sillyScatterColor(for: point.buyAgainLabel))
+                                        .frame(
+                                            width: selectedSillyScatterPoint?.id == point.id ? 14 : 10,
+                                            height: selectedSillyScatterPoint?.id == point.id ? 14 : 10
+                                        )
+                                        .opacity(selectedSillyScatterPoint == nil || selectedSillyScatterPoint?.id == point.id ? 1 : 0.3)
+                                }
+                                .buttonStyle(.plain)
+                                .position(
+                                    x: inset + plotWidth * CGFloat(point.taste / 5),
+                                    y: inset + plotHeight * CGFloat(1 - point.chaos / 5)
                                 )
+                            }
                         }
                     }
-                    .frame(height: 240)
+                    .frame(height: 220)
+
+                    HStack(spacing: 12) {
+                        sillyLegendItem(label: "Yes", color: .successGreen)
+                        sillyLegendItem(label: "No", color: .statRed)
+                        sillyLegendItem(label: "Unsure", color: .statOrange)
+                    }
+                    .frame(maxWidth: .infinity)
 
                     Group {
                         if let point = selectedSillyScatterPoint {
@@ -338,26 +320,23 @@ extension StatsView {
         if !sillyCategoryAverages.isEmpty {
             StatsCard(title: "Edition Silly Avg") {
                 StatsRevealProgress { revealProgress in
-                Chart(sillyCategoryAverages) { bucket in
-                    BarMark(
-                        x: .value("Average", animatedChartValue(bucket.average, progress: revealProgress)),
-                        y: .value("Category", bucket.category)
-                    )
-                    .foregroundStyle(by: .value("Metric", bucket.metric))
-                    .position(by: .value("Metric", bucket.metric))
-                    .cornerRadius(4)
-                }
-                .chartForegroundStyleScale([
-                    "Taste": Color.statYellow,
-                    "Chaos": Color.statRed,
-                    "Design": Color.flavourTag,
-                    "Attachment": Color.statOrange
-                ])
-                .chartXAxis { ratingXAxis() }
-                .chartYAxis { categoryYAxis() }
-                .chartXScale(domain: 0...5)
-                .chartLegend(position: .bottom, alignment: .center)
-                .frame(height: chartHeight(for: Set(sillyCategoryAverages.map(\.category)).count))
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(Array(Set(sillyCategoryAverages.map(\.category))).sorted(), id: \.self) { category in
+                            VStack(alignment: .leading, spacing: 7) {
+                                Text(category)
+                                    .font(.caption.weight(.bold))
+
+                                ForEach(sillyCategoryAverages.filter { $0.category == category }) { bucket in
+                                    sillyMetricBar(
+                                        label: bucket.metric,
+                                        value: bucket.average,
+                                        color: sillyMetricColor(for: bucket.metric),
+                                        progress: revealProgress
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -434,31 +413,57 @@ extension StatsView {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.bold))
+
             StatsRevealProgress { revealProgress in
-            Chart(rows) { row in
-                BarMark(
-                    x: .value("Score", animatedChartValue(row.score, progress: revealProgress)),
-                    y: .value("Drink", row.can.name)
-                )
-                .foregroundStyle(color.gradient)
-                .cornerRadius(4)
-                .annotation(position: .trailing) {
-                    Text(String(format: "%.1f", row.score))
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(rows) { row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 8) {
+                                Text(row.can.name)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.monsterPrimaryText.opacity(0.85))
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 8)
+
+                                // Keep the exact score visible even while the bar reveals.
+                                Text(String(format: "%.1f", row.score))
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Color.monsterPrimaryText)
+                            }
+
+                            GeometryReader { geometry in
+                                // Native SwiftUI bars avoid the categorical Charts layout trap
+                                // seen on-device while retaining the same zero-to-five scale.
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(color.opacity(0.12))
+                                    .overlay(alignment: .leading) {
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .fill(color.gradient)
+                                            .frame(
+                                                width: geometry.size.width
+                                                    * min(max(row.score / 5.0, 0.0), 1.0)
+                                                    * revealProgress
+                                            )
+                                    }
+                            }
+                            .frame(height: 10)
+                        }
+                    }
                 }
-            }
-            .chartXAxis { ratingXAxis() }
-            .chartYAxis { categoryYAxis() }
-            .chartXScale(domain: 0...5)
-            .chartPlotStyle { $0.padding(.trailing, 26) }
-            .frame(height: chartHeight(for: rows.count))
+                .frame(maxWidth: .infinity)
             }
         }
     }
 
     func ratingVsSillyAverageChart(showsTitle: Bool = false) -> some View {
-        let drinkCount = Set(ratingVsSillyAverageRows.map { $0.can.persistentModelID }).count
+        let cans = ratingVsSillyAverageRows
+            .map(\.can)
+            .reduce(into: [PersistentIdentifier: Can]()) { result, can in
+                result[can.persistentModelID] = can
+            }
+            .values
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
         return VStack(alignment: .leading, spacing: 10) {
             if showsTitle {
@@ -467,32 +472,83 @@ extension StatsView {
             }
 
             StatsRevealProgress { revealProgress in
-            Chart(ratingVsSillyAverageRows) { row in
-                BarMark(
-                    x: .value("Score", animatedChartValue(row.score, progress: revealProgress)),
-                    y: .value("Drink", row.can.name),
-                    height: .fixed(8)
-                )
-                .foregroundStyle(by: .value("Score Type", row.series))
-                .position(by: .value("Score Type", row.series))
-                .cornerRadius(3)
-                .annotation(position: .trailing) {
-                    Text(String(format: "%.1f", row.score))
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(cans, id: \.persistentModelID) { can in
+                        let rows = ratingVsSillyAverageRows.filter { $0.can.persistentModelID == can.persistentModelID }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(can.name)
+                                .font(.caption.weight(.bold))
+                                .lineLimit(1)
+
+                            ForEach(rows) { row in
+                                sillyMetricBar(
+                                    label: row.series,
+                                    value: row.score,
+                                    color: row.series == "Rating" ? .statYellow : .monsterGreen,
+                                    progress: revealProgress
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            .chartForegroundStyleScale([
-                "Rating": Color.statYellow,
-                "Silly Avg": Color.monsterGreen
-            ])
-            .chartXAxis { ratingXAxis() }
-            .chartYAxis { categoryYAxis() }
-            .chartXScale(domain: 0...5)
-            .chartLegend(position: .bottom, alignment: .center)
-            .chartPlotStyle { $0.padding(.trailing, 26) }
-            .frame(height: chartHeight(for: drinkCount))
+        }
+    }
+
+    func sillyLegendItem(label: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+        }
+    }
+
+    func sillyMetricBar(label: String, value: Double, color: Color, progress: Double) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.monsterSecondaryText)
+                .frame(width: 66, alignment: .leading)
+
+            GeometryReader { geometry in
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(color.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(color.gradient)
+                            .frame(
+                                width: geometry.size.width
+                                    * min(max(value / 5, 0), 1)
+                                    * progress
+                            )
+                    }
             }
+            .frame(height: 8)
+
+            Text(String(format: "%.1f", value))
+                .font(.caption2.weight(.bold))
+                .frame(width: 24, alignment: .trailing)
+        }
+    }
+
+    func sillyMetricColor(for metric: String) -> Color {
+        switch metric {
+        case "Taste": .statYellow
+        case "Chaos": .statRed
+        case "Design": .flavourTag
+        default: .statOrange
+        }
+    }
+
+    func sillyScatterColor(for buyAgainLabel: String) -> Color {
+        switch buyAgainLabel {
+        case "Yes": .successGreen
+        case "No": .statRed
+        default: .statOrange
         }
     }
 
