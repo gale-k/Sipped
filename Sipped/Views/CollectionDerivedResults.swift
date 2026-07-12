@@ -81,7 +81,7 @@ private struct CollectionSignature: Equatable {
     let dataSignature: Int
 }
 
-private struct CollectionSnapshot: Sendable {
+struct CollectionSnapshot: Sendable {
     let sourceIndex: Int
     let name: String
     let statusRawValue: String
@@ -126,7 +126,7 @@ private struct CollectionSnapshot: Sendable {
     }
 }
 
-private struct CollectionFilterSnapshot: Sendable {
+struct CollectionFilterSnapshot: Sendable {
     let statuses: Set<String>
     let buyAgainRawValue: String?
     let flavourTagIDs: Set<String>

@@ -334,15 +334,21 @@ private struct DrinkTimelineEntry: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.monsterCardElevated)
 
-            if let data = can.photoData, let image = Image(canPhotoData: data) {
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .themedImageTint()
-            } else {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Color.monsterGreen)
+            CachedDrinkThumbnail(
+                photoData: can.photoData,
+                cacheKey: ThumbnailCache.key(
+                    for: can.persistentModelID,
+                    photoRevision: can.photoRevision,
+                    photoData: can.photoData,
+                    variant: "drink-log"
+                ),
+                maxPixelSize: 180
+            ) {
+                AnyView(
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Color.monsterGreen)
+                )
             }
         }
         .frame(width: 76, height: 76)

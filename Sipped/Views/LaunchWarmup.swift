@@ -55,8 +55,6 @@ enum LaunchWarmup {
         for can in defaultFilteredCans {
             signature ^= can.name.hashValue
             signature ^= can.status.rawValue.hashValue
-            signature ^= can.occasionTag?.rawValue.hashValue ?? 0
-            signature ^= can.moodTag?.rawValue.hashValue ?? 0
             signature ^= can.displayOccasionTags.hashValue
             signature ^= can.displayMoodTags.hashValue
             signature ^= can.flavourTags.count
@@ -86,31 +84,18 @@ enum LaunchWarmup {
         }
     }
 
-    private static func warmThumbnailJobs(_ jobs: [ThumbnailWarmJob]) async {
-        // Warm one photo at a time so a first launch after a cache-key migration never lets
-        // background image decoding contend with scrolling across several CPU cores at once.
-        let batchSize = 1
-
-        for batch in jobs.chunked(into: batchSize) {
+    nonisolated private static func warmThumbnailJobs(_ jobs: [ThumbnailWarmJob]) async {
+        // Warm one photo at a time so cache migration never lets background decoding contend
+        // with scrolling across several CPU cores at once.
+        for job in jobs {
             if Task.isCancelled { return }
-
-            await withTaskGroup(of: Void.self) { group in
-                for job in batch {
-                    group.addTask(priority: .utility) {
-                        await warmThumbnail(job)
-                    }
-                }
-
-                await group.waitForAll()
-            }
-
-            // Yield between batches so this never turns back into a single, long-running chain.
+            await warmThumbnail(job)
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(80))
         }
     }
 
-    private static func warmThumbnail(_ job: ThumbnailWarmJob) async {
+    nonisolated private static func warmThumbnail(_ job: ThumbnailWarmJob) async {
         // Tint is applied live by the image view, so launch only warms the reusable base grid image.
         guard ThumbnailCache.cachedImage(forKey: job.baseKey) == nil else { return }
         guard let baseThumbnail = await ThumbnailCache.generatedThumbnail(
@@ -180,21 +165,5 @@ enum LaunchWarmup {
     }
 }
 
-private let launchThumbnailWriteMonitor = LaunchWarmup.LaunchThumbnailWriteMonitor()
-
-private extension Array {
-    func chunked(into size: Int) -> [[Element]] {
-        guard size > 0, !isEmpty else { return [] }
-
-        var chunks: [[Element]] = []
-        chunks.reserveCapacity((count + size - 1) / size)
-
-        var index = startIndex
-        while index < endIndex {
-            let nextIndex = self.index(index, offsetBy: size, limitedBy: endIndex) ?? endIndex
-            chunks.append(Array(self[index..<nextIndex]))
-            index = nextIndex
-        }
-        return chunks
-    }
-}
+// Actor references are Sendable, so this global constant can safely cross the app's MainActor default.
+nonisolated private let launchThumbnailWriteMonitor = LaunchWarmup.LaunchThumbnailWriteMonitor()

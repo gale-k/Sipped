@@ -383,21 +383,27 @@ extension StatsView {
                                                         totalCells: days.count,
                                                         progress: revealProgress
                                                     )
-                                                    RoundedRectangle(cornerRadius: 3)
-                                                        .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
-                                                        .overlay(
-                                                            RoundedRectangle(cornerRadius: 3)
-                                                                // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
-                                                                .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
-                                                        )
-                                                        .opacity(isOutOfRange ? 1.0 : cellOpacity)
-                                                        .frame(width: 12, height: 12)
-                                                        .onTapGesture {
-                                                            if count > 0 {
-                                                                SippedHaptics.selection()
-                                                                calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
-                                                            }
+                                                    Button {
+                                                        if count > 0 {
+                                                            SippedHaptics.selection()
+                                                            calendarSelectedDay = calendarSelectedDay == dayStart ? nil : dayStart
                                                         }
+                                                    } label: {
+                                                        RoundedRectangle(cornerRadius: 3)
+                                                            .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
+                                                            .overlay(
+                                                                RoundedRectangle(cornerRadius: 3)
+                                                                    // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
+                                                                    .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
+                                                            )
+                                                            .opacity(isOutOfRange ? 1.0 : cellOpacity)
+                                                            .frame(width: 12, height: 12)
+                                                    }
+                                                        .buttonStyle(.plain)
+                                                        .disabled(isOutOfRange || count == 0)
+                                                        .accessibilityHidden(isOutOfRange || count == 0)
+                                                        .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
+                                                        .accessibilityHint("Opens the drinks logged on this date.")
                                                         .popover(isPresented: Binding(
                                                             get: { calendarSelectedDay == dayStart },
                                                             set: { if !$0 { calendarSelectedDay = nil } }
@@ -411,7 +417,6 @@ extension StatsView {
                                                                 }
                                                             )
                                                         }
-                                                        .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
                                                 }
                                             }
                                             .id(weeks[index].first)

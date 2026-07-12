@@ -59,14 +59,24 @@ struct CanDetailView: View {
     private var detailRefreshSignature: Int {
         var hasher = Hasher()
         hasher.combine(String(describing: can.persistentModelID))
-        hasher.combine(cans.count)
-        hasher.combine(cans.first.map { String(describing: $0.persistentModelID) })
-        hasher.combine(cans.last.map { String(describing: $0.persistentModelID) })
-        hasher.combine(allCans.count)
-        // The selected record and list boundaries are enough to restart navigation context without
-        // walking both complete collections during every scroll-driven body update.
-        hasher.combine(allCans.first.map { String(describing: $0.persistentModelID) })
-        hasher.combine(allCans.last.map { String(describing: $0.persistentModelID) })
+        // Include the complete navigation order so middle-item edits cannot leave previous/next
+        // pointers stale while the selected detail remains on screen.
+        for item in cans {
+            hasher.combine(String(describing: item.persistentModelID))
+        }
+        // Record highlights and similar drinks depend on values as well as membership.
+        for item in allCans {
+            hasher.combine(String(describing: item.persistentModelID))
+            hasher.combine(item.name)
+            hasher.combine(item.status.rawValue)
+            hasher.combine(item.rating)
+            hasher.combine(item.estimatedPrice)
+            hasher.combine(item.caffeineMilligrams)
+            hasher.combine(item.sugarGrams)
+            hasher.combine(item.editionTags.map(\.persistentModelID))
+            hasher.combine(item.specialTags.map(\.persistentModelID))
+            hasher.combine(item.flavourTags.map(\.persistentModelID))
+        }
         return hasher.finalize()
     }
 
@@ -90,8 +100,6 @@ struct CanDetailView: View {
             editionTags: can.editionTags,
             specialTags: can.specialTags,
             flavourTags: can.flavourTags,
-            occasionTag: can.occasionTag,
-            moodTag: can.moodTag,
             occasionTags: can.displayOccasionTags,
             moodTags: can.displayMoodTags,
             dateAdded: can.dateAdded,
@@ -793,6 +801,12 @@ struct CanDetailView: View {
 
         let snapshot = SipLoggingAnimationCoordinator.Snapshot(
             photoData: can.photoData,
+            cacheKey: ThumbnailCache.key(
+                for: can.persistentModelID,
+                photoRevision: can.photoRevision,
+                photoData: can.photoData,
+                variant: "sip-flight"
+            ),
             fallbackSystemImage: can.status.systemImage
         )
         await sipLogAnimator.play(
@@ -821,7 +835,7 @@ struct CanDetailView: View {
 
     private func saveChanges() -> Bool {
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             return true
         } catch {
             saveError = error.localizedDescription

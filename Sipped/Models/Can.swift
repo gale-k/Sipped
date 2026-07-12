@@ -158,15 +158,23 @@ final class Can {
     // Custom values win first; otherwise each can uses the exact defaults configured for its edition.
     // The shared values are only a fallback for editions that have not been customised in Settings.
     var caffeineMilligrams: Int {
-        customCaffeineMilligrams ?? editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
+        customCaffeineMilligrams ?? Self.nutritionEdition(from: editionTags)?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
     }
 
     var taurineMilligrams: Int {
-        customTaurineMilligrams ?? editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
+        customTaurineMilligrams ?? Self.nutritionEdition(from: editionTags)?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
     }
 
     var sugarGrams: Int {
-        customSugarGrams ?? editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams
+        customSugarGrams ?? Self.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
+    }
+
+    static func nutritionEdition(from tags: [Tag]) -> Tag? {
+        // SwiftData relationship order is not durable. A stable name order prevents relaunch or
+        // import order from changing effective nutrition when legacy data has several editions.
+        tags.min {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
     }
 
     var displayShelfNames: [String] {
@@ -257,16 +265,8 @@ final class Can {
         return lhs.dateAdded < rhs.dateAdded
     }
 
-    func clearRatings() {
-        rating = 0
-        tasteRating = nil
-        canDesignRating = nil
-        chaosRating = nil
-        emotionalAttachmentRating = nil
-    }
-
-    // Keep status-only data in one place so form saves, bulk actions, detail actions, and imports
-    // cannot leave different combinations of dates, ratings, and drinking context behind.
+    // Apply additive status defaults in one place so form saves, bulk actions, detail actions, and
+    // imports agree without deleting historical metadata when a status is later corrected.
     func normalizeForStatus() {
         switch status {
         case .drank:
@@ -277,29 +277,15 @@ final class Can {
                 buyAgain = .unsure
             }
         case .bought:
-            clearRatings()
-            buyAgain = nil
-            dateDrank = nil
-            displayContextTags = []
-            occasionTag = nil
-            moodTag = nil
-            occasionTags = []
-            moodTags = []
-            temperature = nil
+            // Keep historical drinking metadata when a record is moved between shelves. The UI
+            // decides which fields are currently relevant, but changing status must remain reversible.
             if dateBought == nil {
                 dateBought = dateAdded
             }
         case .wishlist:
-            clearRatings()
-            buyAgain = nil
-            dateBought = nil
-            dateDrank = nil
-            displayContextTags = []
-            occasionTag = nil
-            moodTag = nil
-            occasionTags = []
-            moodTags = []
-            temperature = nil
+            // Wishlist records may have a prior purchase or drinking history after an accidental
+            // or temporary status change, so normalisation deliberately does not destroy it.
+            break
         }
     }
 

@@ -344,17 +344,7 @@ private struct DrinkHeaderArtwork: View {
             return
         }
 
-        // A warm thumbnail is already decoded and correctly sized, so consult it before touching
-        // the full-resolution external-storage photo during a navigation transition.
-        if let cached = ThumbnailCache.cachedImage(forKey: cacheKey) {
-            await MainActor.run {
-                platformImage = cached
-                photoAspectRatio = cached.size.height > 0 ? cached.size.width / cached.size.height : nil
-            }
-            return
-        }
-
-        // Cache misses decode and resize away from the main actor through ThumbnailCache.
+        // Cache reads, misses, decoding, and persistence all run through the nonisolated pipeline.
         if let image = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize) {
             await MainActor.run {
                 platformImage = image

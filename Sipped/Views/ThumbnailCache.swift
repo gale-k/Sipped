@@ -8,11 +8,13 @@ import AppKit
 #endif
 
 enum ThumbnailCache {
-    private static let memoryCache = NSCache<NSString, PlatformImage>()
-    private static let fileManager = FileManager.default
-    private static let diskFolderName = "DrinkThumbnails"
+    // NSCache and FileManager are thread-safe for these independent cache operations. Marking the
+    // shared handles nonisolated keeps disk and bitmap work off the app's default MainActor.
+    nonisolated(unsafe) private static let memoryCache = NSCache<NSString, PlatformImage>()
+    nonisolated(unsafe) private static let fileManager = FileManager.default
+    nonisolated private static let diskFolderName = "DrinkThumbnails"
 
-    static func cachedImage(forKey key: String) -> PlatformImage? {
+    nonisolated static func cachedImage(forKey key: String) -> PlatformImage? {
         let cacheKey = key as NSString
         if let image = memoryCache.object(forKey: cacheKey) {
             return image
@@ -27,7 +29,7 @@ enum ThumbnailCache {
         return image
     }
 
-    static func image(for data: Data, key: String, maxPixelSize: CGFloat) async -> PlatformImage? {
+    nonisolated static func image(for data: Data, key: String, maxPixelSize: CGFloat) async -> PlatformImage? {
         if let image = cachedImage(forKey: key) {
             return image
         }
@@ -52,14 +54,14 @@ enum ThumbnailCache {
         return generated.image
     }
 
-    static func generatedThumbnail(for data: Data, maxPixelSize: CGFloat) async -> ThumbnailGenerationResult? {
+    nonisolated static func generatedThumbnail(for data: Data, maxPixelSize: CGFloat) async -> ThumbnailGenerationResult? {
         await Task.detached(priority: .utility) {
             makeThumbnail(from: data, maxPixelSize: maxPixelSize)
         }.value
     }
 
     @discardableResult
-    static func store(_ image: PlatformImage, forKey key: String, persistToDisk: Bool = true) -> Double {
+    nonisolated static func store(_ image: PlatformImage, forKey key: String, persistToDisk: Bool = true) -> Double {
         memoryCache.setObject(image, forKey: key as NSString)
         let diskWriteMs = persistToDisk ? persist(image, forKey: key) : 0
 
@@ -72,14 +74,14 @@ enum ThumbnailCache {
         return diskWriteMs
     }
 
-    static func warmImageIfNeeded(for data: Data, key: String, maxPixelSize: CGFloat) {
+    nonisolated static func warmImageIfNeeded(for data: Data, key: String, maxPixelSize: CGFloat) {
         guard cachedImage(forKey: key) == nil else { return }
         guard let generated = makeThumbnail(from: data, maxPixelSize: maxPixelSize) else { return }
 
         _ = store(generated.image, forKey: key)
     }
 
-    static func key(
+    nonisolated static func key(
         for id: PersistentIdentifier,
         photoRevision: UUID,
         photoData: Data?,
@@ -92,8 +94,14 @@ enum ThumbnailCache {
         return "\(variant)-\(idPart)-\(photoRevision.uuidString)"
     }
 
-    static func invalidate(for id: PersistentIdentifier) {
+    nonisolated static func invalidate(for id: PersistentIdentifier) {
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
+        Task.detached(priority: .utility) {
+            removeDiskThumbnails(matching: idPart)
+        }
+    }
+
+    nonisolated private static func removeDiskThumbnails(matching idPart: String) {
         guard let directory = thumbnailDirectoryURL(),
               let urls = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             return
@@ -104,7 +112,7 @@ enum ThumbnailCache {
         }
     }
 
-    private static func persist(_ image: PlatformImage, forKey key: String) -> Double {
+    nonisolated private static func persist(_ image: PlatformImage, forKey key: String) -> Double {
         guard let url = diskURL(forKey: key) else { return 0 }
         try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
@@ -127,15 +135,15 @@ enum ThumbnailCache {
         return (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
     }
 
-    private static func diskURL(forKey key: String) -> URL? {
+    nonisolated private static func diskURL(forKey key: String) -> URL? {
         thumbnailDirectoryURL()?.appendingPathComponent(key).appendingPathExtension("jpg")
     }
 
-    private static func thumbnailDirectoryURL() -> URL? {
+    nonisolated private static func thumbnailDirectoryURL() -> URL? {
         fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(diskFolderName)
     }
 
-    struct ThumbnailGenerationResult {
+    struct ThumbnailGenerationResult: @unchecked Sendable {
         let image: PlatformImage
         let decodeMs: Double
         let resizeMs: Double
@@ -181,7 +189,7 @@ enum ThumbnailCache {
     }
 
     #if DEBUG
-    private static func logGenerationTimings(
+    nonisolated private static func logGenerationTimings(
         key: String,
         decodeMs: Double,
         resizeMs: Double,
@@ -195,7 +203,7 @@ enum ThumbnailCache {
         print("ThumbnailCache generated \(key) decode=\(decode)ms resize=\(resize)ms diskWrite=\(write)ms total=\(total)ms")
     }
 
-    private static func logDiskWriteTiming(key: String, diskWriteMs: Double) {
+    nonisolated private static func logDiskWriteTiming(key: String, diskWriteMs: Double) {
         let write = String(format: "%.1f", diskWriteMs)
         print("ThumbnailCache stored \(key) diskWrite=\(write)ms")
     }

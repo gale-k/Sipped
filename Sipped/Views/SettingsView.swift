@@ -989,7 +989,13 @@ struct SettingsView: View {
     private func deletePendingTag() {
         guard let tag = tagPendingDeletion else { return }
         modelContext.delete(tag)
-        tagPendingDeletionID = nil
+        do {
+            try modelContext.saveWithRollback()
+            tagPendingDeletionID = nil
+            exportError = nil
+        } catch {
+            exportError = error.localizedDescription
+        }
     }
 
     private func exportCollectionBeforeDeletion() {
@@ -1000,6 +1006,10 @@ struct SettingsView: View {
         do {
             let cansToDelete = try modelContext.fetch(FetchDescriptor<Can>())
             let tagsToDelete = try modelContext.fetch(FetchDescriptor<Tag>())
+            try ExpeditionStore.invalidateAssociations(
+                targeting: Set(cansToDelete.map(\.backupID)),
+                context: modelContext
+            )
 
             for can in cansToDelete {
                 resolveCanFaults(can)
@@ -1017,7 +1027,7 @@ struct SettingsView: View {
             for tag in tagsToDelete {
                 modelContext.delete(tag)
             }
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             exportURL = nil
             exportDocument = nil
             tagPendingDeletionID = nil
@@ -1051,11 +1061,16 @@ struct SettingsView: View {
 
     private func commitRename(_ tag: Tag) {
         let trimmed = editingTagName.trimmingCharacters(in: .whitespaces)
-        if !trimmed.isEmpty {
-            tag.name = trimmed
+        guard !trimmed.isEmpty else { return }
+        tag.name = trimmed
+        do {
+            try modelContext.saveWithRollback()
+            editingTagID = nil
+            editingTagName = ""
+            exportError = nil
+        } catch {
+            exportError = error.localizedDescription
         }
-        editingTagID = nil
-        editingTagName = ""
     }
 
     private func generateExport(showFileExporterAfterGeneration: Bool = false) {
@@ -1134,7 +1149,7 @@ struct SettingsView: View {
                 existingTags: tags
             )
             // Import success is only shown after every new/updated model is durable on disk.
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
             pendingImport = nil
             importMessage = .success(

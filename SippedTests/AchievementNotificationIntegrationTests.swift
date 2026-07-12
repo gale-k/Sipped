@@ -22,7 +22,9 @@ actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
 
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         if let schedulingError { throw schedulingError }
-        scheduledIDs.append(achievement.id)
+        // Achievement metadata is MainActor-isolated by the app target, so cross that boundary explicitly.
+        let achievementID = await MainActor.run { achievement.id }
+        scheduledIDs.append(achievementID)
         requestIdentifiers.append(requestIdentifier)
     }
 }

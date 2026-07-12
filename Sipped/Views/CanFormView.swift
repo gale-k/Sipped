@@ -93,13 +93,13 @@ struct CanFormView: View {
     }
     // Blank nutrition fields inherit the selected edition's exact Settings values.
     private var defaultCaffeineMilligramsForCurrentSelection: Int {
-        editionTags.first?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
+        Can.nutritionEdition(from: editionTags)?.caffeineMilligrams ?? Tag.defaultCaffeineMilligrams
     }
     private var defaultTaurineMilligramsForCurrentSelection: Int {
-        editionTags.first?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
+        Can.nutritionEdition(from: editionTags)?.taurineMilligrams ?? Tag.defaultTaurineMilligrams
     }
     private var defaultSugarGramsForCurrentSelection: Int {
-        editionTags.first?.sugarGrams ?? Tag.defaultSugarGrams
+        Can.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
     }
     private var isSaveDisabled: Bool {
         requiredFieldsRemaining > 0 || numericValidationMessage != nil
@@ -835,17 +835,15 @@ struct CanFormView: View {
     private func applyDateDefaults(for status: CanStatus) {
         switch status {
         case .drank:
-            // Switching into Drank means the can is being logged now unless the user
-            // deliberately turns the date off in the Dates section.
+            // Preserve an existing drink date when the user briefly experiments with another
+            // status. New records still default to the current date when first marked Drank.
             hasDateDrank = true
-            dateDrank = .now
+            dateDrank = can?.dateDrank ?? dateDrank
         case .bought:
             buyAgain = .unsure
-            clearRatingFields()
             hasDateDrank = false
         case .wishlist:
             buyAgain = .unsure
-            clearRatingFields()
             hasDateDrank = false
         }
     }
@@ -956,25 +954,31 @@ struct CanFormView: View {
         if let can {
             can.name = trimmedName
             can.status = status
-            can.buyAgain = showsConsumedFields ? buyAgain : nil
+            // Hidden historical fields remain untouched when an existing record changes shelf.
+            // This makes a status edit reversible instead of silently deleting prior log data.
+            if showsConsumedFields {
+                can.buyAgain = buyAgain
+                can.rating = rating
+                can.tasteRating = storedRating(tasteRating)
+                can.canDesignRating = storedRating(canDesignRating)
+                can.chaosRating = storedRating(chaosRating)
+                can.emotionalAttachmentRating = storedRating(emotionalAttachmentRating)
+                can.dateDrank = hasDateDrank ? dateDrank : nil
+                can.displayOccasionTags = Array(occasionTags).sorted()
+                can.displayMoodTags = Array(moodTags).sorted()
+                can.temperature = temperature
+            }
             can.notes = notes
-            can.rating = showsConsumedFields ? rating : 0
-            can.tasteRating = showsConsumedFields ? storedRating(tasteRating) : nil
-            can.canDesignRating = showsConsumedFields ? storedRating(canDesignRating) : nil
-            can.chaosRating = showsConsumedFields ? storedRating(chaosRating) : nil
-            can.emotionalAttachmentRating = showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil
             let didReplacePhoto = can.replacePhotoData(with: photoData)
             can.dateAdded = dateAdded
-            can.dateBought = showsBoughtFields ? dateBought : nil
-            can.dateDrank = showsConsumedFields && hasDateDrank ? dateDrank : nil
+            if showsBoughtFields {
+                can.dateBought = dateBought
+            }
             can.customPrice = parsedPrice
             can.customCaffeineMilligrams = parsedCaffeineMilligrams
             can.customTaurineMilligrams = parsedTaurineMilligrams
             can.customSugarGrams = parsedSugarGrams
             can.customSizeMilliliters = parsedSizeMilliliters
-            can.displayOccasionTags = showsConsumedFields ? Array(occasionTags).sorted() : []
-            can.displayMoodTags = showsConsumedFields ? Array(moodTags).sorted() : []
-            can.temperature = showsConsumedFields ? temperature : nil
             can.displaySize = size
             can.flavourTags = flavourTags
             can.editionTags = editionTags
@@ -1020,8 +1024,11 @@ struct CanFormView: View {
         // Form saves should be visible to the collection and log tabs immediately,
         // matching the quick-action paths that already persist their changes here.
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
         } catch {
+            // saveWithRollback detached any newly inserted form-owned tags. Mark them unstaged in
+            // the context so a corrected retry inserts them again instead of saving dangling links.
+            stagedTagsHaveBeenInserted = false
             saveError = error.localizedDescription
             return
         }
@@ -1079,22 +1086,15 @@ struct CanFormView: View {
         rating > 0 ? rating : nil
     }
 
-    private func clearRatingFields() {
-        rating = 0
-        tasteRating = 0
-        canDesignRating = 0
-        chaosRating = 0
-        emotionalAttachmentRating = 0
-    }
-
     private func deleteCan() {
         endTextInputSession()
-        if let can {
-            ThumbnailCache.invalidate(for: can.persistentModelID)
-            modelContext.delete(can)
-        }
         do {
-            try modelContext.save()
+            if let can {
+                ThumbnailCache.invalidate(for: can.persistentModelID)
+                try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: modelContext)
+                modelContext.delete(can)
+            }
+            try modelContext.saveWithRollback()
         } catch {
             saveError = error.localizedDescription
             return

@@ -164,7 +164,7 @@ struct CanStoryEditorView: View {
     private func save() {
         can.story = story
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             SippedHaptics.notification(.success)
             dismiss()
         } catch {

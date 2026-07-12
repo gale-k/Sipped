@@ -6,6 +6,8 @@ enum StoredZipArchive {
     // real collections while preventing a malformed import from exhausting memory or looping forever.
     nonisolated private static let maximumEntryCount = 10_000
     nonisolated private static let maximumEntrySize = 64 * 1024 * 1024
+    // The aggregate cap protects both the source Data and the per-entry copies retained by imports.
+    nonisolated static let maximumArchiveSize = 512 * 1024 * 1024
     private struct CentralEntry {
         let name: String
         let data: Data
@@ -28,6 +30,11 @@ enum StoredZipArchive {
     }
 
     nonisolated static func makeData(entries: [(name: String, data: Data)]) throws -> Data {
+        guard entries.count <= maximumEntryCount,
+              entries.allSatisfy({ $0.data.count <= maximumEntrySize }),
+              entries.reduce(into: 0, { $0 += $1.data.count }) <= maximumArchiveSize else {
+            throw ZipError.entryTooLarge
+        }
         var output = Data()
         var centralEntries: [CentralEntry] = []
         output.reserveCapacity(estimatedArchiveSize(for: entries))
@@ -107,6 +114,7 @@ enum StoredZipArchive {
     }
 
     nonisolated static func readEntries(from data: Data) throws -> [String: Data] {
+        guard data.count <= maximumArchiveSize else { throw ZipError.entryTooLarge }
         guard let endOffset = findEndOfCentralDirectory(in: data) else {
             throw ZipError.invalidArchive
         }
@@ -130,6 +138,7 @@ enum StoredZipArchive {
         let centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize
         var cursor = centralDirectoryOffset
         var entries: [String: Data] = [:]
+        var totalEntrySize = 0
 
         for _ in 0..<entryCount {
             guard cursor + 46 <= centralDirectoryEnd,
@@ -152,6 +161,8 @@ enum StoredZipArchive {
             let commentLength = Int(commentLengthValue)
             let localHeaderOffset = Int(localHeaderOffsetValue)
             guard compressedSize <= maximumEntrySize else { throw ZipError.entryTooLarge }
+            guard totalEntrySize <= maximumArchiveSize - compressedSize else { throw ZipError.entryTooLarge }
+            totalEntrySize += compressedSize
             let nameStart = cursor + 46
             let nameEnd = nameStart + nameLength
             let nextCursor = nameEnd + extraLength + commentLength

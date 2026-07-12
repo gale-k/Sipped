@@ -303,7 +303,7 @@ struct ExpeditionPacksView: View {
     private func clearCustomIcon(for pack: ExpeditionPack) {
         do {
             pack.customIcon = nil
-            try modelContext.save()
+            try modelContext.saveWithRollback()
         } catch {
             message = error.localizedDescription
         }
@@ -358,7 +358,7 @@ struct ExpeditionPacksView: View {
         guard let packPendingDeletion else { return }
         modelContext.delete(packPendingDeletion)
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             self.packPendingDeletion = nil
         } catch {
             message = error.localizedDescription
@@ -1294,7 +1294,7 @@ private struct ExpeditionPackIconEditor: View {
         do {
             let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             pack.customIcon = trimmed.isEmpty ? nil : String(trimmed.prefix(1))
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             dismiss()
         } catch {
             saveError = error.localizedDescription

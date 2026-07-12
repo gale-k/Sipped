@@ -354,49 +354,6 @@ enum CollectionExporter {
         return encoder
     }
 
-    private static func canExport(
-        for can: Can,
-        photoFilename: String? = nil,
-        includeInlinePhoto: Bool = false
-    ) -> CanExport {
-        // The single export mapper keeps JSON and ZIP archives in sync as the Can model evolves.
-        CanExport(
-            id: can.backupID,
-            name: can.name,
-            flavourTags: can.flavourTags.map(\.name),
-            editionTags: can.editionTags.map(\.name),
-            specialTags: can.specialTags.map(\.name),
-            status: can.status.rawValue,
-            buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
-            rating: can.status == .drank ? can.rating : 0,
-            tasteRating: can.status == .drank ? can.tasteRating : nil,
-            canDesignRating: can.status == .drank ? can.canDesignRating : nil,
-            chaosRating: can.status == .drank ? can.chaosRating : nil,
-            emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
-            notes: can.notes,
-            story: can.story,
-            dateAdded: can.dateAdded,
-            dateBought: exportDateBought(for: can),
-            dateDrank: can.status == .drank ? can.dateDrank : nil,
-            customPrice: can.customPrice,
-            customCaffeineMilligrams: can.customCaffeineMilligrams,
-            customTaurineMilligrams: can.customTaurineMilligrams,
-            customSugarGrams: can.customSugarGrams,
-            customSizeMilliliters: can.customSizeMilliliters,
-            isFavourite: can.isFavourite,
-            shelfNames: can.displayShelfNames,
-            contextTags: can.status == .drank ? can.displayContextTags : [],
-            occasionTag: can.occasionTag?.rawValue,
-            moodTag: can.moodTag?.rawValue,
-            occasionTags: can.status == .drank ? can.displayOccasionTags : [],
-            moodTags: can.status == .drank ? can.displayMoodTags : [],
-            temperature: can.status == .drank ? can.temperature?.rawValue : nil,
-            size: can.displaySize.rawValue,
-            photoFilename: photoFilename,
-            photoBase64: includeInlinePhoto ? can.photoData.map { Data($0).base64EncodedString() } : nil
-        )
-    }
-
     nonisolated private static func canExport(
         for can: CanSnapshot,
         photoFilename: String? = nil,
@@ -506,7 +463,11 @@ enum CollectionImporter {
         var duplicates: [ImportDuplicateItem] = []
 
         for canExport in parsed.export.cans {
-            try validate(canExport, requiresStableID: requiresStableIDs)
+            try validate(
+                canExport,
+                requiresStableID: requiresStableIDs,
+                backupVersion: parsed.export.version
+            )
             let key = importIdentity(for: canExport)
             guard incomingKeys.insert(key).inserted else {
                 throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
@@ -526,6 +487,14 @@ enum CollectionImporter {
             _ = try tagKind(from: tag.kind)
             guard !tag.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ImportError.invalidFormat("A tag has no name.")
+            }
+            for value in [tag.caffeineMilligrams, tag.taurineMilligrams, tag.sugarGrams] {
+                guard value.map({ $0 >= 0 }) ?? true else {
+                    throw ImportError.invalidFormat("A tag contains a negative nutrition value.")
+                }
+            }
+            guard tag.completionTotal.map({ $0 > 0 }) ?? true else {
+                throw ImportError.invalidFormat("A tag contains an invalid completion total.")
             }
         }
 
@@ -579,6 +548,11 @@ enum CollectionImporter {
     }
 
     private static func parseArchive(at url: URL) throws -> (export: CollectionExport, entries: [String: Data]) {
+        if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame,
+           let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           fileSize > StoredZipArchive.maximumArchiveSize {
+            throw ImportError.invalidFormat("The zip archive is too large.")
+        }
         let fileData: Data
         do { fileData = try Data(contentsOf: url) }
         catch { throw ImportError.unreadableFile }
@@ -694,12 +668,12 @@ enum CollectionImporter {
         can.normalizeForStatus()
     }
 
-    private static func validate(_ export: CanExport, requiresStableID: Bool) throws {
+    private static func validate(_ export: CanExport, requiresStableID: Bool, backupVersion: Int) throws {
         guard !export.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ImportError.invalidFormat("A can has no name.")
         }
         guard !requiresStableID || export.id != nil else {
-            throw ImportError.invalidFormat("A version \(CollectionExporter.currentVersion) can is missing its stable ID.")
+            throw ImportError.invalidFormat("A version \(backupVersion) can is missing its stable ID.")
         }
         _ = try status(from: export.status)
         _ = try size(from: export.size)
@@ -707,9 +681,12 @@ enum CollectionImporter {
         _ = try temperature(from: export.temperature, status: try status(from: export.status))
         _ = try occasion(from: export.occasionTag)
         _ = try mood(from: export.moodTag)
-        for value in [export.customPrice, export.rating, export.tasteRating, export.canDesignRating, export.chaosRating, export.emotionalAttachmentRating] {
-            guard value.map({ $0.isFinite && $0 >= 0 }) ?? true else {
-                throw ImportError.invalidFormat("A can contains an invalid numeric value.")
+        guard export.customPrice.map({ $0.isFinite && $0 >= 0 }) ?? true else {
+            throw ImportError.invalidFormat("A can contains an invalid custom price.")
+        }
+        for value in [export.rating, export.tasteRating, export.canDesignRating, export.chaosRating, export.emotionalAttachmentRating] {
+            guard value.map({ $0.isFinite && (0...5).contains($0) }) ?? true else {
+                throw ImportError.invalidFormat("A can contains a rating outside the 0 to 5 range.")
             }
         }
         for value in [export.customCaffeineMilligrams, export.customTaurineMilligrams, export.customSugarGrams] {
@@ -719,6 +696,11 @@ enum CollectionImporter {
         }
         guard export.customSizeMilliliters.map({ $0 > 0 }) ?? true else {
             throw ImportError.invalidFormat("A can contains an invalid custom size.")
+        }
+        // Empty relationship names cannot be repaired through the normal tag editor after import.
+        let relationshipNames = export.flavourTags + export.editionTags + export.specialTags
+        guard relationshipNames.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw ImportError.invalidFormat("A can contains a tag with no name.")
         }
     }
 

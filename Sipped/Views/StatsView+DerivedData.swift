@@ -121,33 +121,33 @@ extension StatsView {
     var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
     var totalCaffeineMilligrams: Int {
         if let value = currentStatsSnapshot?.totalCaffeineMilligrams { return value }
-        return filteredCans.reduce(0) { $0 + $1.caffeineMilligrams }
+        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.caffeineMilligrams }
     }
 
     var totalTaurineMilligrams: Int {
         if let value = currentStatsSnapshot?.totalTaurineMilligrams { return value }
-        return filteredCans.reduce(0) { $0 + $1.taurineMilligrams }
+        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.taurineMilligrams }
     }
     var totalSugarGrams: Int {
         if let value = currentStatsSnapshot?.totalSugarGrams { return value }
-        return filteredCans.reduce(0) { $0 + $1.sugarGrams }
+        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.sugarGrams }
     }
     var nutritionAndSpendStats: [MeasurementStatItem] {
         [
             MeasurementStatItem(
-                label: "Caffeine",
+                label: "Caffeine Consumed",
                 systemImage: "bolt.fill",
                 value: formattedMilligrams(totalCaffeineMilligrams),
                 color: .statRed
             ),
             MeasurementStatItem(
-                label: "Taurine",
+                label: "Taurine Consumed",
                 systemImage: "drop.fill",
                 value: formattedMilligrams(totalTaurineMilligrams),
                 color: .flavourTag
             ),
             MeasurementStatItem(
-                label: "Sugar",
+                label: "Sugar Consumed",
                 systemImage: "cube.fill",
                 value: formattedGrams(totalSugarGrams),
                 color: .statYellow

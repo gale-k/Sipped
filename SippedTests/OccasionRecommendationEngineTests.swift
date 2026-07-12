@@ -101,6 +101,33 @@ final class OccasionRecommendationEngineTests: XCTestCase {
         XCTAssertNil(result.evidence)
     }
 
+    func testOneLogContributesEvidenceToEveryStoredOccasion() throws {
+        let drinkID = UUID()
+        let history = [
+            OccasionRecommendationDrink(
+                id: drinkID,
+                name: "Ultra White",
+                occasions: [.gaming, .study],
+                rating: 5
+            ),
+            OccasionRecommendationDrink(
+                id: UUID(),
+                name: "Ultra White",
+                occasions: [.gaming, .study],
+                rating: 4
+            )
+        ]
+
+        XCTAssertEqual(
+            OccasionRecommendationEngine.contextualEvidence(history: history, occasion: .gaming)["ultra white"]?.ratedLogCount,
+            2
+        )
+        XCTAssertEqual(
+            OccasionRecommendationEngine.contextualEvidence(history: history, occasion: .study)["ultra white"]?.ratedLogCount,
+            2
+        )
+    }
+
     private func drink(
         _ name: String,
         occasion: CanOccasion? = nil,

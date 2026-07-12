@@ -27,7 +27,7 @@ struct RandomDrinkView: View {
     private var availableOccasions: [CanOccasion] {
         // Only offer contexts the user has actually logged, preserving the personal vocabulary of
         // their collection instead of presenting unused presets as if evidence already existed.
-        let used = Set(cans.compactMap(\.occasionTag))
+        let used = Set(cans.flatMap(\.displayOccasionTags).compactMap(CanOccasion.init(rawValue:)))
         return CanOccasion.allCases.filter(used.contains)
     }
 
@@ -358,7 +358,7 @@ struct RandomDrinkView: View {
         ]
         // Tie the chaos caption to the selected can so rerenders do not reshuffle the joke mid-result.
         let signature = "\(can.name)|\(can.dateAdded.timeIntervalSinceReferenceDate)"
-        return captions[abs(signature.hashValue) % captions.count]
+        return captions[Int(signature.hashValue.magnitude % UInt(captions.count))]
     }
 
     private func resultPhoto(for can: Can) -> some View {
@@ -366,15 +366,21 @@ struct RandomDrinkView: View {
             RoundedRectangle(cornerRadius: 14)
                 .fill(Color.monsterCardElevated)
 
-            if let data = can.photoData, let image = Image(canPhotoData: data) {
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .themedImageTint()
-            } else {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(Color.monsterGreen)
+            CachedDrinkThumbnail(
+                photoData: can.photoData,
+                cacheKey: ThumbnailCache.key(
+                    for: can.persistentModelID,
+                    photoRevision: can.photoRevision,
+                    photoData: can.photoData,
+                    variant: "random-result"
+                ),
+                maxPixelSize: 300
+            ) {
+                AnyView(
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Color.monsterGreen)
+                )
             }
         }
         .frame(width: 104, height: 132)
@@ -520,7 +526,7 @@ struct RandomDrinkView: View {
         OccasionRecommendationDrink(
             id: can.backupID,
             name: can.name,
-            occasion: can.occasionTag,
+            occasions: Set(can.displayOccasionTags.compactMap(CanOccasion.init(rawValue:))),
             rating: can.rating
         )
     }
