@@ -133,6 +133,9 @@ struct RootView: View {
 
 #Preview {
     RootView()
+        .environmentObject(BrandPreferencesController(
+            document: .defaultDocument(legacyThemeRawID: SippedAppTheme.classic.rawValue)
+        ))
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

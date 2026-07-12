@@ -12,9 +12,11 @@ struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
+    @Query private var expeditionItems: [ExpeditionItem]
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
 
     @State private var exportURL: URL?
@@ -46,6 +48,7 @@ struct SettingsView: View {
     @State private var achievementNotificationsExpanded: Bool = true
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
+    @State private var showingBrandsAndFridge: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -245,6 +248,14 @@ struct SettingsView: View {
             guard enabled else { return }
             Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
         }
+        .sheet(isPresented: $showingBrandsAndFridge) {
+            // The sheet owns a draft until Done, so swiping it away or choosing Cancel cannot
+            // partially persist enablement, visibility or order changes.
+            BrandsAndFridgeSettingsView(
+                controller: brandPreferencesController,
+                footprints: brandDataFootprints
+            )
+        }
     }
 
     private var navigableSettingsScreen: some View {
@@ -383,6 +394,34 @@ struct SettingsView: View {
                         SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
                         SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
                     }
+                }
+
+                settingsCard(title: "Brands & Fridge", systemImage: "refrigerator.fill") {
+                    Text("Choose which brands you track, which appear in your fridge and their saved order.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.monsterSecondaryText)
+
+                    HStack(spacing: 10) {
+                        Label("\(enabledKnownBrandCount) enabled", systemImage: "checkmark.circle.fill")
+                        Label("\(visibleKnownBrandCount) visible", systemImage: "eye.fill")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+
+                    Button {
+                        SippedHaptics.selection()
+                        showingBrandsAndFridge = true
+                    } label: {
+                        HStack {
+                            Label("Manage Brands & Fridge", systemImage: "slider.horizontal.3")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
                 }
 
                 collapsibleSettingsCard(
@@ -1175,11 +1214,39 @@ struct SettingsView: View {
         guard replaced > 0 || skipped > 0 else { return addedText }
         return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
     }
+
+    private var brandDataFootprints: [BrandID: BrandDataFootprint] {
+        // Compute one lightweight index for the sheet instead of repeatedly filtering every model
+        // for every brand row. Global special tags intentionally do not belong to any footprint.
+        BrandDataFootprint.makeIndex(
+            cans: cans,
+            tags: tags,
+            expeditionPacks: expeditionPacks,
+            expeditionItems: expeditionItems,
+            associations: expeditionAssociations
+        )
+    }
+
+    private var enabledKnownBrandCount: Int {
+        brandPreferencesController.document.brands.filter {
+            $0.isEnabled && BrandRegistry.supported.definition(for: $0.id) != nil
+        }.count
+    }
+
+    private var visibleKnownBrandCount: Int {
+        brandPreferencesController.document.brands.filter {
+            $0.isEnabled && $0.isVisibleInFridge
+                && BrandRegistry.supported.definition(for: $0.id) != nil
+        }.count
+    }
 }
 
 
 #Preview {
     SettingsView(notificationService: AchievementNotificationService())
+        .environmentObject(BrandPreferencesController(
+            document: .defaultDocument(legacyThemeRawID: SippedAppTheme.classic.rawValue)
+        ))
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true
