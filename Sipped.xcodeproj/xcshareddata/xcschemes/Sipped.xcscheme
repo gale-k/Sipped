@@ -101,7 +101,7 @@
    </AnalyzeAction>
    <ArchiveAction
       buildConfiguration = "Release"
-      customArchiveName = "Sipped macOS"
+      customArchiveName = "Sipped"
       revealArchiveInOrganizer = "YES">
    </ArchiveAction>
 </Scheme>

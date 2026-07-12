@@ -53,7 +53,7 @@ enum ExpeditionStore {
             context.insert(stored)
             return stored
         }
-        try context.save()
+        try context.saveWithRollback()
         return pack
     }
 
@@ -61,7 +61,7 @@ enum ExpeditionStore {
         for pack in packs {
             pack.isActive = pack === selected
         }
-        try context.save()
+        try context.saveWithRollback()
     }
 
     static func match(
@@ -123,7 +123,7 @@ enum ExpeditionStore {
             known[item.globalDrinkKey] = association
             linkedTargets.insert(targetID)
         }
-        try context.save()
+        try context.saveWithRollback()
     }
 
     static func link(
@@ -157,7 +157,7 @@ enum ExpeditionStore {
                 source: source
             ))
         }
-        try context.save()
+        try context.saveWithRollback()
     }
 
     static func remove(
@@ -166,7 +166,19 @@ enum ExpeditionStore {
         context: ModelContext
     ) throws {
         associations.filter { $0.globalDrinkKey == globalDrinkKey }.forEach(context.delete)
-        try context.save()
+        try context.saveWithRollback()
+    }
+
+    static func invalidateAssociations(targeting backupIDs: Set<UUID>, context: ModelContext) throws {
+        guard !backupIDs.isEmpty else { return }
+        let associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        for association in associations where association.targetDrinkBackupID.map(backupIDs.contains) == true {
+            // Keep the global key and last-known name so a deleted drink remains visible and repairable.
+            association.targetDrinkBackupID = nil
+            association.requiresResolution = true
+            association.updatedAt = .now
+        }
+        // The caller saves this alongside its Can deletions so links cannot become stale independently.
     }
 
     @discardableResult
@@ -247,6 +259,7 @@ enum ExpeditionStore {
         context: ModelContext
     ) throws {
         let existingPacks = try context.fetch(FetchDescriptor<ExpeditionPack>())
+        let existingActivePackID = existingPacks.first(where: \.isActive)?.instanceID
         let packsByID = Dictionary(uniqueKeysWithValues: existingPacks.map { ($0.instanceID, $0) })
 
         for backup in payload.packs {
@@ -337,10 +350,18 @@ enum ExpeditionStore {
         }
 
         let allPacks = try context.fetch(FetchDescriptor<ExpeditionPack>())
-        for pack in allPacks {
-            pack.isActive = pack.instanceID == payload.activePackInstanceID
+        // An imported active selection wins only when it resolves. A nil or stale incoming ID must
+        // not silently clear a healthy local selection during an otherwise additive restore.
+        let selectedPackID = payload.activePackInstanceID.flatMap { incomingID in
+            allPacks.contains(where: { $0.instanceID == incomingID }) ? incomingID : nil
+        } ?? existingActivePackID
+        if let selectedPackID {
+            for pack in allPacks {
+                pack.isActive = pack.instanceID == selectedPackID
+            }
         }
-        try context.save()
+        // Collection import owns this transaction and performs one durable save after every
+        // collection and expedition mutation has completed successfully.
     }
 
     static func snapshot(_ item: ExpeditionItem) -> ExpeditionItemSnapshot {

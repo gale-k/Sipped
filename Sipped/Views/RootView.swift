@@ -20,11 +20,6 @@ struct RootView: View {
     @State private var statsTimelineReplayID = UUID()
     @State private var showsAchievements = false
 
-    private var achievementSignature: String {
-        let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
-        return snapshot.achievements.map { "\($0.id.rawValue):\($0.isUnlocked)" }.joined(separator: "|")
-    }
-
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
     }
@@ -35,21 +30,31 @@ struct RootView: View {
     }
 
     var body: some View {
+        // Build one achievement snapshot per root update and share it with the task identifier and
+        // notification work. Rebuilding it inside the task doubled every collection-wide pass.
+        let achievementSnapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+        let achievementSignature = achievementSnapshot.achievements
+            .map { "\($0.id.rawValue):\($0.isUnlocked)" }
+            .joined(separator: "|")
+
         ZStack {
             TabView(selection: Binding(
                 get: { selectedTab },
                 set: { newTab in
-                    // Refresh the stats timeline token whenever the user returns to the Stats tab so
-                    // the growth line replays from the start instead of staying visually "done".
-                    if newTab == 3 {
-                        statsTimelineReplayID = UUID()
+                    let isReselectingCurrentTab = newTab == selectedTab
+                    // Switching tabs preserves each stack. An explicit reselect is the familiar
+                    // pop-to-root gesture and is the only time a tab's navigation path is cleared.
+                    if isReselectingCurrentTab {
+                        switch newTab {
+                        case 0: collectionPath = []
+                        case 1: logPath = []
+                        case 2: randomPath = []
+                        case 3: statsPath = []
+                        default: break
+                        }
                     }
-                    switch newTab {
-                    case 0: collectionPath = []
-                    case 1: logPath = []
-                    case 2: randomPath = []
-                    case 3: statsPath = []
-                    default: break
+                    if newTab == 3, !isReselectingCurrentTab {
+                        statsTimelineReplayID = UUID()
                     }
                     selectedTab = newTab
                 }
@@ -64,35 +69,27 @@ struct RootView: View {
                     .tabItem { Label("Collection", systemImage: "square.grid.2x2.fill") }
                     .tag(0)
 
-                tabContent(isSelected: selectedTab == 1) {
-                    DrinkLogView(navigationPath: $logPath)
-                }
+                DrinkLogView(navigationPath: $logPath)
                     .id("\(themeRefreshID)-log")
                     .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
                     .tag(1)
 
-                tabContent(isSelected: selectedTab == 2) {
-                    RandomDrinkView(navigationPath: $randomPath)
-                }
+                RandomDrinkView(navigationPath: $randomPath)
                     .id("\(themeRefreshID)-random")
                     .tabItem { Label("Random", systemImage: "shuffle") }
                     .tag(2)
 
-                tabContent(isSelected: selectedTab == 3) {
-                    StatsView(
-                        navigationPath: $statsPath,
-                        showsAchievements: $showsAchievements,
-                        timelineReplayID: statsTimelineReplayID
-                    )
-                }
+                StatsView(
+                    navigationPath: $statsPath,
+                    showsAchievements: $showsAchievements,
+                    timelineReplayID: statsTimelineReplayID
+                )
                     .id("\(themeRefreshID)-stats")
                     .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
                     .tag(3)
 
-                tabContent(isSelected: selectedTab == 4) {
-                    // Explicit ownership avoids a fragile environment lookup while SwiftUI lazily constructs this tab.
-                    SettingsView(notificationService: achievementNotificationService)
-                }
+                // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
+                SettingsView(notificationService: achievementNotificationService)
                     .id("\(themeRefreshID)-settings")
                     .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                     .tag(4)
@@ -108,12 +105,11 @@ struct RootView: View {
             sipLogAnimator.updateLandingFrame(frame)
         }
         .task(id: achievementSignature) {
-            let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
             if achievementNotificationService.consumeExternalDataRebaselineRequest() {
-                achievementUnlockTracker.rebaseline(snapshot)
+                achievementUnlockTracker.rebaseline(achievementSnapshot)
                 return
             }
-            for achievement in achievementUnlockTracker.newlyEligibleAchievements(in: snapshot) {
+            for achievement in achievementUnlockTracker.newlyEligibleAchievements(in: achievementSnapshot) {
                 let enabled = achievement.notificationCategory == .normal
                     ? normalAchievementNotificationsEnabled
                     : sillyAchievementNotificationsEnabled
@@ -132,16 +128,6 @@ struct RootView: View {
         .sippedThemeResponsive()
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
-    }
-
-    @ViewBuilder
-    private func tabContent<Content: View>(isSelected: Bool, @ViewBuilder content: () -> Content) -> some View {
-        if isSelected {
-            content()
-        } else {
-            // Hidden tabs keep their tab bar item without building expensive or crash-prone screen bodies at launch.
-            Color.clear
-        }
     }
 }
 

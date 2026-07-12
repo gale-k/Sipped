@@ -82,9 +82,11 @@ final class StatsDerivedResults: ObservableObject {
             flavourTagCount: Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count,
             editionTagCount: Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count,
             specialTagCount: Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count,
-            totalCaffeineMilligrams: filteredCans.reduce(0) { $0 + $1.caffeineMilligrams },
-            totalTaurineMilligrams: filteredCans.reduce(0) { $0 + $1.taurineMilligrams },
-            totalSugarGrams: filteredCans.reduce(0) { $0 + $1.sugarGrams },
+            // Nutrition represents consumption, matching achievement progress and excluding
+            // unconsumed Bought/Wishlist records from historical totals.
+            totalCaffeineMilligrams: drankCans.reduce(0) { $0 + $1.caffeineMilligrams },
+            totalTaurineMilligrams: drankCans.reduce(0) { $0 + $1.taurineMilligrams },
+            totalSugarGrams: drankCans.reduce(0) { $0 + $1.sugarGrams },
             totalEstimatedSpend: filteredCans.filter { $0.status != .wishlist }.reduce(0) { $0 + $1.estimatedPrice },
             statusBreakdown: CanStatus.allCases.map { status in
                 StatusBucket(status: status, count: filteredCans.filter { can in can.status == status }.count)

@@ -1,0 +1,140 @@
+import XCTest
+import SwiftData
+@testable import Sipped
+
+@MainActor
+final class PersistenceTransactionTests: XCTestCase {
+    func testStatusRoundTripPreservesHistoricalDrinkMetadata() {
+        let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let can = Can(
+            name: "History",
+            status: .drank,
+            buyAgain: .yes,
+            rating: 4.5,
+            tasteRating: 5,
+            dateDrank: drankDate,
+            occasionTags: ["study"],
+            moodTags: ["focused"],
+            temperature: .cold
+        )
+
+        // A shelf correction must not turn into an irreversible deletion of the drink log.
+        can.transition(to: .wishlist)
+        can.transition(to: .drank)
+
+        XCTAssertEqual(can.rating, 4.5)
+        XCTAssertEqual(can.tasteRating, 5)
+        XCTAssertEqual(can.buyAgain, .yes)
+        XCTAssertEqual(can.dateDrank, drankDate)
+        XCTAssertEqual(can.displayOccasionTags, ["study"])
+        XCTAssertEqual(can.displayMoodTags, ["focused"])
+        XCTAssertEqual(can.temperature, .cold)
+    }
+
+    func testDeletingDrinkInvalidatesExpeditionAssociationInsideSameTransaction() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let can = Can(name: "Linked", backupID: UUID())
+        let association = GlobalDrinkAssociation(
+            globalDrinkKey: "brand:linked",
+            targetDrinkBackupID: can.backupID,
+            lastKnownDrinkName: can.name,
+            source: .manual
+        )
+        context.insert(can)
+        context.insert(association)
+        try context.save()
+
+        try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: context)
+        context.delete(can)
+        try context.saveWithRollback()
+
+        let storedAssociation = try XCTUnwrap(context.fetch(FetchDescriptor<GlobalDrinkAssociation>()).first)
+        XCTAssertNil(storedAssociation.targetDrinkBackupID)
+        XCTAssertTrue(storedAssociation.requiresResolution)
+    }
+
+    func testCollectionImportRemainsRollbackableUntilCallerSaves() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let original = Can(name: "Original", backupID: UUID(), status: .drank)
+        context.insert(original)
+        try context.save()
+
+        let incoming = makeExport(id: original.backupID, name: "Imported")
+        let duplicate = ImportDuplicateItem(existing: original, incoming: incoming, photoData: nil)
+        let analysis = ImportAnalysis(
+            export: CollectionExport(
+                version: CollectionExporter.currentVersion,
+                exportDate: .now,
+                cans: [incoming],
+                expeditions: ExpeditionBackupPayload(packs: [], activePackInstanceID: nil, associations: [])
+            ),
+            newCans: [],
+            duplicates: [duplicate]
+        )
+
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [duplicate.id],
+            context: context,
+            existingTags: []
+        )
+        XCTAssertEqual(original.name, "Imported")
+
+        // A failed outer import can now restore the pre-import store because no nested save commits early.
+        context.rollback()
+        let restored = try XCTUnwrap(context.fetch(FetchDescriptor<Can>()).first)
+        XCTAssertEqual(restored.name, "Original")
+    }
+
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema([
+            Can.self,
+            Tag.self,
+            ExpeditionPack.self,
+            ExpeditionItem.self,
+            GlobalDrinkAssociation.self
+        ])
+        return try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        )
+    }
+
+    private func makeExport(id: UUID, name: String) -> CanExport {
+        CanExport(
+            id: id,
+            name: name,
+            flavourTags: [],
+            editionTags: [],
+            specialTags: [],
+            status: CanStatus.drank.rawValue,
+            buyAgain: nil,
+            rating: 4,
+            tasteRating: nil,
+            canDesignRating: nil,
+            chaosRating: nil,
+            emotionalAttachmentRating: nil,
+            notes: "",
+            story: "",
+            dateAdded: .now,
+            dateBought: .now,
+            dateDrank: .now,
+            customPrice: nil,
+            customCaffeineMilligrams: nil,
+            customTaurineMilligrams: nil,
+            customSugarGrams: nil,
+            customSizeMilliliters: nil,
+            isFavourite: false,
+            shelfNames: [],
+            contextTags: [],
+            occasionTag: nil,
+            moodTag: nil,
+            temperature: nil,
+            size: CanSize.ml500.rawValue,
+            photoFilename: nil,
+            photoBase64: nil
+        )
+    }
+}

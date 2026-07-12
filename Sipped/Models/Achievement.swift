@@ -65,22 +65,29 @@ enum AchievementCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    static func category(for achievementName: String) -> AchievementCategory {
-        switch achievementName {
-        case "Brand New", "Collector", "Hoarder", "Edition Hunter", "The Librarian", "Variety Pack", "One of Each", "Tag Team", "Cabinet Gremlin", "Import Goblin", "Limited Little Treat", "Ancient Relic", "Overclassified":
+    static func category(for achievementID: AchievementID) -> AchievementCategory {
+        // Stable IDs ensure copy edits cannot silently move achievements between display groups.
+        switch achievementID {
+        case .brandNew, .collector, .hoarder, .editionHunter, .theLibrarian, .varietyPack,
+             .oneOfEach, .tagTeam, .cabinetGremlin, .importGoblin, .limitedLittleTreat,
+             .ancientRelic, .overclassified, .flavourExplorer, .flavourMaster:
             return .collection
-        case "Wishful Thinking", "Window Shopper", "On a Mission", "The Completionist", "Loyal Customer", "On the Fence", "Sweet Nothing", "Never Again", "Receipt Keeper":
+        case .wishfulThinking, .windowShopper, .onAMission, .theCompletionist, .loyalCustomer,
+             .onTheFence, .sweetNothing, .neverAgain, .receiptKeeper:
             return .tracking
-        case "First Sip", "Picky Drinker", "Zero Stars", "Top Shelf", "Critic", "Harsh Critic", "Generous Critic", "Extremely Opinionated", "Five Star Freak", "No Skip Button", "Taste Professional", "Graphic Design Is My Passion", "Chaos Researcher", "Sentimental Little Guy", "No Notes No Problem":
+        case .firstSip, .pickyDrinker, .zeroStars, .topShelf, .critic, .harshCritic,
+             .generousCritic, .extremelyOpinionated, .fiveStarFreak, .noSkipButton,
+             .tasteProfessional, .graphicDesignIsMyPassion, .chaosResearcher,
+             .sentimentalLittleGuy, .noNotesNoProblem:
             return .ratings
-        case "Dedicated", "Taking a Break", "Weekend Warrior", "Monday Motivation", "New Year, New Can", "The Historian", "Quest Complete", "Globetrotter", "Size Queen", "Essayist", "Lore Keeper":
+        case .dedicated, .takingABreak, .weekendWarrior, .mondayMotivation, .newYearNewCan,
+             .theHistorian, .questComplete, .globetrotter, .sizeQueen, .essayist, .loreKeeper:
             return .habits
-        case "Caffeine Addict", "Sugar Rush", "Sweet Receipt", "Syrup Ledger", "Zero Evidence", "Zero Archivist", "No Sugar, Still Dramatic", "Big Spender":
+        case .caffeineAddict, .sugarRush, .sweetReceipt, .syrupLedger, .zeroEvidence,
+             .zeroArchivist, .noSugarStillDramatic, .bigSpender:
             return .nutrition
-        case "Shutterbug", "Wordsmith", "Museum Curator":
+        case .shutterbug, .wordsmith, .museumCurator:
             return .stories
-        default:
-            return .collection
         }
     }
 }
@@ -94,7 +101,7 @@ struct Achievement: Identifiable, Sendable {
     let progress: AchievementProgress?
 
     var isUnlocked: Bool { unlockedAt != nil }
-    var category: AchievementCategory { AchievementCategory.category(for: name) }
+    var category: AchievementCategory { AchievementCategory.category(for: id) }
     let notificationCategory: AchievementNotificationCategory
 
     init(
@@ -677,46 +684,46 @@ private struct AchievementContext {
                 description: achievement.description,
                 systemImage: achievement.systemImage,
                 unlockedAt: achievement.unlockedAt,
-                progress: progress(for: achievement.name)
+                progress: progress(for: achievement.id)
             )
         }
     }
 
-    private func progress(for name: String) -> AchievementProgress? {
-        switch name {
-        case "Brand New": AchievementProgress(current: cans.count, target: 1)
-        case "First Sip": AchievementProgress(current: drankCans.count, target: 1)
-        case "Collector": AchievementProgress(current: cans.count, target: 10)
-        case "Hoarder": AchievementProgress(current: cans.count, target: 50)
-        case "Flavour Explorer": AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 10)
-        case "Flavour Master": AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 25)
-        case "Edition Hunter": AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 5)
-        case "Critic": AchievementProgress(current: ratedCans.count, target: 10)
-        case "Wishful Thinking": AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 5)
-        case "Window Shopper": AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 10)
-        case "On a Mission": AchievementProgress(current: boughtCount, target: 10)
-        case "Caffeine Addict": AchievementProgress(current: totalCaffeine, target: 5_000)
-        case "Sugar Rush": AchievementProgress(current: totalSugar, target: 2_500)
-        case "Sweet Receipt": AchievementProgress(current: totalSugar, target: 500)
-        case "Syrup Ledger": AchievementProgress(current: totalSugar, target: 1_000)
-        case "Zero Evidence": AchievementProgress(current: zeroSugarCans.count, target: 5)
-        case "Zero Archivist": AchievementProgress(current: zeroSugarCans.count, target: 15)
-        case "Loyal Customer": AchievementProgress(current: cans.filter { $0.buyAgain == .yes }.count, target: 10)
-        case "On the Fence": AchievementProgress(current: cans.filter { $0.buyAgain == .unsure }.count, target: 5)
-        case "Shutterbug": AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 10)
-        case "Wordsmith": AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 10)
-        case "The Librarian": AchievementProgress(current: uniqueTagCount, target: 20)
-        case "Variety Pack": AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 10)
-        case "Big Spender": AchievementProgress(current: Int(totalSpend.rounded(.down)), target: 100)
-        case "Harsh Critic": AchievementProgress(current: ratedCans.filter { $0.rating <= 2 }.count, target: 10)
-        case "Generous Critic": AchievementProgress(current: ratedCans.filter { $0.rating >= 4 }.count, target: 10)
-        case "Extremely Opinionated": AchievementProgress(current: ratedCans.count, target: 25)
-        case "Taste Professional": AchievementProgress(current: drankCans.filter { $0.tasteRating != nil }.count, target: 20)
-        case "Chaos Researcher": AchievementProgress(current: drankCans.filter { $0.chaosRating != nil }.count, target: 20)
-        case "Never Again": AchievementProgress(current: cans.filter { $0.buyAgain == .no }.count, target: 10)
-        case "Museum Curator": AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 25)
-        case "Lore Keeper": AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 25)
-        case "Receipt Keeper": AchievementProgress(current: cans.filter { $0.customPrice != nil }.count, target: 10)
+    private func progress(for id: AchievementID) -> AchievementProgress? {
+        switch id {
+        case .brandNew: AchievementProgress(current: cans.count, target: 1)
+        case .firstSip: AchievementProgress(current: drankCans.count, target: 1)
+        case .collector: AchievementProgress(current: cans.count, target: 10)
+        case .hoarder: AchievementProgress(current: cans.count, target: 50)
+        case .flavourExplorer: AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 10)
+        case .flavourMaster: AchievementProgress(current: uniqueDrankTagCount(\.flavourTags), target: 25)
+        case .editionHunter: AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 5)
+        case .critic: AchievementProgress(current: ratedCans.count, target: 10)
+        case .wishfulThinking: AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 5)
+        case .windowShopper: AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 10)
+        case .onAMission: AchievementProgress(current: boughtCount, target: 10)
+        case .caffeineAddict: AchievementProgress(current: totalCaffeine, target: 5_000)
+        case .sugarRush: AchievementProgress(current: totalSugar, target: 2_500)
+        case .sweetReceipt: AchievementProgress(current: totalSugar, target: 500)
+        case .syrupLedger: AchievementProgress(current: totalSugar, target: 1_000)
+        case .zeroEvidence: AchievementProgress(current: zeroSugarCans.count, target: 5)
+        case .zeroArchivist: AchievementProgress(current: zeroSugarCans.count, target: 15)
+        case .loyalCustomer: AchievementProgress(current: cans.filter { $0.buyAgain == .yes }.count, target: 10)
+        case .onTheFence: AchievementProgress(current: cans.filter { $0.buyAgain == .unsure }.count, target: 5)
+        case .shutterbug: AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 10)
+        case .wordsmith: AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 10)
+        case .theLibrarian: AchievementProgress(current: uniqueTagCount, target: 20)
+        case .varietyPack: AchievementProgress(current: uniqueCollectionTagCount(\.editionTags), target: 10)
+        case .bigSpender: AchievementProgress(current: Int(totalSpend.rounded(.down)), target: 100)
+        case .harshCritic: AchievementProgress(current: ratedCans.filter { $0.rating <= 2 }.count, target: 10)
+        case .generousCritic: AchievementProgress(current: ratedCans.filter { $0.rating >= 4 }.count, target: 10)
+        case .extremelyOpinionated: AchievementProgress(current: ratedCans.count, target: 25)
+        case .tasteProfessional: AchievementProgress(current: drankCans.filter { $0.tasteRating != nil }.count, target: 20)
+        case .chaosResearcher: AchievementProgress(current: drankCans.filter { $0.chaosRating != nil }.count, target: 20)
+        case .neverAgain: AchievementProgress(current: cans.filter { $0.buyAgain == .no }.count, target: 10)
+        case .museumCurator: AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 25)
+        case .loreKeeper: AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 25)
+        case .receiptKeeper: AchievementProgress(current: cans.filter { $0.customPrice != nil }.count, target: 10)
         default: nil
         }
     }
@@ -852,24 +859,25 @@ private struct AchievementContext {
 
     private func consecutiveWeekDate(_ dates: [Date], minimumWeeks: Int) -> Date? {
         let weeks = Dictionary(grouping: dates) { date in
-            let components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-            return WeekKey(year: components.yearForWeekOfYear ?? 0, week: components.weekOfYear ?? 0)
+            // Week-start dates remain naturally consecutive across both 52- and 53-week year boundaries.
+            return calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
         }
-        .map { key, dates in
-            WeekDrankDate(key: key, date: dates.min() ?? .distantPast)
+        .map { weekStart, dates in
+            WeekDrankDate(weekStart: weekStart, date: dates.min() ?? .distantPast)
         }
-        .sorted { $0.key.absoluteIndex < $1.key.absoluteIndex }
+        .sorted { $0.weekStart < $1.weekStart }
 
         guard weeks.count >= minimumWeeks else { return nil }
 
         var streak = 1
         for index in weeks.indices.dropFirst() {
-            if weeks[index].key.absoluteIndex == weeks[index - 1].key.absoluteIndex + 1 {
+            let expectedStart = calendar.date(byAdding: .weekOfYear, value: 1, to: weeks[index - 1].weekStart)
+            if expectedStart.map({ calendar.isDate($0, inSameDayAs: weeks[index].weekStart) }) == true {
                 streak += 1
                 if streak >= minimumWeeks {
                     return weeks[index].date
                 }
-            } else if weeks[index].key.absoluteIndex > weeks[index - 1].key.absoluteIndex + 1 {
+            } else {
                 streak = 1
             }
         }
@@ -914,16 +922,7 @@ private struct AchievementContext {
     }
 }
 
-private struct WeekKey: Hashable {
-    let year: Int
-    let week: Int
-
-    var absoluteIndex: Int {
-        year * 53 + week
-    }
-}
-
 private struct WeekDrankDate {
-    let key: WeekKey
+    let weekStart: Date
     let date: Date
 }

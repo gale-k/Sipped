@@ -29,6 +29,11 @@ struct FilterSortSheet: View {
     private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty || !specialTags.isEmpty }
     private var workingMatchesCount: Int { workingFilter.apply(to: cans).count }
     private var hasWorkingChanges: Bool { workingFilter != filter }
+    private var hasInvalidDateRange: Bool {
+        guard let after = workingFilter.dateDrankAfter,
+              let before = workingFilter.dateDrankBefore else { return false }
+        return Calendar.current.startOfDay(for: after) > Calendar.current.startOfDay(for: before)
+    }
 
     var body: some View {
         NavigationStack {
@@ -134,6 +139,7 @@ struct FilterSortSheet: View {
                     .frame(maxWidth: .infinity)
             }
             .sippedPrimaryAction()
+            .disabled(hasInvalidDateRange)
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -448,7 +454,12 @@ struct FilterSortSheet: View {
                     title: "Drank after",
                     date: Binding(
                         get: { workingFilter.dateDrankAfter ?? .now },
-                        set: { workingFilter.dateDrankAfter = $0 }
+                        set: { newValue in
+                            workingFilter.dateDrankAfter = newValue
+                            if let before = workingFilter.dateDrankBefore, newValue > before {
+                                workingFilter.dateDrankBefore = newValue
+                            }
+                        }
                     ),
                     isEnabled: Binding(
                         get: { workingFilter.dateDrankAfter != nil },
@@ -462,7 +473,12 @@ struct FilterSortSheet: View {
                     title: "Drank before",
                     date: Binding(
                         get: { workingFilter.dateDrankBefore ?? .now },
-                        set: { workingFilter.dateDrankBefore = $0 }
+                        set: { newValue in
+                            workingFilter.dateDrankBefore = newValue
+                            if let after = workingFilter.dateDrankAfter, newValue < after {
+                                workingFilter.dateDrankAfter = newValue
+                            }
+                        }
                     ),
                     isEnabled: Binding(
                         get: { workingFilter.dateDrankBefore != nil },

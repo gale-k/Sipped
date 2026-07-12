@@ -9,6 +9,7 @@ import UIKit
 final class SipLoggingAnimationCoordinator: ObservableObject {
     struct Snapshot: Equatable {
         let photoData: Data?
+        let cacheKey: String?
         let fallbackSystemImage: String
     }
 
@@ -169,23 +170,23 @@ private struct SipLogFlightToken: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.monsterCardElevated.opacity(0.96))
 
-            if let photoData = snapshot.photoData, let image = Image(canPhotoData: photoData) {
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .themedImageTint()
-                    .clipped()
-            } else {
-                ZStack {
-                    LinearGradient(
-                        colors: [Color.monsterCardElevated, Color.monsterCard],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    Image(systemName: snapshot.fallbackSystemImage)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
-                }
+            CachedDrinkThumbnail(
+                photoData: snapshot.photoData,
+                cacheKey: snapshot.cacheKey,
+                maxPixelSize: 180
+            ) {
+                AnyView(
+                    ZStack {
+                        LinearGradient(
+                            colors: [Color.monsterCardElevated, Color.monsterCard],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: snapshot.fallbackSystemImage)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color.monsterGreen)
+                    }
+                )
             }
         }
         .overlay(

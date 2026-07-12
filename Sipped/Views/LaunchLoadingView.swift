@@ -1,11 +1,8 @@
 import SwiftUI
 import SwiftData
-import Combine
 
 struct LaunchLoadingView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
-    // Keep one ticker alive for the whole launch so progress smoothing survives loading-screen remounts.
-    private let progressTicker = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
     // The launch state gates the app between the loading UI, the live app underneath the loading overlay,
     // and a visible startup error.
     @State private var launchState: LaunchState = .loading(progress: .starting)
@@ -42,9 +39,6 @@ struct LaunchLoadingView: View {
         }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
-        .onReceive(progressTicker) { _ in
-            updateDisplayedProgress()
-        }
         .task {
             await prepareApp()
         }
@@ -128,6 +122,7 @@ struct LaunchLoadingView: View {
     private func showLoading(progress: LaunchProgress) {
         // Record the latest checkpoint before the loading screen renders it.
         checkpointFraction = max(checkpointFraction, progress.fraction)
+        displayedFraction = checkpointFraction
         launchState = .loading(progress: progress)
     }
 
@@ -135,18 +130,9 @@ struct LaunchLoadingView: View {
         // Keep the visible fill in sync with whichever overlay phase is currently on screen.
         if let overlayProgress {
             checkpointFraction = max(checkpointFraction, overlayProgress.fraction)
+            displayedFraction = checkpointFraction
         }
         launchState = .running(container: container, overlayProgress: overlayProgress)
-    }
-
-    private func updateDisplayedProgress() {
-        guard case .failed = launchState else {
-            // The bar now mirrors the latest honest checkpoint instead of inventing a smooth curve.
-            displayedFraction = checkpointFraction
-            return
-        }
-
-        displayedFraction = 0
     }
 
     private func waitForLoadingScreenToPaint() async {
@@ -322,8 +308,8 @@ private struct MonsterEnergyFact {
     let text: String
 
     static func random() -> MonsterEnergyFact {
-        // Falling back to the first fact keeps previews and launches safe even if the list changes later.
-        facts.randomElement() ?? facts[0]
+        // A literal fallback keeps launch safe even if the curated list is accidentally emptied.
+        facts.randomElement() ?? MonsterEnergyFact(text: "Track the drinks you discover, buy, and enjoy.")
     }
 
     private static let facts: [MonsterEnergyFact] = [

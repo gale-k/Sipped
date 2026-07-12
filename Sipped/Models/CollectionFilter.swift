@@ -20,49 +20,6 @@ enum CollectionSortField: String, CaseIterable, Identifiable {
         }
     }
 
-    func sort(_ cans: [Can], direction: CollectionSortDirection) -> [Can] {
-        switch self {
-        case .dateDrank:
-            return sortByOptionalDate(cans, date: { $0.dateDrank }, newestFirst: direction == .descending)
-        case .dateBought:
-            return sortByOptionalDate(cans, date: { $0.displayDateBought }, newestFirst: direction == .descending)
-        case .name:
-            return cans.sorted {
-                let comparison = $0.name.localizedCaseInsensitiveCompare($1.name)
-                return direction == .ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-            }
-        case .rating:
-            // Keep the app's richer tie-breakers for the familiar highest-rated order.
-            return direction == .descending
-                ? cans.sorted(by: Can.topRatedPrecedes)
-                : cans.sorted {
-                    if $0.rating == $1.rating {
-                        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                    }
-                    return $0.rating < $1.rating
-                }
-        }
-    }
-
-    private func sortByOptionalDate(_ cans: [Can], date: (Can) -> Date?, newestFirst: Bool) -> [Can] {
-        cans.sorted { lhs, rhs in
-            let lhsDate = date(lhs)
-            let rhsDate = date(rhs)
-            switch (lhsDate, rhsDate) {
-            case let (lhsDate?, rhsDate?):
-                if lhsDate == rhsDate {
-                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-                }
-                return newestFirst ? lhsDate > rhsDate : lhsDate < rhsDate
-            case (_?, nil):
-                return true
-            case (nil, _?):
-                return false
-            case (nil, nil):
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
-        }
-    }
 }
 
 // Ascending means oldest, A–Z, or lowest rating; descending means newest,
@@ -137,48 +94,13 @@ struct CollectionFilter: Equatable {
         return count
     }
 
+    @MainActor
     func apply(to cans: [Can]) -> [Can] {
-        let filtered = cans.filter { can in
-            if favouritesOnly, !can.isFavourite { return false }
-            if !statuses.isEmpty, !statuses.contains(can.status) { return false }
-            guard buyAgain == nil || can.buyAgain == buyAgain else { return false }
-            if !flavourTagIDs.isEmpty {
-                let ids = Set(can.flavourTags.map(\.persistentModelID))
-                if tagMatchAll {
-                    if !flavourTagIDs.isSubset(of: ids) { return false }
-                } else {
-                    if ids.isDisjoint(with: flavourTagIDs) { return false }
-                }
-            }
-            if !editionTagIDs.isEmpty {
-                let ids = Set(can.editionTags.map(\.persistentModelID))
-                if tagMatchAll {
-                    if !editionTagIDs.isSubset(of: ids) { return false }
-                } else {
-                    if ids.isDisjoint(with: editionTagIDs) { return false }
-                }
-            }
-            if !specialTagIDs.isEmpty {
-                let ids = Set(can.specialTags.map(\.persistentModelID))
-                if tagMatchAll {
-                    if !specialTagIDs.isSubset(of: ids) { return false }
-                } else {
-                    if ids.isDisjoint(with: specialTagIDs) { return false }
-                }
-            }
-            if minimumRating > 0, can.rating < minimumRating { return false }
-            if let after = dateDrankAfter {
-                guard let dateDrank = can.dateDrank, dateDrank >= after else { return false }
-            }
-            if let before = dateDrankBefore {
-                // Treat "before" as inclusive of the selected calendar day, even when a
-                // drink was logged later than midnight on that date.
-                let calendar = Calendar.current
-                let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: before)) ?? before
-                guard let dateDrank = can.dateDrank, dateDrank < nextDay else { return false }
-            }
-            return true
+        // Every collection consumer now uses the same value-only evaluator as the detached grid
+        // pipeline, preventing Random, match counts, and visible results from drifting apart.
+        let snapshots = cans.enumerated().map(CollectionSnapshot.init)
+        return CollectionFilterSnapshot(self).apply(to: snapshots).compactMap { snapshot in
+            cans.indices.contains(snapshot.sourceIndex) ? cans[snapshot.sourceIndex] : nil
         }
-        return sortField.sort(filtered, direction: sortDirection)
     }
 }

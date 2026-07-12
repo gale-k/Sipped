@@ -5,13 +5,20 @@ import Foundation
 struct OccasionRecommendationDrink: Equatable, Identifiable {
     let id: UUID
     let name: String
-    let occasion: CanOccasion?
+    let occasions: Set<CanOccasion>
     let rating: Double
 
     init(id: UUID, name: String, occasion: CanOccasion? = nil, rating: Double = 0) {
         self.id = id
         self.name = name
-        self.occasion = occasion
+        self.occasions = occasion.map { [$0] } ?? []
+        self.rating = rating
+    }
+
+    init(id: UUID, name: String, occasions: Set<CanOccasion>, rating: Double = 0) {
+        self.id = id
+        self.name = name
+        self.occasions = occasions
         self.rating = rating
     }
 }
@@ -81,7 +88,9 @@ enum OccasionRecommendationEngine {
         history: [OccasionRecommendationDrink],
         occasion: CanOccasion
     ) -> [String: OccasionRecommendationEvidence] {
-        let matchingLogs = history.filter { $0.occasion == occasion }
+        // One logged drink may belong to several contexts; each selected context should receive
+        // the same evidence instead of silently falling back to the obsolete singular field.
+        let matchingLogs = history.filter { $0.occasions.contains(occasion) }
         return Dictionary(grouping: matchingLogs, by: { normalisedName($0.name) }).compactMapValues { logs in
             let ratings = logs.map(\.rating).filter { $0 > 0 }
             guard ratings.count >= minimumRatedLogCount else { return nil }

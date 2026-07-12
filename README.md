@@ -82,8 +82,10 @@ Home Base is stored locally and defaults to **Not Set**. It never uses device lo
 - Customisable edition nutrition values and completion totals
 - Multiple Monster-inspired themes, appearance modes, image tinting, and grid or shelf collection layouts
 
+See [Data Semantics](docs/DATA_SEMANTICS.md) for the default-value hierarchy and Stats inclusion rules.
+
 ## Tech Stack
 
 - **SwiftUI** + **SwiftData** for UI and persistence
 - **Swift Charts** for all data visualisations
-- Deployment targets: **iOS/iPadOS 26.5+**, **macOS 26.4+**, and **visionOS 26.5+**
+- Configured build targets: **iOS/iPadOS 26.5+**, **macOS 26.4+**, and **visionOS 26.5+** (when the matching Xcode platform is installed)

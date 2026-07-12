@@ -193,16 +193,21 @@ struct CanGridItem: View {
         .frame(height: 18, alignment: .leading)
     }
 
+    @ViewBuilder
     private var singleTagFallback: some View {
-        Text(orderedTags[0].name)
-            .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(orderedTags[0].kind.tint)
-            .background(orderedTags[0].kind.tint.opacity(0.14), in: Capsule())
-            .overlay(Capsule().stroke(orderedTags[0].kind.tint.opacity(0.35), lineWidth: 1))
-            .frame(maxWidth: .infinity, alignment: .leading)
+        if let tag = orderedTags.first {
+            // Although the caller only renders this for non-empty arrays, optional access keeps
+            // future layout changes from turning an empty tag list into an index crash.
+            Text(tag.name)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .foregroundStyle(tag.kind.tint)
+                .background(tag.kind.tint.opacity(0.14), in: Capsule())
+                .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

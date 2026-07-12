@@ -29,6 +29,7 @@ struct MassEditSheet: View {
     @State private var selectedEditionTags: [Tag] = []
     @State private var selectedSpecialTags: [Tag] = []
     @State private var selectedFlavourTags: [Tag] = []
+    @State private var stagedTags: [Tag] = []
 
     @State private var changeDates = false
     @State private var changeDateAdded = false
@@ -244,7 +245,7 @@ struct MassEditSheet: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
-            TagPickerView(kind: kind, selectedTags: selectedTags)
+            TagPickerView(kind: kind, selectedTags: selectedTags, onCreateTag: stageTag)
         }
     }
 
@@ -264,6 +265,14 @@ struct MassEditSheet: View {
     }
 
     private func applyChanges() -> Bool {
+        // Tags created inside this sheet stay detached until Apply, so cancelling cannot autosave
+        // an orphan tag that was never attached to a drink.
+        if addTags {
+            for tag in stagedTags {
+                modelContext.insert(tag)
+            }
+        }
+
         for can in selectedCans {
             let targetStatus = changeStatus ? newStatus : can.status
 
@@ -305,13 +314,13 @@ struct MassEditSheet: View {
                 }
             }
 
-            // Apply status invariants last so a combined edit cannot reintroduce a drinking-only
-            // field on a Bought or Wishlist record.
+            // Apply additive status defaults last; historical fields are preserved even when the
+            // current shelf does not display them, making a bulk status edit reversible.
             can.transition(to: targetStatus)
         }
 
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             return true
         } catch {
             saveError = error.localizedDescription
@@ -325,13 +334,20 @@ struct MassEditSheet: View {
         }
     }
 
+    private func stageTag(_ tag: Tag) {
+        guard !stagedTags.contains(where: { $0 === tag }) else { return }
+        stagedTags.append(tag)
+    }
+
     private func deleteSelectedCans() {
-        for can in selectedCans {
-            ThumbnailCache.invalidate(for: can.persistentModelID)
-            modelContext.delete(can)
-        }
         do {
-            try modelContext.save()
+            let deletedIDs = Set(selectedCans.map(\.backupID))
+            try ExpeditionStore.invalidateAssociations(targeting: deletedIDs, context: modelContext)
+            for can in selectedCans {
+                ThumbnailCache.invalidate(for: can.persistentModelID)
+                modelContext.delete(can)
+            }
+            try modelContext.saveWithRollback()
         } catch {
             saveError = error.localizedDescription
             return

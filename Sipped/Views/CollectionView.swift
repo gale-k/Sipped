@@ -37,6 +37,7 @@ struct CollectionView: View {
     @State private var cardFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var cardGlobalFrames: [PersistentIdentifier: CGRect] = [:]
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
+    @State private var searchDebounceTask: Task<Void, Never>?
     @StateObject private var derivedResults = CollectionDerivedResults()
     @Namespace private var collectionHeroNamespace
     let showsNavigationChrome: Bool
@@ -73,8 +74,6 @@ struct CollectionView: View {
             hasher.combine(can.dateBought)
             hasher.combine(can.dateDrank)
             hasher.combine(can.notes)
-            hasher.combine(can.occasionTag?.rawValue)
-            hasher.combine(can.moodTag?.rawValue)
             hasher.combine(can.displayOccasionTags)
             hasher.combine(can.displayMoodTags)
             // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
@@ -244,9 +243,10 @@ struct CollectionView: View {
             updateDerivedResults()
         }
         .onChange(of: searchText) { _, newValue in
-            Task {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = Task {
                 try? await Task.sleep(for: .milliseconds(220))
-                guard newValue == searchText else { return }
+                guard !Task.isCancelled, newValue == searchText else { return }
                 debouncedSearchText = newValue
                 updateDerivedResults()
             }
@@ -260,6 +260,8 @@ struct CollectionView: View {
             updateDerivedResults(dataSignature: newSignature)
         }
         .onDisappear {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
             recentlyAddedCanRevealTasks.values.forEach { $0.cancel() }
             recentlyAddedCanRevealTasks.removeAll()
             recentlyAddedCanIDs.removeAll()
@@ -774,6 +776,12 @@ struct CollectionView: View {
 
         let snapshot = SipLoggingAnimationCoordinator.Snapshot(
             photoData: can.photoData,
+            cacheKey: ThumbnailCache.key(
+                for: can.persistentModelID,
+                photoRevision: can.photoRevision,
+                photoData: can.photoData,
+                variant: "sip-flight"
+            ),
             fallbackSystemImage: can.status.systemImage
         )
         await sipLogAnimator.play(
@@ -940,7 +948,7 @@ struct CollectionView: View {
         ]
         // Keep the joke stable for the same search/filter combination so the empty state feels intentional.
         let signature = "\(debouncedSearchText)|\(filter.activeFilterCount)|\(filter.sortField.rawValue)|\(filter.sortDirection.rawValue)|\(filter.statuses.map(\.rawValue).sorted().joined())|\(filter.favouritesOnly)"
-        let index = abs(signature.hashValue) % variants.count
+        let index = Int(signature.hashValue.magnitude % UInt(variants.count))
         return variants[index]
     }
 
@@ -956,7 +964,7 @@ struct CollectionView: View {
 
     private func saveChanges() -> Bool {
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
             return true
         } catch {
             saveError = error.localizedDescription
@@ -1146,7 +1154,7 @@ private struct QuickNoteSheet: View {
         SippedHaptics.notification(.success)
         can.notes = notes
         do {
-            try modelContext.save()
+            try modelContext.saveWithRollback()
         } catch {
             saveError = error.localizedDescription
             return

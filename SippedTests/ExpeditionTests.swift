@@ -303,6 +303,41 @@ final class ExpeditionPersistenceTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Can>()), 0)
     }
 
+    func testRestoreWithoutIncomingActivePackPreservesExistingSelection() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let existing = makePack()
+        existing.isActive = true
+        context.insert(existing)
+        try context.save()
+        let payload = ExpeditionBackupPayload(packs: [], activePackInstanceID: nil, associations: [])
+
+        try ExpeditionStore.restore(payload, context: context)
+
+        XCTAssertTrue(existing.isActive)
+    }
+
+    func testDeletedDrinkAssociationsRemainVisibleForResolution() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let can = Can(name: "Monster Ultra White", status: .drank)
+        let association = GlobalDrinkAssociation(
+            globalDrinkKey: "monster-energy:ultra-white",
+            targetDrinkBackupID: can.backupID,
+            lastKnownDrinkName: can.name,
+            source: .manual
+        )
+        context.insert(can)
+        context.insert(association)
+        try context.save()
+
+        try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: context)
+
+        XCTAssertNil(association.targetDrinkBackupID)
+        XCTAssertTrue(association.requiresResolution)
+        XCTAssertEqual(association.lastKnownDrinkName, can.name)
+    }
+
     func testDeletingPackPreservesDrinkAndAssociation() throws {
         let container = try makeContainer()
         let context = container.mainContext

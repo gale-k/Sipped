@@ -22,8 +22,4 @@ enum CanSize: String, Codable, CaseIterable, Identifiable {
         case .mega: 553
         }
     }
-
-    var caffeineMultiplier: Double {
-        Double(volumeMilliliters) / 500.0
-    }
 }

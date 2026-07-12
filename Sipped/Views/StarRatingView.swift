@@ -30,7 +30,25 @@ struct StarRatingView: View {
                     }
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rating")
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint("Swipe up or down to change the rating by half a star.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                rating = min(rating + 0.5, Double(maxRating))
+            case .decrement:
+                rating = max(rating - 0.5, 0)
+            @unknown default:
+                break
+            }
+        }
         .sippedThemeResponsive()
+    }
+
+    private var accessibilityValue: String {
+        rating == 0 ? "Not rated" : "\(rating.formatted()) out of \(maxRating) stars"
     }
 
     private func starImage(for star: Int) -> Image {
@@ -58,6 +76,9 @@ struct StarRatingDisplay: View {
                     .foregroundStyle(rating >= Double(star) - 0.5 ? Color.statYellow : Color.monsterSecondaryText.opacity(0.45))
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rating")
+        .accessibilityValue(rating == 0 ? "Not rated" : "\(rating.formatted()) out of \(maxRating) stars")
         .sippedThemeResponsive()
     }
 
