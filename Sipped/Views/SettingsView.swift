@@ -55,6 +55,7 @@ struct SettingsView: View {
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
+    @AppStorage(CollectionShelfFavouriteColour.storageKey) var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
@@ -120,6 +121,13 @@ struct SettingsView: View {
 
     var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    var selectedCollectionShelfFavouriteColour: Binding<CollectionShelfFavouriteColour> {
+        Binding(
+            get: { CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw) },
+            set: { collectionShelfFavouriteColourRaw = $0.rawValue }
+        )
     }
 
     var selectedDetailHeaderLayout: Binding<DrinkDetailHeaderLayout> {

@@ -200,9 +200,75 @@ extension SettingsView {
                     .labelsHidden()
                     .tint(.monsterGreen)
             }
+
+            if collectionShelfViewEnabled {
+                Divider()
+                    .overlay(Color.monsterSurfaceStrokeStrong)
+                    .padding(.vertical, 2)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Favourite Colour")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.monsterPrimaryText)
+                    Text("Choose the colour used to highlight favourited cans in your collection.")
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
+                    ForEach(CollectionShelfFavouriteColour.allCases) { colour in
+                        collectionShelfFavouriteColourButton(colour)
+                    }
+                }
+                .padding(.top, 3)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .padding(12)
         .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
+    }
+
+    private func collectionShelfFavouriteColourButton(_ colour: CollectionShelfFavouriteColour) -> some View {
+        let isSelected = selectedCollectionShelfFavouriteColour.wrappedValue == colour
+        let style = colour.style(for: previewColorScheme)
+
+        return Button {
+            SippedHaptics.selection()
+            selectedCollectionShelfFavouriteColour.wrappedValue = colour
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(style.accent)
+                    .frame(width: 17, height: 17)
+                    .overlay(Circle().stroke(Color.monsterPrimaryText.opacity(0.22), lineWidth: 1))
+
+                Text(colour.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 0)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(style.accent)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(style.accent.opacity(isSelected ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isSelected ? style.accent.opacity(0.92) : Color.monsterSurfaceStrokeStrong, lineWidth: isSelected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(colour.title) favourite colour")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     func themeButton(_ theme: SippedAppTheme) -> some View {

@@ -23,11 +23,15 @@ struct CollectionShelfView<Card: View>: View {
 
 struct CollectionShelfCard: View {
     let can: Can
+    let favouriteStyle: CollectionShelfFavouriteStyle
     var heroNamespace: Namespace.ID?
     var hidesMetadata: Bool = false
     var isRecentlyAdded: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var isHovered: Bool = false
 
     private var isTried: Bool {
@@ -38,7 +42,12 @@ struct CollectionShelfCard: View {
         var items: [ShelfBadge] = []
 
         if can.isFavourite {
-            items.append(ShelfBadge(title: "Favourite", color: .monsterFavourite))
+            items.append(ShelfBadge(
+                title: "Favourite",
+                color: favouriteStyle.accent,
+                foregroundColor: favouriteStyle.foreground,
+                usesSolidFill: true
+            ))
         }
 
         // Special tags are shown in full so the Pokédex card never hides assigned information.
@@ -88,17 +97,18 @@ struct CollectionShelfCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(cardBackground, in: RoundedRectangle(cornerRadius: 8))
+        .background(cardBackground)
         .overlay(cardStroke)
         .shadow(color: cardShadow, radius: isHovered ? 16 : 8, y: isHovered ? 8 : 4)
         .scaleEffect(isHovered && !reduceMotion ? 1.025 : 1)
-        .opacity(isTried ? 1 : 0.78)
+        .opacity(isTried || can.isFavourite ? 1 : 0.78)
         .animation(.easeOut(duration: 0.16), value: hidesMetadata)
         .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.76), value: isHovered)
         .shelfHoverEffect(isHovered: $isHovered)
         .overlay(recentlyAddedOverlay)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(can.name), \(isTried ? "tried" : "untried")")
+        .accessibilityValue(can.isFavourite ? "Favourite" : "Not favourite")
         .sippedThemeResponsive()
     }
 
@@ -123,7 +133,7 @@ struct CollectionShelfCard: View {
             .overlay(untriedOverlay)
             .overlay(alignment: .topLeading) {
                 if can.isFavourite {
-                    iconBadge(systemImage: "heart.fill", color: .monsterFavourite, foregroundColor: .monsterOnFavourite)
+                    iconBadge(systemImage: "heart.fill", color: favouriteStyle.accent, foregroundColor: favouriteStyle.foreground)
                         .padding(7)
                 }
             }
@@ -133,7 +143,10 @@ struct CollectionShelfCard: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(can.isFavourite ? Color.monsterFavourite.opacity(0.38) : Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
+                    .stroke(
+                        can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.76) : Color.monsterSurfaceStrokeStrong,
+                        lineWidth: can.isFavourite ? (usesStrongerContrast ? 2.5 : 2) : 1
+                    )
             )
 
         if let heroNamespace {
@@ -204,11 +217,11 @@ struct CollectionShelfCard: View {
                 Text(badge.title)
                     .font(.caption2.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(badge.color)
+                    .foregroundStyle(badge.foregroundColor ?? badge.color)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(badge.color.opacity(0.13), in: Capsule())
-                    .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
+                    .background(badge.color.opacity(badge.usesSolidFill ? 1 : 0.13), in: Capsule())
+                    .overlay(Capsule().stroke(badge.color.opacity(badge.usesSolidFill ? 1 : 0.34), lineWidth: 1))
             }
         }
     }
@@ -222,21 +235,48 @@ struct CollectionShelfCard: View {
             .shadow(color: Color.monsterShadow.opacity(0.26), radius: 3, y: 1)
     }
 
-    private var cardBackground: Color {
+    @ViewBuilder
+    private var cardBackground: some View {
         if can.isFavourite {
-            // Favourites get a warmer collector-shelf tint so they stay visibly special across the full theme set.
-            return Color.monsterFavourite.opacity(isTried ? 0.16 : 0.10)
+            // An opaque theme surface prevents shelf content from bleeding through. The recognisable user-selected
+            // wash strengthens under accessibility contrast settings without obscuring the can artwork.
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.monsterCardElevated)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(favouriteStyle.accent.opacity(favouriteBackgroundOpacity))
+                }
+        } else {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isTried ? Color.monsterCardElevated : Color.monsterCard.opacity(0.86))
         }
-        return isTried ? Color.monsterCardElevated : Color.monsterCard.opacity(0.86)
     }
 
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: 8)
-            .stroke(can.isFavourite ? Color.monsterFavourite.opacity(0.55) : Color.monsterSurfaceStrokeStrong, lineWidth: can.isFavourite ? 1.5 : 1)
+            .stroke(
+                can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.88) : Color.monsterSurfaceStrokeStrong,
+                lineWidth: can.isFavourite ? (usesStrongerContrast ? 2.5 : 2) : 1
+            )
     }
 
     private var cardShadow: Color {
-        isTried ? Color.monsterShadow.opacity(0.14) : Color.clear
+        if can.isFavourite {
+            // Recolouring the existing shadow adds separation without introducing another blur pass while scrolling.
+            return favouriteStyle.accent.opacity(usesStrongerContrast ? 0.25 : 0.18)
+        }
+        return isTried ? Color.monsterShadow.opacity(0.14) : Color.clear
+    }
+
+    private var usesStrongerContrast: Bool {
+        reduceTransparency || differentiateWithoutColor || colorSchemeContrast == .increased
+    }
+
+    private var favouriteBackgroundOpacity: Double {
+        if usesStrongerContrast {
+            return isTried ? 0.38 : 0.32
+        }
+        return isTried ? 0.30 : 0.24
     }
 
     @ViewBuilder
@@ -253,6 +293,8 @@ struct CollectionShelfCard: View {
 private struct ShelfBadge: Identifiable {
     let title: String
     let color: Color
+    var foregroundColor: Color? = nil
+    var usesSolidFill: Bool = false
 
     var id: String { title }
 }

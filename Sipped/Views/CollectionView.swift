@@ -16,7 +16,9 @@ struct CollectionView: View {
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
+    @AppStorage(CollectionShelfFavouriteColour.storageKey) private var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
 
     @State private var searchText: String = ""
     @State private var debouncedSearchText: String = ""
@@ -50,6 +52,11 @@ struct CollectionView: View {
 
     private var selectedCount: Int {
         selectedCanIDs.count
+    }
+
+    private var collectionShelfFavouriteStyle: CollectionShelfFavouriteStyle {
+        // Resolve the preference once at collection level so every visible shelf card reuses the same style.
+        CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw).style(for: colorScheme)
     }
 
     private var visibleCanIDs: [PersistentIdentifier] {
@@ -560,6 +567,7 @@ struct CollectionView: View {
         } label: {
             CollectionShelfCard(
                 can: can,
+                favouriteStyle: collectionShelfFavouriteStyle,
                 heroNamespace: collectionHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
@@ -585,7 +593,7 @@ struct CollectionView: View {
         .contextMenu {
             canQuickActions(for: can)
         } preview: {
-            CollectionShelfCard(can: can)
+            CollectionShelfCard(can: can, favouriteStyle: collectionShelfFavouriteStyle)
                 .frame(width: 210)
                 .padding(18)
                 .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
