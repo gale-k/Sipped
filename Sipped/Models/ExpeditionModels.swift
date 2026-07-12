@@ -79,6 +79,8 @@ nonisolated enum ExpeditionCountryFlag {
     }
 }
 
+extension SippedSchemaV1 {
+// Expedition packs retain their exact V1 persisted shape inside the frozen schema namespace.
 @Model
 final class ExpeditionPack {
     // The app-owned instance ID permits multiple copies of one public packID and makes ZIP restores idempotent.
@@ -122,7 +124,12 @@ final class ExpeditionPack {
         self.items = items
     }
 }
+}
 
+typealias ExpeditionPack = SippedSchemaV1.ExpeditionPack
+
+extension SippedSchemaV1 {
+// The legacy display-brand field remains untouched until #36 performs evidence-based migration.
 @Model
 final class ExpeditionItem {
     @Attribute(.unique) var storageID: UUID
@@ -168,6 +175,9 @@ final class ExpeditionItem {
         self.originalOrder = originalOrder
     }
 }
+}
+
+typealias ExpeditionItem = SippedSchemaV1.ExpeditionItem
 
 nonisolated enum GlobalDrinkAssociationSource: String, Codable, Sendable {
     case automatic
@@ -175,6 +185,8 @@ nonisolated enum GlobalDrinkAssociationSource: String, Codable, Sendable {
     case restored
 }
 
+extension SippedSchemaV1 {
+// V1 associations keep their free-form key; compatibility code reads structural evidence only.
 @Model
 final class GlobalDrinkAssociation {
     @Attribute(.unique) var globalDrinkKey: String
@@ -201,6 +213,9 @@ final class GlobalDrinkAssociation {
         self.updatedAt = updatedAt
     }
 }
+}
+
+typealias GlobalDrinkAssociation = SippedSchemaV1.GlobalDrinkAssociation
 
 // These value types define schemaVersion 1 and are deliberately independent from SwiftData.
 nonisolated struct ExpeditionPackDocument: Codable, Sendable {

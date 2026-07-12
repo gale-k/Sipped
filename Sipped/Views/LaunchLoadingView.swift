@@ -43,7 +43,12 @@ struct LaunchLoadingView: View {
                     }
                 }
             case .failed(let message):
-                SippedLaunchFailureView(message: message)
+                SippedLaunchFailureView(message: message) {
+                    // A transient disk or protection error should not permanently lock this app
+                    // process. Resetting the guard starts the complete verified launch path again.
+                    hasStartedPreparing = false
+                    Task { await prepareApp() }
+                }
             }
         }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
@@ -76,14 +81,9 @@ struct LaunchLoadingView: View {
             showLoading(progress: .preparingSchema)
             await waitForLoadingScreenToPaint()
 
-            // Build the complete schema before reporting that the app has moved on to opening its store.
-            let schema = Schema([
-                Can.self,
-                Tag.self,
-                ExpeditionPack.self,
-                ExpeditionItem.self,
-                GlobalDrinkAssociation.self
-            ])
+            // Materialise the frozen V1 schema before opening the existing default store. #36 can
+            // add V2 only through the shared migration plan rather than mutating this source schema.
+            _ = SippedStoreConfiguration.v1Schema
             try Task.checkCancellation()
 
             showLoading(progress: .openingStore)
@@ -92,9 +92,16 @@ struct LaunchLoadingView: View {
             // Opening and migrating SwiftData can be the longest launch operation. Running it in a detached
             // task keeps the loading screen responsive while the store performs synchronous disk work.
             let container = try await Task.detached(priority: .userInitiated) {
-                let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-                return try ModelContainer(for: schema, configurations: [localConfig])
+                try SippedStoreConfiguration.makeV1Container()
             }.value
+            try Task.checkCancellation()
+
+            showLoading(progress: .protectingCollection)
+            await waitForLoadingScreenToPaint()
+
+            // Snapshot and verify a durable v12 archive while this exact V1 container is live.
+            // A future V2 container is not allowed to open unless this gate has succeeded.
+            _ = try await V1SafetyBackupCoordinator().ensureVerifiedBackup(for: container)
             try Task.checkCancellation()
 
             interfaceDidAppear = false
@@ -245,6 +252,7 @@ private enum LaunchProgress {
     case starting
     case preparingSchema
     case openingStore
+    case protectingCollection
     case buildingInterface
     case complete
 
@@ -253,6 +261,7 @@ private enum LaunchProgress {
         case .starting: "Starting up"
         case .preparingSchema: "Preparing collection"
         case .openingStore: "Opening local store"
+        case .protectingCollection: "Protecting collection"
         case .buildingInterface: "Building interface"
         case .complete: "Ready"
         }
@@ -261,9 +270,10 @@ private enum LaunchProgress {
     var predictionCeiling: Double {
         // Each ceiling is the next real checkpoint, so predicted time can smooth a phase without skipping it.
         switch self {
-        case .starting: 0.1
-        case .preparingSchema: 0.25
-        case .openingStore: 0.8
+        case .starting: 0.08
+        case .preparingSchema: 0.18
+        case .openingStore: 0.68
+        case .protectingCollection: 0.88
         case .buildingInterface: 0.99
         case .complete: 1.0
         }
@@ -274,7 +284,8 @@ private enum LaunchProgress {
         switch self {
         case .starting: 0.18
         case .preparingSchema: 0.24
-        case .openingStore: min(max(totalLaunchEstimate * 0.55, 0.45), 1.8)
+        case .openingStore: min(max(totalLaunchEstimate * 0.48, 0.4), 1.6)
+        case .protectingCollection: min(max(totalLaunchEstimate * 0.22, 0.2), 1.2)
         case .buildingInterface: 0.45
         case .complete: 0.12
         }
@@ -348,6 +359,7 @@ private struct SippedLoadingScreen: View {
 
 private struct SippedLaunchFailureView: View {
     let message: String
+    let retry: () -> Void
 
     var body: some View {
         ZStack {
@@ -362,6 +374,11 @@ private struct SippedLaunchFailureView: View {
                     .font(.callout)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.monsterInverseText.opacity(0.72))
+
+                Button("Try Again", action: retry)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.monsterGreen)
+                    .accessibilityHint("Retries opening the local store and verifying its safety backup")
             }
             .padding(32)
         }

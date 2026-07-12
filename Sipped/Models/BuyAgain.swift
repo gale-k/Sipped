@@ -42,7 +42,7 @@ enum BuyAgain: String, Codable, CaseIterable, Identifiable {
 }
 
 extension Optional where Wrapped == BuyAgain {
-    var topRatedTieBreakRank: Int {
+    nonisolated var topRatedTieBreakRank: Int {
         // Higher ranks make "would buy again" wins bubble above unsure/no answers when ratings are tied.
         switch self {
         case .some(.yes): return 3
