@@ -51,6 +51,8 @@ nonisolated enum TagKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+extension SippedSchemaV1 {
+// Tag remains part of the immutable V1 schema while the typealias preserves all current call sites.
 @Model
 final class Tag {
     static let defaultCaffeineMilligrams = 160
@@ -83,3 +85,6 @@ final class Tag {
         self.completionTotal = completionTotal
     }
 }
+}
+
+typealias Tag = SippedSchemaV1.Tag

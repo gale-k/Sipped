@@ -15,7 +15,7 @@ enum CanSize: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var volumeMilliliters: Int {
+    nonisolated var volumeMilliliters: Int {
         switch self {
         case .ml250: 250
         case .ml500: 500

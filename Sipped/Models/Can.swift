@@ -1,6 +1,9 @@
 import Foundation
 import SwiftData
 
+extension SippedSchemaV1 {
+// Keep every persisted V1 field inside the frozen schema namespace. The global typealias below
+// lets existing feature code continue using Can without changing the entity's stored name.
 @Model
 final class Can {
     static let defaultEstimatedPriceKey = "defaultEstimatedPrice"
@@ -299,3 +302,6 @@ final class Can {
         normalizeForStatus()
     }
 }
+}
+
+typealias Can = SippedSchemaV1.Can
