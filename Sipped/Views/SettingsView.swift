@@ -13,6 +13,7 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -49,6 +50,7 @@ struct SettingsView: View {
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
     @State private var showingBrandsAndFridge: Bool = false
+    @State private var showingFridgeEditor: Bool = false
     @State private var startsRedBullOnboardingFromImport: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
@@ -261,6 +263,14 @@ struct SettingsView: View {
                 initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromImport
             )
         }
+        .sheet(isPresented: $showingFridgeEditor) {
+            // Layout editing owns copies of both local documents. Dismissing this sheet is
+            // therefore equivalent to Cancel and cannot leak a partial visibility or move edit.
+            FridgeEditView(
+                preferencesController: brandPreferencesController,
+                layoutController: fridgeLayoutController
+            )
+        }
     }
 
     private var navigableSettingsScreen: some View {
@@ -440,6 +450,21 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
+
+                    Button {
+                        SippedHaptics.selection()
+                        showingFridgeEditor = true
+                    } label: {
+                        HStack {
+                            Label("Edit Fridge Layout", systemImage: "square.grid.2x2")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("Opens staged shelf placement, move, hide and restore controls.")
                 }
 
                 collapsibleSettingsCard(

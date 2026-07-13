@@ -10,7 +10,11 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       BrandPreference(brandIDRaw: "disabled-brand", isEnabled: false, isVisibleInFridge: false, logicalOrder: 3),
     ])
 
-    let snapshot = FridgeHomeSnapshot.make(preferences: preferences, drinks: [])
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
 
     XCTAssertEqual(snapshot.brands.map(\.id), [.redBull, .monsterEnergy])
   }
@@ -27,7 +31,11 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       FridgeDrinkSnapshot(brandID: .redBull, status: .bought, rating: 0),
     ]
 
-    let snapshot = FridgeHomeSnapshot.make(preferences: preferences, drinks: drinks)
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: drinks
+    )
     let monster = try! XCTUnwrap(snapshot.brands.first { $0.id == .monsterEnergy })
     let redBull = try! XCTUnwrap(snapshot.brands.first { $0.id == .redBull })
 
@@ -45,7 +53,11 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       BrandPreference(brandIDRaw: "future-brand", isEnabled: true, isVisibleInFridge: true, logicalOrder: 0),
     ])
 
-    let snapshot = FridgeHomeSnapshot.make(preferences: preferences, drinks: [])
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
     let brand = try! XCTUnwrap(snapshot.brands.first)
 
     XCTAssertEqual(brand.id, BrandID(rawValue: "future-brand"))
@@ -59,7 +71,11 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       BrandPreference(brandIDRaw: BrandID.redBull.rawValue, isEnabled: false, isVisibleInFridge: false, logicalOrder: 1),
     ])
 
-    let snapshot = FridgeHomeSnapshot.make(preferences: preferences, drinks: [])
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
 
     XCTAssertTrue(snapshot.brands.isEmpty)
     XCTAssertTrue(preferences.preference(for: .monsterEnergy)?.isEnabled == true)
@@ -81,7 +97,11 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       )
     }
 
-    let snapshot = FridgeHomeSnapshot.make(preferences: preferences, drinks: drinks)
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: drinks
+    )
 
     XCTAssertEqual(snapshot.brands.first { $0.id == .monsterEnergy }?.trackedCount, 500)
     XCTAssertEqual(snapshot.brands.first { $0.id == .redBull }?.trackedCount, 500)

@@ -6,13 +6,16 @@ tabs remain Home, Log, Random, Stats and Settings.
 
 ## Source of truth
 
-Home reads brand choices from `BrandPreferencesDocument` and follows its logical order. A brand is
-shown only when both `isEnabled` and `isVisibleInFridge` are true. Hiding or disabling a brand never
-deletes its drinks, tags, expeditions or associations.
+Home reads brand choices from `BrandPreferencesDocument` and orders visible brands using the
+logical shelf/slot values in `FridgeLayoutDocument`. A brand is shown only when both `isEnabled`
+and `isVisibleInFridge` are true. Hiding or disabling a brand never deletes its drinks, tags,
+expeditions or associations.
 
-`FridgeLayoutDocument` remains a separate logical shelf/slot document. Issue #40 does not rewrite
-layout positions while adapting to a device width; interactive placement and conflict resolution
-belong to the staged fridge editor introduced by issue #41.
+Saved coordinates describe logical order rather than pixels. Compact accessibility layouts may
+render one column, ordinary iPhone widths two columns and wider macOS windows more columns without
+rewriting the document. Missing or colliding positions resolve deterministically from durable brand
+order; the editor rewrites only visible placements into a collision-free two-column logical grid
+when the user chooses Done. See [Fridge Editing](FRIDGE_EDITING.md).
 
 Each navigation value is a stable `BrandID`. Display names, monograms and accessible accent colours
 come from `BrandRegistry`; an unknown identifier stays visible with neutral Sipped-owned fallback
@@ -42,7 +45,8 @@ not by Home.
 ## Layout and interaction
 
 - One visible brand receives one intentional full-width cooler bay.
-- Several brands use a lazy adaptive grid, retaining preference order across iPhone and macOS.
+- Several brands use a lazy adaptive grid, retaining saved logical placement order across iPhone
+  and macOS.
 - A no-visible-brand state explains that data is safe and opens the staged Brands & Fridge editor.
 - Fridge magnets open Log, Random and the staged Edit Fridge flow.
 - Reselecting the Home tab clears its brand navigation path, matching the other tabs' pop-to-root
