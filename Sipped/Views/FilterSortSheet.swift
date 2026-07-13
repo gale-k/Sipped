@@ -4,28 +4,58 @@ import SwiftData
 struct FilterSortSheet: View {
     @Binding var filter: CollectionFilter
     let showsSort: Bool
+    let brandScope: BrandScope?
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query(sort: \Tag.name) private var allTags: [Tag]
-    @Query private var cans: [Can]
+    @Query private var allCans: [Can]
 
     @State private var workingFilter: CollectionFilter
     @State private var flavourExpanded: Bool
     @State private var editionExpanded: Bool
     @State private var specialExpanded: Bool
 
-    init(filter: Binding<CollectionFilter>, showsSort: Bool = true) {
+    init(
+        filter: Binding<CollectionFilter>,
+        showsSort: Bool = true,
+        brandScope: BrandScope? = nil
+    ) {
         self._filter = filter
         self._workingFilter = State(initialValue: filter.wrappedValue)
         self._flavourExpanded = State(initialValue: !filter.wrappedValue.flavourTagIDs.isEmpty)
         self._editionExpanded = State(initialValue: !filter.wrappedValue.editionTagIDs.isEmpty)
         self._specialExpanded = State(initialValue: !filter.wrappedValue.specialTagIDs.isEmpty)
         self.showsSort = showsSort
+        self.brandScope = brandScope
     }
 
-    private var flavourTags: [Tag] { allTags.filter { $0.kind == .flavour } }
-    private var editionTags: [Tag] { allTags.filter { $0.kind == .edition } }
-    private var specialTags: [Tag] { allTags.filter { $0.kind == .special } }
+    private var cans: [Can] {
+        guard let brandScope else { return allCans }
+        return allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var scopedTags: [Tag] {
+        guard let brandScope else { return allTags }
+        return allTags.filter { tag in
+            // Special tags are app-wide; edition and flavour tags use persisted brand identity.
+            if tag.kind == .special { return true }
+            guard let brandID = tag.resolvedBrandID else { return false }
+            return brandScope.includes(
+                brandID: brandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var flavourTags: [Tag] { scopedTags.filter { $0.kind == .flavour } }
+    private var editionTags: [Tag] { scopedTags.filter { $0.kind == .edition } }
+    private var specialTags: [Tag] { scopedTags.filter { $0.kind == .special } }
     private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty || !specialTags.isEmpty }
     private var workingMatchesCount: Int { workingFilter.apply(to: cans).count }
     private var hasWorkingChanges: Bool { workingFilter != filter }

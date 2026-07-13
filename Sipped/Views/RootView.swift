@@ -2,8 +2,11 @@ import SwiftUI
 import SwiftData
 
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
+    @Query private var expeditionPacks: [ExpeditionPack]
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Listen to the app theme here so the entire tab hierarchy redraws immediately when the palette changes.
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -12,14 +15,14 @@ struct RootView: View {
     @State private var achievementUnlockTracker = AchievementUnlockTracker()
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
-    @State private var selectedTab: Int = 0
-    @State private var homeBrandID: BrandID?
-    @State private var homeCollectionPath: [CollectionDestination] = []
-    @State private var logPath: [Can] = []
-    @State private var randomPath: [Can] = []
-    @State private var statsPath: [Can] = []
+    @StateObject private var homeRouter = AppRouter(tab: .home)
+    @StateObject private var logRouter = AppRouter(tab: .log)
+    @StateObject private var randomRouter = AppRouter(tab: .random)
+    @StateObject private var statsRouter = AppRouter(tab: .stats)
+    @StateObject private var settingsRouter = AppRouter(tab: .settings)
+    @State private var selectedTab: AppTab = .home
+    @State private var hasRestoredStartup = false
     @State private var statsTimelineReplayID = UUID()
-    @State private var showsAchievements = false
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
@@ -28,6 +31,13 @@ struct RootView: View {
     private var themeRefreshID: String {
         // Changing this identity forces every tab child to rebuild from the newly selected theme palette.
         "\(appThemeRaw)-\(appearanceModeRaw)"
+    }
+
+    private var selectedTabBinding: Binding<AppTab> {
+        Binding(
+            get: { selectedTab },
+            set: handleTabSelection
+        )
     }
 
     var body: some View {
@@ -39,69 +49,12 @@ struct RootView: View {
             .joined(separator: "|")
 
         ZStack {
-            TabView(selection: Binding(
-                get: { selectedTab },
-                set: { newTab in
-                    let isReselectingCurrentTab = newTab == selectedTab
-                    // Switching tabs preserves each stack. An explicit reselect is the familiar
-                    // pop-to-root gesture and is the only time a tab's navigation path is cleared.
-                    if isReselectingCurrentTab {
-                        switch newTab {
-                        case 0:
-                            // Home has one native stack: clear both its selected brand destination
-                            // and any deeper collection route on an explicit tab reselect.
-                            homeBrandID = nil
-                            homeCollectionPath = []
-                        case 1: logPath = []
-                        case 2: randomPath = []
-                        case 3: statsPath = []
-                        default: break
-                        }
-                    }
-                    if newTab == 3, !isReselectingCurrentTab {
-                        statsTimelineReplayID = UUID()
-                    }
-                    selectedTab = newTab
-                }
-            )) {
-                FridgeHomeView(
-                    selectedBrandID: $homeBrandID,
-                    collectionPath: $homeCollectionPath,
-                    openLog: { selectedTab = 1 },
-                    openRandom: { selectedTab = 2 }
-                )
-                    // Home replaces Collection as the multi-brand landing surface. Brand sections
-                    // preserve stable identity before opening their scoped collection.
-                    // Rebuild each tab's root screen when the palette changes without kicking the user
-                    // back to the first tab or clearing every navigation state at once.
-                    .id("\(themeRefreshID)-home")
-                    .tabItem { Label("Home", systemImage: "refrigerator.fill") }
-                    .tag(0)
-
-                DrinkLogView(navigationPath: $logPath)
-                    .id("\(themeRefreshID)-log")
-                    .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
-                    .tag(1)
-
-                RandomDrinkView(navigationPath: $randomPath)
-                    .id("\(themeRefreshID)-random")
-                    .tabItem { Label("Random", systemImage: "shuffle") }
-                    .tag(2)
-
-                StatsView(
-                    navigationPath: $statsPath,
-                    showsAchievements: $showsAchievements,
-                    timelineReplayID: statsTimelineReplayID
-                )
-                    .id("\(themeRefreshID)-stats")
-                    .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
-                    .tag(3)
-
-                // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
-                SettingsView(notificationService: achievementNotificationService)
-                    .id("\(themeRefreshID)-settings")
-                    .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                    .tag(4)
+            TabView(selection: selectedTabBinding) {
+                homeTab
+                logTab
+                randomTab
+                statsTab
+                settingsTab
             }
             .environmentObject(sipLogAnimator)
             .environmentObject(achievementNotificationService)
@@ -126,10 +79,32 @@ struct RootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .achievementNotificationTapped)) { _ in
-            // Notification taps use the root navigation owner so every platform follows one route.
-            selectedTab = 3
-            statsPath = []
-            showsAchievements = true
+            // #51 will attach a versioned payload. Until then, even the legacy event enters the
+            // same typed route seam rather than toggling a competing presentation Boolean.
+            selectedTab = .stats
+            statsRouter.scope = .allEnabled
+            statsRouter.path = [.achievements(.allEnabled)]
+        }
+        .task {
+            restoreStartupIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .inactive || phase == .background else { return }
+            recordNavigationSnapshot()
+        }
+        .onChange(of: selectedTab) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: homeRouter.path) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: logRouter.path) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: randomRouter.path) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: statsRouter.path) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: settingsRouter.path) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: homeRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: logRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: randomRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: statsRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: settingsRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: brandPreferencesController.document) { _, preferences in
+            reconcileNavigation(with: preferences)
         }
         // Keeping the root container themed prevents the default system background from peeking through transitions.
         .sippedScreenBackground()
@@ -137,6 +112,196 @@ struct RootView: View {
         .sippedThemeResponsive()
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+    }
+
+    private var homeTab: some View {
+        FridgeHomeView(
+            navigationPath: $homeRouter.path,
+            activeScope: homeRouter.scope,
+            selectScope: { selectScope($0, in: .home) },
+            manageBrands: openBrandManagement,
+            openLog: { selectedTab = .log },
+            openRandom: { selectedTab = .random }
+        )
+        // Home replaces Collection as the multi-brand landing surface. The temporary identity
+        // refresh remains until #45 replaces whole-tab theme reconstruction.
+        .id("\(themeRefreshID)-home")
+        .tabItem { Label("Home", systemImage: "refrigerator.fill") }
+        .tag(AppTab.home)
+    }
+
+    private var logTab: some View {
+        DrinkLogView(
+            navigationPath: $logRouter.path,
+            brandScope: logRouter.scope,
+            selectScope: { selectScope($0, in: .log) },
+            manageBrands: openBrandManagement
+        )
+        .id("\(themeRefreshID)-log")
+        .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
+        .tag(AppTab.log)
+    }
+
+    private var randomTab: some View {
+        RandomDrinkView(
+            navigationPath: $randomRouter.path,
+            brandScope: randomRouter.scope,
+            selectScope: { selectScope($0, in: .random) },
+            manageBrands: openBrandManagement
+        )
+        .id("\(themeRefreshID)-random")
+        .tabItem { Label("Random", systemImage: "shuffle") }
+        .tag(AppTab.random)
+    }
+
+    private var statsTab: some View {
+        StatsView(
+            navigationPath: $statsRouter.path,
+            brandScope: statsRouter.scope,
+            selectScope: { selectScope($0, in: .stats) },
+            manageBrands: openBrandManagement,
+            timelineReplayID: statsTimelineReplayID
+        )
+        .id("\(themeRefreshID)-stats")
+        .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
+        .tag(AppTab.stats)
+    }
+
+    private var settingsTab: some View {
+        // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
+        SettingsView(
+            notificationService: achievementNotificationService,
+            navigationPath: $settingsRouter.path,
+            selectedBrandID: settingsRouter.scope.brandID ?? .monsterEnergy,
+            selectBrand: { brandID in
+                settingsRouter.scope = .brand(brandID)
+                settingsRouter.reset()
+            }
+        )
+        .id("\(themeRefreshID)-settings")
+        .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+        .tag(AppTab.settings)
+    }
+
+    private func selectScope(_ scope: BrandScope, in tab: AppTab) {
+        switch tab {
+        case .home:
+            if case .brand(let brandID) = scope {
+                homeRouter.openBrand(brandID)
+            }
+        case .log:
+            logRouter.retargetCurrentFeature(to: scope)
+        case .random:
+            randomRouter.retargetCurrentFeature(to: scope)
+        case .stats:
+            statsRouter.retargetCurrentFeature(to: scope)
+        case .settings:
+            break
+        }
+        recordNavigationSnapshot()
+    }
+
+    private func handleTabSelection(_ newTab: AppTab) {
+        let isReselectingCurrentTab = newTab == selectedTab
+        // Switching tabs preserves each stack. An explicit reselect is the familiar pop-to-root
+        // gesture and is the only time a tab's navigation path is cleared.
+        if isReselectingCurrentTab {
+            switch newTab {
+            case .home: homeRouter.reset()
+            case .log: logRouter.reset()
+            case .random: randomRouter.reset()
+            case .stats: statsRouter.reset()
+            case .settings: settingsRouter.reset()
+            }
+        }
+        if newTab == .stats, !isReselectingCurrentTab {
+            statsTimelineReplayID = UUID()
+        }
+        selectedTab = newTab
+    }
+
+    private func openBrandManagement() {
+        selectedTab = .settings
+        // Using the Settings router makes this action deterministic from every selector while
+        // Settings itself owns the staged sheet and consumes the request exactly once.
+        settingsRouter.path = [.brandManagement]
+    }
+
+    private func restoreStartupIfNeeded() {
+        guard !hasRestoredStartup else { return }
+        hasRestoredStartup = true
+        let resolution = AppNavigationPolicy.resolveStartup(
+            preferences: brandPreferencesController.document,
+            drinks: Set(cans.map {
+                DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+            }),
+            expeditionPacks: Set(expeditionPacks.compactMap { pack in
+                // Compatibility-only v1 packs can lack proven brand identity. Excluding them
+                // prevents startup restoration from guessing a brand from display text.
+                guard let brandID = pack.resolvedBrandID else { return nil }
+                return ExpeditionPackRouteIdentity(brandID: brandID, instanceID: pack.instanceID)
+            })
+        )
+        selectedTab = resolution.selectedTab
+        router(for: resolution.selectedTab).scope = resolution.scope
+        setPath(resolution.path, for: resolution.selectedTab)
+    }
+
+    private func recordNavigationSnapshot() {
+        guard hasRestoredStartup else { return }
+        let snapshot = AppNavigationSnapshot(
+            selectedTab: selectedTab,
+            scope: router(for: selectedTab).scope,
+            path: path(for: selectedTab)
+        )
+        // Last-opened state is convenience metadata. A concurrent explicit settings edit wins
+        // through CAS, and navigation itself remains responsive if this low-priority write fails.
+        try? brandPreferencesController.recordNavigationSnapshot(snapshot)
+    }
+
+    private func path(for tab: AppTab) -> [AppRoute] {
+        switch tab {
+        case .home: homeRouter.path
+        case .log: logRouter.path
+        case .random: randomRouter.path
+        case .stats: statsRouter.path
+        case .settings: settingsRouter.path
+        }
+    }
+
+    private func setPath(_ path: [AppRoute], for tab: AppTab) {
+        switch tab {
+        case .home: homeRouter.path = path
+        case .log: logRouter.path = path
+        case .random: randomRouter.path = path
+        case .stats: statsRouter.path = path
+        case .settings: settingsRouter.path = path
+        }
+    }
+
+    private func router(for tab: AppTab) -> AppRouter {
+        switch tab {
+        case .home: homeRouter
+        case .log: logRouter
+        case .random: randomRouter
+        case .stats: statsRouter
+        case .settings: settingsRouter
+        }
+    }
+
+    private func reconcileNavigation(with preferences: BrandPreferencesDocument) {
+        for router in [homeRouter, logRouter, randomRouter, statsRouter, settingsRouter] {
+            let reconciled = AppNavigationPolicy.reconciledLiveScope(
+                router.scope,
+                preferences: preferences
+            )
+            guard reconciled != router.scope else { continue }
+            // Disabling a live brand preserves its data but removes it from ordinary navigation.
+            // A real enabled brand becomes the new context; with none enabled, roots show their
+            // existing empty recovery without inventing or enabling an identity.
+            router.scope = reconciled
+            router.reset()
+        }
     }
 }
 

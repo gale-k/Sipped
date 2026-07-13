@@ -2,13 +2,54 @@ import SwiftUI
 import SwiftData
 
 struct DrinkLogView: View {
-    @Query private var cans: [Can]
-    @Binding var navigationPath: [Can]
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var allCans: [Can]
+    @Binding var navigationPath: [AppRoute]
+    let brandScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
 
-    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+    init(
+        navigationPath: Binding<[AppRoute]>,
+        brandScope: BrandScope = .allEnabled,
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
+        showsNavigationChrome: Bool = true
+    ) {
         self._navigationPath = navigationPath
+        self.brandScope = brandScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
+    }
+
+    private var cans: [Can] {
+        allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return cans.first {
+                        $0.resolvedBrandID == brandID && $0.backupID == backupID
+                    }
+                }
+            },
+            set: { newPath in
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+            }
+        )
     }
 
     private var loggedDrinks: [Can] {
@@ -75,42 +116,53 @@ struct DrinkLogView: View {
                 .sippedInlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: sippedLogLeadingToolbarPlacement) {
-                        NavigationLink {
-                            // The log tab hosts the Year in Review shortcut so the review entry point stays near the timeline.
-                            YearReviewView(
-                                summary: yearReviewSummary,
-                                shareImage: yearReviewImage(yearReviewSummary)
-                            )
-                        } label: {
+                        NavigationLink(value: AppRoute.yearInReview(brandScope)) {
                             Label("Year in Review", systemImage: "rosette")
                         }
                     }
 
                     ToolbarItem(placement: sippedLogTrailingToolbarPlacement) {
-                        NavigationLink {
-                            MonthlyReportView(navigationPath: $navigationPath)
-                        } label: {
+                        NavigationLink(value: AppRoute.monthlyReport(brandScope)) {
                             Image(systemName: "calendar.badge.clock")
                                 // Keep the top-right log shortcut within the app's themed accent colour.
                                 .foregroundStyle(Color.monsterGreen)
                         }
                     }
 
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
                     ToolbarItem(placement: .principal) {
-                        SippedNavigationTitle(title: "Drink Log")
+                        BrandScopeSwitcher(
+                            scope: brandScope,
+                            includesAllEnabled: true,
+                            select: selectScope,
+                            manageBrands: manageBrands
+                        )
                     }
-                    #endif
                 }
-                .navigationDestination(for: Can.self) { can in
-                    CanDetailView(
-                        can: can,
-                        cans: loggedDrinks,
-                        allCans: cans,
-                        navigationPath: $navigationPath
-                    )
+                .navigationDestination(for: AppRoute.self) { route in
+                    switch route {
+                    case .drink(let brandID, let backupID):
+                        if let can = cans.first(where: {
+                            $0.resolvedBrandID == brandID && $0.backupID == backupID
+                        }) {
+                            CanDetailView(
+                                can: can,
+                                cans: loggedDrinks,
+                                allCans: cans,
+                                navigationPath: canNavigationPath
+                            )
+                        } else {
+                            UnsupportedAppRouteView(fallbackMessage: "This logged drink is no longer available.")
+                        }
+                    case .monthlyReport:
+                        MonthlyReportView(navigationPath: canNavigationPath)
+                    case .yearInReview:
+                        YearReviewView(
+                            summary: yearReviewSummary,
+                            shareImage: yearReviewImage(yearReviewSummary)
+                        )
+                    default:
+                        UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Log.")
+                    }
                 }
                 .sippedNavBarStyle()
         }
@@ -134,7 +186,9 @@ struct DrinkLogView: View {
                             )
 
                             Button {
-                                navigationPath.append(can)
+                                navigationPath.append(
+                                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                                )
                             } label: {
                                 entry
                             }
@@ -384,8 +438,9 @@ private struct DrinkTimelineEntry: View {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [AppRoute] = []
     DrinkLogView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
         .environmentObject(SipLoggingAnimationCoordinator())
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

@@ -34,15 +34,38 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
   var formatVersion: Int
   var brands: [BrandPreference]
   var lastOpenedBrandIDRaw: String?
+  var startupModeRaw: String?
+  var lastNavigationSnapshot: AppNavigationSnapshot?
 
   init(
     formatVersion: Int = currentFormatVersion,
     brands: [BrandPreference],
-    lastOpenedBrandIDRaw: String? = nil
+    lastOpenedBrandIDRaw: String? = nil,
+    startupModeRaw: String? = nil,
+    lastNavigationSnapshot: AppNavigationSnapshot? = nil
   ) {
     self.formatVersion = formatVersion
     self.brands = brands
     self.lastOpenedBrandIDRaw = lastOpenedBrandIDRaw
+    self.startupModeRaw = startupModeRaw
+    self.lastNavigationSnapshot = lastNavigationSnapshot
+  }
+
+  var startupMode: AppStartupMode {
+    AppStartupMode(rawValue: startupModeRaw ?? "") ?? .alwaysFridge
+  }
+
+  mutating func setStartupMode(_ mode: AppStartupMode) {
+    startupModeRaw = mode.rawValue
+  }
+
+  mutating func recordNavigationSnapshot(_ snapshot: AppNavigationSnapshot) {
+    lastNavigationSnapshot = snapshot
+    if case .brand(let brandID) = snapshot.scope {
+      lastOpenedBrandIDRaw = brandID.rawValue
+    } else if let brandID = snapshot.path.last?.brandID {
+      lastOpenedBrandIDRaw = brandID.rawValue
+    }
   }
 
   static func defaultDocument(
@@ -139,7 +162,9 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     let unknown = orderedBrands.filter { registry.definition(for: $0.id) == nil }
     var restored = BrandPreferencesDocument(
       brands: defaults.brands + unknown,
-      lastOpenedBrandIDRaw: lastOpenedBrandIDRaw
+      lastOpenedBrandIDRaw: lastOpenedBrandIDRaw,
+      startupModeRaw: startupModeRaw,
+      lastNavigationSnapshot: lastNavigationSnapshot
     )
     restored = restored.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
     return restored
@@ -193,7 +218,9 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     }
     return BrandPreferencesDocument(
       brands: normalised,
-      lastOpenedBrandIDRaw: validLastOpened
+      lastOpenedBrandIDRaw: validLastOpened,
+      startupModeRaw: startupModeRaw,
+      lastNavigationSnapshot: lastNavigationSnapshot
     )
   }
 

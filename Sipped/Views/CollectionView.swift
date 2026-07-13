@@ -1,13 +1,6 @@
 import SwiftUI
 import SwiftData
 
-enum CollectionDestination: Hashable {
-    case can(Can)
-    case expeditions
-    case pack(ExpeditionPack)
-    case links
-}
-
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
@@ -25,7 +18,7 @@ struct CollectionView: View {
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
-    @Binding var navigationPath: [CollectionDestination]
+    @Binding var navigationPath: [AppRoute]
     @State private var isSelecting: Bool = false
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
@@ -42,6 +35,10 @@ struct CollectionView: View {
     @State private var searchDebounceTask: Task<Void, Never>?
     @StateObject private var derivedResults = CollectionDerivedResults()
     @Namespace private var collectionHeroNamespace
+    let brandID: BrandID
+    let activeScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
     let embedsNavigationStack: Bool
 
@@ -121,11 +118,19 @@ struct CollectionView: View {
     }
 
     init(
-        navigationPath: Binding<[CollectionDestination]>,
+        navigationPath: Binding<[AppRoute]>,
+        brandID: BrandID = .monsterEnergy,
+        activeScope: BrandScope = .brand(.monsterEnergy),
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
         embedsNavigationStack: Bool = true
     ) {
         self._navigationPath = navigationPath
+        self.brandID = brandID
+        self.activeScope = activeScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
         self.embedsNavigationStack = embedsNavigationStack
     }
@@ -134,16 +139,20 @@ struct CollectionView: View {
         Binding(
             get: {
                 navigationPath.compactMap { destination in
-                    if case .can(let can) = destination { return can }
-                    return nil
+                    guard
+                        case .drink(let routeBrandID, let backupID) = destination,
+                        let can = cans.first(where: {
+                            $0.resolvedBrandID == routeBrandID && $0.backupID == backupID
+                        })
+                    else { return nil }
+                    return can
                 }
             },
             set: { newPath in
-                navigationPath.removeAll { destination in
-                    if case .can = destination { return true }
-                    return false
-                }
-                navigationPath.append(contentsOf: newPath.map(CollectionDestination.can))
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
             }
         )
     }
@@ -232,42 +241,65 @@ struct CollectionView: View {
                     expeditionToolbarButton
                 }
 
-                #if os(macOS)
-                // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                // the same inline navigation styling as iOS.
                 ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Sipped")
+                    BrandScopeSwitcher(
+                        scope: activeScope,
+                        includesAllEnabled: false,
+                        select: selectScope,
+                        manageBrands: manageBrands
+                    )
                 }
-                #endif
 
                 ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
                     collectionTrailingToolbarActions(visibleCans: visibleCans)
                 }
             }
             .searchable(text: $searchText, prompt: "Search by name")
-            .navigationDestination(for: CollectionDestination.self) { destination in
+            .navigationDestination(for: AppRoute.self) { destination in
                 switch destination {
-                case .can(let can):
-                    CanDetailView(
-                        can: can,
-                        cans: visibleCans,
-                        allCans: cans,
-                        navigationPath: canNavigationPath,
-                        heroNamespace: collectionHeroNamespace
-                    )
-                case .expeditions:
+                case .drink(let routeBrandID, let backupID):
+                    if let can = cans.first(where: {
+                        $0.resolvedBrandID == routeBrandID && $0.backupID == backupID
+                    }) {
+                        CanDetailView(
+                            can: can,
+                            cans: visibleCans,
+                            allCans: cans,
+                            navigationPath: canNavigationPath,
+                            heroNamespace: collectionHeroNamespace
+                        )
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available in this brand.")
+                    }
+                case .expeditions(let routeBrandID) where routeBrandID == brandID:
                     ExpeditionPacksView(
-                        openPack: { navigationPath.append(.pack($0)) },
-                        openLinks: { navigationPath.append(.links) }
+                        openPack: {
+                            navigationPath.append(
+                                .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
+                            )
+                        },
+                        openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
                     )
-                case .pack(let pack):
-                    ExpeditionPackDetailView(
-                        pack: pack,
-                        openCan: { navigationPath.append(.can($0)) },
-                        openLinks: { navigationPath.append(.links) }
-                    )
-                case .links:
+                case .expeditionPack(let routeBrandID, let instanceID) where routeBrandID == brandID:
+                    if let pack = expeditionPacks.first(where: {
+                        $0.instanceID == instanceID && $0.resolvedBrandID == routeBrandID
+                    }) {
+                        ExpeditionPackDetailView(
+                            pack: pack,
+                            openCan: {
+                                navigationPath.append(
+                                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                                )
+                            },
+                            openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+                        )
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
+                    }
+                case .globalDrinkLinks(let routeBrandID) where routeBrandID == brandID:
                     GlobalDrinkLinksView()
+                default:
+                    UnsupportedAppRouteView(fallbackMessage: "This feature is unavailable for the selected brand.")
                 }
             }
             .sheet(isPresented: $showingAdd) {
@@ -280,7 +312,10 @@ struct CollectionView: View {
                 })
             }
             .sheet(isPresented: $showingFilters) {
-                FilterSortSheet(filter: animatedFilterBinding)
+                FilterSortSheet(
+                    filter: animatedFilterBinding,
+                    brandScope: .brand(brandID)
+                )
             }
             .sheet(isPresented: $showingMassEdit) {
                 let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
@@ -399,7 +434,9 @@ struct CollectionView: View {
             if let activePack = expeditionPacks.first(where: \ExpeditionPack.isActive) {
                 Button {
                     SippedHaptics.selection()
-                    navigationPath.append(.pack(activePack))
+                    navigationPath.append(
+                        .expeditionPack(brandID: brandID, instanceID: activePack.instanceID)
+                    )
                 } label: {
                     ActiveExpeditionCard(
                         pack: activePack,
@@ -464,7 +501,7 @@ struct CollectionView: View {
         if !isSelecting {
             Button {
                 SippedHaptics.selection()
-                navigationPath.append(.expeditions)
+                navigationPath.append(.expeditions(brandID))
             } label: {
                 Image(systemName: "person.text.rectangle.fill")
                     // Keep both leading icons matched at the same compact toolbar scale.
@@ -536,7 +573,9 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(.can(can))
+                navigationPath.append(
+                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                )
             }
         } label: {
             CanGridItem(
@@ -580,7 +619,9 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(.can(can))
+                navigationPath.append(
+                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                )
             }
         } label: {
             CollectionShelfCard(
@@ -836,7 +877,9 @@ struct CollectionView: View {
     private func openDetail(for can: Can) {
         SippedHaptics.selection()
         selectedHeroCanID = can.persistentModelID
-        navigationPath.append(.can(can))
+        navigationPath.append(
+            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+        )
     }
 
     private func markRecentlyAddedCan(_ can: Can) {
@@ -1209,8 +1252,9 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
 }
 
 #Preview {
-    @Previewable @State var path: [CollectionDestination] = []
+    @Previewable @State var path: [AppRoute] = []
     CollectionView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self], inMemory: true)
         .environmentObject(SipLoggingAnimationCoordinator())
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

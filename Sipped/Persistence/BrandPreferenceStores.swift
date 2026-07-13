@@ -378,4 +378,13 @@ final class BrandPreferencesController: ObservableObject {
       throw BrandPreferencesDocumentError.staleWrite
     }
   }
+
+  func recordNavigationSnapshot(_ snapshot: AppNavigationSnapshot) throws {
+    var updated = document
+    updated.recordNavigationSnapshot(snapshot)
+    guard updated != document else { return }
+    // Navigation records use the same verified CAS path as visible settings. A stale external
+    // edit wins rather than being overwritten by low-priority last-opened state.
+    try commit(updated, expectedSource: document)
+  }
 }

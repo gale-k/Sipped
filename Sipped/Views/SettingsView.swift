@@ -38,7 +38,7 @@ struct SettingsView: View {
     @State private var showingTagDeleteConfirmation: Bool = false
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
-    @State private var settingsPath: [SettingsDestination] = []
+    @Binding private var navigationPath: [AppRoute]
     @State private var appearanceExpanded: Bool = true
     @State private var missingDataExpanded: Bool = false
     @State private var nutritionExpanded: Bool = false
@@ -66,20 +66,23 @@ struct SettingsView: View {
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State var draftThemeRaw: String
+    let selectedBrandID: BrandID
+    let selectBrand: (BrandID) -> Void
     let showsNavigationChrome: Bool
-
-    private enum SettingsDestination: Hashable {
-        case missingData(MissingDataCategory)
-        case can(Can)
-    }
 
     init(
         notificationService: AchievementNotificationService,
+        navigationPath: Binding<[AppRoute]>,
+        selectedBrandID: BrandID = .monsterEnergy,
+        selectBrand: @escaping (BrandID) -> Void = { _ in },
         showsNavigationChrome: Bool = true
     ) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
         _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
         _achievementNotificationService = ObservedObject(wrappedValue: notificationService)
+        _navigationPath = navigationPath
+        self.selectedBrandID = selectedBrandID
+        self.selectBrand = selectBrand
         self.showsNavigationChrome = showsNavigationChrome
     }
 
@@ -175,8 +178,10 @@ struct SettingsView: View {
 
     private var activeMissingDataCategory: MissingDataCategory? {
         // Detail navigation from a maintenance list keeps the same matching set so next/previous stays focused.
-        settingsPath.compactMap { destination in
-            if case .missingData(let category) = destination { return category }
+        navigationPath.compactMap { destination in
+            if case .missingData(_, let categoryRaw) = destination {
+                return MissingDataCategory(rawValue: categoryRaw)
+            }
             return nil
         }.last
     }
@@ -185,17 +190,18 @@ struct SettingsView: View {
         Binding(
             get: {
                 // CanDetailView expects a can-only path; the settings stack also contains maintenance routes.
-                settingsPath.compactMap { destination in
-                    if case .can(let can) = destination { return can }
-                    return nil
+                navigationPath.compactMap { destination in
+                    guard case .drink(let brandID, let backupID) = destination else { return nil }
+                    return cans.first {
+                        $0.resolvedBrandID == brandID && $0.backupID == backupID
+                    }
                 }
             },
             set: { newPath in
-                settingsPath.removeAll { destination in
-                    if case .can = destination { return true }
-                    return false
-                }
-                settingsPath.append(contentsOf: newPath.map(SettingsDestination.can))
+                navigationPath.removeAll(where: \AppRoute.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
             }
         )
     }
@@ -238,7 +244,9 @@ struct SettingsView: View {
         }
         .task {
             await achievementNotificationService.refreshAuthorisationStatus()
+            consumeBrandManagementRoute()
         }
+        .onChange(of: navigationPath) { _, _ in consumeBrandManagementRoute() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await achievementNotificationService.refreshAuthorisationStatus() }
@@ -274,11 +282,11 @@ struct SettingsView: View {
     }
 
     private var navigableSettingsScreen: some View {
-        NavigationStack(path: $settingsPath) {
+        NavigationStack(path: $navigationPath) {
             settingsScreenContent
                 .navigationTitle("Settings")
                 .sippedInlineNavigationTitle()
-                .navigationDestination(for: SettingsDestination.self) { destination in
+                .navigationDestination(for: AppRoute.self) { destination in
                     settingsDestinationView(for: destination)
                 }
                 .toolbar {
@@ -393,25 +401,49 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private func settingsDestinationView(for destination: SettingsDestination) -> some View {
+    private func settingsDestinationView(for destination: AppRoute) -> some View {
         switch destination {
-        case .missingData(let category):
-            MissingDataDrinkListView(
-                category: category,
-                drinks: category.matchingCans(in: cans),
-                openDrink: { can in
-                    SippedHaptics.selection()
-                    settingsPath.append(.can(can))
-                }
-            )
-        case .can(let can):
-            CanDetailView(
-                can: can,
-                cans: activeMissingDataCategory?.matchingCans(in: cans) ?? cans,
-                allCans: cans,
-                navigationPath: settingsCanNavigationPath
-            )
+        case .missingData(let brandID, let categoryRaw):
+            if let category = MissingDataCategory(rawValue: categoryRaw) {
+                let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+                MissingDataDrinkListView(
+                    category: category,
+                    drinks: category.matchingCans(in: brandCans),
+                    openDrink: { can in
+                        SippedHaptics.selection()
+                        navigationPath.append(
+                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                        )
+                    }
+                )
+            } else {
+                UnsupportedAppRouteView(fallbackMessage: "This missing-data category is unavailable.")
+            }
+        case .drink(let brandID, let backupID):
+            if let can = cans.first(where: {
+                $0.resolvedBrandID == brandID && $0.backupID == backupID
+            }) {
+                let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
+                CanDetailView(
+                    can: can,
+                    cans: activeMissingDataCategory?.matchingCans(in: scopedCans) ?? scopedCans,
+                    allCans: cans,
+                    navigationPath: settingsCanNavigationPath
+                )
+            } else {
+                UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
+            }
+        default:
+            UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
+    }
+
+    private func consumeBrandManagementRoute() {
+        guard navigationPath.last == .brandManagement else { return }
+        // Brand management is intentionally a staged sheet. The typed route is consumed once,
+        // then Cancel or interactive dismissal can discard its draft without altering the stack.
+        navigationPath.removeLast()
+        showingBrandsAndFridge = true
     }
 
     private var settingsScreenContent: some View {
@@ -480,9 +512,26 @@ struct SettingsView: View {
                     systemImage: "checklist",
                     isExpanded: $missingDataExpanded
                 ) {
-                    MissingDataSettingsSection { category in
+                    HStack {
+                        Text("Brand")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        BrandScopeSwitcher(
+                            scope: .brand(selectedBrandID),
+                            includesAllEnabled: false,
+                            select: { scope in
+                                guard case .brand(let brandID) = scope else { return }
+                                selectBrand(brandID)
+                            },
+                            manageBrands: { showingBrandsAndFridge = true }
+                        )
+                    }
+
+                    MissingDataSettingsSection(brandID: selectedBrandID) { category in
                         SippedHaptics.selection()
-                        settingsPath.append(.missingData(category))
+                        navigationPath.append(
+                            .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
+                        )
                     }
                 }
 
@@ -1303,7 +1352,12 @@ struct SettingsView: View {
 
 
 #Preview {
-    SettingsView(notificationService: AchievementNotificationService())
+    @Previewable @State var path: [AppRoute] = []
+    SettingsView(
+        notificationService: AchievementNotificationService(),
+        navigationPath: $path,
+        selectBrand: { _ in }
+    )
         .environmentObject(BrandPreferencesController(
             document: .defaultDocument(legacyThemeRawID: SippedAppTheme.classic.rawValue)
         ))
