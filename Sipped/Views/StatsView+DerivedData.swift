@@ -30,7 +30,7 @@ extension StatsView {
             hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
             hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
         }
-        for tag in allTags {
+        for tag in tags {
             hasher.combine(String(describing: tag.persistentModelID))
             hasher.combine(tag.name)
             hasher.combine(tag.kind.rawValue)
@@ -52,7 +52,7 @@ extension StatsView {
         activeStatsSignature = signature
         derivedStats.update(
             cans: cans,
-            tags: allTags,
+            tags: tags,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
             selectedSpecialName: selectedSpecialName,
@@ -432,7 +432,7 @@ extension StatsView {
     }
 
     func tagNames(for kind: TagKind) -> [String] {
-        allTags
+        tags
             .filter { $0.kind == kind }
             .map(\.name)
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -546,7 +546,7 @@ extension StatsView {
     var editionCompletionRows: [EditionCompletionRow] {
         if let value = currentStatsSnapshot?.editionCompletionRows { return value }
         return editionNames.map { editionName in
-            let tag = allTags.first { $0.name == editionName && $0.kind == .edition }
+            let tag = tags.first { $0.name == editionName && $0.kind == .edition }
             let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
             let tried = cansInEdition.filter { $0.status == (selectedStatus ?? .drank) }.count
             let total: Int

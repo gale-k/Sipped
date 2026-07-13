@@ -6,7 +6,8 @@ import AppKit
 #endif
 
 struct StatsView: View {
-    @Query var cans: [Can]
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]
 
     @State var selectedStatus: CanStatus?
@@ -43,20 +44,70 @@ struct StatsView: View {
 
     static let allTagSelection = "All"
 
-    @Binding var navigationPath: [Can]
-    @Binding var showsAchievements: Bool
+    @Binding var navigationPath: [AppRoute]
+    let brandScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
 
     init(
-        navigationPath: Binding<[Can]>,
-        showsAchievements: Binding<Bool> = .constant(false),
+        navigationPath: Binding<[AppRoute]>,
+        brandScope: BrandScope = .brand(.monsterEnergy),
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
         timelineReplayID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
-        self._showsAchievements = showsAchievements
+        self.brandScope = brandScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
         self.timelineReplayID = timelineReplayID
+    }
+
+    // Stats cards continue to consume one shared array, but the array is now derived from the
+    // explicit navigation scope. Hidden enabled brands remain eligible for All Enabled Brands.
+    var cans: [Can] {
+        allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    var tags: [Tag] {
+        allTags.filter { tag in
+            // Special tags are deliberately global. Edition and flavour vocabularies belong to
+            // their proven brand and therefore follow the active brand scope.
+            if tag.kind == .special { return true }
+            guard let brandID = tag.resolvedBrandID else { return false }
+            return brandScope.includes(
+                brandID: brandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return allCans.first {
+                        $0.resolvedBrandID == brandID && $0.backupID == backupID
+                    }
+                }
+            },
+            set: { newPath in
+                // Preserve a scoped Stats feature ancestor and replace only drink-detail routes.
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+            }
+        )
     }
 
     var body: some View {
@@ -79,6 +130,19 @@ struct StatsView: View {
             // Changing the award category should never leave a hidden award selected behind.
             selectedSillyHighlightID = nil
         }
+        .onChange(of: brandScope) { _, _ in
+            // Scope-specific selections cannot leak into another brand's filter vocabulary.
+            resetScopedSelections()
+        }
+    }
+
+    private func resetScopedSelections() {
+        selectedStatus = nil
+        selectedEditionName = Self.allTagSelection
+        selectedSpecialName = Self.allTagSelection
+        selectedFlavourName = Self.allTagSelection
+        comparisonCanAID = nil
+        comparisonCanBID = nil
     }
 
     private var navigableStatsScreen: some View {
@@ -87,27 +151,24 @@ struct StatsView: View {
             .navigationTitle("Stats")
             .sippedInlineNavigationTitle()
             .toolbar {
-                #if os(macOS)
-                // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                // the same inline navigation styling as iOS.
                 ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Stats")
+                    BrandScopeSwitcher(
+                        scope: brandScope,
+                        includesAllEnabled: true,
+                        select: selectScope,
+                        manageBrands: manageBrands
+                    )
                 }
-                #endif
 
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        sillyStatsPage
-                    } label: {
+                    NavigationLink(value: AppRoute.sillyStats(brandScope)) {
                         Image(systemName: "party.popper.fill")
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
                             .foregroundStyle(Color.monsterGreen)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        AchievementsView()
-                    } label: {
+                    NavigationLink(value: AppRoute.achievements(brandScope)) {
                         Image(systemName: "rosette")
                             // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
                             .foregroundStyle(Color.monsterGreen)
@@ -139,11 +200,28 @@ struct StatsView: View {
                 flavourTagCloudMenu
             }
             #endif
-            .navigationDestination(for: Can.self) { can in
-                CanDetailView(can: can, cans: filteredCans, allCans: cans, navigationPath: $navigationPath)
-            }
-            .navigationDestination(isPresented: $showsAchievements) {
-                AchievementsView()
+            .navigationDestination(for: AppRoute.self) { route in
+                switch route {
+                case .drink(let brandID, let backupID):
+                    if let can = allCans.first(where: {
+                        $0.resolvedBrandID == brandID && $0.backupID == backupID
+                    }) {
+                        CanDetailView(
+                            can: can,
+                            cans: filteredCans,
+                            allCans: allCans,
+                            navigationPath: canNavigationPath
+                        )
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
+                    }
+                case .sillyStats:
+                    sillyStatsPage
+                case .achievements:
+                    AchievementsView()
+                default:
+                    UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Stats.")
+                }
             }
         }
     }
@@ -214,9 +292,10 @@ struct StatsView: View {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [AppRoute] = []
     StatsView(navigationPath: $path)
         .modelContainer(for: Can.self, inMemory: true)
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }
 
 private var sippedStatsLeadingToolbarPlacement: ToolbarItemPlacement {

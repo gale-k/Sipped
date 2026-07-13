@@ -129,6 +129,18 @@ struct BrandsAndFridgeSettingsView: View {
       }
 
       Section {
+        Picker("When Sipped opens", selection: startupModeBinding) {
+          ForEach(AppStartupMode.allCases) { mode in
+            Text(mode.title).tag(mode)
+          }
+        }
+      } header: {
+        Text("Startup")
+      } footer: {
+        Text(draft.startupMode.explanation)
+      }
+
+      Section {
         Button {
           draft = draft.restoringDefaultOrder(registry: registry)
         } label: {
@@ -282,6 +294,13 @@ struct BrandsAndFridgeSettingsView: View {
     Binding(
       get: { draft.preference(for: brandID)?.selectedThemeRawID },
       set: { draft.setSelectedThemeRawID($0, for: brandID) }
+    )
+  }
+
+  private var startupModeBinding: Binding<AppStartupMode> {
+    Binding(
+      get: { draft.startupMode },
+      set: { draft.setStartupMode($0) }
     )
   }
 

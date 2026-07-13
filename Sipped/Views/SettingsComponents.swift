@@ -171,12 +171,17 @@ struct MissingDataSettingsSection: View {
     // Keep the query beside the count UI so SwiftData invalidates this section whenever
     // any persisted drink detail changes, rather than relying on a parent array snapshot.
     @Query private var cans: [Can]
+    let brandID: BrandID
     let onSelect: (MissingDataCategory) -> Void
+
+    private var brandCans: [Can] {
+        cans.filter { $0.resolvedBrandID == brandID }
+    }
 
     private var rows: [(category: MissingDataCategory, count: Int)] {
         // Counts are derived live from the collection so the card updates after edits without extra state.
         MissingDataCategory.allCases.map { category in
-            (category, category.matchingCans(in: cans).count)
+            (category, category.matchingCans(in: brandCans).count)
         }
     }
 

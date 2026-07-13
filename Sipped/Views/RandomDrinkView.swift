@@ -2,7 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct RandomDrinkView: View {
-    @Query private var cans: [Can]
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var allCans: [Can]
 
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingFilters: Bool = false
@@ -12,12 +13,52 @@ struct RandomDrinkView: View {
     @State private var recommendationEvidence: OccasionRecommendationEvidence?
     @State private var isShuffling = false
     @State private var shuffleTask: Task<Void, Never>?
-    @Binding var navigationPath: [Can]
+    @Binding var navigationPath: [AppRoute]
+    let brandScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
 
-    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+    init(
+        navigationPath: Binding<[AppRoute]>,
+        brandScope: BrandScope = .allEnabled,
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
+        showsNavigationChrome: Bool = true
+    ) {
         self._navigationPath = navigationPath
+        self.brandScope = brandScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
+    }
+
+    private var cans: [Can] {
+        allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return cans.first {
+                        $0.resolvedBrandID == brandID && $0.backupID == backupID
+                    }
+                }
+            },
+            set: { newPath in
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+            }
+        )
     }
 
     private var matchingCans: [Can] {
@@ -64,6 +105,11 @@ struct RandomDrinkView: View {
             // A result and its explanation belong to the context under which they were calculated.
             cancelShuffle(clearingResult: true)
         }
+        .onChange(of: brandScope) { _, _ in
+            // A roulette result belongs to the scope that produced it. Clearing both the final
+            // and in-flight choices prevents a stale brand result remaining actionable.
+            cancelShuffle(clearingResult: true)
+        }
         .onDisappear {
             cancelShuffle()
         }
@@ -77,25 +123,37 @@ struct RandomDrinkView: View {
                 .navigationTitle("Random")
                 .sippedInlineNavigationTitle()
                 .toolbar {
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
                     ToolbarItem(placement: .principal) {
-                        SippedNavigationTitle(title: "Random")
+                        BrandScopeSwitcher(
+                            scope: brandScope,
+                            includesAllEnabled: true,
+                            select: selectScope,
+                            manageBrands: manageBrands
+                        )
                     }
-                    #endif
 
                 }
-                .navigationDestination(for: Can.self) { can in
-                    CanDetailView(
-                        can: can,
-                        cans: matches,
-                        allCans: cans,
-                        navigationPath: $navigationPath
-                    )
+                .navigationDestination(for: AppRoute.self) { route in
+                    if case .drink(let brandID, let backupID) = route,
+                       let can = cans.first(where: {
+                           $0.resolvedBrandID == brandID && $0.backupID == backupID
+                       }) {
+                        CanDetailView(
+                            can: can,
+                            cans: matches,
+                            allCans: cans,
+                            navigationPath: canNavigationPath
+                        )
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
+                    }
                 }
                 .sheet(isPresented: $showingFilters) {
-                    FilterSortSheet(filter: $filter, showsSort: false)
+                    FilterSortSheet(
+                        filter: $filter,
+                        showsSort: false,
+                        brandScope: brandScope
+                    )
                 }
                 .sippedNavBarStyle()
         }
@@ -268,7 +326,9 @@ struct RandomDrinkView: View {
                 HStack(spacing: 10) {
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(can)
+                        navigationPath.append(
+                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                        )
                     } label: {
                         Label("Open", systemImage: "arrow.up.right.circle.fill")
                             .frame(maxWidth: .infinity)
@@ -448,7 +508,9 @@ struct RandomDrinkView: View {
                 ForEach(previewCans) { can in
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(can)
+                        navigationPath.append(
+                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                        )
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: can.status.systemImage)
@@ -544,7 +606,8 @@ struct RandomDrinkView: View {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [AppRoute] = []
     RandomDrinkView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

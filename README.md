@@ -15,6 +15,10 @@ with stable brand identity, safe data migration, and local brand/fridge preferen
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
 - Open the glass-front **Home** fridge to see enabled, visible brands in saved order
 - Switch to an equivalent textual brand list and use quick actions for Log, Random, or Edit Fridge
+- Switch brands from Home, Log, Random, or Stats with a compact searchable control; hidden enabled
+  brands remain available and **All Enabled Brands** is an explicit scope rather than a fake brand
+- Preserve an independent typed navigation history for each tab and choose **Always Fridge**,
+  **Last Brand**, or **Last Destination** startup behaviour
 - Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
@@ -25,7 +29,9 @@ records. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md),
 [Red Bull Onboarding](docs/RED_BULL_ONBOARDING.md) for the local contracts, sources and
 data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
 accessibility and performance boundaries, and [Fridge Editing](docs/FRIDGE_EDITING.md) for layout
-persistence, staged commits and recovery behaviour.
+persistence, staged commits and recovery behaviour. See
+[Brand-aware Navigation](docs/BRAND_NAVIGATION.md) for stable routes, scope switching, startup
+validation and fallback rules.
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**

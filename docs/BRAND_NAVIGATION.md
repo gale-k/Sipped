@@ -1,0 +1,56 @@
+# Brand-aware Navigation
+
+Sipped uses one `AppRouter` for each of its five tabs: Home, Log, Random, Stats and Settings. Each
+router owns an independent `[AppRoute]` path, so switching tabs preserves history while reselecting
+the active tab deliberately returns that tab to its root. Routes contain only stable `BrandID`,
+`backupID`, expedition `instanceID`, `BrandScope` and version-safe category values. SwiftData model
+objects and display names are never persisted as navigation identity.
+
+## Brand switching
+
+Home, Log, Random and Stats expose the same compact textual brand control. It opens a searchable,
+keyboard-accessible list derived from brand enablement rather than fridge visibility. This means an
+enabled brand hidden from the fridge remains reachable, while disabled brands remain excluded from
+ordinary navigation. Unknown enabled identifiers are preserved and displayed neutrally instead of
+being relabelled as Monster Energy.
+
+Log, Random and Stats also offer **All Enabled Brands** as an explicit `BrandScope`. It is not stored
+as a `BrandID`, so global scope cannot collide with a real or future catalogue brand. Home remains a
+single-brand destination because opening a brand pushes that brand's collection from the fridge.
+
+When a user switches brands, supported feature destinations retain their meaning with the new
+scope. Reports, silly stats and achievements retarget directly. Home retains expeditions only when
+the new brand advertises that capability. Brand-local drinks and expedition pack records never map
+by name; those paths safely fall back to the selected brand's collection or tab root.
+
+## Startup behaviour
+
+The staged Brands & Fridge editor stores one of three local choices:
+
+- **Always Fridge** opens Home with no pushed route and remains the default for old documents.
+- **Last Brand** opens the last enabled brand at its collection.
+- **Last Destination** restores the last tab, explicit scope and validated stable route path.
+
+The last-navigation snapshot is versioned and written through the existing verified local
+preferences store. Restoration verifies current enablement, tab support, brand capability and exact
+drink or expedition pack identity. Missing entities, disabled brands, cross-brand identities,
+unknown route versions and unsupported destinations fail closed to the relevant enabled brand's
+collection or the fridge. Cold-launch validation never enables a brand or infers one from text.
+
+## Settings and notifications
+
+Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The Manage Brands action
+uses a typed, single-consumption route before opening the existing staged sheet, so Cancel and swipe
+dismissal continue to leave preferences unchanged. Achievement notification taps now enter the same
+typed route seam; issue #51 will add the versioned URL and notification-payload parser around it.
+
+## Accessibility and verification
+
+The selector keeps brand names textual, provides a minimum 44-point control target, marks the
+current selection semantically and supports search and macOS keyboard interaction. Brand colour and
+monograms are supplementary and never the sole identifier.
+
+Issue #42 tests route coding, enabled/hidden/disabled/unknown selector behaviour, startup choices,
+exact entity validation, cross-brand rejection, fallback rules and independent router histories.
+Intermediate validation uses iPhone simulators only; the physical phone is reserved for the final
+issue-#25 release build.

@@ -15,10 +15,12 @@ struct FridgeHomeView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var cans: [Can]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw = FridgeHomePresentation.fridge.rawValue
-  @Binding var selectedBrandID: BrandID?
-  @Binding var collectionPath: [CollectionDestination]
+  @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
 
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
   let openLog: () -> Void
   let openRandom: () -> Void
 
@@ -38,21 +40,8 @@ struct FridgeHomeView: View {
     presentationRaw == FridgeHomePresentation.list.rawValue || dynamicTypeSize.isAccessibilitySize
   }
 
-  private var presentsSelectedBrand: Binding<Bool> {
-    Binding(
-      get: { selectedBrandID != nil },
-      set: { isPresented in
-        if !isPresented {
-          // Native back, swipe and keyboard dismissal all clear the same stable brand selection.
-          selectedBrandID = nil
-          collectionPath = []
-        }
-      }
-    )
-  }
-
   var body: some View {
-    NavigationStack(path: $collectionPath) {
+    NavigationStack(path: $navigationPath) {
       ZStack {
         SippedThemeBackground()
         ScrollView {
@@ -84,23 +73,18 @@ struct FridgeHomeView: View {
         }
         #endif
       }
-      .navigationDestination(isPresented: presentsSelectedBrand) {
-        if let selectedBrandID {
+      .navigationDestination(for: AppRoute.self) { route in
+        switch route {
+        case .brandCollection(let brandID):
           FridgeBrandCollectionView(
-            brandID: selectedBrandID,
-            collectionPath: $collectionPath
+            brandID: brandID,
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands
           )
-        } else {
-          // The binding and destination update in the same transaction, but an inert fallback
-          // keeps transient teardown states safe during native back animations.
-          EmptyView()
-        }
-      }
-      .onChange(of: selectedBrandID) { oldValue, newValue in
-        if oldValue != newValue {
-          // A newly selected brand always starts at its collection root; stale drink detail routes
-          // from the previous brand cannot leak across identity boundaries.
-          collectionPath = []
+        default:
+          UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
         }
       }
       .sippedNavBarStyle()
@@ -117,8 +101,7 @@ struct FridgeHomeView: View {
 
   private func openBrand(_ brandID: BrandID) {
     SippedHaptics.selection()
-    collectionPath = []
-    selectedBrandID = brandID
+    selectScope(.brand(brandID))
   }
 
   private var homeHeader: some View {
@@ -404,7 +387,10 @@ private struct FridgeBrandMonogram: View {
 // only existing tracking records, proving that brand navigation works without loading a catalogue.
 private struct FridgeBrandCollectionView: View {
   let brandID: BrandID
-  @Binding var collectionPath: [CollectionDestination]
+  @Binding var navigationPath: [AppRoute]
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
 
   var body: some View {
     Group {
@@ -412,11 +398,20 @@ private struct FridgeBrandCollectionView: View {
         // Monster remains the user-managed legacy catalogue. Reusing the complete collection view
         // preserves every existing tool while Home becomes the new first tab.
         CollectionView(
-          navigationPath: $collectionPath,
+          navigationPath: $navigationPath,
+          brandID: brandID,
+          activeScope: activeScope,
+          selectScope: selectScope,
+          manageBrands: manageBrands,
           embedsNavigationStack: false
         )
       } else {
-        ScopedFridgeBrandCollectionView(brandID: brandID)
+        ScopedFridgeBrandCollectionView(
+          brandID: brandID,
+          activeScope: activeScope,
+          selectScope: selectScope,
+          manageBrands: manageBrands
+        )
       }
     }
   }
@@ -428,6 +423,9 @@ private struct FridgeBrandCollectionView: View {
 private struct ScopedFridgeBrandCollectionView: View {
   @Query private var allCans: [Can]
   let brandID: BrandID
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
 
   private var definition: BrandDefinition? {
     BrandRegistry.supported.definition(for: brandID)
@@ -466,16 +464,27 @@ private struct ScopedFridgeBrandCollectionView: View {
     }
     .navigationTitle(definition?.terminology?.collectionTitle ?? "Brand collection")
     .sippedInlineNavigationTitle()
+    .toolbar {
+      ToolbarItem(placement: .principal) {
+        BrandScopeSwitcher(
+          scope: activeScope,
+          includesAllEnabled: false,
+          select: selectScope,
+          manageBrands: manageBrands
+        )
+      }
+    }
     .sippedNavBarStyle()
   }
 }
 
 #Preview("One brand") {
-  @Previewable @State var selectedBrandID: BrandID?
-  @Previewable @State var collectionPath: [CollectionDestination] = []
+  @Previewable @State var navigationPath: [AppRoute] = []
   FridgeHomeView(
-    selectedBrandID: $selectedBrandID,
-    collectionPath: $collectionPath,
+    navigationPath: $navigationPath,
+    activeScope: .brand(.monsterEnergy),
+    selectScope: { _ in },
+    manageBrands: {},
     openLog: {},
     openRandom: {}
   )
