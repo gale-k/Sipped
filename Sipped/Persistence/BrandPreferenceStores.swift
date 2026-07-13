@@ -269,6 +269,16 @@ final class FridgeLayoutController: ObservableObject {
       throw FridgeLayoutDocumentError.staleWrite
     }
   }
+
+  func enterTransactionRecoveryState(
+    restoring document: FridgeLayoutDocument,
+    detail: String
+  ) {
+    // A failed compensating write may leave uncertain bytes on disk. Keep Home on the known-good
+    // pre-edit layout and block further writes until reload/relaunch can reconcile the live file.
+    self.document = document
+    loadErrorMessage = detail
+  }
 }
 
 @MainActor

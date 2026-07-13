@@ -1,0 +1,353 @@
+import SwiftUI
+
+struct FridgeEditView: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ObservedObject private var preferencesController: BrandPreferencesController
+  @ObservedObject private var layoutController: FridgeLayoutController
+
+  private let registry: BrandRegistry
+  private let editor = FridgeLayoutEditor()
+
+  @State private var preferencesDraft: BrandPreferencesDocument
+  @State private var preferencesSource: BrandPreferencesDocument
+  @State private var layoutDraft: FridgeLayoutDocument
+  @State private var layoutSource: FridgeLayoutDocument
+  @State private var confirmsDefaultRestore = false
+  @State private var saveErrorMessage: String?
+
+  init(
+    preferencesController: BrandPreferencesController,
+    layoutController: FridgeLayoutController,
+    registry: BrandRegistry = .supported
+  ) {
+    _preferencesController = ObservedObject(wrappedValue: preferencesController)
+    _layoutController = ObservedObject(wrappedValue: layoutController)
+    self.registry = registry
+    let preferences = preferencesController.document
+    let layout = editor.normalised(
+      preferences: preferences,
+      layout: layoutController.document
+    )
+    _preferencesDraft = State(initialValue: preferences)
+    _preferencesSource = State(initialValue: preferences)
+    _layoutDraft = State(initialValue: layout)
+    _layoutSource = State(initialValue: layoutController.document)
+  }
+
+  private var visibleBrandIDs: [BrandID] {
+    editor.orderedVisibleBrandIDs(preferences: preferencesDraft, layout: layoutDraft)
+  }
+
+  private var enabledHiddenBrands: [BrandPreference] {
+    preferencesDraft.orderedBrands.filter { $0.isEnabled && !$0.isVisibleInFridge }
+  }
+
+  private var disabledSupportedBrands: [BrandPreference] {
+    preferencesDraft.orderedBrands.filter {
+      !$0.isEnabled && registry.definition(for: $0.id)?.readiness.isReadyForSelection == true
+    }
+  }
+
+  private var columns: [GridItem] {
+    if dynamicTypeSize.isAccessibilitySize {
+      return [GridItem(.flexible())]
+    }
+    // Two flexible columns mirror the persisted logical grid on ordinary iPhone and macOS widths.
+    // Cards expand on wider windows, so arrow-key Up/Down always matches the visible row above/below.
+    return [GridItem(.flexible()), GridItem(.flexible())]
+  }
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 22) {
+          editorExplanation
+          visibleGrid
+          addBrandsSection
+          restoreSection
+        }
+        .frame(maxWidth: 980, alignment: .leading)
+        .padding()
+        .frame(maxWidth: .infinity)
+      }
+      .navigationTitle("Edit Fridge")
+      .sippedInlineNavigationTitle()
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { saveAndDismiss() }
+            .fontWeight(.semibold)
+            .disabled(
+              preferencesController.loadErrorMessage != nil
+                || layoutController.loadErrorMessage != nil
+            )
+        }
+      }
+      .sippedNavBarStyle()
+    }
+    .frame(minWidth: 350, idealWidth: 720, minHeight: 560, idealHeight: 780)
+    .confirmationDialog(
+      "Restore the default fridge layout?",
+      isPresented: $confirmsDefaultRestore,
+      titleVisibility: .visible
+    ) {
+      Button("Restore Default Layout") {
+        layoutDraft = editor.restoringDefault(
+          preferences: preferencesDraft,
+          layout: layoutDraft
+        )
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Visible brands will return to their logical brand order. Hidden brands and saved data stay unchanged.")
+    }
+    .alert("Couldn’t save fridge", isPresented: saveErrorBinding) {
+      Button("OK", role: .cancel) { saveErrorMessage = nil }
+    } message: {
+      Text(saveErrorMessage ?? "Please try again.")
+    }
+    .sippedScreenBackground()
+    .tint(.monsterGreen)
+  }
+
+  private var editorExplanation: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label("Custom layout", systemImage: "refrigerator.fill")
+        .font(.title2.bold())
+      Text("Drag brands or use the move controls. Changes stay in this draft until you choose Done; Cancel leaves your saved fridge untouched.")
+        .font(.subheadline)
+        .foregroundStyle(Color.monsterSecondaryText)
+      Label("Hiding a brand never disables it or deletes its drinks.", systemImage: "externaldrive.fill")
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Color.monsterSecondaryText)
+    }
+    .padding(16)
+    .sippedGlassCardStyle(cornerRadius: 18)
+  }
+
+  private var visibleGrid: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Visible brands")
+        .font(.headline)
+
+      if visibleBrandIDs.isEmpty {
+        ContentUnavailableView(
+          "No visible brands",
+          systemImage: "eye.slash",
+          description: Text("Add an enabled hidden brand below. Your saved collection is unchanged.")
+        )
+        .frame(maxWidth: .infinity, minHeight: 180)
+        .sippedCardStyle(cornerRadius: 18)
+      } else {
+        LazyVGrid(columns: columns, spacing: 14) {
+          ForEach(visibleBrandIDs, id: \.self) { brandID in
+            editableBrandCard(brandID)
+          }
+        }
+      }
+    }
+  }
+
+  private func editableBrandCard(_ brandID: BrandID) -> some View {
+    let definition = registry.definition(for: brandID)
+    let displayName = definition?.displayName ?? "Unknown brand (\(brandID.rawValue))"
+    let placement = layoutDraft.placements.first { $0.brandIDRaw == brandID.rawValue }
+    let positionText = placement.map { "Shelf \($0.shelf + 1), position \($0.slot + 1)" }
+      ?? "Position pending"
+
+    return VStack(alignment: .leading, spacing: 13) {
+      HStack(spacing: 12) {
+        Text(definition?.fallbackVisual.monogram ?? "?")
+          .font(.title2.weight(.black))
+          .foregroundStyle(.white)
+          .frame(width: 44, height: 52)
+          .background(
+            Color(sippedHex: definition?.fallbackVisual.accentHex ?? "#6B7280") ?? .gray,
+            in: RoundedRectangle(cornerRadius: 11)
+          )
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(displayName).font(.headline)
+          Text(positionText)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.monsterSecondaryText)
+        }
+        Spacer()
+        Image(systemName: "line.3.horizontal")
+          .foregroundStyle(Color.monsterSecondaryText)
+          .accessibilityHidden(true)
+      }
+
+      HStack(spacing: 8) {
+        moveButton(brandID, direction: .left, displayName: displayName)
+        moveButton(brandID, direction: .right, displayName: displayName)
+        moveButton(brandID, direction: .up, displayName: displayName)
+        moveButton(brandID, direction: .down, displayName: displayName)
+      }
+
+      Button(role: .destructive) {
+        let result = editor.hiding(
+          brandID,
+          preferences: preferencesDraft,
+          layout: layoutDraft
+        )
+        preferencesDraft = result.preferences
+        layoutDraft = result.layout
+      } label: {
+        Label("Hide from Fridge", systemImage: "eye.slash")
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.bordered)
+      .accessibilityHint("Keeps the brand enabled and preserves all saved data.")
+    }
+    .padding(15)
+    .sippedCardStyle(cornerRadius: 18)
+    .draggable(FridgeDragItem(brandIDRaw: brandID.rawValue))
+    .dropDestination(for: FridgeDragItem.self) { items, _ in
+      guard let sourceRaw = items.first?.brandIDRaw else { return false }
+      let updated = editor.moving(
+        BrandID(rawValue: sourceRaw),
+        to: brandID,
+        preferences: preferencesDraft,
+        layout: layoutDraft
+      )
+      guard updated != layoutDraft else { return false }
+      layoutDraft = updated
+      SippedHaptics.selection()
+      return true
+    } isTargeted: { _ in }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(displayName)
+    .accessibilityValue(positionText)
+    .accessibilityAction(named: "Move left") { move(brandID, .left) }
+    .accessibilityAction(named: "Move right") { move(brandID, .right) }
+    .accessibilityAction(named: "Move up") { move(brandID, .up) }
+    .accessibilityAction(named: "Move down") { move(brandID, .down) }
+    #if os(macOS)
+    .focusable()
+    .onKeyPress(.leftArrow) { move(brandID, .left); return .handled }
+    .onKeyPress(.rightArrow) { move(brandID, .right); return .handled }
+    .onKeyPress(.upArrow) { move(brandID, .up); return .handled }
+    .onKeyPress(.downArrow) { move(brandID, .down); return .handled }
+    #endif
+  }
+
+  private func moveButton(
+    _ brandID: BrandID,
+    direction: FridgeMoveDirection,
+    displayName: String
+  ) -> some View {
+    Button { move(brandID, direction) } label: {
+      Label("Move \(direction.rawValue)", systemImage: direction.systemImage)
+        .labelStyle(.iconOnly)
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.bordered)
+    .accessibilityLabel("Move \(displayName) \(direction.rawValue)")
+  }
+
+  private var addBrandsSection: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Add a brand")
+        .font(.headline)
+
+      if enabledHiddenBrands.isEmpty {
+        Text("No enabled brands are hidden. Set up more brands in Settings, then return here to place them.")
+          .font(.subheadline)
+          .foregroundStyle(Color.monsterSecondaryText)
+      } else {
+        ForEach(enabledHiddenBrands) { preference in
+          let name = registry.definition(for: preference.id)?.displayName
+            ?? "Unknown brand (\(preference.brandIDRaw))"
+          Button {
+            let result = editor.showing(
+              preference.id,
+              preferences: preferencesDraft,
+              layout: layoutDraft
+            )
+            preferencesDraft = result.preferences
+            layoutDraft = result.layout
+          } label: {
+            HStack {
+              Label("Add \(name)", systemImage: "plus.circle.fill")
+              Spacer()
+              Text("Adds a shelf if needed")
+                .font(.caption)
+                .foregroundStyle(Color.monsterSecondaryText)
+            }
+            .padding(12)
+          }
+          .buttonStyle(.plain)
+          .sippedCardStyle(cornerRadius: 14)
+          .accessibilityHint("Shows the enabled brand without changing or creating collection data.")
+        }
+      }
+
+      if !disabledSupportedBrands.isEmpty {
+        Label("Additional supported brands can be enabled from Brands & Fridge in Settings.", systemImage: "gearshape.fill")
+          .font(.footnote)
+          .foregroundStyle(Color.monsterSecondaryText)
+      }
+    }
+  }
+
+  private var restoreSection: some View {
+    Button {
+      confirmsDefaultRestore = true
+    } label: {
+      Label("Restore Default Layout", systemImage: "arrow.counterclockwise")
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 5)
+    }
+    .buttonStyle(.bordered)
+  }
+
+  private func move(_ brandID: BrandID, _ direction: FridgeMoveDirection) {
+    let updated = editor.moving(
+      brandID,
+      direction: direction,
+      preferences: preferencesDraft,
+      layout: layoutDraft
+    )
+    guard updated != layoutDraft else { return }
+    layoutDraft = updated
+    SippedHaptics.selection()
+  }
+
+  private func saveAndDismiss() {
+    do {
+      try FridgeEditingCoordinator.commit(
+        preferencesDraft: preferencesDraft,
+        layoutDraft: editor.normalised(preferences: preferencesDraft, layout: layoutDraft),
+        expectedPreferences: preferencesSource,
+        expectedLayout: layoutSource,
+        preferencesController: preferencesController,
+        layoutController: layoutController
+      )
+      dismiss()
+    } catch {
+      saveErrorMessage = error.localizedDescription
+    }
+  }
+
+  private var saveErrorBinding: Binding<Bool> {
+    Binding(
+      get: { saveErrorMessage != nil },
+      set: { if !$0 { saveErrorMessage = nil } }
+    )
+  }
+}
+
+private extension FridgeMoveDirection {
+  var systemImage: String {
+    switch self {
+    case .left: "arrow.left"
+    case .right: "arrow.right"
+    case .up: "arrow.up"
+    case .down: "arrow.down"
+    }
+  }
+}

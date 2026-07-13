@@ -17,7 +17,7 @@ struct FridgeHomeView: View {
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw = FridgeHomePresentation.fridge.rawValue
   @Binding var selectedBrandID: BrandID?
   @Binding var collectionPath: [CollectionDestination]
-  @State private var showingBrandSettings = false
+  @State private var showingFridgeEditor = false
 
   let openLog: () -> Void
   let openRandom: () -> Void
@@ -27,6 +27,7 @@ struct FridgeHomeView: View {
     // relationships or bundled catalogues during ordinary Home rendering.
     FridgeHomeSnapshot.make(
       preferences: brandPreferencesController.document,
+      layout: fridgeLayoutController.document,
       drinks: cans.map {
         FridgeDrinkSnapshot(brandID: $0.resolvedBrandID, status: $0.status, rating: $0.rating)
       }
@@ -104,11 +105,11 @@ struct FridgeHomeView: View {
       }
       .sippedNavBarStyle()
     }
-    .sheet(isPresented: $showingBrandSettings) {
-      // The existing staged editor gives the Home recovery and Edit Fridge actions identical
-      // Done/Cancel semantics to Settings; dismissing it cannot partially publish preferences.
-      FridgeSettingsSheetContent(controller: brandPreferencesController)
-      .environmentObject(fridgeLayoutController)
+    .sheet(isPresented: $showingFridgeEditor) {
+      FridgeEditView(
+        preferencesController: brandPreferencesController,
+        layoutController: fridgeLayoutController
+      )
     }
     .tint(.monsterGreen)
     .sippedThemeResponsive()
@@ -175,7 +176,7 @@ struct FridgeHomeView: View {
     FridgeQuickAction(title: "Log", systemImage: "plus.circle.fill", action: openLog)
     FridgeQuickAction(title: "Random", systemImage: "shuffle", action: openRandom)
     FridgeQuickAction(title: "Edit Fridge", systemImage: "slider.horizontal.3") {
-      showingBrandSettings = true
+      showingFridgeEditor = true
     }
   }
 
@@ -284,7 +285,7 @@ struct FridgeHomeView: View {
       Text("No enabled brands are currently shown. Your saved drinks are still safe.")
     } actions: {
       Button("Show or Add Brands") {
-        showingBrandSettings = true
+        showingFridgeEditor = true
       }
       .buttonStyle(.borderedProminent)
     }
@@ -309,31 +310,6 @@ private struct FridgeQuickAction: View {
     }
     .buttonStyle(.bordered)
     .accessibilityHint("Opens \(title).")
-  }
-}
-
-// Footprint queries are isolated to the presented editor. The always-visible Home subtree therefore
-// does not observe tags or expedition rows merely because it offers an Edit Fridge magnet.
-private struct FridgeSettingsSheetContent: View {
-  @Query private var cans: [Can]
-  @Query private var tags: [Tag]
-  @Query private var expeditionPacks: [ExpeditionPack]
-  @Query private var expeditionItems: [ExpeditionItem]
-  @Query private var expeditionAssociations: [GlobalDrinkAssociation]
-  @ObservedObject var controller: BrandPreferencesController
-
-  private var footprints: [BrandID: BrandDataFootprint] {
-    BrandDataFootprint.makeIndex(
-      cans: cans,
-      tags: tags,
-      expeditionPacks: expeditionPacks,
-      expeditionItems: expeditionItems,
-      associations: expeditionAssociations
-    )
-  }
-
-  var body: some View {
-    BrandsAndFridgeSettingsView(controller: controller, footprints: footprints)
   }
 }
 

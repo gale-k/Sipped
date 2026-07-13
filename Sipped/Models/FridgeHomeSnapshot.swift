@@ -43,12 +43,18 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
   // remain a separate #41 concern so rendering this screen never rewrites a saved layout.
   static func make(
     preferences: BrandPreferencesDocument,
+    layout: FridgeLayoutDocument,
     registry: BrandRegistry = .supported,
     drinks: [FridgeDrinkSnapshot]
   ) -> FridgeHomeSnapshot {
     let drinksByBrand = Dictionary(grouping: drinks, by: \.brandID)
-    let summaries = preferences.orderedBrands.compactMap { preference -> FridgeBrandSummary? in
-      guard preference.isEnabled, preference.isVisibleInFridge else { return nil }
+    let preferenceByID = Dictionary(uniqueKeysWithValues: preferences.brands.map { ($0.id, $0) })
+    let orderedIDs = FridgeLayoutEditor().orderedVisibleBrandIDs(
+      preferences: preferences,
+      layout: layout
+    )
+    let summaries = orderedIDs.compactMap { brandID -> FridgeBrandSummary? in
+      guard let preference = preferenceByID[brandID] else { return nil }
 
       let resolution = registry.resolve(preference.id)
       let presentation = resolution.fridgePresentation
