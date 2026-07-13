@@ -13,13 +13,16 @@ with stable brand identity, safe data migration, and local brand/fridge preferen
 - Choose fridge visibility, logical order, and a preferred theme for each brand
 - Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
+- Open the glass-front **Home** fridge to see enabled, visible brands in saved order
+- Switch to an equivalent textual brand list and use quick actions for Log, Random, or Edit Fridge
 
 Monster Energy is enabled by default. Red Bull can be enabled through a staged onboarding flow
 backed by a bundled, source-dated 25-product UK catalogue; enabling it creates no placeholder drink
 records. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md),
 [Red Bull Catalogue](docs/RED_BULL_CATALOGUE.md), and
 [Red Bull Onboarding](docs/RED_BULL_ONBOARDING.md) for the local contracts, sources and
-data-preservation guarantees.
+data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
+accessibility and performance boundaries.
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
