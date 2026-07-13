@@ -13,7 +13,8 @@ struct RootView: View {
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State private var selectedTab: Int = 0
-    @State private var collectionPath: [CollectionDestination] = []
+    @State private var homeBrandID: BrandID?
+    @State private var homeCollectionPath: [CollectionDestination] = []
     @State private var logPath: [Can] = []
     @State private var randomPath: [Can] = []
     @State private var statsPath: [Can] = []
@@ -46,7 +47,11 @@ struct RootView: View {
                     // pop-to-root gesture and is the only time a tab's navigation path is cleared.
                     if isReselectingCurrentTab {
                         switch newTab {
-                        case 0: collectionPath = []
+                        case 0:
+                            // Home has one native stack: clear both its selected brand destination
+                            // and any deeper collection route on an explicit tab reselect.
+                            homeBrandID = nil
+                            homeCollectionPath = []
                         case 1: logPath = []
                         case 2: randomPath = []
                         case 3: statsPath = []
@@ -59,14 +64,18 @@ struct RootView: View {
                     selectedTab = newTab
                 }
             )) {
-                CollectionView(navigationPath: $collectionPath)
-                    // TabView owns selected-tab visibility. Fading this always-mounted Collection
-                    // child to zero during departure briefly exposed UIKit's white tab surface
-                    // before the newly selected Stats hierarchy had rendered.
+                FridgeHomeView(
+                    selectedBrandID: $homeBrandID,
+                    collectionPath: $homeCollectionPath,
+                    openLog: { selectedTab = 1 },
+                    openRandom: { selectedTab = 2 }
+                )
+                    // Home replaces Collection as the multi-brand landing surface. Brand sections
+                    // preserve stable identity before opening their scoped collection.
                     // Rebuild each tab's root screen when the palette changes without kicking the user
                     // back to the first tab or clearing every navigation state at once.
-                    .id("\(themeRefreshID)-collection")
-                    .tabItem { Label("Collection", systemImage: "square.grid.2x2.fill") }
+                    .id("\(themeRefreshID)-home")
+                    .tabItem { Label("Home", systemImage: "refrigerator.fill") }
                     .tag(0)
 
                 DrinkLogView(navigationPath: $logPath)

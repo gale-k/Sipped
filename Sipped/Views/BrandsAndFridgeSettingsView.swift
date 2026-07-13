@@ -539,7 +539,9 @@ private extension BrandCapability {
   }
 }
 
-private extension Color {
+extension Color {
+  // Registry accents are validated six-digit RGB strings. Sharing this small parser keeps every
+  // brand surface visually consistent without duplicating colour conversion rules.
   init?(sippedHex: String) {
     let value = sippedHex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
     guard value.count == 6, let number = Int(value, radix: 16) else { return nil }

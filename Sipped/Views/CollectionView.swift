@@ -43,6 +43,7 @@ struct CollectionView: View {
     @StateObject private var derivedResults = CollectionDerivedResults()
     @Namespace private var collectionHeroNamespace
     let showsNavigationChrome: Bool
+    let embedsNavigationStack: Bool
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
@@ -119,9 +120,14 @@ struct CollectionView: View {
         )
     }
 
-    init(navigationPath: Binding<[CollectionDestination]>, showsNavigationChrome: Bool = true) {
+    init(
+        navigationPath: Binding<[CollectionDestination]>,
+        showsNavigationChrome: Bool = true,
+        embedsNavigationStack: Bool = true
+    ) {
         self._navigationPath = navigationPath
         self.showsNavigationChrome = showsNavigationChrome
+        self.embedsNavigationStack = embedsNavigationStack
     }
 
     private var canNavigationPath: Binding<[Can]> {
@@ -157,90 +163,16 @@ struct CollectionView: View {
     private var navigableCollectionScreen: some View {
         let visibleCans = derivedResults.visibleCans
 
-        return NavigationStack(path: $navigationPath) {
-            collectionScreenContent
-                .navigationTitle("Sipped")
-                .sippedInlineNavigationTitle()
-                .toolbar {
-                    ToolbarItemGroup(placement: sippedCollectionLeadingToolbarPlacement) {
-                        collectionAddToolbarButton
-                        expeditionToolbarButton
-                    }
-
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
-                    ToolbarItem(placement: .principal) {
-                        SippedNavigationTitle(title: "Sipped")
-                    }
-                    #endif
-
-            ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
-                collectionTrailingToolbarActions(visibleCans: visibleCans)
+        return Group {
+            if embedsNavigationStack {
+                NavigationStack(path: $navigationPath) {
+                    collectionNavigationContent(visibleCans: visibleCans)
+                }
+            } else {
+                // Home already owns the tab's stack. Reusing its stack preserves native back,
+                // swipe and keyboard navigation while the collection keeps its own typed path.
+                collectionNavigationContent(visibleCans: visibleCans)
             }
-                }
-                .searchable(text: $searchText, prompt: "Search by name")
-                .navigationDestination(for: CollectionDestination.self) { destination in
-                    switch destination {
-                    case .can(let can):
-                        CanDetailView(
-                            can: can,
-                            cans: visibleCans,
-                            allCans: cans,
-                            navigationPath: canNavigationPath,
-                            heroNamespace: collectionHeroNamespace
-                        )
-                    case .expeditions:
-                        ExpeditionPacksView(
-                            openPack: { navigationPath.append(.pack($0)) },
-                            openLinks: { navigationPath.append(.links) }
-                        )
-                    case .pack(let pack):
-                        ExpeditionPackDetailView(
-                            pack: pack,
-                            openCan: { navigationPath.append(.can($0)) },
-                            openLinks: { navigationPath.append(.links) }
-                        )
-                    case .links:
-                        GlobalDrinkLinksView()
-                    }
-                }
-                .sheet(isPresented: $showingAdd) {
-                    CanFormView(onSave: { toast in
-                        // The parent screen owns the toast so the confirmation remains
-                        // visible after the modal sheet itself has disappeared.
-                        saveToast = toast
-                    }, onSaveCompletion: { can in
-                        markRecentlyAddedCan(can)
-                    })
-                }
-                .sheet(isPresented: $showingFilters) {
-                    FilterSortSheet(filter: animatedFilterBinding)
-                }
-                .sheet(isPresented: $showingMassEdit) {
-                    let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
-                    MassEditSheet(selectedCans: selected) {
-                        endSelection()
-                    }
-                }
-                .sheet(item: $editingCan) { can in
-                    CanFormView(can: can, onSave: { toast in
-                        // Quick actions edit from the collection, so the collection owns the confirmation toast.
-                        saveToast = toast
-                    })
-                }
-                .sheet(item: $noteCan) { can in
-                    QuickNoteSheet(can: can) {
-                        saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
-                    }
-                }
-                .safeAreaInset(edge: .bottom) {
-                    if isSelecting && selectedCount > 0 {
-                        selectionBottomBar
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .sippedNavBarStyle()
         }
         .task {
             // Let the collection UI appear first, then do the one-time cleanup and derived refresh
@@ -288,6 +220,92 @@ struct CollectionView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: selectedCount)
+    }
+
+    private func collectionNavigationContent(visibleCans: [Can]) -> some View {
+        collectionScreenContent
+            .navigationTitle("Sipped")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItemGroup(placement: sippedCollectionLeadingToolbarPlacement) {
+                    collectionAddToolbarButton
+                    expeditionToolbarButton
+                }
+
+                #if os(macOS)
+                // Keep the custom principal title on macOS, where toolbar titles do not inherit
+                // the same inline navigation styling as iOS.
+                ToolbarItem(placement: .principal) {
+                    SippedNavigationTitle(title: "Sipped")
+                }
+                #endif
+
+                ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
+                    collectionTrailingToolbarActions(visibleCans: visibleCans)
+                }
+            }
+            .searchable(text: $searchText, prompt: "Search by name")
+            .navigationDestination(for: CollectionDestination.self) { destination in
+                switch destination {
+                case .can(let can):
+                    CanDetailView(
+                        can: can,
+                        cans: visibleCans,
+                        allCans: cans,
+                        navigationPath: canNavigationPath,
+                        heroNamespace: collectionHeroNamespace
+                    )
+                case .expeditions:
+                    ExpeditionPacksView(
+                        openPack: { navigationPath.append(.pack($0)) },
+                        openLinks: { navigationPath.append(.links) }
+                    )
+                case .pack(let pack):
+                    ExpeditionPackDetailView(
+                        pack: pack,
+                        openCan: { navigationPath.append(.can($0)) },
+                        openLinks: { navigationPath.append(.links) }
+                    )
+                case .links:
+                    GlobalDrinkLinksView()
+                }
+            }
+            .sheet(isPresented: $showingAdd) {
+                CanFormView(onSave: { toast in
+                    // The parent screen owns the toast so the confirmation remains visible after
+                    // the modal sheet itself has disappeared.
+                    saveToast = toast
+                }, onSaveCompletion: { can in
+                    markRecentlyAddedCan(can)
+                })
+            }
+            .sheet(isPresented: $showingFilters) {
+                FilterSortSheet(filter: animatedFilterBinding)
+            }
+            .sheet(isPresented: $showingMassEdit) {
+                let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+                MassEditSheet(selectedCans: selected) {
+                    endSelection()
+                }
+            }
+            .sheet(item: $editingCan) { can in
+                CanFormView(can: can, onSave: { toast in
+                    // Quick actions edit from the collection, so the collection owns the confirmation toast.
+                    saveToast = toast
+                })
+            }
+            .sheet(item: $noteCan) { can in
+                QuickNoteSheet(can: can) {
+                    saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting && selectedCount > 0 {
+                    selectionBottomBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .sippedNavBarStyle()
     }
 
     private var collectionScreenContent: some View {
