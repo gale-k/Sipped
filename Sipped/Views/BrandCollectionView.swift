@@ -1,0 +1,997 @@
+import SwiftData
+import SwiftUI
+
+// Monster keeps its mature user-managed collection UI. Catalogue-backed and combined scopes use
+// the value-only overlay below, so enabling Red Bull does not create placeholder Can records.
+struct BrandCollectionHostView: View {
+  let scope: BrandScope
+  @Binding var navigationPath: [AppRoute]
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
+  let monsterHeroNamespace: Namespace.ID?
+  let reportMonsterVisibleRecordOrder: ([UUID]) -> Void
+
+  var body: some View {
+    if scope == .brand(.monsterEnergy) {
+      CollectionView(
+        navigationPath: $navigationPath,
+        brandID: .monsterEnergy,
+        activeScope: activeScope,
+        selectScope: selectScope,
+        manageBrands: manageBrands,
+        embedsNavigationStack: false,
+        externalHeroNamespace: monsterHeroNamespace,
+        reportVisibleRecordOrder: reportMonsterVisibleRecordOrder
+      )
+    } else {
+      CatalogueBrandCollectionView(
+        navigationPath: $navigationPath,
+        scope: scope,
+        activeScope: activeScope,
+        selectScope: selectScope,
+        manageBrands: manageBrands
+      )
+    }
+  }
+}
+
+private struct CatalogueBrandCollectionView: View {
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @Query private var allCans: [Can]
+  @Binding var navigationPath: [AppRoute]
+  @State private var catalogueLoad = CollectionCatalogueLoad(packsByBrand: [:], statesByBrand: [:])
+  @State private var isLoadingCatalogue = true
+  @State private var searchText = ""
+  @State private var debouncedSearchText = ""
+  @State private var filter = BrandCollectionFilter()
+  @State private var showingFilters = false
+  @State private var overlay = BrandCollectionOverlay(
+    entries: [],
+    progress: [],
+    catalogueErrorsByBrand: [:]
+  )
+  @State private var visibleEntries: [BrandCollectionEntry] = []
+  @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
+  @State private var recordsRevision = 0
+  @State private var observationGeneration = UUID()
+
+  let scope: BrandScope
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
+
+  private let registry = BrandRegistry.supported
+  private let columns = [GridItem(.adaptive(minimum: 155, maximum: 240), spacing: 14)]
+
+  private var preferences: BrandPreferencesDocument { brandPreferencesController.document }
+
+  private var loadIdentity: String {
+    let scopeID: String
+    switch scope {
+    case .brand(let brandID): scopeID = "brand:\(brandID.rawValue)"
+    case .allEnabled: scopeID = "all-enabled"
+    case .allIncludingDisabled: scopeID = "include-disabled"
+    }
+    let enabled = preferences.orderedBrands.filter(\.isEnabled).map(\.brandIDRaw).joined(separator: "|")
+    return "\(scopeID)|\(enabled)"
+  }
+
+  private var scopedCans: [Can] {
+    allCans.filter { scope.includes(brandID: $0.resolvedBrandID, preferences: preferences) }
+  }
+
+  private var availableBrandIDs: Set<BrandID> { Set(overlay.progress.map(\.id)) }
+
+  private var recordMembershipIdentity: Int {
+    // Membership is the only per-render scan. Full strings, photos and relationships are copied
+    // only when Observation reports an actual record change.
+    var hasher = Hasher()
+    for can in scopedCans {
+      hasher.combine(can.backupID)
+      hasher.combine(can.brandIDRaw)
+    }
+    return hasher.finalize()
+  }
+
+  private var resultsIdentity: Int {
+    // The signature is scope and pack-version partitioned. Reading scalar record values is much
+    // cheaper than rebuilding and sorting every catalogue overlay during unrelated view updates.
+    var hasher = Hasher()
+    hasher.combine(loadIdentity)
+    hasher.combine(filter)
+    hasher.combine(debouncedSearchText)
+    hasher.combine(recordsRevision)
+    for (brandID, pack) in catalogueLoad.packsByBrand.sorted(by: {
+      $0.key.rawValue < $1.key.rawValue
+    }) {
+      hasher.combine(brandID)
+      hasher.combine(pack.packID)
+      hasher.combine(pack.catalogueVersion)
+    }
+    return hasher.finalize()
+  }
+
+  private var title: String {
+    switch scope {
+    case .brand(let brandID):
+      return registry.definition(for: brandID)?.terminology?.collectionTitle ?? "Brand collection"
+    case .allEnabled:
+      return "All collections"
+    case .allIncludingDisabled:
+      return "All collections"
+    }
+  }
+
+  var body: some View {
+    ZStack {
+      SippedThemeBackground()
+      ScrollView {
+        VStack(spacing: 14) {
+          progressSummary
+          catalogueNotices
+
+          if isLoadingCatalogue && overlay.entries.isEmpty {
+            ProgressView("Loading catalogue…")
+              .frame(maxWidth: .infinity, minHeight: 380)
+          } else if visibleEntries.isEmpty {
+            emptyState
+          } else {
+            LazyVGrid(columns: columns, spacing: 16) {
+              ForEach(visibleEntries) { entry in
+                Button { open(entry) } label: {
+                  BrandCollectionCard(
+                    entry: entry,
+                    brandName: brandName(entry.brandID),
+                    alwaysShowsBrand: scope != .brand(entry.brandID)
+                  )
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 24)
+          }
+        }
+        .padding(.top, 10)
+      }
+    }
+    .navigationTitle(title)
+    .sippedInlineNavigationTitle()
+    .toolbar {
+      ToolbarItem(placement: .principal) {
+        BrandScopeSwitcher(
+          scope: activeScope,
+          includesAllEnabled: true,
+          select: selectScope,
+          manageBrands: manageBrands
+        )
+      }
+      ToolbarItem(placement: .primaryAction) {
+        Button { showingFilters = true } label: {
+          Label("Filter and sort", systemImage: filter.isActive
+            ? "line.3.horizontal.decrease.circle.fill"
+            : "line.3.horizontal.decrease.circle")
+        }
+      }
+    }
+    .searchable(text: $searchText, prompt: "Search names, tags or barcodes")
+    .task(id: searchText) {
+      // Search remains responsive while rapid keystrokes cancel this structured delay before any
+      // catalogue overlay/filter work begins.
+      try? await Task.sleep(for: .milliseconds(220))
+      guard !Task.isCancelled else { return }
+      debouncedSearchText = searchText
+    }
+    .sheet(isPresented: $showingFilters) {
+      BrandCollectionFilterSheet(
+        filter: $filter,
+        scope: scope,
+        brandIDs: availableBrandIDs,
+        flavourOptions: collectionTagOptions(\.flavourNames),
+        editionOptions: collectionTagOptions(\.editionNames),
+        specialTagOptions: collectionOptions(\.specialTagNames)
+      )
+    }
+    .task(id: loadIdentity) {
+      isLoadingCatalogue = true
+      catalogueLoad = await CatalogueRepository.shared.load(
+        scope: scope,
+        preferences: preferences
+      )
+      isLoadingCatalogue = false
+    }
+    .task(id: resultsIdentity) {
+      await refreshResults()
+    }
+    .onChange(of: recordMembershipIdentity, initial: true) { _, _ in
+      installRecordObservation()
+    }
+    .sippedNavBarStyle()
+  }
+
+  @ViewBuilder
+  private var progressSummary: some View {
+    if !overlay.progress.isEmpty {
+      VStack(spacing: 10) {
+        ForEach(overlay.progress) { progress in
+          HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(brandName(progress.id)).font(.subheadline.bold())
+              if let total = progress.eligibleCatalogueCount {
+                Text("\(progress.completedCatalogueCount) of \(total) catalogue drinks completed")
+                  .font(.caption)
+                  .foregroundStyle(Color.monsterSecondaryText)
+              } else {
+                Text("\(progress.trackedCount) tracked • \(progress.drankCount) drank")
+                  .font(.caption)
+                  .foregroundStyle(Color.monsterSecondaryText)
+              }
+            }
+            Spacer()
+            if let fraction = progress.completionFraction {
+              Text(fraction, format: .percent.precision(.fractionLength(0)))
+                .font(.headline.monospacedDigit())
+                .accessibilityLabel("\(Int((fraction * 100).rounded())) percent complete")
+            }
+          }
+          if let fraction = progress.completionFraction {
+            ProgressView(value: fraction)
+              .tint(accent(for: progress.id))
+          }
+        }
+      }
+      .padding(14)
+      .sippedGlassCardStyle(cornerRadius: 18)
+      .padding(.horizontal)
+    }
+  }
+
+  @ViewBuilder
+  private var catalogueNotices: some View {
+    ForEach(catalogueLoad.statesByBrand.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
+      if let message = catalogueNotice(for: brandID) {
+        Label(message, systemImage: "info.circle.fill")
+          .font(.footnote)
+          .foregroundStyle(Color.monsterSecondaryText)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal)
+      }
+    }
+  }
+
+  private var emptyState: some View {
+    ContentUnavailableView {
+      Label(filter.isActive || !searchText.isEmpty ? "No matching drinks" : "No collection entries", systemImage: "refrigerator")
+    } description: {
+      Text(filter.hasInvalidDateRange
+        ? "The After date must be on or before the Before date. Correct the range in Filter & Sort."
+        : filter.isActive || !searchText.isEmpty
+          ? "Try clearing a filter or broadening the search."
+          : "This brand has no installed catalogue or tracked drinks. No placeholder records were created.")
+    }
+    .frame(maxWidth: .infinity, minHeight: 390)
+  }
+
+  private func open(_ entry: BrandCollectionEntry) {
+    SippedHaptics.selection()
+    switch entry.id {
+    case .catalogue(let key):
+      navigationPath.append(.catalogueDrink(key))
+    case .record(let brandID, let backupID):
+      navigationPath.append(.drink(brandID: brandID, backupID: backupID))
+    }
+  }
+
+  @MainActor
+  private func refreshResults() async {
+    let snapshots = recordSnapshots
+    let requestedScope = scope
+    let requestedPreferences = preferences
+    let packs = catalogueLoad.packsByBrand
+    let errors = catalogueLoad.errorsByBrand
+    let requestedFilter = filter
+    let requestedSearch = debouncedSearchText
+
+    let result = await BrandCollectionResultsRepository.shared.results(
+      scope: requestedScope,
+      preferences: requestedPreferences,
+      records: snapshots,
+      cataloguePacks: packs,
+      catalogueErrorsByBrand: errors,
+      filter: requestedFilter,
+      searchText: requestedSearch
+    )
+    guard !Task.isCancelled else { return }
+    overlay = result.overlay
+    visibleEntries = result.visibleEntries
+    if filter != result.reconciledFilter { filter = result.reconciledFilter }
+  }
+
+  @MainActor
+  private func installRecordObservation() {
+    let generation = UUID()
+    observationGeneration = generation
+    recordSnapshots = scopedCans.map(BrandCollectionRecordSnapshot.init(can:))
+    recordsRevision &+= 1
+
+    // Observation makes the expensive snapshot refresh incremental: unrelated SwiftUI updates do
+    // not hash notes or traverse tags, while the first real model mutation rearms this one-shot
+    // tracker and refreshes the affected per-brand cache component.
+    withObservationTracking {
+      for can in scopedCans {
+        _ = can.catalogueDrinkIDRaw
+        _ = can.name
+        _ = can.aliases
+        _ = can.manuallyStoredBarcodes
+        _ = can.status
+        _ = can.buyAgain
+        _ = can.rating
+        _ = can.isFavourite
+        _ = can.photoRevision
+        _ = can.photoData
+        _ = can.story
+        _ = can.notes
+        _ = can.customSizeMilliliters
+        _ = can.size
+        _ = can.dateAdded
+        _ = can.dateBought
+        _ = can.dateDrank
+        _ = can.flavourTags.map(\.name)
+        _ = can.editionTags.map(\.name)
+        _ = can.specialTags.map(\.name)
+      }
+    } onChange: {
+      Task { @MainActor in
+        guard observationGeneration == generation else { return }
+        installRecordObservation()
+      }
+    }
+  }
+
+  private func brandName(_ brandID: BrandID) -> String {
+    registry.definition(for: brandID)?.displayName ?? "Unknown brand (\(brandID.rawValue))"
+  }
+
+  private func collectionOptions(
+    _ keyPath: KeyPath<BrandCollectionEntry, [String]>
+  ) -> [String] {
+    Set(overlay.entries.flatMap { $0[keyPath: keyPath] })
+      .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+
+  private func collectionTagOptions(
+    _ keyPath: KeyPath<BrandCollectionEntry, [String]>
+  ) -> [BrandCollectionTagToken] {
+    Set(overlay.entries.flatMap { entry in
+      entry[keyPath: keyPath].map {
+        BrandCollectionTagToken(brandID: entry.brandID, name: $0)
+      }
+    }).sorted {
+      if $0.name != $1.name {
+        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+      }
+      return $0.brandID.rawValue < $1.brandID.rawValue
+    }
+  }
+
+  private func accent(for brandID: BrandID) -> Color {
+    let hex = registry.definition(for: brandID)?.fallbackVisual.accentHex
+      ?? BrandFallbackVisual.unknown.accentHex
+    return Color(sippedHex: hex) ?? .gray
+  }
+
+  private func catalogueNotice(for brandID: BrandID) -> String? {
+    guard let state = catalogueLoad.statesByBrand[brandID] else { return nil }
+    switch state {
+    case .userManaged:
+      return "\(brandName(brandID)) is a user-managed collection, so completion uses tracked records rather than a catalogue percentage."
+    case .importedNotInstalled:
+      return "The imported catalogue for \(brandName(brandID)) is not installed. Tracked records remain visible."
+    case .unavailable:
+      return "No catalogue is available for \(brandName(brandID)). Tracked records remain visible."
+    case .failed(let message):
+      return "\(brandName(brandID)) catalogue could not be loaded: \(message)"
+    case .loaded:
+      return nil
+    }
+  }
+}
+
+private struct BrandCollectionCard: View {
+  let entry: BrandCollectionEntry
+  let brandName: String
+  let alwaysShowsBrand: Bool
+
+  private var accent: Color {
+    Color(sippedHex: entry.definition?.visualTokens.primaryAccentHex ?? "#6B7280") ?? .gray
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .top) {
+        CatalogueCanSilhouette(
+          accent: accent,
+          secondaryAccent: Color(sippedHex: entry.definition?.visualTokens.secondaryAccentHex ?? "")
+        )
+        Spacer()
+        if entry.isFavourite {
+          Image(systemName: "heart.fill").foregroundStyle(Color.statRed)
+        }
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        if alwaysShowsBrand {
+          Text(brandName.uppercased())
+            .font(.caption2.bold())
+            .foregroundStyle(accent)
+        }
+        Text(entry.displayName)
+          .font(.headline)
+          .foregroundStyle(Color.monsterPrimaryText)
+          .lineLimit(2, reservesSpace: true)
+        Text(metadata)
+          .font(.caption)
+          .foregroundStyle(Color.monsterSecondaryText)
+          .lineLimit(2)
+      }
+      HStack {
+        Label(statusText, systemImage: entry.status?.systemImage ?? "circle.dashed")
+          .font(.caption.bold())
+          .foregroundStyle(entry.status?.tint ?? accent)
+        Spacer()
+        if entry.rating > 0 {
+          Label(entry.rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
+            .font(.caption.bold())
+        }
+      }
+    }
+    .padding(14)
+    .frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
+    .sippedGlassCardStyle(cornerRadius: 18)
+    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(brandName), \(entry.displayName)")
+    .accessibilityValue(accessibilityValue)
+    .accessibilityHint(entry.record == nil ? "Opens factual catalogue details." : "Opens the tracked drink record.")
+  }
+
+  private var statusText: String { entry.status?.rawValue ?? "Not tracked" }
+
+  private var metadata: String {
+    let parts = entry.editionNames + entry.flavourNames
+    if !parts.isEmpty { return parts.joined(separator: " • ") }
+    if let availability = entry.availability { return availability.collectionLabel }
+    return entry.record == nil ? "Catalogue drink" : "Custom drink"
+  }
+
+  private var accessibilityValue: String {
+    var parts = [statusText]
+    if entry.rating > 0 { parts.append("rating \(entry.rating.formatted()) out of 5") }
+    if entry.isFavourite { parts.append("favourite") }
+    parts.append(contentsOf: entry.editionNames + entry.flavourNames + entry.specialTagNames)
+    if entry.hasMissingUserData { parts.append("missing some personal details") }
+    if entry.isAdditionalRecordForCatalogueDrink { parts.append("additional tracking record") }
+    return parts.joined(separator: ", ")
+  }
+}
+
+private struct CatalogueCanSilhouette: View {
+  let accent: Color
+  let secondaryAccent: Color?
+
+  var body: some View {
+    ZStack {
+      // This is original Sipped-owned geometry. It intentionally uses no manufacturer logo,
+      // product artwork or remote image while remaining recognisable at compact card sizes.
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(LinearGradient(
+          colors: [accent, secondaryAccent ?? accent.opacity(0.62)],
+          startPoint: .topLeading,
+          endPoint: .bottomTrailing
+        ))
+      Capsule().fill(.white.opacity(0.48)).frame(width: 25, height: 3).offset(y: -39)
+      RoundedRectangle(cornerRadius: 3).fill(.white.opacity(0.22)).frame(width: 13, height: 45)
+    }
+    .frame(width: 54, height: 96)
+    .shadow(color: accent.opacity(0.22), radius: 5, y: 3)
+    .accessibilityHidden(true)
+  }
+}
+
+struct CatalogueDrinkDetailView: View {
+  let key: DrinkKey
+  let definition: DrinkDefinition
+  let brandName: String
+  let accent: Color
+
+  var body: some View {
+    ZStack {
+      SippedThemeBackground()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          HStack(alignment: .top, spacing: 20) {
+            CatalogueCanSilhouette(
+              accent: accent,
+              secondaryAccent: Color(sippedHex: definition.visualTokens.secondaryAccentHex ?? "")
+            )
+            .scaleEffect(1.35, anchor: .top)
+            VStack(alignment: .leading, spacing: 6) {
+              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(accent)
+              Text(definition.factualName).font(.title.bold())
+              Label("Not tracked", systemImage: "circle.dashed")
+                .font(.subheadline.bold())
+                .foregroundStyle(accent)
+            }
+          }
+          .padding(.bottom, 20)
+
+          detailSection("Catalogue facts") {
+            factRow("Availability", definition.availability.collectionLabel)
+            if let edition = definition.edition { factRow("Edition", edition) }
+            if let flavour = definition.flavour { factRow("Flavour", flavour) }
+            if !definition.supportedSizesMillilitres.isEmpty {
+              factRow("UK sizes", definition.supportedSizesMillilitres.map { "\($0) ml" }.joined(separator: ", "))
+            }
+            if !definition.aliases.isEmpty { factRow("Aliases", definition.aliases.joined(separator: ", ")) }
+          }
+
+          if !definition.nutrition.isEmpty {
+            detailSection("Verified nutrition") {
+              ForEach(Array(definition.nutrition.enumerated()), id: \.offset) { _, nutrition in
+                VStack(alignment: .leading, spacing: 4) {
+                  Text("\(nutrition.sizeMillilitres) ml").font(.subheadline.bold())
+                  Text(nutritionSummary(nutrition)).font(.footnote).foregroundStyle(Color.monsterSecondaryText)
+                  if let sourceURL = nutrition.sourceURL {
+                    Link("Open factual source", destination: sourceURL).font(.footnote.bold())
+                  }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+              }
+            }
+          }
+
+          Label(
+            "This bundled definition contains factual catalogue data only. Personal status, ratings, notes and history are stored only when you create a tracking record.",
+            systemImage: "info.circle.fill"
+          )
+          .font(.footnote)
+          .foregroundStyle(Color.monsterSecondaryText)
+        }
+        .padding()
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+      }
+    }
+    .navigationTitle(definition.factualName)
+    .sippedInlineNavigationTitle()
+    .sippedNavBarStyle()
+  }
+
+  private func detailSection<Content: View>(
+    _ title: String,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(title).font(.headline)
+      content()
+    }
+    .padding(14)
+    .sippedGlassCardStyle(cornerRadius: 16)
+  }
+
+  private func factRow(_ label: String, _ value: String) -> some View {
+    HStack(alignment: .top) {
+      Text(label).foregroundStyle(Color.monsterSecondaryText)
+      Spacer()
+      Text(value).multilineTextAlignment(.trailing)
+    }
+    .font(.subheadline)
+  }
+
+  private func nutritionSummary(_ nutrition: VerifiedNutrition) -> String {
+    var facts: [String] = []
+    if let caffeine = nutrition.caffeineMilligrams { facts.append("\(caffeine) mg caffeine") }
+    if let taurine = nutrition.taurineMilligrams { facts.append("\(taurine) mg taurine") }
+    if let sugar = nutrition.sugarGrams { facts.append("\(sugar.formatted()) g sugar") }
+    facts.append("verified \(nutrition.verifiedOn)")
+    return facts.joined(separator: " • ")
+  }
+}
+
+// Home owns the single AppRoute destination registration. This loader turns one stable catalogue
+// key into a detail screen without requiring the parent collection to stay alive or pre-load packs.
+struct CatalogueRouteDestinationView: View {
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @State private var load: CollectionCatalogueLoad?
+  let key: DrinkKey
+
+  var body: some View {
+    Group {
+      if let definition = load?.packsByBrand[key.brandID]?.drinks.first(where: {
+        $0.id == key.catalogueDrinkID
+      }) {
+        CatalogueDrinkDetailView(
+          key: key,
+          definition: definition,
+          brandName: brandName,
+          accent: accent
+        )
+      } else if let message = load?.errorsByBrand[key.brandID] {
+        UnsupportedAppRouteView(
+          fallbackMessage: "This catalogue could not be opened: \(message)"
+        )
+      } else if load != nil {
+        UnsupportedAppRouteView(
+          fallbackMessage: "This catalogue drink is not installed for its brand."
+        )
+      } else {
+        ProgressView("Loading catalogue drink…")
+      }
+    }
+    .task(id: key) {
+      load = await CatalogueRepository.shared.load(
+        scope: .brand(key.brandID),
+        preferences: brandPreferencesController.document
+      )
+    }
+  }
+
+  private var brandName: String {
+    BrandRegistry.supported.definition(for: key.brandID)?.displayName
+      ?? "Unknown brand (\(key.brandID.rawValue))"
+  }
+
+  private var accent: Color {
+    let hex = BrandRegistry.supported.definition(for: key.brandID)?.fallbackVisual.accentHex
+      ?? BrandFallbackVisual.unknown.accentHex
+    return Color(sippedHex: hex) ?? .gray
+  }
+}
+
+// A tracked non-Monster record deliberately avoids Can's legacy Monster defaults. Personal values
+// win, then exact-size verified catalogue nutrition; unavailable values remain visibly unavailable.
+struct TrackedBrandDrinkDetailView: View {
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @State private var load: CollectionCatalogueLoad?
+  let can: Can
+
+  private var brandID: BrandID { can.resolvedBrandID }
+  private var brandName: String {
+    BrandRegistry.supported.definition(for: brandID)?.displayName
+      ?? "Unknown brand (\(brandID.rawValue))"
+  }
+  private var accent: Color {
+    let hex = BrandRegistry.supported.definition(for: brandID)?.fallbackVisual.accentHex
+      ?? BrandFallbackVisual.unknown.accentHex
+    return Color(sippedHex: hex) ?? .gray
+  }
+  private var definition: DrinkDefinition? {
+    guard let key = can.catalogueDrinkKey else { return nil }
+    return load?.packsByBrand[key.brandID]?.drinks.first { $0.id == key.catalogueDrinkID }
+  }
+  private var selectedSize: Int? {
+    can.customSizeMilliliters ?? can.size?.volumeMilliliters
+  }
+  private var exactNutrition: VerifiedNutrition? {
+    guard let selectedSize else { return nil }
+    return definition?.nutrition.first { $0.sizeMillilitres == selectedSize }
+  }
+
+  var body: some View {
+    ZStack {
+      SippedThemeBackground()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          HStack(alignment: .top, spacing: 18) {
+            CatalogueCanSilhouette(
+              accent: accent,
+              secondaryAccent: Color(sippedHex: definition?.visualTokens.secondaryAccentHex ?? "")
+            )
+            VStack(alignment: .leading, spacing: 5) {
+              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(accent)
+              Text(can.name).font(.title.bold())
+              Label(can.status.rawValue, systemImage: can.status.systemImage)
+                .font(.subheadline.bold())
+                .foregroundStyle(can.status.tint)
+              if can.isFavourite {
+                Label("Favourite", systemImage: "heart.fill")
+                  .font(.caption.bold())
+                  .foregroundStyle(Color.statRed)
+              }
+            }
+          }
+
+          detailSection("Personal tracking") {
+            factRow("Status", can.status.rawValue)
+            if can.rating > 0 { factRow("Rating", "\(can.rating.formatted()) out of 5") }
+            factRow("Size", selectedSize.map { "\($0) ml" } ?? "Not recorded")
+            factRow("Price", can.customPrice.map { String(format: "£%.2f", $0) } ?? "Not recorded")
+          }
+
+          detailSection("Nutrition") {
+            safeNutritionRow(
+              "Caffeine",
+              personal: can.customCaffeineMilligrams.map { "\($0) mg" },
+              verified: exactNutrition?.caffeineMilligrams.map { "\($0) mg" }
+            )
+            safeNutritionRow(
+              "Taurine",
+              personal: can.customTaurineMilligrams.map { "\($0) mg" },
+              verified: exactNutrition?.taurineMilligrams.map { "\($0) mg" }
+            )
+            safeNutritionRow(
+              "Sugar",
+              personal: can.customSugarGrams.map { "\($0) g" },
+              verified: exactNutrition?.sugarGrams.map { "\($0.formatted()) g" }
+            )
+            if selectedSize == nil {
+              Text("Choose a personal size before catalogue nutrition can be matched exactly.")
+                .font(.caption)
+                .foregroundStyle(Color.monsterSecondaryText)
+            }
+          }
+
+          if let definition {
+            detailSection("Catalogue facts") {
+              factRow("Factual name", definition.factualName)
+              factRow("Availability", definition.availability.collectionLabel)
+              if let edition = definition.edition { factRow("Edition", edition) }
+              if let flavour = definition.flavour { factRow("Flavour", flavour) }
+              if !definition.supportedSizesMillilitres.isEmpty {
+                factRow(
+                  "Supported sizes",
+                  definition.supportedSizesMillilitres.map { "\($0) ml" }.joined(separator: ", ")
+                )
+              }
+            }
+          } else if load != nil {
+            Label(
+              "No exact catalogue definition is attached. Personal data is preserved without guessed brand defaults.",
+              systemImage: "info.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(Color.monsterSecondaryText)
+          }
+
+          if !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            detailSection("Notes") { Text(can.notes) }
+          }
+          if !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            detailSection("Story") { Text(can.story) }
+          }
+        }
+        .padding()
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+      }
+    }
+    .navigationTitle(can.name)
+    .sippedInlineNavigationTitle()
+    .task(id: can.catalogueDrinkIDRaw) {
+      load = await CatalogueRepository.shared.load(
+        scope: .brand(brandID),
+        preferences: brandPreferencesController.document
+      )
+    }
+    .sippedNavBarStyle()
+  }
+
+  private func detailSection<Content: View>(
+    _ title: String,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(title).font(.headline)
+      content()
+    }
+    .padding(14)
+    .sippedGlassCardStyle(cornerRadius: 16)
+  }
+
+  private func factRow(_ label: String, _ value: String) -> some View {
+    HStack(alignment: .top) {
+      Text(label).foregroundStyle(Color.monsterSecondaryText)
+      Spacer()
+      Text(value).multilineTextAlignment(.trailing)
+    }
+    .font(.subheadline)
+  }
+
+  private func safeNutritionRow(
+    _ label: String,
+    personal: String?,
+    verified: String?
+  ) -> some View {
+    let value: String
+    if let personal { value = "\(personal) • personal" }
+    else if let verified { value = "\(verified) • verified for size" }
+    else { value = "Not available" }
+    return factRow(label, value)
+  }
+}
+
+private struct BrandCollectionFilterSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @Binding var filter: BrandCollectionFilter
+  let scope: BrandScope
+  let brandIDs: Set<BrandID>
+  let flavourOptions: [BrandCollectionTagToken]
+  let editionOptions: [BrandCollectionTagToken]
+  let specialTagOptions: [String]
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if scope == .allEnabled {
+          Section("Brands") {
+            ForEach(brandIDs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
+              Toggle(
+                BrandScopePresentation.displayName(for: .brand(brandID), registry: .supported),
+                isOn: setBinding(brandID, in: \BrandCollectionFilter.brandIDs)
+              )
+            }
+          }
+        }
+        Section("Tracking status") {
+          Toggle("Include untracked catalogue drinks", isOn: $filter.includesUntracked)
+          ForEach(CanStatus.allCases) { status in
+            Toggle(status.rawValue, isOn: setBinding(status, in: \BrandCollectionFilter.statuses))
+          }
+          Toggle("Favourites only", isOn: $filter.favouritesOnly)
+          Toggle("Missing personal data only", isOn: $filter.missingDataOnly)
+          Picker("Buy again", selection: $filter.buyAgainRaw) {
+            Text("Any").tag(nil as String?)
+            ForEach(BuyAgain.allCases) { decision in
+              Text(decision.shortLabel).tag(decision.rawValue as String?)
+            }
+          }
+          VStack(alignment: .leading) {
+            Text("Minimum rating: \(filter.minimumRating.formatted(.number.precision(.fractionLength(0))))")
+            Slider(value: $filter.minimumRating, in: 0...5, step: 1)
+          }
+        }
+        tagTokenSection("Flavours", options: flavourOptions, keyPath: \BrandCollectionFilter.flavourTokens)
+        tagTokenSection("Editions", options: editionOptions, keyPath: \BrandCollectionFilter.editionTokens)
+        tagSection("Special tags", options: specialTagOptions, keyPath: \BrandCollectionFilter.specialTagNames)
+        Section("Drank date") {
+          Toggle(
+            "After date",
+            isOn: optionalDateToggle(\BrandCollectionFilter.dateDrankAfter, defaultValue: .now.addingTimeInterval(-31_536_000))
+          )
+          if filter.dateDrankAfter != nil {
+            DatePicker(
+              "After",
+              selection: requiredDate(\BrandCollectionFilter.dateDrankAfter),
+              displayedComponents: .date
+            )
+          }
+          Toggle(
+            "Before date",
+            isOn: optionalDateToggle(\BrandCollectionFilter.dateDrankBefore, defaultValue: .now)
+          )
+          if filter.dateDrankBefore != nil {
+            DatePicker(
+              "Before",
+              selection: requiredDate(\BrandCollectionFilter.dateDrankBefore),
+              displayedComponents: .date
+            )
+          }
+          if filter.hasInvalidDateRange {
+            Label(
+              "After must be on or before Before.",
+              systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(Color.statRed)
+          }
+        }
+        Section("Catalogue availability") {
+          ForEach(DrinkAvailability.allCases, id: \.self) { availability in
+            Toggle(
+              availability.collectionLabel,
+              isOn: setBinding(availability, in: \BrandCollectionFilter.availabilities)
+            )
+          }
+        }
+        Section("Sort") {
+          Picker("Field", selection: $filter.sortField) {
+            ForEach(CollectionSortField.allCases) { Text($0.displayName).tag($0) }
+          }
+          Picker("Direction", selection: $filter.sortDirection) {
+            Text("Ascending").tag(CollectionSortDirection.ascending)
+            Text("Descending").tag(CollectionSortDirection.descending)
+          }
+        }
+        Section {
+          Button("Clear filters") { filter = BrandCollectionFilter() }
+        }
+      }
+      .navigationTitle("Filter & Sort")
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+            .disabled(filter.hasInvalidDateRange)
+        }
+      }
+    }
+  }
+
+  private func setBinding<Element: Hashable>(
+    _ element: Element,
+    in keyPath: WritableKeyPath<BrandCollectionFilter, Set<Element>>
+  ) -> Binding<Bool> {
+    Binding(
+      get: { filter[keyPath: keyPath].contains(element) },
+      set: { isIncluded in
+        if isIncluded { filter[keyPath: keyPath].insert(element) }
+        else { filter[keyPath: keyPath].remove(element) }
+      }
+    )
+  }
+
+  @ViewBuilder
+  private func tagTokenSection(
+    _ title: String,
+    options: [BrandCollectionTagToken],
+    keyPath: WritableKeyPath<BrandCollectionFilter, Set<BrandCollectionTagToken>>
+  ) -> some View {
+    if !options.isEmpty {
+      Section(title) {
+        ForEach(options) { option in
+          Toggle(tagTokenLabel(option), isOn: setBinding(option, in: keyPath))
+        }
+      }
+    }
+  }
+
+  private func tagTokenLabel(_ token: BrandCollectionTagToken) -> String {
+    guard scope == .allEnabled else { return token.name }
+    let brand = BrandScopePresentation.displayName(for: .brand(token.brandID), registry: .supported)
+    return "\(token.name) — \(brand)"
+  }
+
+  @ViewBuilder
+  private func tagSection(
+    _ title: String,
+    options: [String],
+    keyPath: WritableKeyPath<BrandCollectionFilter, Set<String>>
+  ) -> some View {
+    if !options.isEmpty {
+      Section(title) {
+        ForEach(options, id: \.self) { option in
+          Toggle(option, isOn: setBinding(option, in: keyPath))
+        }
+      }
+    }
+  }
+
+  private func optionalDateToggle(
+    _ keyPath: WritableKeyPath<BrandCollectionFilter, Date?>,
+    defaultValue: Date
+  ) -> Binding<Bool> {
+    Binding(
+      get: { filter[keyPath: keyPath] != nil },
+      set: { filter[keyPath: keyPath] = $0 ? defaultValue : nil }
+    )
+  }
+
+  private func requiredDate(
+    _ keyPath: WritableKeyPath<BrandCollectionFilter, Date?>
+  ) -> Binding<Date> {
+    Binding(
+      get: { filter[keyPath: keyPath] ?? .now },
+      set: { filter[keyPath: keyPath] = $0 }
+    )
+  }
+}
+
+private extension DrinkAvailability {
+  var collectionLabel: String {
+    switch self {
+    case .current: "Current"
+    case .seasonal: "Seasonal"
+    case .limited: "Limited"
+    case .discontinued: "Discontinued"
+    }
+  }
+}

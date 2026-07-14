@@ -14,9 +14,12 @@ struct FridgeHomeView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var cans: [Can]
+  @Query private var expeditionPacks: [ExpeditionPack]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw = FridgeHomePresentation.fridge.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
+  @State private var monsterVisibleRecordOrder: [UUID] = []
+  @Namespace private var monsterHeroNamespace
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -76,13 +79,73 @@ struct FridgeHomeView: View {
       .navigationDestination(for: AppRoute.self) { route in
         switch route {
         case .brandCollection(let brandID):
-          FridgeBrandCollectionView(
-            brandID: brandID,
+          BrandCollectionHostView(
+            scope: .brand(brandID),
             navigationPath: $navigationPath,
             activeScope: activeScope,
             selectScope: selectScope,
-            manageBrands: manageBrands
+            manageBrands: manageBrands,
+            monsterHeroNamespace: monsterHeroNamespace,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
+        case .allEnabledCollection:
+          BrandCollectionHostView(
+            scope: .allEnabled,
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands,
+            monsterHeroNamespace: monsterHeroNamespace,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
+          )
+        case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
+          if let can = cans.first(where: {
+            $0.resolvedBrandID == brandID && $0.backupID == backupID
+          }) {
+            if brandID == .monsterEnergy {
+              CanDetailView(
+                can: can,
+                cans: monsterDetailCans,
+                allCans: cans.filter { $0.resolvedBrandID == brandID },
+                navigationPath: canNavigationPath,
+                heroNamespace: monsterHeroNamespace
+              )
+            } else {
+              // Non-Monster records must not inherit Monster's 500 ml, price or nutrition defaults.
+              TrackedBrandDrinkDetailView(can: can)
+            }
+          } else {
+            UnsupportedAppRouteView(fallbackMessage: "This tracked drink is unavailable in its brand.")
+          }
+        case .catalogueDrink(let key) where routeBrandIsAvailable(key.brandID):
+          CatalogueRouteDestinationView(key: key)
+        case .expeditions(let brandID) where routeBrandIsAvailable(brandID):
+          ExpeditionPacksView(
+            openPack: {
+              navigationPath.append(
+                .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
+              )
+            },
+            openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+          )
+        case .expeditionPack(let brandID, let instanceID) where routeBrandIsAvailable(brandID):
+          if let pack = expeditionPacks.first(where: {
+            $0.instanceID == instanceID && $0.resolvedBrandID == brandID
+          }) {
+            ExpeditionPackDetailView(
+              pack: pack,
+              openCan: {
+                navigationPath.append(
+                  .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                )
+              },
+              openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+            )
+          } else {
+            UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
+          }
+        case .globalDrinkLinks(let brandID) where routeBrandIsAvailable(brandID):
+          GlobalDrinkLinksView()
         default:
           UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
         }
@@ -102,6 +165,43 @@ struct FridgeHomeView: View {
   private func openBrand(_ brandID: BrandID) {
     SippedHaptics.selection()
     selectScope(.brand(brandID))
+  }
+
+  private var canNavigationPath: Binding<[Can]> {
+    Binding(
+      get: {
+        navigationPath.compactMap { route in
+          guard case .drink(let brandID, let backupID) = route else { return nil }
+          return cans.first { $0.resolvedBrandID == brandID && $0.backupID == backupID }
+        }
+      },
+      set: { newPath in
+        navigationPath.removeAll(where: \.isDrink)
+        navigationPath.append(contentsOf: newPath.map {
+          .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+        })
+      }
+    )
+  }
+
+  private var monsterDetailCans: [Can] {
+    let monsterCans = cans.filter {
+      $0.resolvedBrandID == .monsterEnergy
+    }
+    let byID = Dictionary(uniqueKeysWithValues: monsterCans.map { ($0.backupID, $0) })
+    let ordered = activeScope == .brand(.monsterEnergy)
+      ? monsterVisibleRecordOrder.compactMap { byID[$0] }
+      : []
+    // The fallback is used only before the asynchronous derived collection publishes its first
+    // order, keeping a tapped record navigable without losing the filtered order once available.
+    return ordered.isEmpty ? monsterCans : ordered
+  }
+
+  private func routeBrandIsAvailable(_ brandID: BrandID) -> Bool {
+    activeScope.includes(
+      brandID: brandID,
+      preferences: brandPreferencesController.document
+    )
   }
 
   private var homeHeader: some View {
@@ -380,101 +480,6 @@ private struct FridgeBrandMonogram: View {
     .frame(width: size * 0.68, height: size)
     .shadow(color: accent.opacity(0.24), radius: 6, y: 3)
     .accessibilityHidden(true)
-  }
-}
-
-// #43 will overlay bundled catalogue definitions onto this screen. For #40 it deliberately shows
-// only existing tracking records, proving that brand navigation works without loading a catalogue.
-private struct FridgeBrandCollectionView: View {
-  let brandID: BrandID
-  @Binding var navigationPath: [AppRoute]
-  let activeScope: BrandScope
-  let selectScope: (BrandScope) -> Void
-  let manageBrands: () -> Void
-
-  var body: some View {
-    Group {
-      if brandID == .monsterEnergy {
-        // Monster remains the user-managed legacy catalogue. Reusing the complete collection view
-        // preserves every existing tool while Home becomes the new first tab.
-        CollectionView(
-          navigationPath: $navigationPath,
-          brandID: brandID,
-          activeScope: activeScope,
-          selectScope: selectScope,
-          manageBrands: manageBrands,
-          embedsNavigationStack: false
-        )
-      } else {
-        ScopedFridgeBrandCollectionView(
-          brandID: brandID,
-          activeScope: activeScope,
-          selectScope: selectScope,
-          manageBrands: manageBrands
-        )
-      }
-    }
-  }
-}
-
-// Keeping this query below the non-Monster branch avoids observing the complete store twice when
-// Monster opens the existing CollectionView, which already owns its own SwiftData query. Cards are
-// intentionally read-only until #43 supplies a fully scoped catalogue/detail route.
-private struct ScopedFridgeBrandCollectionView: View {
-  @Query private var allCans: [Can]
-  let brandID: BrandID
-  let activeScope: BrandScope
-  let selectScope: (BrandScope) -> Void
-  let manageBrands: () -> Void
-
-  private var definition: BrandDefinition? {
-    BrandRegistry.supported.definition(for: brandID)
-  }
-
-  private var brandCans: [Can] {
-    allCans.filter { $0.brandIDRaw == brandID.rawValue }
-  }
-
-  private var columns: [GridItem] {
-    [GridItem(.adaptive(minimum: 150), spacing: 14)]
-  }
-
-  var body: some View {
-    ZStack {
-      SippedThemeBackground()
-      ScrollView {
-        if brandCans.isEmpty {
-          ContentUnavailableView {
-            Label("No tracked drinks", systemImage: "refrigerator")
-          } description: {
-            Text("This brand is ready. Drinks you track will appear here without creating placeholder records.")
-          }
-          .frame(minHeight: 420)
-        } else {
-          LazyVGrid(columns: columns, spacing: 16) {
-            ForEach(brandCans) { can in
-              CanGridItem(can: can)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Tracked record. Brand detail navigation arrives with scoped collections.")
-            }
-          }
-          .padding()
-        }
-      }
-    }
-    .navigationTitle(definition?.terminology?.collectionTitle ?? "Brand collection")
-    .sippedInlineNavigationTitle()
-    .toolbar {
-      ToolbarItem(placement: .principal) {
-        BrandScopeSwitcher(
-          scope: activeScope,
-          includesAllEnabled: false,
-          select: selectScope,
-          manageBrands: manageBrands
-        )
-      }
-    }
-    .sippedNavBarStyle()
   }
 }
 

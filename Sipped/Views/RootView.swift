@@ -22,6 +22,7 @@ struct RootView: View {
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
     @State private var selectedTab: AppTab = .home
     @State private var hasRestoredStartup = false
+    @State private var isRestoringStartup = false
     @State private var statsTimelineReplayID = UUID()
 
     private var appearanceMode: SippedAppearanceMode {
@@ -86,7 +87,7 @@ struct RootView: View {
             statsRouter.path = [.achievements(.allEnabled)]
         }
         .task {
-            restoreStartupIfNeeded()
+            await restoreStartupIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .inactive || phase == .background else { return }
@@ -186,9 +187,7 @@ struct RootView: View {
     private func selectScope(_ scope: BrandScope, in tab: AppTab) {
         switch tab {
         case .home:
-            if case .brand(let brandID) = scope {
-                homeRouter.openBrand(brandID)
-            }
+            homeRouter.openCollection(scope)
         case .log:
             logRouter.retargetCurrentFeature(to: scope)
         case .random:
@@ -227,14 +226,44 @@ struct RootView: View {
         settingsRouter.path = [.brandManagement]
     }
 
-    private func restoreStartupIfNeeded() {
-        guard !hasRestoredStartup else { return }
-        hasRestoredStartup = true
+    @MainActor
+    private func restoreStartupIfNeeded() async {
+        guard !hasRestoredStartup, !isRestoringStartup else { return }
+        isRestoringStartup = true
+        defer { isRestoringStartup = false }
+        let preferences = brandPreferencesController.document
+        var catalogueDrinkKeys: Set<DrinkKey> = []
+
+        // Bundled data is loaded only when the saved destination actually contains a catalogue-only
+        // route. Ordinary launches and record detail restoration therefore do no catalogue I/O.
+        if preferences.lastNavigationSnapshot?.path.contains(where: {
+            if case .catalogueDrink = $0 { return true }
+            return false
+        }) == true {
+            let savedScope = preferences.lastNavigationSnapshot?.scope ?? .brand(.monsterEnergy)
+            let catalogueLoad = await CatalogueRepository.shared.load(
+                scope: savedScope,
+                preferences: preferences
+            )
+            catalogueDrinkKeys = Set(catalogueLoad.packsByBrand.flatMap { brandID, pack in
+                pack.drinks.map {
+                    DrinkKey(brandID: brandID, catalogueDrinkID: $0.id)
+                }
+            })
+        }
+        if preferences != brandPreferencesController.document {
+            // Brand enablement may change in another window while a catalogue key is loading.
+            // Retry against the newest verified document instead of applying a stale scope.
+            isRestoringStartup = false
+            await restoreStartupIfNeeded()
+            return
+        }
         let resolution = AppNavigationPolicy.resolveStartup(
-            preferences: brandPreferencesController.document,
+            preferences: preferences,
             drinks: Set(cans.map {
                 DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
             }),
+            catalogueDrinks: catalogueDrinkKeys,
             expeditionPacks: Set(expeditionPacks.compactMap { pack in
                 // Compatibility-only v1 packs can lack proven brand identity. Excluding them
                 // prevents startup restoration from guessing a brand from display text.
@@ -245,6 +274,9 @@ struct RootView: View {
         selectedTab = resolution.selectedTab
         router(for: resolution.selectedTab).scope = resolution.scope
         setPath(resolution.path, for: resolution.selectedTab)
+        // Mark restoration complete only after every awaited catalogue check and router mutation.
+        // This prevents change handlers from overwriting the saved destination midway through I/O.
+        hasRestoredStartup = true
     }
 
     private func recordNavigationSnapshot() {

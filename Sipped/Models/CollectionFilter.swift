@@ -3,7 +3,7 @@ import SwiftData
 
 // The field and direction are separate so the filter sheet can present one concise
 // sort picker plus a dedicated direction button instead of duplicating every option.
-enum CollectionSortField: String, CaseIterable, Identifiable {
+nonisolated enum CollectionSortField: String, CaseIterable, Identifiable, Hashable, Sendable {
     case dateDrank
     case dateBought
     case name
@@ -24,7 +24,7 @@ enum CollectionSortField: String, CaseIterable, Identifiable {
 
 // Ascending means oldest, A–Z, or lowest rating; descending means newest,
 // Z–A, or highest rating, depending on the selected field.
-enum CollectionSortDirection: String, CaseIterable {
+nonisolated enum CollectionSortDirection: String, CaseIterable, Hashable, Sendable {
     case ascending
     case descending
 

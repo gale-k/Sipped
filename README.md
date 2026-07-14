@@ -37,6 +37,12 @@ validation and fallback rules.
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
+- Browse the Red Bull UK catalogue without creating tracking rows, with exact catalogue-to-record overlays
+- Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
+- See catalogue completion per brand; user-managed Monster records never receive an invented denominator
+
+See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for overlay identity, completion,
+filtering, catalogue failure and route behaviour.
 
 ### Logging
 Per-can fields include:

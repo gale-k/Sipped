@@ -3,7 +3,7 @@ import SwiftData
 
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var cans: [Can]
+    @Query private var allCans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
@@ -41,12 +41,20 @@ struct CollectionView: View {
     let manageBrands: () -> Void
     let showsNavigationChrome: Bool
     let embedsNavigationStack: Bool
+    let externalHeroNamespace: Namespace.ID?
+    let reportVisibleRecordOrder: ([UUID]) -> Void
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
     ]
     private let filterAnimation: Animation = .spring(response: 0.34, dampingFraction: 0.86)
     private let selectionGridCoordinateSpace = "selectionGridCoordinateSpace"
+
+    private var cans: [Can] {
+        // The legacy Monster screen keeps all of its established behaviours, but its working set is
+        // now explicitly brand-scoped so imported or future records can never leak into the grid.
+        allCans.filter { $0.resolvedBrandID == brandID }
+    }
 
     private var selectedCount: Int {
         selectedCanIDs.count
@@ -124,7 +132,9 @@ struct CollectionView: View {
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
-        embedsNavigationStack: Bool = true
+        embedsNavigationStack: Bool = true,
+        externalHeroNamespace: Namespace.ID? = nil,
+        reportVisibleRecordOrder: @escaping ([UUID]) -> Void = { _ in }
     ) {
         self._navigationPath = navigationPath
         self.brandID = brandID
@@ -133,28 +143,8 @@ struct CollectionView: View {
         self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
         self.embedsNavigationStack = embedsNavigationStack
-    }
-
-    private var canNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                navigationPath.compactMap { destination in
-                    guard
-                        case .drink(let routeBrandID, let backupID) = destination,
-                        let can = cans.first(where: {
-                            $0.resolvedBrandID == routeBrandID && $0.backupID == backupID
-                        })
-                    else { return nil }
-                    return can
-                }
-            },
-            set: { newPath in
-                navigationPath.removeAll(where: \.isDrink)
-                navigationPath.append(contentsOf: newPath.map {
-                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                })
-            }
-        )
+        self.externalHeroNamespace = externalHeroNamespace
+        self.reportVisibleRecordOrder = reportVisibleRecordOrder
     }
 
     var body: some View {
@@ -207,6 +197,11 @@ struct CollectionView: View {
             // walking the full collection a second time inside `updateDerivedResults`.
             updateDerivedResults(dataSignature: newSignature)
         }
+        .onChange(of: visibleCanIDs, initial: true) { _, _ in
+            // Home owns the only AppRoute destination resolver, so it receives the current filtered
+            // order to preserve Monster's previous/next detail navigation semantics.
+            reportVisibleRecordOrder(derivedResults.visibleCans.map(\.backupID))
+        }
         .onDisappear {
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
@@ -244,7 +239,7 @@ struct CollectionView: View {
                 ToolbarItem(placement: .principal) {
                     BrandScopeSwitcher(
                         scope: activeScope,
-                        includesAllEnabled: false,
+                        includesAllEnabled: true,
                         select: selectScope,
                         manageBrands: manageBrands
                     )
@@ -255,53 +250,6 @@ struct CollectionView: View {
                 }
             }
             .searchable(text: $searchText, prompt: "Search by name")
-            .navigationDestination(for: AppRoute.self) { destination in
-                switch destination {
-                case .drink(let routeBrandID, let backupID):
-                    if let can = cans.first(where: {
-                        $0.resolvedBrandID == routeBrandID && $0.backupID == backupID
-                    }) {
-                        CanDetailView(
-                            can: can,
-                            cans: visibleCans,
-                            allCans: cans,
-                            navigationPath: canNavigationPath,
-                            heroNamespace: collectionHeroNamespace
-                        )
-                    } else {
-                        UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available in this brand.")
-                    }
-                case .expeditions(let routeBrandID) where routeBrandID == brandID:
-                    ExpeditionPacksView(
-                        openPack: {
-                            navigationPath.append(
-                                .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
-                            )
-                        },
-                        openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
-                    )
-                case .expeditionPack(let routeBrandID, let instanceID) where routeBrandID == brandID:
-                    if let pack = expeditionPacks.first(where: {
-                        $0.instanceID == instanceID && $0.resolvedBrandID == routeBrandID
-                    }) {
-                        ExpeditionPackDetailView(
-                            pack: pack,
-                            openCan: {
-                                navigationPath.append(
-                                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                                )
-                            },
-                            openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
-                        )
-                    } else {
-                        UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
-                    }
-                case .globalDrinkLinks(let routeBrandID) where routeBrandID == brandID:
-                    GlobalDrinkLinksView()
-                default:
-                    UnsupportedAppRouteView(fallbackMessage: "This feature is unavailable for the selected brand.")
-                }
-            }
             .sheet(isPresented: $showingAdd) {
                 CanFormView(onSave: { toast in
                     // The parent screen owns the toast so the confirmation remains visible after
@@ -431,7 +379,9 @@ struct CollectionView: View {
         // The top chips stay in the scroll flow so they move with the grid and feel like part of the
         // same continuous surface.
         VStack(spacing: 0) {
-            if let activePack = expeditionPacks.first(where: \ExpeditionPack.isActive) {
+            if let activePack = expeditionPacks.first(where: {
+                $0.isActive && $0.resolvedBrandID == brandID
+            }) {
                 Button {
                     SippedHaptics.selection()
                     navigationPath.append(
@@ -498,7 +448,7 @@ struct CollectionView: View {
 
     @ViewBuilder
     private var expeditionToolbarButton: some View {
-        if !isSelecting {
+        if !isSelecting && BrandRegistry.supported.supports(.expeditions, for: brandID) {
             Button {
                 SippedHaptics.selection()
                 navigationPath.append(.expeditions(brandID))
@@ -580,7 +530,7 @@ struct CollectionView: View {
         } label: {
             CanGridItem(
                 can: can,
-                heroNamespace: collectionHeroNamespace,
+                heroNamespace: externalHeroNamespace ?? collectionHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
@@ -627,7 +577,7 @@ struct CollectionView: View {
             CollectionShelfCard(
                 can: can,
                 favouriteStyle: collectionShelfFavouriteStyle,
-                heroNamespace: collectionHeroNamespace,
+                heroNamespace: externalHeroNamespace ?? collectionHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
