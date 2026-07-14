@@ -4,6 +4,7 @@ import SwiftData
 struct TagPickerView: View {
     let kind: TagKind
     @Binding var selectedTags: [Tag]
+    let trackingContext: TrackingRecordContext
     // Forms can stage a new tag until their parent record saves, while standalone pickers
     // continue creating a global tag immediately.
     var onCreateTag: ((Tag) -> Void)? = nil
@@ -14,8 +15,12 @@ struct TagPickerView: View {
     @FocusState private var isAddingTagFocused: Bool
     @Namespace private var tagSelectionNamespace
 
+    private var expectedBrandIDRaw: String? {
+        BrandTrackingPolicy.tagBrandIDRaw(kind: kind, context: trackingContext)
+    }
+
     private var availableTags: [Tag] {
-        allTags.filter { $0.kind == kind }
+        allTags.filter { $0.kind == kind && $0.brandIDRaw == expectedBrandIDRaw }
     }
 
     private var unselectedTags: [Tag] {
@@ -121,7 +126,9 @@ struct TagPickerView: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         if let existing = (allTags + selectedTags).first(where: {
-            $0.kind == kind && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
+            $0.kind == kind
+                && $0.brandIDRaw == expectedBrandIDRaw
+                && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
             if !selectedTags.contains(where: { $0.persistentModelID == existing.persistentModelID }) {
                 SippedHaptics.selection()
@@ -129,12 +136,12 @@ struct TagPickerView: View {
             }
         } else {
             SippedHaptics.impact()
-            // The pre-brand-aware picker still edits the Monster collection. Persist its scope
-            // explicitly so new flavour/edition tags cannot become accidental global records.
+            // Brand-local taxonomy uses the form's immutable identity. Special tags remain global
+            // and can therefore be reused without crossing flavour or edition vocabularies.
             let tag = Tag(
                 name: trimmed,
                 kind: kind,
-                brandIDRaw: Tag.legacyCreationBrandIDRaw(for: kind)
+                brandIDRaw: expectedBrandIDRaw
             )
             if let onCreateTag {
                 // The caller owns persistence when a tag belongs to an unsaved parent form.

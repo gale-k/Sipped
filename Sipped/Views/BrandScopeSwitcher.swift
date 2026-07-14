@@ -8,6 +8,7 @@ struct BrandScopeSwitcher: View {
 
   let scope: BrandScope
   let includesAllEnabled: Bool
+  let includesAllIncludingDisabled: Bool
   let registry: BrandRegistry
   let select: (BrandScope) -> Void
   let manageBrands: () -> Void
@@ -15,12 +16,14 @@ struct BrandScopeSwitcher: View {
   init(
     scope: BrandScope,
     includesAllEnabled: Bool,
+    includesAllIncludingDisabled: Bool = false,
     registry: BrandRegistry = .supported,
     select: @escaping (BrandScope) -> Void,
     manageBrands: @escaping () -> Void
   ) {
     self.scope = scope
     self.includesAllEnabled = includesAllEnabled
+    self.includesAllIncludingDisabled = includesAllIncludingDisabled
     self.registry = registry
     self.select = select
     self.manageBrands = manageBrands
@@ -46,6 +49,7 @@ struct BrandScopeSwitcher: View {
       BrandScopeSelectorSheet(
         selectedScope: scope,
         includesAllEnabled: includesAllEnabled,
+        includesAllIncludingDisabled: includesAllIncludingDisabled,
         registry: registry,
         preferences: preferencesController.document,
         select: { selectedScope in
@@ -71,6 +75,7 @@ private struct BrandScopeSelectorSheet: View {
 
   let selectedScope: BrandScope
   let includesAllEnabled: Bool
+  let includesAllIncludingDisabled: Bool
   let registry: BrandRegistry
   let preferences: BrandPreferencesDocument
   let select: (BrandScope) -> Void
@@ -79,7 +84,8 @@ private struct BrandScopeSelectorSheet: View {
   private var options: [BrandScope] {
     let allOptions = AppNavigationPolicy.selectorScopes(
       preferences: preferences,
-      includesAllEnabled: includesAllEnabled
+      includesAllEnabled: includesAllEnabled,
+      includesAllIncludingDisabled: includesAllIncludingDisabled
     )
     let foldedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
       .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
@@ -116,7 +122,9 @@ private struct BrandScopeSelectorSheet: View {
             .accessibilityAddTraits(option == selectedScope ? .isSelected : [])
           }
         } footer: {
-          Text("Enabled brands hidden from the fridge are included. Disabled brands stay out of ordinary navigation.")
+          Text(includesAllIncludingDisabled
+            ? "Use All Brands Including Disabled only when you deliberately need preserved tracking data. It returns to All Enabled Brands after relaunch."
+            : "Enabled brands hidden from the fridge are included. Disabled brands stay out of ordinary navigation.")
         }
 
         Section {

@@ -65,6 +65,14 @@ struct CollectionView: View {
         CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw).style(for: colorScheme)
     }
 
+    private var cardHeroNamespace: Namespace.ID? {
+        // A collection that owns its NavigationStack can safely pair each card with the matching
+        // detail transition. Home-embedded collections are already a pushed AppRoute, so keeping a
+        // transition source there can orphan SwiftUI's zoom coordinator and crash when a can opens.
+        guard embedsNavigationStack else { return nil }
+        return externalHeroNamespace ?? collectionHeroNamespace
+    }
+
     private var visibleCanIDs: [PersistentIdentifier] {
         // The ID array gives SwiftUI a stable animation value when filtering, searching, or sorting changes the grid.
         derivedResults.visibleCans.map(\.persistentModelID)
@@ -218,8 +226,11 @@ struct CollectionView: View {
         } message: {
             Text(saveError ?? "Please try again.")
         }
-        .onChange(of: navigationPath.isEmpty) { _, isEmpty in
-            if isEmpty {
+        .onChange(of: navigationPath.last) { _, destination in
+            if destination?.isDrink != true {
+                // Embedded collections retain their brand-collection route after Back, so path
+                // emptiness is not a valid detail-state signal. Clear the hero state when the
+                // drink leaf disappears or the selected card remains hidden indefinitely.
                 selectedHeroCanID = nil
             }
         }
@@ -251,7 +262,7 @@ struct CollectionView: View {
             }
             .searchable(text: $searchText, prompt: "Search by name")
             .sheet(isPresented: $showingAdd) {
-                CanFormView(onSave: { toast in
+                CanFormView(trackingContext: .monsterUserManaged, onSave: { toast in
                     // The parent screen owns the toast so the confirmation remains visible after
                     // the modal sheet itself has disappeared.
                     saveToast = toast
@@ -272,7 +283,7 @@ struct CollectionView: View {
                 }
             }
             .sheet(item: $editingCan) { can in
-                CanFormView(can: can, onSave: { toast in
+                CanFormView(can: can, trackingContext: TrackingRecordContext(can: can), onSave: { toast in
                     // Quick actions edit from the collection, so the collection owns the confirmation toast.
                     saveToast = toast
                 })
@@ -325,8 +336,9 @@ struct CollectionView: View {
             .simultaneousGesture(dragSelectionGesture)
             .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
-            .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
+            // NavigationStack already covers this content while detail is visible. Applying blur
+            // from `path.isEmpty` broke embedded collections because their root brand route makes
+            // the path permanently non-empty, leaving every card blurred before it was tapped.
         }
     }
 
@@ -530,7 +542,7 @@ struct CollectionView: View {
         } label: {
             CanGridItem(
                 can: can,
-                heroNamespace: externalHeroNamespace ?? collectionHeroNamespace,
+                heroNamespace: cardHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
@@ -577,7 +589,7 @@ struct CollectionView: View {
             CollectionShelfCard(
                 can: can,
                 favouriteStyle: collectionShelfFavouriteStyle,
-                heroNamespace: externalHeroNamespace ?? collectionHeroNamespace,
+                heroNamespace: cardHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
@@ -780,6 +792,7 @@ struct CollectionView: View {
             can.transition(to: status, recordsDrankNow: status == .drank)
         }
         guard saveChanges() else { return }
+        for can in selectedCans { recordTrackingActivity(for: can, kind: .statusChanged) }
         endSelection()
     }
 
@@ -809,6 +822,7 @@ struct CollectionView: View {
 
         can.transition(to: .drank, recordsDrankNow: true)
         guard saveChanges() else { return }
+        recordTrackingActivity(for: can, kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
     }
 
@@ -818,6 +832,7 @@ struct CollectionView: View {
             can.isFavourite.toggle()
         }
         guard saveChanges() else { return }
+        recordTrackingActivity(for: can, kind: .favouriteChanged)
         saveToast = SaveToastPayload(
             message: can.isFavourite ? "favourite canned" : "favourite cleared",
             systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
@@ -830,6 +845,17 @@ struct CollectionView: View {
         navigationPath.append(
             .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
         )
+    }
+
+    private func recordTrackingActivity(for can: Can, kind: TrackingActivityKind) {
+        let event = TrackingActivityEvent(
+            brandID: can.resolvedBrandID,
+            backupID: can.backupID,
+            kind: kind,
+            drinkNameSnapshot: can.name,
+            statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
     }
 
     private func markRecentlyAddedCan(_ can: Can) {
@@ -1178,6 +1204,14 @@ private struct QuickNoteSheet: View {
             saveError = error.localizedDescription
             return
         }
+        let event = TrackingActivityEvent(
+            brandID: can.resolvedBrandID,
+            backupID: can.backupID,
+            kind: .noteChanged,
+            drinkNameSnapshot: can.name,
+            statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
         dismiss()
         DispatchQueue.main.async {
             onSave()

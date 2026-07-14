@@ -288,7 +288,9 @@ struct CollectionShelfCard: View {
     }
 }
 
-private struct ShelfBadge: Identifiable {
+// Catalogue-backed brand shelves reuse this neutral badge token so their favourite and factual
+// state treatment stays visually aligned with Monster's established Pokédex shelf.
+struct ShelfBadge: Identifiable {
     let title: String
     let color: Color
 

@@ -165,6 +165,14 @@ struct CanStoryEditorView: View {
         can.story = story
         do {
             try modelContext.saveWithRollback()
+            let event = TrackingActivityEvent(
+                brandID: can.resolvedBrandID,
+                backupID: can.backupID,
+                kind: .edited,
+                drinkNameSnapshot: can.name,
+                statusRaw: can.status.rawValue
+            )
+            Task { try? await TrackingActivityStore.shared.record(event) }
             SippedHaptics.notification(.success)
             dismiss()
         } catch {

@@ -95,6 +95,37 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertEqual(overlay.progress.first?.completedCatalogueCount, 1)
   }
 
+  func testDuplicateBackupIDsRemainVisibleWithDistinctNonRoutableEntryIDs() {
+    let duplicateID = UUID()
+    let definition = drink(id: "original", name: "Original")
+    let pack = catalogue(brandID: .redBull, drinks: [definition])
+    let linked = record(
+      brandID: .redBull,
+      backupID: duplicateID,
+      catalogueID: definition.id,
+      name: "Linked duplicate",
+      status: .drank
+    )
+    let custom = record(
+      brandID: .redBull,
+      backupID: duplicateID,
+      name: "Custom duplicate",
+      status: .wishlist
+    )
+
+    let overlay = BrandCollectionOverlayBuilder.build(
+      scope: .brand(.redBull),
+      preferences: enabledPreferences(),
+      records: [linked, custom],
+      cataloguePacks: [.redBull: pack]
+    )
+
+    XCTAssertEqual(overlay.entries.count, 2)
+    XCTAssertEqual(Set(overlay.entries.map(\.id)).count, 2)
+    XCTAssertTrue(overlay.entries.allSatisfy(\.hasAmbiguousRecordIdentity))
+    XCTAssertEqual(Set(overlay.entries.compactMap(\.record?.name)), ["Linked duplicate", "Custom duplicate"])
+  }
+
   func testSameNameAcrossBrandsNeverCrossMatches() {
     let monster = record(
       brandID: .monsterEnergy,

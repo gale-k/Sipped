@@ -38,6 +38,7 @@ validation and fallback rules.
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
 - Browse the Red Bull UK catalogue without creating tracking rows, with exact catalogue-to-record overlays
+- Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every supported brand
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
 - See catalogue completion per brand; user-managed Monster records never receive an invented denominator
 
@@ -51,6 +52,13 @@ Per-can fields include:
 - Photo, notes, standard or custom can size, custom price, caffeine, taurine, sugar, and drink temperature
 - Date added, bought, and drank
 - Edition, flavour, and special tags; optional occasion and mood context
+
+Logging is brand-scoped across History, Ratings, Wishlist, Bought, Favourites and Recent views.
+Combined rows identify their brand textually, monthly reports consume the same exact scope, and
+successful user changes enter a local versioned activity ledger only after persistence succeeds.
+Catalogue tracking creates one explicitly branded record on Save; cancellation creates nothing.
+See [Brand-scoped Personal Tracking](docs/BRAND_TRACKING.md) for identity, safe totals, activity,
+tag taxonomy and import-conflict rules.
 
 ### Stats
 - Summary cards: counts by status, unique tags, total caffeine/taurine/sugar
