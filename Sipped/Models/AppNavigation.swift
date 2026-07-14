@@ -424,12 +424,14 @@ nonisolated enum AppNavigationPolicy {
 
   static func selectorScopes(
     preferences: BrandPreferencesDocument,
-    includesAllEnabled: Bool
+    includesAllEnabled: Bool,
+    includesAllIncludingDisabled: Bool = false
   ) -> [BrandScope] {
     var scopes = preferences.orderedBrands
       .filter(\.isEnabled)
       .map { BrandScope.brand($0.id) }
     if includesAllEnabled { scopes.insert(.allEnabled, at: 0) }
+    if includesAllIncludingDisabled { scopes.insert(.allIncludingDisabled, at: 0) }
     return scopes
   }
 

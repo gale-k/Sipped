@@ -597,10 +597,24 @@ struct ExpeditionPackDetailView: View {
             case .link(let request):
                 DrinkLinkPicker(request: request)
             case .add(let request):
-                CanFormView(
-                    draft: CanFormDraft(name: request.prefilledName, status: request.status),
-                    onSaveCompletion: { can in setLink(request.item, can) }
-                )
+                if let brandID = request.item.resolvedBrandID ?? pack.resolvedBrandID {
+                    CanFormView(
+                        draft: CanFormDraft(
+                            name: request.prefilledName,
+                            status: request.status,
+                            trackingContext: TrackingRecordContext(
+                                brandID: brandID,
+                                factualName: request.prefilledName,
+                                aliases: request.item.aliases
+                            )
+                        ),
+                        onSaveCompletion: { can in setLink(request.item, can) }
+                    )
+                } else {
+                    UnsupportedAppRouteView(
+                        fallbackMessage: "This legacy expedition item has no proven brand identity, so Sipped will not guess where to create its tracking record."
+                    )
+                }
             case .fuzzyReview(let request):
                 FuzzyMatchConfirmationView(request: request)
             case .customIcon:

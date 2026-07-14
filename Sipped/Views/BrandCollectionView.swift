@@ -9,7 +9,6 @@ struct BrandCollectionHostView: View {
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
-  let monsterHeroNamespace: Namespace.ID?
   let reportMonsterVisibleRecordOrder: ([UUID]) -> Void
 
   var body: some View {
@@ -21,7 +20,9 @@ struct BrandCollectionHostView: View {
         selectScope: selectScope,
         manageBrands: manageBrands,
         embedsNavigationStack: false,
-        externalHeroNamespace: monsterHeroNamespace,
+        // Home owns this navigation stack. Cross-destination zoom sources proved unstable when a
+        // collection was itself a pushed route, so embedded collections use ordinary navigation.
+        externalHeroNamespace: nil,
         reportVisibleRecordOrder: reportMonsterVisibleRecordOrder
       )
     } else {
@@ -39,6 +40,7 @@ struct BrandCollectionHostView: View {
 private struct CatalogueBrandCollectionView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Query private var allCans: [Can]
+  @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
   @Binding var navigationPath: [AppRoute]
   @State private var catalogueLoad = CollectionCatalogueLoad(packsByBrand: [:], statesByBrand: [:])
   @State private var isLoadingCatalogue = true
@@ -62,7 +64,8 @@ private struct CatalogueBrandCollectionView: View {
   let manageBrands: () -> Void
 
   private let registry = BrandRegistry.supported
-  private let columns = [GridItem(.adaptive(minimum: 155, maximum: 240), spacing: 14)]
+  private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
+  private let shelfColumns = [GridItem(.adaptive(minimum: 138, maximum: 190), spacing: 12)]
 
   private var preferences: BrandPreferencesDocument { brandPreferencesController.document }
 
@@ -137,20 +140,35 @@ private struct CatalogueBrandCollectionView: View {
           } else if visibleEntries.isEmpty {
             emptyState
           } else {
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(
+              columns: collectionShelfViewEnabled ? shelfColumns : gridColumns,
+              spacing: collectionShelfViewEnabled ? 14 : 16
+            ) {
               ForEach(visibleEntries) { entry in
                 Button { open(entry) } label: {
-                  BrandCollectionCard(
-                    entry: entry,
-                    brandName: brandName(entry.brandID),
-                    alwaysShowsBrand: scope != .brand(entry.brandID)
-                  )
+                  if collectionShelfViewEnabled {
+                    BrandCollectionShelfCard(
+                      entry: entry,
+                      brandName: brandName(entry.brandID),
+                      alwaysShowsBrand: scope != .brand(entry.brandID)
+                    )
+                  } else {
+                    BrandCollectionCard(
+                      entry: entry,
+                      brandName: brandName(entry.brandID),
+                      alwaysShowsBrand: scope != .brand(entry.brandID)
+                    )
+                  }
                 }
                 .buttonStyle(.plain)
+                .sippedPressableCard()
+                .disabled(entry.hasAmbiguousRecordIdentity)
               }
             }
             .padding(.horizontal)
+            .padding(.top, 8)
             .padding(.bottom, 24)
+            .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
           }
         }
         .padding(.top, 10)
@@ -280,6 +298,9 @@ private struct CatalogueBrandCollectionView: View {
       navigationPath.append(.catalogueDrink(key))
     case .record(let brandID, let backupID):
       navigationPath.append(.drink(brandID: brandID, backupID: backupID))
+    case .ambiguousRecord:
+      // Duplicate stable IDs need recovery; never guess which persisted record a tap should edit.
+      return
     }
   }
 
@@ -408,17 +429,37 @@ private struct BrandCollectionCard: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .top) {
-        CatalogueCanSilhouette(
-          accent: accent,
-          secondaryAccent: Color(sippedHex: entry.definition?.visualTokens.secondaryAccentHex ?? "")
-        )
-        Spacer()
-        if entry.isFavourite {
-          Image(systemName: "heart.fill").foregroundStyle(Color.statRed)
+    VStack(alignment: .leading, spacing: 8) {
+      Color.monsterCard
+        .aspectRatio(3 / 4, contentMode: .fit)
+        .overlay {
+          CatalogueCanSilhouette(
+            accent: accent,
+            secondaryAccent: Color(sippedHex: entry.definition?.visualTokens.secondaryAccentHex ?? "")
+          )
+          .scaleEffect(1.28)
         }
-      }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .topLeading) {
+          if entry.isFavourite {
+            Image(systemName: "heart.fill")
+              .font(.caption2.bold())
+              .foregroundStyle(Color.monsterOnAccent)
+              .padding(6)
+              .background(Color.statRed, in: Circle())
+              .padding(8)
+          }
+        }
+        .overlay(alignment: .topTrailing) {
+          Image(systemName: entry.status?.systemImage ?? "circle.dashed")
+            .font(.caption2.bold())
+            .foregroundStyle(Color.monsterOnAccent)
+            .padding(6)
+            .background(entry.status?.tint ?? accent, in: Circle())
+            .padding(8)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+
       VStack(alignment: .leading, spacing: 4) {
         if alwaysShowsBrand {
           Text(brandName.uppercased())
@@ -426,14 +467,16 @@ private struct BrandCollectionCard: View {
             .foregroundStyle(accent)
         }
         Text(entry.displayName)
-          .font(.headline)
+          .font(.subheadline.weight(.semibold))
           .foregroundStyle(Color.monsterPrimaryText)
-          .lineLimit(2, reservesSpace: true)
+          .lineLimit(2)
         Text(metadata)
           .font(.caption)
           .foregroundStyle(Color.monsterSecondaryText)
-          .lineLimit(2)
+          .lineLimit(1)
       }
+      .frame(height: alwaysShowsBrand ? 84 : 64, alignment: .topLeading)
+      .padding(.horizontal, 4)
       HStack {
         Label(statusText, systemImage: entry.status?.systemImage ?? "circle.dashed")
           .font(.caption.bold())
@@ -445,17 +488,22 @@ private struct BrandCollectionCard: View {
         }
       }
     }
-    .padding(14)
-    .frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
-    .sippedGlassCardStyle(cornerRadius: 18)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .sippedThemeResponsive()
     .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(brandName), \(entry.displayName)")
     .accessibilityValue(accessibilityValue)
-    .accessibilityHint(entry.record == nil ? "Opens factual catalogue details." : "Opens the tracked drink record.")
+    .accessibilityHint(entry.hasAmbiguousRecordIdentity
+      ? "This record cannot open until its duplicate identity is repaired."
+      : entry.record == nil
+        ? "Opens factual catalogue details."
+        : "Opens the tracked drink record.")
   }
 
-  private var statusText: String { entry.status?.rawValue ?? "Not tracked" }
+  private var statusText: String {
+    entry.hasAmbiguousRecordIdentity ? "Identity needs recovery" : (entry.status?.rawValue ?? "Not tracked")
+  }
 
   private var metadata: String {
     let parts = entry.editionNames + entry.flavourNames
@@ -472,6 +520,171 @@ private struct BrandCollectionCard: View {
     if entry.hasMissingUserData { parts.append("missing some personal details") }
     if entry.isAdditionalRecordForCatalogueDrink { parts.append("additional tracking record") }
     return parts.joined(separator: ", ")
+  }
+}
+
+// Catalogue-backed brands honour the same global Collection/Shelf preference as Monster. The
+// square artwork, compact metadata block and tried/untried treatment intentionally mirror the
+// established Pokédex shelf while retaining factual catalogue identity.
+private struct BrandCollectionShelfCard: View {
+  @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(CollectionShelfFavouriteColour.storageKey)
+  private var favouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
+  let entry: BrandCollectionEntry
+  let brandName: String
+  let alwaysShowsBrand: Bool
+
+  private var accent: Color {
+    Color(sippedHex: entry.definition?.visualTokens.primaryAccentHex ?? "#6B7280") ?? .gray
+  }
+  private var isTried: Bool { entry.status == .drank }
+  private var favouriteStyle: CollectionShelfFavouriteStyle {
+    CollectionShelfFavouriteColour.resolve(favouriteColourRaw).style(for: colorScheme)
+  }
+  private var badges: [ShelfBadge] {
+    var result: [ShelfBadge] = []
+    if entry.isFavourite {
+      result.append(ShelfBadge(title: "Favourite", color: favouriteStyle.accent))
+    }
+    result.append(contentsOf: entry.specialTagNames.map {
+      ShelfBadge(title: $0, color: .statOrange)
+    })
+    result.append(contentsOf: (entry.editionNames + entry.flavourNames).compactMap { name in
+      let lowercased = name.localizedLowercase
+      if lowercased.contains("discontinued") {
+        return ShelfBadge(title: "Discontinued", color: .statRed)
+      } else if lowercased.contains("limited") {
+        return ShelfBadge(title: "Limited", color: .statOrange)
+      } else if lowercased.contains("import") {
+        return ShelfBadge(title: "Imported", color: .editionTag)
+      } else if lowercased.contains("rare") {
+        return ShelfBadge(title: "Rare", color: .flavourTag)
+      }
+      return nil
+    })
+    // Catalogue and record facts may overlap; matching Monster's shelf means each badge appears
+    // once in a stable order rather than duplicating equivalent metadata.
+    return result.reduce(into: []) { unique, badge in
+      if !unique.contains(where: { $0.title == badge.title }) { unique.append(badge) }
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Color.monsterCard
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
+          CatalogueCanSilhouette(
+            accent: accent,
+            secondaryAccent: Color(sippedHex: entry.definition?.visualTokens.secondaryAccentHex ?? "")
+          )
+          .scaleEffect(1.05)
+          .saturation(isTried ? 1 : 0)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          if !isTried {
+            RoundedRectangle(cornerRadius: 8)
+              .fill(Color.monsterCard.opacity(0.34))
+              .overlay {
+                Text(entry.record == nil ? "Untracked" : "Untried")
+                  .font(.caption2.weight(.black))
+                  .textCase(.uppercase)
+                  .padding(.horizontal, 8)
+                  .padding(.vertical, 4)
+                  .background(.regularMaterial, in: Capsule())
+              }
+          }
+        }
+        .overlay(alignment: .topLeading) {
+          if entry.isFavourite {
+            Image(systemName: "heart.fill")
+              .font(.caption2.bold())
+              .foregroundStyle(favouriteStyle.foreground)
+              .padding(6)
+              .background(favouriteStyle.accent, in: Circle())
+              .padding(7)
+          }
+        }
+        .overlay(alignment: .topTrailing) {
+          Image(systemName: entry.status?.systemImage ?? "circle.dashed")
+            .font(.caption2.bold())
+            .foregroundStyle(Color.monsterOnAccent)
+            .padding(6)
+            .background(entry.status?.tint ?? accent, in: Circle())
+            .padding(7)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+
+      VStack(alignment: .leading, spacing: 5) {
+        if alwaysShowsBrand {
+          Text(brandName.uppercased())
+            .font(.caption2.bold())
+            .foregroundStyle(accent)
+        }
+        Text(entry.displayName)
+          .font(.subheadline.weight(.bold))
+          .foregroundStyle(Color.monsterPrimaryText)
+          .lineLimit(2)
+        if isTried, entry.rating > 0 {
+          StarRatingDisplay(rating: entry.rating, size: 11, spacing: 2)
+        } else {
+          Text(entry.record == nil ? "Untracked" : (isTried ? "Tried" : "Untried"))
+            .font(.caption.weight(.bold))
+            .foregroundStyle(isTried ? Color.successGreen : Color.monsterSecondaryText)
+        }
+
+        if !badges.isEmpty {
+          FlowLayout(spacing: 4, lineSpacing: 4) {
+            ForEach(badges) { badge in
+              Text(badge.title)
+                .font(.caption2.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(badge.color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(badge.color.opacity(0.13), in: Capsule())
+                .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
+            }
+          }
+        } else {
+          Color.clear.frame(height: 20)
+        }
+      }
+      .frame(height: alwaysShowsBrand ? 118 : 96, alignment: .topLeading)
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .background {
+      RoundedRectangle(cornerRadius: 14)
+        .fill(Color.monsterCardElevated)
+        .overlay {
+          if entry.isFavourite {
+            RoundedRectangle(cornerRadius: 14).fill(favouriteStyle.accent.opacity(0.28))
+          }
+        }
+    }
+    .overlay(RoundedRectangle(cornerRadius: 14).stroke(
+      entry.isFavourite ? favouriteStyle.accent.opacity(0.88) : Color.monsterSurfaceStrokeStrong,
+      lineWidth: entry.isFavourite ? 1.5 : 1
+    ))
+    .shadow(
+      color: entry.isFavourite
+        ? favouriteStyle.accent.opacity(0.18)
+        : Color.monsterShadow.opacity(0.18),
+      radius: 8,
+      y: 4
+    )
+    .opacity(isTried || entry.isFavourite ? 1 : 0.78)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("\(brandName), \(entry.displayName)")
+    .accessibilityValue(entry.status?.rawValue ?? "Not tracked")
+    .accessibilityHint(entry.hasAmbiguousRecordIdentity
+      ? "This record cannot open until its duplicate identity is repaired."
+      : entry.record == nil
+        ? "Opens factual catalogue details."
+        : "Opens the tracked drink record.")
+    .sippedThemeResponsive()
   }
 }
 
@@ -499,10 +712,12 @@ private struct CatalogueCanSilhouette: View {
 }
 
 struct CatalogueDrinkDetailView: View {
+  @State private var showingTrackingForm = false
   let key: DrinkKey
   let definition: DrinkDefinition
   let brandName: String
   let accent: Color
+  let trackedRecords: [Can]
 
   var body: some View {
     ZStack {
@@ -524,6 +739,45 @@ struct CatalogueDrinkDetailView: View {
             }
           }
           .padding(.bottom, 20)
+
+          Button {
+            showingTrackingForm = true
+          } label: {
+            Label(
+              trackedRecords.isEmpty ? "Track this drink" : "Track another can",
+              systemImage: "plus.circle.fill"
+            )
+              .frame(maxWidth: .infinity)
+          }
+          .sippedPrimaryAction()
+          .accessibilityHint("Creates one personal tracking record after you review and save the form")
+
+          if !trackedRecords.isEmpty {
+            detailSection("Your tracking records") {
+              ForEach(trackedRecords, id: \.persistentModelID) { can in
+                NavigationLink(value: AppRoute.drink(
+                  brandID: can.resolvedBrandID,
+                  backupID: can.backupID
+                )) {
+                  HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                      Text(can.name).font(.subheadline.bold())
+                      Text(can.dateDrank ?? can.displayDateBought ?? can.dateAdded, format: .dateTime.day().month().year())
+                        .font(.caption)
+                        .foregroundStyle(Color.monsterSecondaryText)
+                    }
+                    Spacer()
+                    Label(can.status.rawValue, systemImage: can.status.systemImage)
+                      .font(.caption.bold())
+                      .foregroundStyle(can.status.tint)
+                  }
+                  .padding(10)
+                  .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+              }
+            }
+          }
 
           detailSection("Catalogue facts") {
             factRow("Availability", definition.availability.collectionLabel)
@@ -564,6 +818,13 @@ struct CatalogueDrinkDetailView: View {
     }
     .navigationTitle(definition.factualName)
     .sippedInlineNavigationTitle()
+    .sheet(isPresented: $showingTrackingForm) {
+      // The catalogue remains immutable. The first persisted row is created only when Save is
+      // selected inside this explicitly branded form; cancelling creates nothing.
+      CanFormView(
+        trackingContext: .catalogue(key: key, definition: definition)
+      )
+    }
     .sippedNavBarStyle()
   }
 
@@ -602,6 +863,7 @@ struct CatalogueDrinkDetailView: View {
 // key into a detail screen without requiring the parent collection to stay alive or pre-load packs.
 struct CatalogueRouteDestinationView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @Query private var cans: [Can]
   @State private var load: CollectionCatalogueLoad?
   let key: DrinkKey
 
@@ -614,7 +876,8 @@ struct CatalogueRouteDestinationView: View {
           key: key,
           definition: definition,
           brandName: brandName,
-          accent: accent
+          accent: accent,
+          trackedRecords: trackedRecords
         )
       } else if let message = load?.errorsByBrand[key.brandID] {
         UnsupportedAppRouteView(
@@ -646,13 +909,26 @@ struct CatalogueRouteDestinationView: View {
       ?? BrandFallbackVisual.unknown.accentHex
     return Color(sippedHex: hex) ?? .gray
   }
+
+  private var trackedRecords: [Can] {
+    cans.filter {
+      $0.resolvedBrandID == key.brandID && $0.catalogueDrinkIDRaw == key.catalogueDrinkID
+    }.sorted {
+      ($0.dateDrank ?? $0.displayDateBought ?? $0.dateAdded)
+        > ($1.dateDrank ?? $1.displayDateBought ?? $1.dateAdded)
+    }
+  }
 }
 
 // A tracked non-Monster record deliberately avoids Can's legacy Monster defaults. Personal values
 // win, then exact-size verified catalogue nutrition; unavailable values remain visibly unavailable.
 struct TrackedBrandDrinkDetailView: View {
+  @Environment(\.modelContext) private var modelContext
+  @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @State private var load: CollectionCatalogueLoad?
+  @State private var showingEdit = false
+  @State private var saveError: String?
   let can: Can
 
   private var brandID: BrandID { can.resolvedBrandID }
@@ -706,6 +982,9 @@ struct TrackedBrandDrinkDetailView: View {
             if can.rating > 0 { factRow("Rating", "\(can.rating.formatted()) out of 5") }
             factRow("Size", selectedSize.map { "\($0) ml" } ?? "Not recorded")
             factRow("Price", can.customPrice.map { String(format: "£%.2f", $0) } ?? "Not recorded")
+
+            Divider()
+            statusActions
           }
 
           detailSection("Nutrition") {
@@ -767,6 +1046,35 @@ struct TrackedBrandDrinkDetailView: View {
     }
     .navigationTitle(can.name)
     .sippedInlineNavigationTitle()
+    .toolbar {
+      ToolbarItemGroup(placement: .primaryAction) {
+        Button {
+          toggleFavourite()
+        } label: {
+          Label(
+            can.isFavourite ? "Remove favourite" : "Add favourite",
+            systemImage: can.isFavourite ? "heart.fill" : "heart"
+          )
+        }
+        Button("Edit") { showingEdit = true }
+          .fontWeight(.semibold)
+      }
+    }
+    .sheet(isPresented: $showingEdit) {
+      CanFormView(
+        can: can,
+        trackingContext: TrackingRecordContext(can: can),
+        onDelete: { dismiss() }
+      )
+    }
+    .alert("Could not update drink", isPresented: Binding(
+      get: { saveError != nil },
+      set: { if !$0 { saveError = nil } }
+    )) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(saveError ?? "Please try again.")
+    }
     .task(id: can.catalogueDrinkIDRaw) {
       load = await CatalogueRepository.shared.load(
         scope: .brand(brandID),
@@ -807,6 +1115,55 @@ struct TrackedBrandDrinkDetailView: View {
     else if let verified { value = "\(verified) • verified for size" }
     else { value = "Not available" }
     return factRow(label, value)
+  }
+
+  private var statusActions: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Move to").font(.caption.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        ForEach(CanStatus.allCases) { status in
+          Button {
+            updateStatus(status)
+          } label: {
+            Label(status.rawValue, systemImage: status.systemImage)
+          }
+          .buttonStyle(.bordered)
+          .disabled(can.status == status)
+          .accessibilityValue(can.status == status ? "Current status" : "")
+        }
+      }
+    }
+  }
+
+  private func updateStatus(_ status: CanStatus) {
+    guard BrandTrackingPolicy.validatesMutation(
+      recordBrandID: can.resolvedBrandID,
+      context: TrackingRecordContext(can: can)
+    ) else { return }
+    can.transition(to: status, recordsDrankNow: status == .drank)
+    persistMutation(kind: .statusChanged)
+  }
+
+  private func toggleFavourite() {
+    can.isFavourite.toggle()
+    persistMutation(kind: .favouriteChanged)
+  }
+
+  private func persistMutation(kind: TrackingActivityKind) {
+    do {
+      try modelContext.saveWithRollback()
+      let event = TrackingActivityEvent(
+        brandID: can.resolvedBrandID,
+        backupID: can.backupID,
+        kind: kind,
+        drinkNameSnapshot: can.name,
+        statusRaw: can.status.rawValue
+      )
+      Task { try? await TrackingActivityStore.shared.record(event) }
+      SippedHaptics.notification(.success)
+    } catch {
+      saveError = error.localizedDescription
+    }
   }
 }
 

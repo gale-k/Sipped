@@ -88,6 +88,45 @@ final class PersistenceTransactionTests: XCTestCase {
         XCTAssertEqual(restored.name, "Original")
     }
 
+    func testWishlistImportPreservesDormantConsumptionHistory() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let incoming = makeExport(
+            id: UUID(),
+            name: "Dormant history",
+            status: .wishlist,
+            rating: 4.5,
+            dateDrank: drankDate,
+            buyAgain: .yes,
+            contextTags: ["late-night"]
+        )
+        let analysis = ImportAnalysis(
+            export: CollectionExport(
+                version: CollectionExporter.currentVersion,
+                exportDate: .now,
+                cans: [incoming]
+            ),
+            newCans: [(incoming, nil)],
+            duplicates: []
+        )
+
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [],
+            context: context,
+            existingTags: []
+        )
+        try context.save()
+
+        let restored = try XCTUnwrap(context.fetch(FetchDescriptor<Can>()).first)
+        XCTAssertEqual(restored.status, .wishlist)
+        XCTAssertEqual(restored.rating, 4.5)
+        XCTAssertEqual(restored.dateDrank, drankDate)
+        XCTAssertEqual(restored.buyAgain, .yes)
+        XCTAssertEqual(restored.displayContextTags, ["late-night"])
+    }
+
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema([
             Can.self,
@@ -102,16 +141,24 @@ final class PersistenceTransactionTests: XCTestCase {
         )
     }
 
-    private func makeExport(id: UUID, name: String) -> CanExport {
+    private func makeExport(
+        id: UUID,
+        name: String,
+        status: CanStatus = .drank,
+        rating: Double = 4,
+        dateDrank: Date? = .now,
+        buyAgain: BuyAgain? = nil,
+        contextTags: [String] = []
+    ) -> CanExport {
         CanExport(
             id: id,
             name: name,
             flavourTags: [],
             editionTags: [],
             specialTags: [],
-            status: CanStatus.drank.rawValue,
-            buyAgain: nil,
-            rating: 4,
+            status: status.rawValue,
+            buyAgain: buyAgain?.rawValue,
+            rating: rating,
             tasteRating: nil,
             canDesignRating: nil,
             chaosRating: nil,
@@ -120,7 +167,7 @@ final class PersistenceTransactionTests: XCTestCase {
             story: "",
             dateAdded: .now,
             dateBought: .now,
-            dateDrank: .now,
+            dateDrank: dateDrank,
             customPrice: nil,
             customCaffeineMilligrams: nil,
             customTaurineMilligrams: nil,
@@ -128,7 +175,7 @@ final class PersistenceTransactionTests: XCTestCase {
             customSizeMilliliters: nil,
             isFavourite: false,
             shelfNames: [],
-            contextTags: [],
+            contextTags: contextTags,
             occasionTag: nil,
             moodTag: nil,
             temperature: nil,

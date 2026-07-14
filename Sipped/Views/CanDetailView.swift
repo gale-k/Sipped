@@ -217,6 +217,7 @@ struct CanDetailView: View {
         }) {
             CanFormView(
                 can: can,
+                trackingContext: TrackingRecordContext(can: can),
                 onSave: { toast in
                     // The detail screen shows the toast after edit-sheet dismissal so
                     // the save confirmation feels attached to the record being viewed.
@@ -827,6 +828,7 @@ struct CanDetailView: View {
 
         can.transition(to: .drank, recordsDrankNow: true)
         guard saveChanges() else { return }
+        recordTrackingActivity(kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
         refreshDetailCache()
     }
@@ -835,6 +837,7 @@ struct CanDetailView: View {
         SippedHaptics.notification(.success)
         can.transition(to: .bought)
         guard saveChanges() else { return }
+        recordTrackingActivity(kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
         refreshDetailCache()
     }
@@ -851,6 +854,17 @@ struct CanDetailView: View {
             saveError = error.localizedDescription
             return false
         }
+    }
+
+    private func recordTrackingActivity(kind: TrackingActivityKind) {
+        let event = TrackingActivityEvent(
+            brandID: can.resolvedBrandID,
+            backupID: can.backupID,
+            kind: kind,
+            drinkNameSnapshot: can.name,
+            statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
     }
 
     private func refreshDetailContent() async {

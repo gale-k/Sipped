@@ -19,7 +19,6 @@ struct FridgeHomeView: View {
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
   @State private var monsterVisibleRecordOrder: [UUID] = []
-  @Namespace private var monsterHeroNamespace
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -85,7 +84,6 @@ struct FridgeHomeView: View {
             activeScope: activeScope,
             selectScope: selectScope,
             manageBrands: manageBrands,
-            monsterHeroNamespace: monsterHeroNamespace,
             reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
         case .allEnabledCollection:
@@ -95,20 +93,19 @@ struct FridgeHomeView: View {
             activeScope: activeScope,
             selectScope: selectScope,
             manageBrands: manageBrands,
-            monsterHeroNamespace: monsterHeroNamespace,
             reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
         case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
-          if let can = cans.first(where: {
-            $0.resolvedBrandID == brandID && $0.backupID == backupID
-          }) {
+          if let can = uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans) {
             if brandID == .monsterEnergy {
               CanDetailView(
                 can: can,
                 cans: monsterDetailCans,
                 allCans: cans.filter { $0.resolvedBrandID == brandID },
                 navigationPath: canNavigationPath,
-                heroNamespace: monsterHeroNamespace
+                // The collection is already nested inside Home's typed stack. A second cross-route
+                // zoom transition can leave an orphaned source and crash on physical navigation.
+                heroNamespace: nil
               )
             } else {
               // Non-Monster records must not inherit Monster's 500 ml, price or nutrition defaults.
@@ -172,7 +169,7 @@ struct FridgeHomeView: View {
       get: {
         navigationPath.compactMap { route in
           guard case .drink(let brandID, let backupID) = route else { return nil }
-          return cans.first { $0.resolvedBrandID == brandID && $0.backupID == backupID }
+          return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
         }
       },
       set: { newPath in
@@ -185,16 +182,15 @@ struct FridgeHomeView: View {
   }
 
   private var monsterDetailCans: [Can] {
-    let monsterCans = cans.filter {
-      $0.resolvedBrandID == .monsterEnergy
-    }
-    let byID = Dictionary(uniqueKeysWithValues: monsterCans.map { ($0.backupID, $0) })
-    let ordered = activeScope == .brand(.monsterEnergy)
-      ? monsterVisibleRecordOrder.compactMap { byID[$0] }
-      : []
-    // The fallback is used only before the asynchronous derived collection publishes its first
-    // order, keeping a tapped record navigable without losing the filtered order once available.
-    return ordered.isEmpty ? monsterCans : ordered
+    // Legacy stores can contain duplicate durable IDs. The shared helper omits ambiguous records
+    // instead of constructing a duplicate-key dictionary that traps as soon as any can is opened.
+    return uniqueTrackingRecords(
+      brandID: .monsterEnergy,
+      preferredBackupIDOrder: activeScope == .brand(.monsterEnergy)
+        ? monsterVisibleRecordOrder
+        : [],
+      in: cans
+    )
   }
 
   private func routeBrandIsAvailable(_ brandID: BrandID) -> Bool {

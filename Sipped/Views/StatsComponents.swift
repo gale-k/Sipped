@@ -856,10 +856,11 @@ struct YearReviewView: View {
 }
 
 struct MonthlyReportView: View {
-    @Query private var cans: [Can]
+    let cans: [Can]
     @Binding private var navigationPath: [Can]
 
-    init(navigationPath: Binding<[Can]>) {
+    init(cans: [Can], navigationPath: Binding<[Can]>) {
+        self.cans = cans
         self._navigationPath = navigationPath
     }
 
@@ -914,7 +915,7 @@ struct MonthlyReportView: View {
                         }
 
                         NavigationLink {
-                            MonthlyBreakdownView(navigationPath: $navigationPath)
+                            MonthlyBreakdownView(cans: cans, navigationPath: $navigationPath)
                         } label: {
                             HStack {
                                 Text("View full breakdown")
@@ -1253,10 +1254,11 @@ struct StatsCard<Content: View>: View {
 }
 
 struct MonthlyBreakdownView: View {
-    @Query private var allCans: [Can]
+    let cans: [Can]
     @Binding private var navigationPath: [Can]
 
-    init(navigationPath: Binding<[Can]>) {
+    init(cans: [Can], navigationPath: Binding<[Can]>) {
+        self.cans = cans
         self._navigationPath = navigationPath
     }
 
@@ -1271,7 +1273,7 @@ struct MonthlyBreakdownView: View {
 
     private var sections: [MonthSection] {
         let calendar = Calendar.current
-        let drankCans = allCans.filter { $0.status == .drank }
+        let drankCans = cans.filter { $0.status == .drank }
         let grouped = Dictionary(grouping: drankCans) { can in
             calendar.dateInterval(of: .month, for: can.dateDrank ?? can.dateAdded)?.start
                 ?? calendar.startOfDay(for: can.dateAdded)
@@ -1354,6 +1356,10 @@ struct MonthlyBreakdownView: View {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Color.monsterPrimaryText)
+                                Text(BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
+                                    ?? "Unknown brand (\(can.resolvedBrandID.rawValue))")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Color.monsterSecondaryText)
                                 if let date = can.dateDrank {
                                     Text(date.formatted(.dateTime.day().month(.abbreviated)))
                                         .font(.caption)

@@ -4,6 +4,49 @@ import XCTest
 
 @MainActor
 final class BackupV13Tests: XCTestCase {
+    func testV13RoundTripPreservesDormantConsumptionHistoryOutsideDrankShelf() throws {
+        let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let can = Can(
+            name: "Dormant history",
+            backupID: UUID(),
+            brandIDRaw: BrandID.redBull.rawValue,
+            catalogueDrinkIDRaw: "original",
+            status: .wishlist,
+            buyAgain: .yes,
+            rating: 4.5,
+            tasteRating: 4,
+            dateDrank: drankDate,
+            occasionTags: ["late-night"],
+            moodTags: ["focused"],
+            temperature: .cold
+        )
+        let snapshot = CollectionExporter.makeSnapshot(from: [can], tags: [])
+        let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+        let destination = try makeContainer()
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [],
+            context: destination.mainContext,
+            existingTags: []
+        )
+        try destination.mainContext.save()
+
+        let restored = try XCTUnwrap(destination.mainContext.fetch(FetchDescriptor<Can>()).first)
+        XCTAssertEqual(restored.status, .wishlist)
+        XCTAssertEqual(restored.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertEqual(restored.catalogueDrinkIDRaw, "original")
+        XCTAssertEqual(restored.buyAgain, .yes)
+        XCTAssertEqual(restored.rating, 4.5)
+        XCTAssertEqual(restored.tasteRating, 4)
+        XCTAssertEqual(restored.dateDrank, drankDate)
+        XCTAssertEqual(restored.displayOccasionTags, ["late-night"])
+        XCTAssertEqual(restored.displayMoodTags, ["focused"])
+        XCTAssertEqual(restored.temperature, .cold)
+    }
+
     func testV13RoundTripPreservesUnknownRawBrandMetadata() throws {
         let unknownBrand = "future-brand"
         let backupID = UUID()

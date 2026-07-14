@@ -20,7 +20,9 @@ combined collection) requests it. No catalogue failure falls back to a different
 records only by that exact key; names and aliases are never used to infer identity. This means two
 brands can contain the same visible name safely.
 
-Every persisted `Can` remains a separate card identified by `brandIDRaw` plus `backupID`. When two
+Every persisted `Can` remains a separate card. Normal rows use `brandIDRaw` plus `backupID`; if a
+malformed legacy store contains a duplicate durable ID, each row receives a temporary display-only
+occurrence identity and remains visible, but no tap guesses which record should open. When two
 records share one `DrinkKey`, both cards remain visible and attach the same immutable factual
 definition. A definition-only card appears only when no record matches it. Custom records, dangling
 catalogue references and unknown brands remain visible intentionally.
@@ -59,7 +61,10 @@ collection or Home fridge. Failed, absent and imported-but-not-installed catalog
 state while preserving any matching user records.
 
 Home owns a single route resolver and checks each destination against the active enabled scope. The
-Monster detail path retains the filtered/sorted record order and hero identity. Non-Monster tracked
+Monster detail path retains the filtered/sorted record order. Embedded collection routes use
+ordinary typed navigation rather than a cross-route zoom transition, preventing an orphaned hero
+source when a brand collection is itself pushed from Home. Detail order groups legacy durable IDs
+and omits ambiguous duplicates instead of constructing a duplicate-key dictionary. Non-Monster tracked
 details never use Monster's size, price or nutrition defaults: personal values win, followed by
 verified catalogue nutrition for an exact selected size, otherwise the value is shown as unavailable.
 
@@ -68,6 +73,12 @@ verified catalogue nutrition for an exact selected size, otherwise the value is 
 Definition-only cards use original Sipped silhouettes, factual text and accessible colour tokens.
 They contain no copied product imagery, logos, marketing copy or remote images. Combined cards and
 VoiceOver labels always state the brand, status and relevant rating/tag information.
+
+Every supported brand exposes the same searchable collection surface and reads the same global
+**Collection** or **Shelf** preference as Monster. Catalogue shelves match Monster's adaptive card
+dimensions, tried/untried treatment, rating state, favourite-colour wash, factual badges and press
+feedback. Catalogue definitions remain immutable, so selection and mass editing apply only to real
+tracking records rather than placeholder rows.
 
 ## Performance
 

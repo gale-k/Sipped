@@ -4,6 +4,8 @@ import SwiftData
 struct DrinkLogView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var allCans: [Can]
+    @State private var trackingCategory: TrackingLogCategory = .history
+    @State private var recentActivity: [TrackingActivityEvent] = []
     @Binding var navigationPath: [AppRoute]
     let brandScope: BrandScope
     let selectScope: (BrandScope) -> Void
@@ -38,9 +40,7 @@ struct DrinkLogView: View {
             get: {
                 navigationPath.compactMap { route in
                     guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return cans.first {
-                        $0.resolvedBrandID == brandID && $0.backupID == backupID
-                    }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
                 }
             },
             set: { newPath in
@@ -56,6 +56,29 @@ struct DrinkLogView: View {
         cans
             .filter { $0.status == .drank && $0.dateDrank != nil }
             .sorted { ($0.dateDrank ?? .distantPast) > ($1.dateDrank ?? .distantPast) }
+    }
+
+    private var displayedDrinks: [Can] {
+        let values: [Can]
+        switch trackingCategory {
+        case .history:
+            values = loggedDrinks
+        case .ratings:
+            values = cans.filter { $0.rating > 0 }
+        case .wishlist:
+            values = cans.filter { $0.status == .wishlist }
+        case .bought:
+            values = cans.filter { $0.status == .bought }
+        case .favourites:
+            values = cans.filter(\.isFavourite)
+        case .recent:
+            values = []
+        }
+        return values.sorted { trackingDate(for: $0) > trackingDate(for: $1) }
+    }
+
+    private var showsBrandLabels: Bool {
+        brandScope == .allEnabled || brandScope == .allIncludingDisabled
     }
 
     private var yearReviewSummary: YearReviewSummary {
@@ -133,6 +156,7 @@ struct DrinkLogView: View {
                         BrandScopeSwitcher(
                             scope: brandScope,
                             includesAllEnabled: true,
+                            includesAllIncludingDisabled: true,
                             select: selectScope,
                             manageBrands: manageBrands
                         )
@@ -141,20 +165,26 @@ struct DrinkLogView: View {
                 .navigationDestination(for: AppRoute.self) { route in
                     switch route {
                     case .drink(let brandID, let backupID):
-                        if let can = cans.first(where: {
-                            $0.resolvedBrandID == brandID && $0.backupID == backupID
-                        }) {
-                            CanDetailView(
-                                can: can,
-                                cans: loggedDrinks,
-                                allCans: cans,
-                                navigationPath: canNavigationPath
-                            )
+                        if let can = uniqueTrackingRecord(
+                            brandID: brandID,
+                            backupID: backupID,
+                            in: cans
+                        ) {
+                            if brandID == .monsterEnergy {
+                                CanDetailView(
+                                    can: can,
+                                    cans: loggedDrinks,
+                                    allCans: cans.filter { $0.resolvedBrandID == brandID },
+                                    navigationPath: canNavigationPath
+                                )
+                            } else {
+                                TrackedBrandDrinkDetailView(can: can)
+                            }
                         } else {
                             UnsupportedAppRouteView(fallbackMessage: "This logged drink is no longer available.")
                         }
                     case .monthlyReport:
-                        MonthlyReportView(navigationPath: canNavigationPath)
+                        MonthlyReportView(cans: loggedDrinks, navigationPath: canNavigationPath)
                     case .yearInReview:
                         YearReviewView(
                             summary: yearReviewSummary,
@@ -171,39 +201,58 @@ struct DrinkLogView: View {
     private var drinkLogScreenContent: some View {
         ZStack {
             SippedThemeBackground()
+            VStack(spacing: 0) {
+                trackingCategoryPicker
+                    .padding(.horizontal)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
 
-            if loggedDrinks.isEmpty {
-                emptyState
-            } else {
-                let drinks = loggedDrinks
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(drinks.enumerated()), id: \.element.persistentModelID) { index, can in
-                            let entry = DrinkTimelineEntry(
-                                can: can,
-                                isFirst: index == drinks.startIndex,
-                                isLast: index == drinks.index(before: drinks.endIndex)
-                            )
-
-                            Button {
-                                navigationPath.append(
-                                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                if trackingCategory == .recent {
+                    recentActivityList
+                } else if displayedDrinks.isEmpty {
+                    emptyState
+                } else {
+                    let drinks = displayedDrinks
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(drinks.enumerated()), id: \.element.persistentModelID) { index, can in
+                                let entry = DrinkTimelineEntry(
+                                    can: can,
+                                    displayDate: trackingDate(for: can),
+                                    showsBrand: showsBrandLabels,
+                                    isFirst: index == drinks.startIndex,
+                                    isLast: index == drinks.index(before: drinks.endIndex)
                                 )
-                            } label: {
-                                entry
+
+                                Button {
+                                    navigationPath.append(
+                                        .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                                    )
+                                } label: {
+                                    entry
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding()
                     }
-                    .padding()
+                    .sippedScrollableBottomInset()
                 }
-                .sippedScrollableBottomInset()
             }
         }
         .overlay(alignment: .topTrailing) {
             sipLandingTarget
                 .padding(.top, 14)
                 .padding(.trailing, 16)
+        }
+        .task(id: brandScope) { await refreshRecentActivity() }
+        .onReceive(NotificationCenter.default.publisher(for: .sippedTrackingActivityDidChange)) { _ in
+            Task { await refreshRecentActivity() }
+        }
+        .onChange(of: brandPreferencesController.document) { _, _ in
+            // Enablement can change while the Log router remains on All Enabled Brands. Refilter
+            // activity immediately instead of waiting for a new event or a scope switch.
+            Task { await refreshRecentActivity() }
         }
     }
 
@@ -214,11 +263,110 @@ struct DrinkLogView: View {
                 .foregroundStyle(Color.monsterGreen)
             Text("No drink log yet")
                 .font(.title2.weight(.bold))
-            Text("Mark drinks as Drank with a date to build your timeline.")
+            Text(emptyStateDescription)
                 .font(.subheadline)
                 .foregroundStyle(Color.monsterSecondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
+        }
+    }
+
+    private var trackingCategoryPicker: some View {
+        Picker("Tracking view", selection: $trackingCategory) {
+            ForEach(TrackingLogCategory.allCases) { category in
+                Label(category.rawValue, systemImage: category.systemImage).tag(category)
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityHint("Filters the current brand scope without changing stored records")
+    }
+
+    private var emptyStateDescription: String {
+        switch trackingCategory {
+        case .history: "Mark drinks as Drank with a date to build your timeline."
+        case .ratings: "Rated drinks in this brand scope will appear here."
+        case .wishlist: "Wishlist drinks in this brand scope will appear here."
+        case .bought: "Bought drinks in this brand scope will appear here."
+        case .favourites: "Favourite drinks in this brand scope will appear here."
+        case .recent: "Successful tracking changes in this brand scope will appear here."
+        }
+    }
+
+    private func trackingDate(for can: Can) -> Date {
+        switch trackingCategory {
+        case .history: can.dateDrank ?? can.dateAdded
+        case .ratings, .favourites: can.dateDrank ?? can.displayDateBought ?? can.dateAdded
+        case .wishlist: can.dateAdded
+        case .bought: can.displayDateBought ?? can.dateAdded
+        case .recent: can.dateAdded
+        }
+    }
+
+    @ViewBuilder
+    private var recentActivityList: some View {
+        if recentActivity.isEmpty {
+            emptyState
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(recentActivity) { event in
+                        Button {
+                            guard activityCanExists(event) else { return }
+                            navigationPath.append(.drink(
+                                brandID: event.brandID,
+                                backupID: event.backupID
+                            ))
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: event.kind.systemImage)
+                                    .foregroundStyle(Color.monsterGreen)
+                                    .frame(width: 28)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(event.drinkNameSnapshot)
+                                        .font(.headline)
+                                        .foregroundStyle(Color.monsterPrimaryText)
+                                    Text(activitySubtitle(event))
+                                        .font(.caption)
+                                        .foregroundStyle(Color.monsterSecondaryText)
+                                }
+                                Spacer()
+                                Text(event.timestamp, format: .relative(presentation: .named))
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                            }
+                            .padding(12)
+                            .sippedGlassCardStyle(cornerRadius: 14)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!activityCanExists(event))
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding()
+            }
+            .sippedScrollableBottomInset()
+        }
+    }
+
+    @MainActor
+    private func refreshRecentActivity() async {
+        recentActivity = await TrackingActivityStore.shared.events(
+            scope: brandScope,
+            preferences: brandPreferencesController.document
+        )
+    }
+
+    private func activitySubtitle(_ event: TrackingActivityEvent) -> String {
+        let brand = BrandRegistry.supported.definition(for: event.brandID)?.displayName
+            ?? "Unknown brand (\(event.brandID.rawValue))"
+        let status = event.statusRaw.map { " • \($0)" } ?? ""
+        return "\(event.kind.displayName) • \(brand)\(status)"
+    }
+
+    private func activityCanExists(_ event: TrackingActivityEvent) -> Bool {
+        event.kind != .deleted && cans.contains {
+            $0.resolvedBrandID == event.brandID && $0.backupID == event.backupID
         }
     }
 
@@ -282,7 +430,10 @@ private var sippedLogTrailingToolbarPlacement: ToolbarItemPlacement {
 }
 
 private struct DrinkTimelineEntry: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let can: Can
+    let displayDate: Date
+    let showsBrand: Bool
     let isFirst: Bool
     let isLast: Bool
     private let verticalCardSpacing: CGFloat = 6
@@ -292,14 +443,37 @@ private struct DrinkTimelineEntry: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            timelineMarker
-            entryCard
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                accessibleEntry
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    timelineMarker
+                    entryCard
+                }
+            }
         }
         // The row owns its vertical padding so wrapped tags do not change the perceived gap
         // between neighboring cards while still letting each card stop at its natural height.
             .padding(.vertical, verticalCardSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var accessibleEntry: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // The normal timeline reserves a fixed-width date rail and image. At accessibility
+            // sizes those fixed columns leave too little room for the drink name and tags, so the
+            // same date is promoted to a full-width textual header above the card.
+            Label(
+                displayDate.formatted(.dateTime.day().month(.wide).year()),
+                systemImage: "calendar"
+            )
+            .font(.headline)
+            .foregroundStyle(Color.monsterGreen)
+
+            entryCard
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var timelineMarker: some View {
@@ -333,16 +507,11 @@ private struct DrinkTimelineEntry: View {
 
     private var dateNode: some View {
         VStack(spacing: 1) {
-            if let dateDrank = can.dateDrank {
-                Text(dateDrank.formatted(.dateTime.month(.abbreviated)))
+            Text(displayDate.formatted(.dateTime.month(.abbreviated)))
                     .font(.caption2.weight(.bold))
                     .textCase(.uppercase)
-                Text(dateDrank.formatted(.dateTime.day()))
+            Text(displayDate.formatted(.dateTime.day()))
                     .font(.title3.weight(.heavy))
-            } else {
-                Image(systemName: "calendar")
-                    .font(.headline.weight(.bold))
-            }
         }
         .foregroundStyle(Color.monsterOnAccent)
         .frame(width: 48, height: 48)
@@ -355,23 +524,17 @@ private struct DrinkTimelineEntry: View {
     }
 
     private var entryCard: some View {
-        HStack(alignment: .center, spacing: 12) {
-            photo
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(can.name)
-                        .font(.headline)
-                        .foregroundStyle(Color.monsterPrimaryText)
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) {
+                    photo
+                    entryDetails
                 }
-
-                if can.rating > 0 {
-                    StarRatingDisplay(rating: can.rating, size: 12, spacing: 2)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    photo
+                    entryDetails
                 }
-
-                tagSummary
             }
         }
         .padding(12)
@@ -381,6 +544,31 @@ private struct DrinkTimelineEntry: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    private var entryDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(can.name)
+                    .font(.headline)
+                    .foregroundStyle(Color.monsterPrimaryText)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Spacer(minLength: 8)
+            }
+
+            if showsBrand {
+                Text(brandDisplayName)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.monsterSecondaryText)
+                    .accessibilityLabel("Brand, \(brandDisplayName)")
+            }
+
+            if can.rating > 0 {
+                StarRatingDisplay(rating: can.rating, size: 12, spacing: 2)
+            }
+
+            tagSummary
+        }
     }
 
     private var photo: some View {
@@ -433,6 +621,47 @@ private struct DrinkTimelineEntry: View {
                         .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
                 }
             }
+        }
+    }
+
+    private var brandDisplayName: String {
+        BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
+            ?? "Unknown brand (\(can.resolvedBrandID.rawValue))"
+    }
+}
+
+private enum TrackingLogCategory: String, CaseIterable, Identifiable {
+    case history = "History"
+    case ratings = "Ratings"
+    case wishlist = "Wishlist"
+    case bought = "Bought"
+    case favourites = "Favourites"
+    case recent = "Recent"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .history: "calendar.badge.clock"
+        case .ratings: "star.fill"
+        case .wishlist: "bookmark.fill"
+        case .bought: "cart.fill"
+        case .favourites: "heart.fill"
+        case .recent: "clock.arrow.circlepath"
+        }
+    }
+}
+
+private extension TrackingActivityKind {
+    var systemImage: String {
+        switch self {
+        case .created: "plus.circle.fill"
+        case .edited: "pencil.circle.fill"
+        case .deleted: "trash.circle.fill"
+        case .statusChanged: "arrow.triangle.2.circlepath.circle.fill"
+        case .ratingChanged: "star.circle.fill"
+        case .favouriteChanged: "heart.circle.fill"
+        case .noteChanged: "note.text"
         }
     }
 }

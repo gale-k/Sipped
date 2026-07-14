@@ -47,9 +47,7 @@ struct RandomDrinkView: View {
             get: {
                 navigationPath.compactMap { route in
                     guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return cans.first {
-                        $0.resolvedBrandID == brandID && $0.backupID == backupID
-                    }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
                 }
             },
             set: { newPath in
@@ -135,15 +133,21 @@ struct RandomDrinkView: View {
                 }
                 .navigationDestination(for: AppRoute.self) { route in
                     if case .drink(let brandID, let backupID) = route,
-                       let can = cans.first(where: {
-                           $0.resolvedBrandID == brandID && $0.backupID == backupID
-                       }) {
-                        CanDetailView(
-                            can: can,
-                            cans: matches,
-                            allCans: cans,
-                            navigationPath: canNavigationPath
-                        )
+                       let can = uniqueTrackingRecord(
+                           brandID: brandID,
+                           backupID: backupID,
+                           in: cans
+                       ) {
+                        if brandID == .monsterEnergy {
+                            CanDetailView(
+                                can: can,
+                                cans: matches.filter { $0.resolvedBrandID == brandID },
+                                allCans: cans.filter { $0.resolvedBrandID == brandID },
+                                navigationPath: canNavigationPath
+                            )
+                        } else {
+                            TrackedBrandDrinkDetailView(can: can)
+                        }
                     } else {
                         UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
                     }

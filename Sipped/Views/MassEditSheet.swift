@@ -50,6 +50,10 @@ struct MassEditSheet: View {
         changeCost && (parsedCost == nil || (parsedCost ?? 0) < 0)
     }
 
+    private var trackingContext: TrackingRecordContext {
+        selectedCans.first.map(TrackingRecordContext.init(can:)) ?? .monsterUserManaged
+    }
+
     private var hasSelectedTags: Bool {
         !selectedEditionTags.isEmpty || !selectedSpecialTags.isEmpty || !selectedFlavourTags.isEmpty
     }
@@ -245,7 +249,12 @@ struct MassEditSheet: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.monsterSecondaryText)
-            TagPickerView(kind: kind, selectedTags: selectedTags, onCreateTag: stageTag)
+            TagPickerView(
+                kind: kind,
+                selectedTags: selectedTags,
+                trackingContext: trackingContext,
+                onCreateTag: stageTag
+            )
         }
     }
 
@@ -321,6 +330,16 @@ struct MassEditSheet: View {
 
         do {
             try modelContext.saveWithRollback()
+            for can in selectedCans {
+                let event = TrackingActivityEvent(
+                    brandID: can.resolvedBrandID,
+                    backupID: can.backupID,
+                    kind: changeStatus ? .statusChanged : .edited,
+                    drinkNameSnapshot: can.name,
+                    statusRaw: can.status.rawValue
+                )
+                Task { try? await TrackingActivityStore.shared.record(event) }
+            }
             return true
         } catch {
             saveError = error.localizedDescription
@@ -340,6 +359,15 @@ struct MassEditSheet: View {
     }
 
     private func deleteSelectedCans() {
+        let deletionEvents = selectedCans.map {
+            TrackingActivityEvent(
+                brandID: $0.resolvedBrandID,
+                backupID: $0.backupID,
+                kind: .deleted,
+                drinkNameSnapshot: $0.name,
+                statusRaw: $0.status.rawValue
+            )
+        }
         do {
             let deletedIDs = Set(selectedCans.map(\.backupID))
             try ExpeditionStore.invalidateAssociations(targeting: deletedIDs, context: modelContext)
@@ -351,6 +379,9 @@ struct MassEditSheet: View {
         } catch {
             saveError = error.localizedDescription
             return
+        }
+        for event in deletionEvents {
+            Task { try? await TrackingActivityStore.shared.record(event) }
         }
         dismiss()
         DispatchQueue.main.async {

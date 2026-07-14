@@ -345,17 +345,19 @@ enum CollectionExporter {
                     editionTags: can.editionTags.map(\.name),
                     specialTags: can.specialTags.map(\.name),
                     status: can.status.rawValue,
-                    buyAgain: can.status == .drank ? can.buyAgain?.rawValue : nil,
-                    rating: can.status == .drank ? can.rating : 0,
-                    tasteRating: can.status == .drank ? can.tasteRating : nil,
-                    canDesignRating: can.status == .drank ? can.canDesignRating : nil,
-                    chaosRating: can.status == .drank ? can.chaosRating : nil,
-                    emotionalAttachmentRating: can.status == .drank ? can.emotionalAttachmentRating : nil,
+                    // Status is a current shelf, not a destructive history boundary. Preserve
+                    // dormant consumption fields so Bought/Wishlist round trips remain reversible.
+                    buyAgain: can.buyAgain?.rawValue,
+                    rating: can.rating,
+                    tasteRating: can.tasteRating,
+                    canDesignRating: can.canDesignRating,
+                    chaosRating: can.chaosRating,
+                    emotionalAttachmentRating: can.emotionalAttachmentRating,
                     notes: can.notes,
                     story: can.story,
                     dateAdded: can.dateAdded,
                     dateBought: exportDateBought(for: can),
-                    dateDrank: can.status == .drank ? can.dateDrank : nil,
+                    dateDrank: can.dateDrank,
                     customPrice: can.customPrice,
                     customCaffeineMilligrams: can.customCaffeineMilligrams,
                     customTaurineMilligrams: can.customTaurineMilligrams,
@@ -363,12 +365,12 @@ enum CollectionExporter {
                     customSizeMilliliters: can.customSizeMilliliters,
                     isFavourite: can.isFavourite,
                     shelfNames: can.displayShelfNames,
-                    contextTags: can.status == .drank ? can.displayContextTags : [],
+                    contextTags: can.displayContextTags,
                     occasionTag: can.occasionTag?.rawValue,
                     moodTag: can.moodTag?.rawValue,
-                    occasionTags: can.status == .drank ? can.displayOccasionTags : [],
-                    moodTags: can.status == .drank ? can.displayMoodTags : [],
-                    temperature: can.status == .drank ? can.temperature?.rawValue : nil,
+                    occasionTags: can.displayOccasionTags,
+                    moodTags: can.displayMoodTags,
+                    temperature: can.temperature?.rawValue,
                     size: can.displaySize.rawValue,
                     photoData: can.photoData.map { Data($0) }
                 )
@@ -540,16 +542,21 @@ enum CollectionImporter {
         }
         try validateExpeditionBrandIDs(export.expeditions)
 
-        var existingByID: [UUID: Can] = [:]
+        var existingByID: [UUID: [Can]] = [:]
         var existingByLegacyKey: [String: Can] = [:]
         for can in existingCans {
-            // Keep the earliest local item if a corrupted store somehow has duplicate backup IDs.
-            existingByID[can.backupID] = existingByID[can.backupID] ?? can
-            existingByLegacyKey[legacyCanKey(name: can.name, date: can.dateAdded)] = can
+            existingByID[can.backupID, default: []].append(can)
+            // Legacy archives are structurally proven Monster data. Including brand identity in
+            // the fallback key prevents a same-name/date Red Bull row becoming its replacement.
+            existingByLegacyKey[legacyCanKey(
+                name: can.name,
+                date: can.dateAdded,
+                brandIDRaw: can.brandIDRaw
+            )] = can
         }
 
         var incomingKeys: Set<String> = []
-        var validatedCanInputs: [(photoData: Data?, existing: Can?)] = []
+        var validatedPhotoData: [Data?] = []
         var newCans: [(CanExport, Data?)] = []
         var duplicates: [ImportDuplicateItem] = []
 
@@ -559,26 +566,45 @@ enum CollectionImporter {
                 throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
             }
 
-            let photoData = try referencedPhotoData(for: canExport, entries: parsed.entries)
-            let existing = canExport.id.flatMap { existingByID[$0] }
-                ?? (canExport.id == nil ? existingByLegacyKey[legacyCanKey(name: canExport.name, date: canExport.dateAdded)] : nil)
-            validatedCanInputs.append((photoData, existing))
+            validatedPhotoData.append(try referencedPhotoData(for: canExport, entries: parsed.entries))
         }
 
-        // Brand compatibility is applied only after every established collection field, duplicate
-        // identity and referenced photo has validated. A rejected archive therefore never reaches
-        // even the immutable import-analysis stage with inferred brand metadata.
+        // Apply structurally proven legacy identity after field/photo validation but before duplicate
+        // matching. Modern records are keyed by both durable ID and brand, so an ID collision can
+        // never silently rewrite a record belonging to another brand.
         try applyCompatibleBrandIdentity(to: &export)
-        for (index, input) in validatedCanInputs.enumerated() {
+        for (index, photoData) in validatedPhotoData.enumerated() {
             let canExport = export.cans[index]
-            if let existing = input.existing {
+            let existing: Can?
+            if let id = canExport.id, let candidates = existingByID[id], !candidates.isEmpty {
+                guard candidates.count == 1, let candidate = candidates.first else {
+                    throw ImportError.invalidFormat(
+                        "A tracking record ID matches more than one local record and requires recovery before import."
+                    )
+                }
+                guard candidate.brandIDRaw == canExport.brandIDRaw else {
+                    throw ImportError.invalidFormat(
+                        "A tracking record ID conflicts with an existing record in another brand."
+                    )
+                }
+                existing = candidate
+            } else if canExport.id == nil {
+                existing = existingByLegacyKey[legacyCanKey(
+                    name: canExport.name,
+                    date: canExport.dateAdded,
+                    brandIDRaw: canExport.brandIDRaw ?? BrandID.monsterEnergy.rawValue
+                )]
+            } else {
+                existing = nil
+            }
+            if let existing {
                 duplicates.append(ImportDuplicateItem(
                     existing: existing,
                     incoming: canExport,
-                    photoData: input.photoData
+                    photoData: photoData
                 ))
             } else {
-                newCans.append((canExport, input.photoData))
+                newCans.append((canExport, photoData))
             }
         }
 
@@ -708,15 +734,15 @@ enum CollectionImporter {
             buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
             story: export.story,
-            rating: status == .drank ? export.rating : 0,
-            tasteRating: status == .drank ? export.tasteRating : nil,
-            canDesignRating: status == .drank ? export.canDesignRating : nil,
-            chaosRating: status == .drank ? export.chaosRating : nil,
-            emotionalAttachmentRating: status == .drank ? export.emotionalAttachmentRating : nil,
+            rating: export.rating,
+            tasteRating: export.tasteRating,
+            canDesignRating: export.canDesignRating,
+            chaosRating: export.chaosRating,
+            emotionalAttachmentRating: export.emotionalAttachmentRating,
             photoData: photoData,
             dateAdded: export.dateAdded,
             dateBought: export.dateBought,
-            dateDrank: status == .drank ? export.dateDrank : nil,
+            dateDrank: export.dateDrank,
             customPrice: export.customPrice,
             customCaffeineMilligrams: export.customCaffeineMilligrams,
             customTaurineMilligrams: export.customTaurineMilligrams,
@@ -724,11 +750,11 @@ enum CollectionImporter {
             customSizeMilliliters: export.customSizeMilliliters,
             isFavourite: export.isFavourite,
             shelfNames: export.shelfNames,
-            contextTags: status == .drank ? export.contextTags : [],
+            contextTags: export.contextTags,
             occasionTag: try occasion(from: export.occasionTag),
             moodTag: try mood(from: export.moodTag),
-            occasionTags: status == .drank ? export.occasionTags : [],
-            moodTags: status == .drank ? export.moodTags : [],
+            occasionTags: export.occasionTags,
+            moodTags: export.moodTags,
             temperature: try temperature(from: export.temperature, status: status),
             size: try size(from: export.size),
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) },
@@ -759,18 +785,18 @@ enum CollectionImporter {
         can.buyAgain = try buyAgain(from: export.buyAgain, status: status)
         can.notes = export.notes
         can.story = export.story
-        can.rating = status == .drank ? export.rating : 0
-        can.tasteRating = status == .drank ? export.tasteRating : nil
-        can.canDesignRating = status == .drank ? export.canDesignRating : nil
-        can.chaosRating = status == .drank ? export.chaosRating : nil
-        can.emotionalAttachmentRating = status == .drank ? export.emotionalAttachmentRating : nil
+        can.rating = export.rating
+        can.tasteRating = export.tasteRating
+        can.canDesignRating = export.canDesignRating
+        can.chaosRating = export.chaosRating
+        can.emotionalAttachmentRating = export.emotionalAttachmentRating
         if can.replacePhotoData(with: photoData) {
             // Replacement imports receive a fresh cache revision and discard obsolete on-disk variants.
             ThumbnailCache.invalidate(for: can.persistentModelID)
         }
         can.dateAdded = export.dateAdded
         can.dateBought = export.dateBought
-        can.dateDrank = status == .drank ? export.dateDrank : nil
+        can.dateDrank = export.dateDrank
         can.customPrice = export.customPrice
         can.customCaffeineMilligrams = export.customCaffeineMilligrams
         can.customTaurineMilligrams = export.customTaurineMilligrams
@@ -778,11 +804,11 @@ enum CollectionImporter {
         can.customSizeMilliliters = export.customSizeMilliliters
         can.isFavourite = export.isFavourite
         can.displayShelfNames = export.shelfNames
-        can.displayContextTags = status == .drank ? export.contextTags : []
+        can.displayContextTags = export.contextTags
         can.occasionTag = try occasion(from: export.occasionTag)
         can.moodTag = try mood(from: export.moodTag)
-        can.displayOccasionTags = status == .drank ? export.occasionTags : []
-        can.displayMoodTags = status == .drank ? export.moodTags : []
+        can.displayOccasionTags = export.occasionTags
+        can.displayMoodTags = export.moodTags
         can.temperature = try temperature(from: export.temperature, status: status)
         can.displaySize = try size(from: export.size)
         can.flavourTags = export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) }
@@ -961,11 +987,11 @@ enum CollectionImporter {
 
     private static func importIdentity(for export: CanExport) -> String {
         export.id.map { "id-\($0.uuidString)" }
-            ?? "legacy-\(legacyCanKey(name: export.name, date: export.dateAdded))"
+            ?? "legacy-\(legacyCanKey(name: export.name, date: export.dateAdded, brandIDRaw: export.brandIDRaw ?? BrandID.monsterEnergy.rawValue))"
     }
 
-    private static func legacyCanKey(name: String, date: Date) -> String {
-        "\(name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase)|\(Int(date.timeIntervalSince1970))"
+    private static func legacyCanKey(name: String, date: Date, brandIDRaw: String) -> String {
+        "\(brandIDRaw)|\(name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase)|\(Int(date.timeIntervalSince1970))"
     }
 
     private static func tagKey(_ name: String) -> String {
@@ -996,8 +1022,7 @@ enum CollectionImporter {
     }
 
     private static func buyAgain(from rawValue: String?, status: CanStatus) throws -> BuyAgain? {
-        guard status == .drank else { return nil }
-        guard let rawValue else { return .unsure }
+        guard let rawValue else { return status == .drank ? .unsure : nil }
         guard let value = BuyAgain(rawValue: rawValue) else {
             throw ImportError.invalidFormat("Unknown buy-again value '\(rawValue)'.")
         }
@@ -1005,7 +1030,6 @@ enum CollectionImporter {
     }
 
     private static func temperature(from rawValue: String?, status: CanStatus) throws -> DrinkTemperature? {
-        guard status == .drank else { return nil }
         guard let rawValue else { return nil }
         guard let value = DrinkTemperature(rawValue: rawValue) else {
             throw ImportError.invalidFormat("Unknown temperature '\(rawValue)'.")

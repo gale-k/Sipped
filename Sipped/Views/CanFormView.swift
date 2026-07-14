@@ -12,6 +12,17 @@ import UIKit
 struct CanFormDraft {
     let name: String
     let status: CanStatus
+    let trackingContext: TrackingRecordContext
+
+    init(
+        name: String,
+        status: CanStatus,
+        trackingContext: TrackingRecordContext = .monsterUserManaged
+    ) {
+        self.name = name
+        self.status = status
+        self.trackingContext = trackingContext
+    }
 }
 
 struct CanFormView: View {
@@ -19,6 +30,9 @@ struct CanFormView: View {
     @Environment(\.dismiss) private var dismiss
 
     let can: Can?
+    // Identity is immutable for the lifetime of the form. The value is explicit even for Monster
+    // so a future entry point cannot accidentally create a record under the storage default.
+    let trackingContext: TrackingRecordContext
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
@@ -69,7 +83,9 @@ struct CanFormView: View {
     private var isNameMissing: Bool {
         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    private var isEditionMissing: Bool { editionTags.isEmpty }
+    private var isEditionMissing: Bool {
+        BrandTrackingPolicy.requiresEditionTag(context: trackingContext) && editionTags.isEmpty
+    }
     // The completion hint mirrors the actual save gate, so it stays honest as the user
     // fills in the required name and edition tag.
     private var requiredFieldsRemaining: Int {
@@ -100,6 +116,9 @@ struct CanFormView: View {
     }
     private var defaultSugarGramsForCurrentSelection: Int {
         Can.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
+    }
+    private var usesLegacyMonsterDefaults: Bool {
+        trackingContext.brandID == .monsterEnergy && trackingContext.catalogueDrinkID == nil
     }
     private var isSaveDisabled: Bool {
         requiredFieldsRemaining > 0 || numericValidationMessage != nil
@@ -145,24 +164,33 @@ struct CanFormView: View {
     init(
         can: Can? = nil,
         draft: CanFormDraft? = nil,
+        trackingContext: TrackingRecordContext? = nil,
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil
     ) {
+        let resolvedTrackingContext = trackingContext
+            ?? can.map(TrackingRecordContext.init(can:))
+            ?? draft?.trackingContext
+            ?? .monsterUserManaged
         self.can = can
+        self.trackingContext = resolvedTrackingContext
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
-        _name = State(initialValue: can?.name ?? draft?.name ?? "")
+        _name = State(initialValue: can?.name ?? draft?.name ?? resolvedTrackingContext.factualName ?? "")
         _notes = State(initialValue: can?.notes ?? "")
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
         _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
-        _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init) ?? "")
+        let preferredSize = resolvedTrackingContext.preferredSizeMillilitres
+        let preferredPreset = CanSize.allCases.first { $0.volumeMilliliters == preferredSize }
+        _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init)
+            ?? (preferredSize != nil && preferredPreset == nil ? preferredSize.map(String.init) ?? "" : ""))
         _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
@@ -171,13 +199,27 @@ struct CanFormView: View {
         _chaosRating = State(initialValue: can?.chaosRating ?? 0)
         _emotionalAttachmentRating = State(initialValue: can?.emotionalAttachmentRating ?? 0)
         _photoData = State(initialValue: can?.photoData)
-        _flavourTags = State(initialValue: can?.flavourTags ?? [])
-        _editionTags = State(initialValue: can?.editionTags ?? [])
-        _specialTags = State(initialValue: can?.specialTags ?? [])
+        let expectedFlavourBrand = BrandTrackingPolicy.tagBrandIDRaw(
+            kind: .flavour,
+            context: resolvedTrackingContext
+        )
+        let expectedEditionBrand = BrandTrackingPolicy.tagBrandIDRaw(
+            kind: .edition,
+            context: resolvedTrackingContext
+        )
+        // Malformed imports may contain cross-brand relationships. Do not carry those hidden
+        // links through an edit; only the current brand's taxonomy and global special tags remain.
+        _flavourTags = State(initialValue: (can?.flavourTags ?? []).filter {
+            $0.brandIDRaw == expectedFlavourBrand
+        })
+        _editionTags = State(initialValue: (can?.editionTags ?? []).filter {
+            $0.brandIDRaw == expectedEditionBrand
+        })
+        _specialTags = State(initialValue: (can?.specialTags ?? []).filter { $0.brandIDRaw == nil })
         _occasionTags = State(initialValue: Set(can?.displayOccasionTags ?? []))
         _moodTags = State(initialValue: Set(can?.displayMoodTags ?? []))
         _temperature = State(initialValue: can?.temperature ?? .cold)
-        _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
+        _size = State(initialValue: can?.displaySize ?? preferredPreset ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
         _dateBought = State(initialValue: can?.displayDateBought ?? can?.dateAdded ?? .now)
         // New drank cans should appear in the Drink Log by default, while existing
@@ -190,6 +232,23 @@ struct CanFormView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    formCard(title: "Brand", systemImage: "building.2.fill") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(brandDisplayName)
+                                .font(.headline)
+                            if trackingContext.catalogueDrinkID != nil {
+                                Label("Linked to a verified catalogue definition", systemImage: "checkmark.seal.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                            } else {
+                                Text("This record stays inside this brand's tracking history.")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.monsterSecondaryText)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+
                     formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
                         photoSection
                     }
@@ -272,31 +331,35 @@ struct CanFormView: View {
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 8) {
-                                requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                if BrandTrackingPolicy.requiresEditionTag(context: trackingContext) {
+                                    requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                }
 
-                                TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .edition, selectedTags: $editionTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                         }
                         formCard(title: "Special Tags", systemImage: "seal.fill") {
-                            TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
+                            TagPickerView(kind: .special, selectedTags: $specialTags, trackingContext: trackingContext, onCreateTag: stageTag)
                         }
                         formCard(title: "Flavour Tags", systemImage: "tag") {
-                            TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
+                            TagPickerView(kind: .flavour, selectedTags: $flavourTags, trackingContext: trackingContext, onCreateTag: stageTag)
                         }
                     } else {
                         HStack(alignment: .top, spacing: 18) {
                             formCard(title: "Edition Tags", systemImage: "sparkles") {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                    if BrandTrackingPolicy.requiresEditionTag(context: trackingContext) {
+                                        requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                    }
 
-                                    TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
+                                    TagPickerView(kind: .edition, selectedTags: $editionTags, trackingContext: trackingContext, onCreateTag: stageTag)
                                 }
                             }
                             formCard(title: "Special Tags", systemImage: "seal.fill") {
-                                TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .special, selectedTags: $specialTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                             formCard(title: "Flavour Tags", systemImage: "tag") {
-                                TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .flavour, selectedTags: $flavourTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                         }
                     }
@@ -699,7 +762,9 @@ struct CanFormView: View {
         formCard(title: "Price", systemImage: "sterlingsign.circle") {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(
-                    "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
+                    usesLegacyMonsterDefaults
+                        ? "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))"
+                        : "Optional personal price",
                     text: $customPriceText
                 )
                 .sippedTextFieldStyle()
@@ -734,7 +799,7 @@ struct CanFormView: View {
                     numericValidationLabel("Use a whole number greater than 0, for example 500ml.")
                 }
 
-                Text("Use one of the defaults above, or type a custom milliliter amount.")
+                Text("Use one of the defaults above, or type a custom millilitre amount.")
                     .font(.footnote)
                     .foregroundStyle(Color.monsterSecondaryText)
             }
@@ -744,12 +809,16 @@ struct CanFormView: View {
     private var nutritionCard: some View {
         formCard(title: "Nutrition", systemImage: "bolt.fill") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Leave these blank to use the edition default for this can.")
+                Text(usesLegacyMonsterDefaults
+                    ? "Leave these blank to use the edition default for this can."
+                    : "Personal values are optional. Verified catalogue facts remain separate and are shown only for an exact size match.")
                     .font(.footnote)
                     .foregroundStyle(Color.monsterSecondaryText)
 
                 TextField(
-                    "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg",
+                    usesLegacyMonsterDefaults
+                        ? "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg"
+                        : "Optional personal caffeine mg",
                     text: $customCaffeineText
                 )
                 .sippedTextFieldStyle()
@@ -762,7 +831,9 @@ struct CanFormView: View {
                 }
 
                 TextField(
-                    "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg",
+                    usesLegacyMonsterDefaults
+                        ? "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg"
+                        : "Optional personal taurine mg",
                     text: $customTaurineText
                 )
                 .sippedTextFieldStyle()
@@ -780,7 +851,9 @@ struct CanFormView: View {
     private var sugarCard: some View {
         formCard(title: "Sugar", systemImage: "cube.fill") {
             TextField(
-                "Edition default \(defaultSugarGramsForCurrentSelection)g",
+                usesLegacyMonsterDefaults
+                    ? "Edition default \(defaultSugarGramsForCurrentSelection)g"
+                    : "Optional personal sugar g",
                 text: $customSugarText
             )
             .sippedTextFieldStyle()
@@ -945,6 +1018,13 @@ struct CanFormView: View {
             saveError = numericValidationMessage
             return
         }
+        if let can, !BrandTrackingPolicy.validatesMutation(
+            recordBrandID: can.resolvedBrandID,
+            context: trackingContext
+        ) {
+            saveError = "This tracking form no longer matches the record's brand. Close it and try again."
+            return
+        }
         SippedHaptics.notification(.success)
         let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
         var savedCan: Can?
@@ -992,6 +1072,9 @@ struct CanFormView: View {
         } else {
             let newCan = Can(
                 name: trimmedName,
+                brandIDRaw: trackingContext.brandID.rawValue,
+                catalogueDrinkIDRaw: trackingContext.catalogueDrinkID,
+                aliases: trackingContext.aliases.isEmpty ? nil : trackingContext.aliases,
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
@@ -1033,6 +1116,16 @@ struct CanFormView: View {
             return
         }
         if let savedCan {
+            let activity = TrackingActivityEvent(
+                brandID: savedCan.resolvedBrandID,
+                backupID: savedCan.backupID,
+                kind: isEditing ? .edited : .created,
+                drinkNameSnapshot: savedCan.name,
+                statusRaw: savedCan.status.rawValue
+            )
+            // Activity is appended only after SwiftData has committed successfully. A failed save
+            // rolls back the model and produces no misleading audit event.
+            Task { try? await TrackingActivityStore.shared.record(activity) }
             // The collection uses this callback to give newly added cans a short-lived "fresh"
             // highlight after the sheet closes, without writing any extra state into the model.
             onSaveCompletion?(savedCan)
@@ -1082,12 +1175,26 @@ struct CanFormView: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var brandDisplayName: String {
+        BrandRegistry.supported.definition(for: trackingContext.brandID)?.displayName
+            ?? "Unknown brand (\(trackingContext.brandID.rawValue))"
+    }
+
     private func storedRating(_ rating: Double) -> Double? {
         rating > 0 ? rating : nil
     }
 
     private func deleteCan() {
         endTextInputSession()
+        let deletedActivity = can.map {
+            TrackingActivityEvent(
+                brandID: $0.resolvedBrandID,
+                backupID: $0.backupID,
+                kind: .deleted,
+                drinkNameSnapshot: $0.name,
+                statusRaw: $0.status.rawValue
+            )
+        }
         do {
             if let can {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
@@ -1098,6 +1205,9 @@ struct CanFormView: View {
         } catch {
             saveError = error.localizedDescription
             return
+        }
+        if let deletedActivity {
+            Task { try? await TrackingActivityStore.shared.record(deletedActivity) }
         }
         dismissAfterTextInputSettles {
             onDelete?()

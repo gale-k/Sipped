@@ -1,0 +1,263 @@
+import XCTest
+
+@testable import Sipped
+
+final class BrandTrackingTests: XCTestCase {
+  func testCatalogueContextPreservesStableBrandAndDrinkIdentity() {
+    let definition = DrinkDefinition(
+      id: "original",
+      factualName: "Original",
+      aliases: ["Energy Drink"],
+      availability: .current,
+      supportedSizesMillilitres: [355, 250],
+      nutrition: [
+        VerifiedNutrition(
+          sizeMillilitres: 250,
+          caffeineMilligrams: 80,
+          verifiedOn: "2026-07-13"
+        )
+      ],
+      visualTokens: DrinkVisualTokens(silhouette: "slim-can", primaryAccentHex: "#334455")
+    )
+    let key = DrinkKey(brandID: .redBull, catalogueDrinkID: definition.id)
+    let context = TrackingRecordContext.catalogue(key: key, definition: definition)
+
+    XCTAssertEqual(context.brandID, .redBull)
+    XCTAssertEqual(context.catalogueDrinkID, "original")
+    XCTAssertEqual(context.factualName, "Original")
+    XCTAssertEqual(context.preferredSizeMillilitres, 250)
+    XCTAssertEqual(context.exactNutrition(for: 250)?.caffeineMilligrams, 80)
+  }
+
+  func testTagScopeIsBrandSpecificExceptForGlobalSpecialTags() {
+    let context = TrackingRecordContext(brandID: .redBull)
+
+    XCTAssertEqual(BrandTrackingPolicy.tagBrandIDRaw(kind: .edition, context: context), "red-bull")
+    XCTAssertEqual(BrandTrackingPolicy.tagBrandIDRaw(kind: .flavour, context: context), "red-bull")
+    XCTAssertNil(BrandTrackingPolicy.tagBrandIDRaw(kind: .special, context: context))
+  }
+
+  func testEditionRequirementPreservesMonsterAndAcceptsCatalogueFacts() {
+    XCTAssertTrue(BrandTrackingPolicy.requiresEditionTag(context: .monsterUserManaged))
+    XCTAssertFalse(BrandTrackingPolicy.requiresEditionTag(context: TrackingRecordContext(
+      brandID: .redBull,
+      catalogueDrinkID: "original"
+    )))
+  }
+
+  func testAggregateDoesNotInventUnknownBrandDefaults() {
+    let snapshots = [
+      snapshot(brandID: .monsterEnergy, status: .drank, rating: 4, price: 2),
+      snapshot(brandID: .redBull, status: .drank, rating: 5),
+      snapshot(brandID: .redBull, status: .wishlist, favourite: true, price: 1.75),
+    ]
+
+    let aggregate = BrandTrackingCalculator.aggregate(snapshots)
+
+    XCTAssertEqual(aggregate.recordCount, 3)
+    XCTAssertEqual(aggregate.drankCount, 2)
+    XCTAssertEqual(aggregate.wishlistCount, 1)
+    XCTAssertEqual(aggregate.favouriteCount, 1)
+    XCTAssertEqual(aggregate.averageRating, 4.5)
+    XCTAssertEqual(aggregate.knownSpend, 3.75)
+    XCTAssertEqual(aggregate.spendRecordCount, 2)
+  }
+
+  func testAllEnabledIncludesHiddenButNotDisabledRecords() {
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setVisibleInFridge(false, for: .redBull)
+    let disabled = BrandID(rawValue: "disabled")
+    preferences.brands.append(BrandPreference(
+      brandIDRaw: disabled.rawValue,
+      isEnabled: false,
+      isVisibleInFridge: false,
+      logicalOrder: 2
+    ))
+    let snapshots = [
+      snapshot(brandID: .monsterEnergy, status: .drank),
+      snapshot(brandID: .redBull, status: .bought),
+      snapshot(brandID: disabled, status: .wishlist),
+    ]
+
+    let scoped = BrandTrackingCalculator.scopedSnapshots(
+      snapshots,
+      scope: .allEnabled,
+      preferences: preferences
+    )
+
+    XCTAssertEqual(Set(scoped.map(\.brandID)), [.monsterEnergy, .redBull])
+  }
+
+  func testLogSelectorCanExposeDeliberateIncludeDisabledScope() {
+    let scopes = AppNavigationPolicy.selectorScopes(
+      preferences: BrandPreferencesDocument.defaultDocument(),
+      includesAllEnabled: true,
+      includesAllIncludingDisabled: true
+    )
+
+    XCTAssertEqual(scopes.first, .allIncludingDisabled)
+    XCTAssertTrue(scopes.contains(.allEnabled))
+  }
+
+  func testMutationValidationRejectsCrossBrandRecord() {
+    XCTAssertFalse(BrandTrackingPolicy.validatesMutation(
+      recordBrandID: .monsterEnergy,
+      context: TrackingRecordContext(brandID: .redBull)
+    ))
+  }
+
+  func testActivityStoreRecordsUserChangesAndKeepsSystemChangesSilent() async throws {
+    let store = TrackingActivityStore(fileURL: nil)
+    let event = TrackingActivityEvent(
+      brandID: .redBull,
+      backupID: UUID(),
+      kind: .created,
+      drinkNameSnapshot: "Original"
+    )
+
+    try await store.record(event, source: .silentSystem)
+    let silentSnapshot = await store.snapshot()
+    XCTAssertTrue(silentSnapshot.events.isEmpty)
+
+    try await store.record(event, source: .user)
+    let userSnapshot = await store.snapshot()
+    XCTAssertEqual(userSnapshot.events, [event])
+  }
+
+  func testActivityScopeIncludesHiddenEnabledBrandsAndExcludesDisabledBrands() async throws {
+    let store = TrackingActivityStore(fileURL: nil)
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setVisibleInFridge(false, for: .redBull)
+    let disabled = BrandID(rawValue: "disabled")
+    preferences.brands.append(BrandPreference(
+      brandIDRaw: disabled.rawValue,
+      isEnabled: false,
+      isVisibleInFridge: false,
+      logicalOrder: 2
+    ))
+    for brandID in [BrandID.monsterEnergy, .redBull, disabled] {
+      try await store.record(TrackingActivityEvent(
+        brandID: brandID,
+        backupID: UUID(),
+        kind: .edited,
+        drinkNameSnapshot: brandID.rawValue
+      ))
+    }
+
+    let events = await store.events(scope: .allEnabled, preferences: preferences)
+    XCTAssertEqual(Set(events.map(\.brandID)), [.monsterEnergy, .redBull])
+  }
+
+  func testActivityStoreLeavesCorruptRecoveryEvidenceUntouched() async throws {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("tracking-corrupt-\(UUID().uuidString).json")
+    let corruptData = Data("not valid JSON".utf8)
+    try corruptData.write(to: url, options: .atomic)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let store = TrackingActivityStore(fileURL: url)
+
+    do {
+      try await store.record(TrackingActivityEvent(
+        brandID: .monsterEnergy,
+        backupID: UUID(),
+        kind: .edited,
+        drinkNameSnapshot: "Recovery fixture"
+      ))
+      XCTFail("A corrupt ledger must fail closed instead of being overwritten.")
+    } catch {
+      XCTAssertEqual(try Data(contentsOf: url), corruptData)
+      let snapshot = await store.snapshot()
+      XCTAssertTrue(snapshot.events.isEmpty)
+    }
+  }
+
+  func testFailedActivityWriteDoesNotPublishStagedEvent() async throws {
+    // The child of /dev/null cannot be created, but does not exist at initial load. This reaches
+    // the persistence failure after staging instead of exercising the separate corrupt-file guard.
+    let unwritableURL = URL(fileURLWithPath: "/dev/null/tracking-\(UUID().uuidString).json")
+    let store = TrackingActivityStore(fileURL: unwritableURL)
+
+    await XCTAssertThrowsErrorAsync {
+      try await store.record(TrackingActivityEvent(
+        brandID: .redBull,
+        backupID: UUID(),
+        kind: .created,
+        drinkNameSnapshot: "Atomic fixture"
+      ))
+    }
+    let snapshot = await store.snapshot()
+    XCTAssertTrue(snapshot.events.isEmpty)
+  }
+
+  @MainActor
+  func testDuplicateStableIDsFailClosedDuringRouteResolution() {
+    let duplicateID = UUID()
+    let first = Can(name: "First", backupID: duplicateID, brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let second = Can(name: "Second", backupID: duplicateID, brandIDRaw: BrandID.monsterEnergy.rawValue)
+
+    XCTAssertNil(uniqueTrackingRecord(
+      brandID: .monsterEnergy,
+      backupID: duplicateID,
+      in: [first, second]
+    ))
+  }
+
+  @MainActor
+  func testDetailOrderKeepsUniqueRecordWhenUnrelatedIDsAreDuplicated() {
+    let uniqueID = UUID()
+    let duplicateID = UUID()
+    let unique = Can(name: "Tap target", backupID: uniqueID)
+    let duplicateOne = Can(name: "Duplicate one", backupID: duplicateID)
+    let duplicateTwo = Can(name: "Duplicate two", backupID: duplicateID)
+
+    let resolved = uniqueTrackingRecords(
+      brandID: .monsterEnergy,
+      preferredBackupIDOrder: [uniqueID, duplicateID],
+      in: [duplicateOne, unique, duplicateTwo]
+    )
+
+    XCTAssertEqual(resolved.map(\.backupID), [uniqueID])
+  }
+
+  private func snapshot(
+    brandID: BrandID,
+    status: CanStatus,
+    rating: Double = 0,
+    favourite: Bool = false,
+    price: Double? = nil
+  ) -> BrandTrackingSnapshot {
+    BrandTrackingSnapshot(
+      brandID: brandID,
+      backupID: UUID(),
+      status: status,
+      rating: rating,
+      isFavourite: favourite,
+      dateAdded: .now,
+      dateBought: nil,
+      dateDrank: nil,
+      explicitPrice: price,
+      explicitCaffeineMilligrams: nil,
+      explicitTaurineMilligrams: nil,
+      explicitSugarGrams: nil
+    )
+  }
+}
+
+private extension XCTestCase {
+  func XCTAssertThrowsErrorAsync(
+    _ expression: () async throws -> Void,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) async {
+    // XCTest's synchronous helper cannot await actor calls, so this local equivalent keeps async
+    // failure assertions concise while still reporting at the originating test line.
+    do {
+      try await expression()
+      XCTFail("Expected expression to throw.", file: file, line: line)
+    } catch {
+      // Throwing is the expected result.
+    }
+  }
+}

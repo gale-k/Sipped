@@ -5,6 +5,9 @@ import Foundation
 nonisolated enum BrandCollectionEntryID: Hashable, Sendable {
   case catalogue(DrinkKey)
   case record(brandID: BrandID, backupID: UUID)
+  // The occurrence is a UI-only discriminator. Duplicate durable IDs are never made routable by
+  // inventing a replacement identity, but each preserved row still needs a distinct SwiftUI ID.
+  case ambiguousRecord(brandID: BrandID, backupID: UUID, occurrence: Int)
 }
 
 // The collection pipeline copies only lightweight display and filter values from SwiftData. The
@@ -123,6 +126,10 @@ nonisolated struct BrandCollectionEntry: Identifiable, Hashable, Sendable {
   var rating: Double { record?.rating ?? 0 }
   var isFavourite: Bool { record?.isFavourite ?? false }
   var availability: DrinkAvailability? { definition?.availability }
+  var hasAmbiguousRecordIdentity: Bool {
+    if case .ambiguousRecord = id { return true }
+    return false
+  }
 
   var aliases: [String] {
     Self.unique((definition?.aliases ?? []) + (record?.aliases ?? []))
@@ -225,16 +232,21 @@ nonisolated enum BrandCollectionOverlayBuilder {
     for brandID in includedBrandIDs {
       let brandRecords = (recordsByBrand[brandID] ?? []).sorted(by: recordPrecedes)
       let pack = cataloguePacks[brandID]
-      let recordsByKey = Dictionary(grouping: brandRecords.compactMap { record in
-        record.catalogueKey.map { ($0, record) }
+      let indexedRecords = Array(brandRecords.enumerated())
+      let recordsByKey = Dictionary(grouping: indexedRecords.compactMap { index, record in
+        record.catalogueKey.map { ($0, index, record) }
       }, by: \.0)
-      var consumedRecordIDs: Set<UUID> = []
+      let backupIDCounts = Dictionary(grouping: indexedRecords, by: { $0.element.backupID })
+        .mapValues(\.count)
+      var consumedRecordIndexes: Set<Int> = []
       var completedCatalogueKeys: Set<DrinkKey> = []
 
       if let pack {
         for definition in pack.drinks {
           let key = DrinkKey(brandID: brandID, catalogueDrinkID: definition.id)
-          let matches = (recordsByKey[key] ?? []).map(\.1).sorted(by: recordPrecedes)
+          let matches = (recordsByKey[key] ?? []).map { ($0.1, $0.2) }.sorted {
+            recordPrecedes($0.1, $1.1)
+          }
           if matches.isEmpty {
             entries.append(
               BrandCollectionEntry(
@@ -247,21 +259,27 @@ nonisolated enum BrandCollectionOverlayBuilder {
             )
           } else {
             if definition.availability != .discontinued,
-              matches.contains(where: { $0.status == .drank })
+              matches.contains(where: { $0.1.status == .drank })
             {
               completedCatalogueKeys.insert(key)
             }
             // Every Can remains a separate collection/tracking row. A shared DrinkKey attaches
             // the same immutable facts but never merges histories or stable backup IDs.
-            for (index, record) in matches.enumerated() {
-              consumedRecordIDs.insert(record.backupID)
+            for (catalogueIndex, indexedRecord) in matches.enumerated() {
+              let (recordIndex, record) = indexedRecord
+              consumedRecordIndexes.insert(recordIndex)
               entries.append(
                 BrandCollectionEntry(
-                  id: .record(brandID: brandID, backupID: record.backupID),
+                  id: entryID(
+                    brandID: brandID,
+                    record: record,
+                    recordIndex: recordIndex,
+                    backupIDCounts: backupIDCounts
+                  ),
                   brandID: brandID,
                   definition: definition,
                   record: record,
-                  isAdditionalRecordForCatalogueDrink: index > 0
+                  isAdditionalRecordForCatalogueDrink: catalogueIndex > 0
                 )
               )
             }
@@ -271,10 +289,15 @@ nonisolated enum BrandCollectionOverlayBuilder {
 
       // Custom records, broken catalogue references and partially imported catalogue rows remain
       // independently visible rather than falling back to another brand or disappearing.
-      for record in brandRecords where !consumedRecordIDs.contains(record.backupID) {
+      for (recordIndex, record) in indexedRecords where !consumedRecordIndexes.contains(recordIndex) {
         entries.append(
           BrandCollectionEntry(
-            id: .record(brandID: brandID, backupID: record.backupID),
+            id: entryID(
+              brandID: brandID,
+              record: record,
+              recordIndex: recordIndex,
+              backupIDCounts: backupIDCounts
+            ),
             brandID: brandID,
             definition: nil,
             record: record,
@@ -329,6 +352,22 @@ nonisolated enum BrandCollectionOverlayBuilder {
   ) -> Bool {
     if lhs.dateAdded != rhs.dateAdded { return lhs.dateAdded < rhs.dateAdded }
     return lhs.backupID.uuidString < rhs.backupID.uuidString
+  }
+
+  private static func entryID(
+    brandID: BrandID,
+    record: BrandCollectionRecordSnapshot,
+    recordIndex: Int,
+    backupIDCounts: [UUID: Int]
+  ) -> BrandCollectionEntryID {
+    if backupIDCounts[record.backupID] == 1 {
+      return .record(brandID: brandID, backupID: record.backupID)
+    }
+    return .ambiguousRecord(
+      brandID: brandID,
+      backupID: record.backupID,
+      occurrence: recordIndex
+    )
   }
 }
 

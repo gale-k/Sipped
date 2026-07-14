@@ -192,9 +192,7 @@ struct SettingsView: View {
                 // CanDetailView expects a can-only path; the settings stack also contains maintenance routes.
                 navigationPath.compactMap { destination in
                     guard case .drink(let brandID, let backupID) = destination else { return nil }
-                    return cans.first {
-                        $0.resolvedBrandID == brandID && $0.backupID == backupID
-                    }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
                 }
             },
             set: { newPath in
@@ -420,16 +418,22 @@ struct SettingsView: View {
                 UnsupportedAppRouteView(fallbackMessage: "This missing-data category is unavailable.")
             }
         case .drink(let brandID, let backupID):
-            if let can = cans.first(where: {
-                $0.resolvedBrandID == brandID && $0.backupID == backupID
-            }) {
+            if let can = uniqueTrackingRecord(
+                brandID: brandID,
+                backupID: backupID,
+                in: cans
+            ) {
                 let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
-                CanDetailView(
-                    can: can,
-                    cans: activeMissingDataCategory?.matchingCans(in: scopedCans) ?? scopedCans,
-                    allCans: cans,
-                    navigationPath: settingsCanNavigationPath
-                )
+                if brandID == .monsterEnergy {
+                    CanDetailView(
+                        can: can,
+                        cans: activeMissingDataCategory?.matchingCans(in: scopedCans) ?? scopedCans,
+                        allCans: scopedCans,
+                        navigationPath: settingsCanNavigationPath
+                    )
+                } else {
+                    TrackedBrandDrinkDetailView(can: can)
+                }
             } else {
                 UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
             }

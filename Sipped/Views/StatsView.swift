@@ -95,9 +95,7 @@ struct StatsView: View {
             get: {
                 navigationPath.compactMap { route in
                     guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return allCans.first {
-                        $0.resolvedBrandID == brandID && $0.backupID == backupID
-                    }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: allCans)
                 }
             },
             set: { newPath in
@@ -203,15 +201,21 @@ struct StatsView: View {
             .navigationDestination(for: AppRoute.self) { route in
                 switch route {
                 case .drink(let brandID, let backupID):
-                    if let can = allCans.first(where: {
-                        $0.resolvedBrandID == brandID && $0.backupID == backupID
-                    }) {
-                        CanDetailView(
-                            can: can,
-                            cans: filteredCans,
-                            allCans: allCans,
-                            navigationPath: canNavigationPath
-                        )
+                    if let can = uniqueTrackingRecord(
+                        brandID: brandID,
+                        backupID: backupID,
+                        in: allCans
+                    ) {
+                        if brandID == .monsterEnergy {
+                            CanDetailView(
+                                can: can,
+                                cans: filteredCans.filter { $0.resolvedBrandID == brandID },
+                                allCans: allCans.filter { $0.resolvedBrandID == brandID },
+                                navigationPath: canNavigationPath
+                            )
+                        } else {
+                            TrackedBrandDrinkDetailView(can: can)
+                        }
                     } else {
                         UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
                     }
