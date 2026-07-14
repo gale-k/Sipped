@@ -8,6 +8,8 @@ final class AppNavigationTests: XCTestCase {
     let packID = UUID()
     let routes: [AppRoute] = [
       .brandCollection(.monsterEnergy),
+      .allEnabledCollection,
+      .catalogueDrink(DrinkKey(brandID: .redBull, catalogueDrinkID: "original")),
       .drink(brandID: .redBull, backupID: backupID),
       .expeditions(.monsterEnergy),
       .expeditionPack(brandID: .redBull, instanceID: packID),
@@ -99,6 +101,24 @@ final class AppNavigationTests: XCTestCase {
         path: [.brandCollection(.redBull)]
       )
     )
+  }
+
+  func testCombinedCollectionAndCatalogueOnlyRoutesRestoreWithExactIdentity() {
+    let key = DrinkKey(brandID: .redBull, catalogueDrinkID: "original")
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setStartupMode(.lastDestination)
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .home,
+      scope: .allEnabled,
+      path: [.allEnabledCollection, .catalogueDrink(key)]
+    )
+
+    XCTAssertEqual(
+      resolve(preferences: preferences, catalogueDrinks: [key]).path,
+      [.allEnabledCollection, .catalogueDrink(key)]
+    )
+    // A stale catalogue key is rejected rather than opening a same-named product or another pack.
+    XCTAssertEqual(resolve(preferences: preferences).path, [.brandCollection(.redBull)])
   }
 
   func testStartupRejectsDisabledCrossBrandAndUnsupportedTabDestinations() {
@@ -266,11 +286,13 @@ final class AppNavigationTests: XCTestCase {
   private func resolve(
     preferences: BrandPreferencesDocument,
     drinks: Set<DrinkRouteIdentity> = [],
+    catalogueDrinks: Set<DrinkKey> = [],
     packs: Set<ExpeditionPackRouteIdentity> = []
   ) -> AppStartupResolution {
     AppNavigationPolicy.resolveStartup(
       preferences: preferences,
       drinks: drinks,
+      catalogueDrinks: catalogueDrinks,
       expeditionPacks: packs
     )
   }

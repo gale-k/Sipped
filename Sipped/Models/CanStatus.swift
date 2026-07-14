@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum CanStatus: String, Codable, CaseIterable, Identifiable {
+nonisolated enum CanStatus: String, Codable, CaseIterable, Identifiable, Sendable {
     case drank = "Drank"
     case bought = "Bought"
     case wishlist = "Wishlist"
@@ -15,6 +15,7 @@ enum CanStatus: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    @MainActor
     var tint: Color {
         switch self {
         // Drank uses the app's success green so checkmark-style status stays green in every theme.

@@ -63,6 +63,8 @@ nonisolated enum AppStartupMode: String, Codable, CaseIterable, Hashable, Sendab
 // never enter NavigationPath, persistence, notification payloads or future deep links.
 nonisolated enum AppRoute: Hashable, Sendable {
   case brandCollection(BrandID)
+  case allEnabledCollection
+  case catalogueDrink(DrinkKey)
   case drink(brandID: BrandID, backupID: UUID)
   case expeditions(BrandID)
   case expeditionPack(brandID: BrandID, instanceID: UUID)
@@ -79,11 +81,13 @@ nonisolated enum AppRoute: Hashable, Sendable {
     case .brandCollection(let brandID), .expeditions(let brandID),
       .globalDrinkLinks(let brandID):
       brandID
+    case .catalogueDrink(let key):
+      key.brandID
     case .drink(let brandID, _), .expeditionPack(let brandID, _):
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .brandManagement:
+    case .allEnabledCollection, .brandManagement:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -93,6 +97,8 @@ nonisolated enum AppRoute: Hashable, Sendable {
 
   var scope: BrandScope? {
     switch self {
+    case .allEnabledCollection:
+      .allEnabled
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
       scope
@@ -116,11 +122,14 @@ extension AppRoute: Codable {
     case backupID
     case instanceID
     case categoryRaw
+    case catalogueDrinkID
     case scope
   }
 
   private enum Kind: String, Codable {
     case brandCollection = "brand-collection"
+    case allEnabledCollection = "all-enabled-collection"
+    case catalogueDrink = "catalogue-drink"
     case drink
     case expeditions
     case expeditionPack = "expedition-pack"
@@ -138,6 +147,15 @@ extension AppRoute: Codable {
     switch try container.decode(Kind.self, forKey: .kind) {
     case .brandCollection:
       self = .brandCollection(try container.decode(BrandID.self, forKey: .brandID))
+    case .allEnabledCollection:
+      self = .allEnabledCollection
+    case .catalogueDrink:
+      self = .catalogueDrink(
+        DrinkKey(
+          brandID: try container.decode(BrandID.self, forKey: .brandID),
+          catalogueDrinkID: try container.decode(String.self, forKey: .catalogueDrinkID)
+        )
+      )
     case .drink:
       self = .drink(
         brandID: try container.decode(BrandID.self, forKey: .brandID),
@@ -176,6 +194,12 @@ extension AppRoute: Codable {
     case .brandCollection(let brandID):
       try container.encode(Kind.brandCollection, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)
+    case .allEnabledCollection:
+      try container.encode(Kind.allEnabledCollection, forKey: .kind)
+    case .catalogueDrink(let key):
+      try container.encode(Kind.catalogueDrink, forKey: .kind)
+      try container.encode(key.brandID, forKey: .brandID)
+      try container.encode(key.catalogueDrinkID, forKey: .catalogueDrinkID)
     case .drink(let brandID, let backupID):
       try container.encode(Kind.drink, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)
@@ -234,6 +258,19 @@ final class AppRouter: ObservableObject {
     path = []
   }
 
+  // Home owns both a concrete brand collection and the real all-enabled scope. Keeping the latter
+  // as a scope and route instead of a synthetic brand prevents persistence and filters from ever
+  // treating "All brands" as catalogue identity.
+  func openCollection(_ newScope: BrandScope, registry: BrandRegistry = .supported) {
+    switch newScope {
+    case .brand(let brandID):
+      openBrand(brandID, registry: registry)
+    case .allEnabled, .allIncludingDisabled:
+      scope = .allEnabled
+      path = [.allEnabledCollection]
+    }
+  }
+
   func openBrand(_ brandID: BrandID, registry: BrandRegistry = .supported) {
     scope = .brand(brandID)
     guard tab == .home else {
@@ -265,7 +302,7 @@ final class AppRouter: ObservableObject {
   ) {
     self.scope = scope
     guard tab != .home else {
-      if case .brand(let brandID) = scope { openBrand(brandID, registry: registry) }
+      openCollection(scope, registry: registry)
       return
     }
     guard let leaf = path.last else { return }
@@ -353,6 +390,7 @@ nonisolated enum AppNavigationPolicy {
   static func resolveStartup(
     preferences: BrandPreferencesDocument,
     drinks: Set<DrinkRouteIdentity>,
+    catalogueDrinks: Set<DrinkKey> = [],
     expeditionPacks: Set<ExpeditionPackRouteIdentity>,
     registry: BrandRegistry = .supported
   ) -> AppStartupResolution {
@@ -377,6 +415,7 @@ nonisolated enum AppNavigationPolicy {
         snapshot,
         preferences: preferences,
         drinks: drinks,
+        catalogueDrinks: catalogueDrinks,
         expeditionPacks: expeditionPacks,
         registry: registry
       )
@@ -416,6 +455,7 @@ nonisolated enum AppNavigationPolicy {
     _ snapshot: AppNavigationSnapshot,
     preferences: BrandPreferencesDocument,
     drinks: Set<DrinkRouteIdentity>,
+    catalogueDrinks: Set<DrinkKey>,
     expeditionPacks: Set<ExpeditionPackRouteIdentity>,
     registry: BrandRegistry
   ) -> AppStartupResolution {
@@ -442,6 +482,7 @@ nonisolated enum AppNavigationPolicy {
         tab: snapshot.selectedTab,
         preferences: preferences,
         drinks: drinks,
+        catalogueDrinks: catalogueDrinks,
         expeditionPacks: expeditionPacks,
         registry: registry
       ) else {
@@ -479,7 +520,7 @@ nonisolated enum AppNavigationPolicy {
     case .brand(let brandID):
       return isEnabled(brandID, in: preferences)
     case .allEnabled:
-      return tab == .log || tab == .random || tab == .stats
+      return tab == .home || tab == .log || tab == .random || tab == .stats
     case .allIncludingDisabled:
       return false
     }
@@ -490,6 +531,7 @@ nonisolated enum AppNavigationPolicy {
     tab: AppTab,
     preferences: BrandPreferencesDocument,
     drinks: Set<DrinkRouteIdentity>,
+    catalogueDrinks: Set<DrinkKey>,
     expeditionPacks: Set<ExpeditionPackRouteIdentity>,
     registry: BrandRegistry
   ) -> Bool {
@@ -497,6 +539,10 @@ nonisolated enum AppNavigationPolicy {
     switch route {
     case .brandCollection:
       return tab == .home
+    case .allEnabledCollection:
+      return tab == .home
+    case .catalogueDrink(let key):
+      return tab == .home && catalogueDrinks.contains(key)
     case .drink(let brandID, let backupID):
       return drinks.contains(DrinkRouteIdentity(brandID: brandID, backupID: backupID))
     case .expeditions(let brandID), .globalDrinkLinks(let brandID):
@@ -537,17 +583,34 @@ nonisolated enum AppNavigationPolicy {
     switch tab {
     case .home:
       guard !path.isEmpty else { return true }
-      guard case .brandCollection(let rootBrandID) = path[0], scope == .brand(rootBrandID)
-      else { return false }
-      return path.dropFirst().allSatisfy { route in
-        switch route {
-        case .drink(let brandID, _), .expeditionPack(let brandID, _):
-          return brandID == rootBrandID
-        case .expeditions(let brandID), .globalDrinkLinks(let brandID):
-          return brandID == rootBrandID
-        default:
-          return false
+      switch (path[0], scope) {
+      case (.brandCollection(let rootBrandID), .brand(let scopeBrandID))
+        where rootBrandID == scopeBrandID:
+        return path.dropFirst().allSatisfy { route in
+          switch route {
+          case .drink(let brandID, _), .expeditionPack(let brandID, _):
+            return brandID == rootBrandID
+          case .catalogueDrink(let key):
+            return key.brandID == rootBrandID
+          case .expeditions(let brandID), .globalDrinkLinks(let brandID):
+            return brandID == rootBrandID
+          default:
+            return false
+          }
         }
+      case (.allEnabledCollection, .allEnabled):
+        // The combined collection may open concrete record and definition details from any enabled
+        // brand, but it cannot host brand-specific expedition or settings stacks.
+        return path.dropFirst().allSatisfy { route in
+          switch route {
+          case .drink, .catalogueDrink:
+            return true
+          default:
+            return false
+          }
+        }
+      default:
+        return false
       }
     case .log:
       return featureThenDrinksPathIsValid(
