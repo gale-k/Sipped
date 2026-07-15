@@ -6,8 +6,14 @@ extension StatsView {
     // Derived analytics are isolated from the view tree so SwiftUI body type-checking stays smaller.
     var statsDataSignature: Int {
         var hasher = Hasher()
+        // Scope is a first-class cache dimension even when two scopes currently resolve to the
+        // same records. This prevents a later enablement change from reusing the wrong snapshot.
+        hasher.combine(brandScope)
         for can in cans {
             hasher.combine(String(describing: can.persistentModelID))
+            hasher.combine(can.backupID)
+            hasher.combine(can.brandIDRaw)
+            hasher.combine(can.catalogueDrinkIDRaw)
             hasher.combine(can.name)
             hasher.combine(can.status.rawValue)
             hasher.combine(can.rating)
@@ -34,6 +40,7 @@ extension StatsView {
             hasher.combine(String(describing: tag.persistentModelID))
             hasher.combine(tag.name)
             hasher.combine(tag.kind.rawValue)
+            hasher.combine(tag.brandIDRaw)
             hasher.combine(tag.completionTotal)
             hasher.combine(tag.caffeineMilligrams)
             hasher.combine(tag.taurineMilligrams)
@@ -53,6 +60,7 @@ extension StatsView {
         derivedStats.update(
             cans: cans,
             tags: tags,
+            scope: brandScope,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
             selectedSpecialName: selectedSpecialName,
@@ -69,11 +77,15 @@ extension StatsView {
         return cans.filter { can in
             if let selectedStatus, can.status != selectedStatus { return false }
             if selectedFlavourName != Self.allTagSelection,
-               !can.flavourTags.contains(where: { $0.name == selectedFlavourName }) {
+               !can.flavourTags.contains(where: {
+                   statsCategoryLabel($0.name, can: can) == selectedFlavourName
+               }) {
                 return false
             }
             if selectedEditionName != Self.allTagSelection,
-               !can.editionTags.contains(where: { $0.name == selectedEditionName }) {
+               !can.editionTags.contains(where: {
+                   statsCategoryLabel($0.name, can: can) == selectedEditionName
+               }) {
                 return false
             }
             if selectedSpecialName != Self.allTagSelection,
@@ -121,16 +133,22 @@ extension StatsView {
     var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
     var totalCaffeineMilligrams: Int {
         if let value = currentStatsSnapshot?.totalCaffeineMilligrams { return value }
-        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.caffeineMilligrams }
+        return filteredCans.filter { $0.status == .drank }
+            .map { BrandStatisticsRecordSnapshot(can: $0) }
+            .compactMap(\.caffeineMilligrams).reduce(0, +)
     }
 
     var totalTaurineMilligrams: Int {
         if let value = currentStatsSnapshot?.totalTaurineMilligrams { return value }
-        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.taurineMilligrams }
+        return filteredCans.filter { $0.status == .drank }
+            .map { BrandStatisticsRecordSnapshot(can: $0) }
+            .compactMap(\.taurineMilligrams).reduce(0, +)
     }
     var totalSugarGrams: Int {
         if let value = currentStatsSnapshot?.totalSugarGrams { return value }
-        return filteredCans.filter { $0.status == .drank }.reduce(0) { $0 + $1.sugarGrams }
+        return filteredCans.filter { $0.status == .drank }
+            .map { BrandStatisticsRecordSnapshot(can: $0) }
+            .compactMap(\.sugarGrams).reduce(0, +)
     }
     var nutritionAndSpendStats: [MeasurementStatItem] {
         [
@@ -178,7 +196,9 @@ extension StatsView {
         cans.filter { can in
             if let selectedStatus, can.status != selectedStatus { return false }
             if selectedEditionName != Self.allTagSelection,
-               !can.editionTags.contains(where: { $0.name == selectedEditionName }) {
+               !can.editionTags.contains(where: {
+                   statsCategoryLabel($0.name, can: can) == selectedEditionName
+               }) {
                 return false
             }
             if selectedSpecialName != Self.allTagSelection,
@@ -246,7 +266,9 @@ extension StatsView {
         if let value = currentStatsSnapshot?.totalEstimatedSpend { return value }
         return filteredCans
             .filter { $0.status != .wishlist }
-            .reduce(0) { $0 + $1.estimatedPrice }
+            .map { BrandStatisticsRecordSnapshot(can: $0) }
+            .compactMap(\.price)
+            .reduce(0, +)
     }
 
     var growthTimeline: [GrowthPoint] {
@@ -389,10 +411,10 @@ extension StatsView {
         for can in filteredCans {
             let tags = can[keyPath: keyPath]
             if tags.isEmpty {
-                counts["Unspecified", default: 0] += 1
+                counts[statsCategoryLabel("Unspecified", can: can), default: 0] += 1
             } else {
                 for tag in tags {
-                    counts[tag.name, default: 0] += 1
+                    counts[statsCategoryLabel(tag.name, can: can), default: 0] += 1
                 }
             }
         }
@@ -414,7 +436,7 @@ extension StatsView {
 
         for can in filteredCans where can.status == .drank && can.rating > 0 {
             for tag in can[keyPath: keyPath] {
-                ratingsByTag[tag.name, default: []].append(can.rating)
+                ratingsByTag[statsCategoryLabel(tag.name, can: can), default: []].append(can.rating)
             }
         }
 
@@ -435,9 +457,7 @@ extension StatsView {
     }
 
     func tagNames(for kind: TagKind) -> [String] {
-        tags
-            .filter { $0.kind == kind }
-            .map(\.name)
+        Set(tags.filter { $0.kind == kind }.map { statsTagDisplayName($0) })
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
@@ -445,10 +465,10 @@ extension StatsView {
         filteredCans
             .filter { can in
                 let tags = can[keyPath: keyPath]
-                if category == "Unspecified" {
+                if statsCategoryLabel("Unspecified", can: can) == category {
                     return tags.isEmpty
                 }
-                return tags.contains { $0.name == category }
+                return tags.contains { statsCategoryLabel($0.name, can: can) == category }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -525,7 +545,9 @@ extension StatsView {
             .filter { can in
                 can.status == .drank
                     && can.rating > 0
-                    && can[keyPath: keyPath].contains { $0.name == category }
+                    && can[keyPath: keyPath].contains {
+                        statsCategoryLabel($0.name, can: can) == category
+                    }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -588,11 +610,32 @@ extension StatsView {
         Picker(title, selection: selection) {
             Text(title).tag(PersistentIdentifier?.none)
             ForEach(cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
-                Text(can.name).tag(Optional(can.persistentModelID))
+                Text(statsDrinkDisplayName(for: can)).tag(Optional(can.persistentModelID))
             }
         }
         .pickerStyle(.menu)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func statsDrinkDisplayName(for can: Can) -> String {
+        guard brandScope.brandID == nil else { return can.name }
+        // Combined scopes keep equal product names distinct without relying on a chart colour.
+        let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+        return "\(can.name) · \(brandName)"
+    }
+
+    func statsCategoryLabel(_ name: String, can: Can) -> String {
+        guard brandScope.brandID == nil else { return name }
+        let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+        return "\(brandName) · \(name)"
+    }
+
+    func statsTagDisplayName(_ tag: Tag) -> String {
+        guard tag.kind != .special, brandScope.brandID == nil, let brandID = tag.resolvedBrandID else {
+            return tag.name
+        }
+        let brandName = BrandScopePresentation.displayName(for: .brand(brandID))
+        return "\(brandName) · \(tag.name)"
     }
 
     func relevantDate(_ can: Can) -> Date {

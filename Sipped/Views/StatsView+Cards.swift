@@ -57,9 +57,14 @@ extension StatsView {
     var summaryCard: some View {
         let total = filteredCans.count
         let knownTotal = drankCount + boughtCount + wishlistCount
-        let percentComplete = knownTotal > 0 ? Double(drankCount) / Double(knownTotal) * 100.0 : 0.0
+        let scopeName = BrandScopePresentation.displayName(for: brandScope)
 
         return VStack(spacing: 14) {
+            Text(scopeName)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .accessibilityLabel("Statistics scope: \(scopeName)")
+
             Text("Total cans")
                 .font(.caption.weight(.bold))
                 .textCase(.uppercase)
@@ -69,12 +74,12 @@ extension StatsView {
                 .font(.system(size: 56, weight: .heavy, design: .rounded))
                 .foregroundStyle(SippedThemeColor.accent)
 
-            // The completion pill only belongs on the unfiltered "All" view, where the percentage
-            // describes the whole collection instead of a sliced-up subset.
+            // Status is not catalogue completion. Both shipped brands are currently user-managed,
+            // so presenting Drank / tracked as a percentage would imply a finite missing-drink list.
             if isShowingAllStats && knownTotal > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill")
-                    Text(String(format: "%.0f%% complete", percentComplete))
+                    Text("\(drankCount) drank of \(knownTotal) tracked")
                 }
                 .font(.callout.weight(.bold))
                 .foregroundStyle(.black)
@@ -257,7 +262,7 @@ extension StatsView {
                 }
             }
         } else {
-            Text("Tap a flavour to see the matching monsters.")
+            Text("Tap a flavour to see the matching drinks.")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(SippedThemeColor.secondaryText)
         }

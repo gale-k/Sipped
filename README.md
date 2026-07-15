@@ -61,12 +61,19 @@ See [Brand-scoped Personal Tracking](docs/BRAND_TRACKING.md) for identity, safe 
 tag taxonomy and import-conflict rules.
 
 ### Stats
-- Summary cards: counts by status, unique tags, total caffeine/taurine/sugar
+- Switch between a selected brand, **All Enabled Brands**, and an explicit historical
+  **All Brands Including Disabled** scope
+- Summary cards: counts by status, unique tags, total caffeine/taurine/sugar and brand comparisons
+- Preserve equal drink names as separate brand records and identify combined results with text
+- Show tracked and Drank totals for user-managed brands without an invented completion percentage
 - Rating histograms, flavour breakdowns, and rating-per-flavour charts
 - Drinking calendar, growth timeline, monthly reports, and a Year in Review
 - Edition completion tracking
 - Head-to-head drink comparison
 - **Silly Stats** page with vibe rating charts, scatter plots, and silly awards
+
+See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache, time-range,
+completion and disabled-brand rules.
 
 ### Achievements
 Unlockable badges based on collection milestones — counts, ratings, nutritional totals, and more.

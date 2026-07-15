@@ -5,6 +5,7 @@ import SwiftUI
 
 struct StatsSnapshot {
     let signature: Int
+    let scope: BrandScope
     let filteredCans: [Can]
     let flavourNames: [String]
     let editionNames: [String]
@@ -38,6 +39,7 @@ final class StatsDerivedResults: ObservableObject {
     func update(
         cans: [Can],
         tags: [Tag],
+        scope: BrandScope,
         selectedStatus: CanStatus?,
         selectedEditionName: String,
         selectedSpecialName: String,
@@ -51,11 +53,23 @@ final class StatsDerivedResults: ObservableObject {
         let filteredCans = cans.filter { can in
             if let selectedStatus, can.status != selectedStatus { return false }
             if selectedFlavourName != allTagSelection,
-               !can.flavourTags.contains(where: { $0.name == selectedFlavourName }) {
+               !can.flavourTags.contains(where: {
+                 Self.categoryLabel(
+                   $0.name,
+                   can: can,
+                   labelsBrands: scope.brandID == nil
+                 ) == selectedFlavourName
+               }) {
                 return false
             }
             if selectedEditionName != allTagSelection,
-               !can.editionTags.contains(where: { $0.name == selectedEditionName }) {
+               !can.editionTags.contains(where: {
+                 Self.categoryLabel(
+                   $0.name,
+                   can: can,
+                   labelsBrands: scope.brandID == nil
+                 ) == selectedEditionName
+               }) {
                 return false
             }
             if selectedSpecialName != allTagSelection,
@@ -66,16 +80,19 @@ final class StatsDerivedResults: ObservableObject {
         }
 
         let drankCans = filteredCans.filter { $0.status == .drank }
+        let trackingSnapshots = filteredCans.map { BrandStatisticsRecordSnapshot(can: $0) }
+        let consumedSnapshots = trackingSnapshots.filter { $0.status == .drank }
         let baselineDate = Self.timelineBaselineDate(in: filteredCans)
         let growth = Self.growthTimeline(in: filteredCans, baselineDate: baselineDate)
         let drankGrowth = Self.drankGrowthTimeline(in: filteredCans, baselineDate: baselineDate)
 
         snapshot = StatsSnapshot(
             signature: signature,
+            scope: scope,
             filteredCans: filteredCans,
-            flavourNames: Self.tagNames(for: .flavour, tags: tags),
-            editionNames: Self.tagNames(for: .edition, tags: tags),
-            specialNames: Self.tagNames(for: .special, tags: tags),
+            flavourNames: Self.tagNames(for: .flavour, tags: tags, scope: scope),
+            editionNames: Self.tagNames(for: .edition, tags: tags, scope: scope),
+            specialNames: Self.tagNames(for: .special, tags: tags, scope: scope),
             drankCount: drankCans.count,
             boughtCount: filteredCans.filter { $0.status == .bought }.count,
             wishlistCount: filteredCans.filter { $0.status == .wishlist }.count,
@@ -84,21 +101,36 @@ final class StatsDerivedResults: ObservableObject {
             specialTagCount: Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count,
             // Nutrition represents consumption, matching achievement progress and excluding
             // unconsumed Bought/Wishlist records from historical totals.
-            totalCaffeineMilligrams: drankCans.reduce(0) { $0 + $1.caffeineMilligrams },
-            totalTaurineMilligrams: drankCans.reduce(0) { $0 + $1.taurineMilligrams },
-            totalSugarGrams: drankCans.reduce(0) { $0 + $1.sugarGrams },
-            totalEstimatedSpend: filteredCans.filter { $0.status != .wishlist }.reduce(0) { $0 + $1.estimatedPrice },
+            totalCaffeineMilligrams: consumedSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +),
+            totalTaurineMilligrams: consumedSnapshots.compactMap(\.taurineMilligrams).reduce(0, +),
+            totalSugarGrams: consumedSnapshots.compactMap(\.sugarGrams).reduce(0, +),
+            totalEstimatedSpend: trackingSnapshots.filter { $0.status != .wishlist }
+                .compactMap(\.price).reduce(0, +),
             statusBreakdown: CanStatus.allCases.map { status in
                 StatusBucket(status: status, count: filteredCans.filter { can in can.status == status }.count)
             },
-            flavourBreakdown: Array(Self.bucket(cans: filteredCans, by: \.flavourTags).prefix(5)),
-            editionRatingBreakdown: Self.averageRatingBuckets(cans: filteredCans, by: \.editionTags, color: .editionTag),
-            flavourRatingBreakdown: Array(Self.averageRatingBuckets(cans: filteredCans, by: \.flavourTags, color: .flavourTag).prefix(5)),
+            flavourBreakdown: Array(Self.bucket(
+              cans: filteredCans,
+              by: \.flavourTags,
+              labelsBrands: scope.brandID == nil
+            ).prefix(5)),
+            editionRatingBreakdown: Self.averageRatingBuckets(
+              cans: filteredCans,
+              by: \.editionTags,
+              color: .editionTag,
+              labelsBrands: scope.brandID == nil
+            ),
+            flavourRatingBreakdown: Array(Self.averageRatingBuckets(
+              cans: filteredCans,
+              by: \.flavourTags,
+              color: .flavourTag,
+              labelsBrands: scope.brandID == nil
+            ).prefix(5)),
             drankCansForStats: drankCans,
             growthTimeline: growth,
             drankGrowthTimeline: drankGrowth,
             ratingHistogram: Self.ratingHistogram(cans: drankCans),
-            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags), selectedStatus: selectedStatus),
+            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags, scope: scope), selectedStatus: selectedStatus),
             contextInsights: ContextInsightsBuilder.build(from: drankCans)
         )
 
@@ -110,22 +142,31 @@ final class StatsDerivedResults: ObservableObject {
         #endif
     }
 
-    private static func tagNames(for kind: TagKind, tags: [Tag]) -> [String] {
-        tags
-            .filter { $0.kind == kind }
-            .map(\.name)
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    private static func tagNames(for kind: TagKind, tags: [Tag], scope: BrandScope) -> [String] {
+        Set(tags.filter { $0.kind == kind }.map { tag in
+          guard kind != .special, scope.brandID == nil, let brandID = tag.resolvedBrandID else {
+            return tag.name
+          }
+          let brandName = BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
+          return "\(brandName) · \(tag.name)"
+        })
+        .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
-    private static func bucket(cans: [Can], by keyPath: KeyPath<Can, [Tag]>) -> [CategoryBucket] {
+    private static func bucket(
+      cans: [Can],
+      by keyPath: KeyPath<Can, [Tag]>,
+      labelsBrands: Bool
+    ) -> [CategoryBucket] {
         var counts: [String: Int] = [:]
         for can in cans {
             let tags = can[keyPath: keyPath]
             if tags.isEmpty {
-                counts["Unspecified", default: 0] += 1
+                counts[categoryLabel("Unspecified", can: can, labelsBrands: labelsBrands), default: 0] += 1
             } else {
                 for tag in tags {
-                    counts[tag.name, default: 0] += 1
+                    counts[categoryLabel(tag.name, can: can, labelsBrands: labelsBrands), default: 0] += 1
                 }
             }
         }
@@ -139,14 +180,16 @@ final class StatsDerivedResults: ObservableObject {
     }
 
     private static func averageRatingBuckets(
-        cans: [Can],
-        by keyPath: KeyPath<Can, [Tag]>,
-        color: SippedThemeColor.Role
+      cans: [Can],
+      by keyPath: KeyPath<Can, [Tag]>,
+      color: SippedThemeColor.Role,
+      labelsBrands: Bool
     ) -> [AverageRatingBucket] {
         var ratingsByTag: [String: [Double]] = [:]
         for can in cans where can.status == .drank && can.rating > 0 {
             for tag in can[keyPath: keyPath] {
-                ratingsByTag[tag.name, default: []].append(can.rating)
+                ratingsByTag[categoryLabel(tag.name, can: can, labelsBrands: labelsBrands), default: []]
+                  .append(can.rating)
             }
         }
         return ratingsByTag.compactMap { name, ratings in
@@ -162,6 +205,13 @@ final class StatsDerivedResults: ObservableObject {
             }
             return $0.average > $1.average
         }
+    }
+
+    private static func categoryLabel(_ name: String, can: Can, labelsBrands: Bool) -> String {
+      guard labelsBrands else { return name }
+      let brandName = BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
+        ?? "Unknown brand (\(can.resolvedBrandID.rawValue))"
+      return "\(brandName) · \(name)"
     }
 
     private static func timelineBaselineDate(in cans: [Can]) -> Date? {
