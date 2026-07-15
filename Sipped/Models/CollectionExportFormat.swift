@@ -909,6 +909,18 @@ enum CollectionImporter {
                 field: "drink association"
             )
         }
+        if let activeByBrand = payload.activePackInstanceIDsByBrand {
+            for (brandIDRaw, instanceID) in activeByBrand {
+                try validateOptionalBrandID(brandIDRaw, field: "active expedition selection")
+                guard payload.packs.contains(where: {
+                    $0.instanceID == instanceID && $0.brandIDRaw == brandIDRaw
+                }) else {
+                    throw ImportError.invalidFormat(
+                        "An active expedition selection does not match its pack brand."
+                    )
+                }
+            }
+        }
     }
 
     private static func validateStructuredKeyBrand(

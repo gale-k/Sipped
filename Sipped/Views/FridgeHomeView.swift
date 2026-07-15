@@ -129,6 +129,7 @@ struct FridgeHomeView: View {
           CatalogueRouteDestinationView(key: key)
         case .expeditions(let brandID) where routeBrandIsAvailable(brandID):
           ExpeditionPacksView(
+            brandID: brandID,
             openPack: {
               navigationPath.append(
                 .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
@@ -153,7 +154,7 @@ struct FridgeHomeView: View {
             UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
           }
         case .globalDrinkLinks(let brandID) where routeBrandIsAvailable(brandID):
-          GlobalDrinkLinksView()
+          GlobalDrinkLinksView(brandID: brandID)
         default:
           UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
         }

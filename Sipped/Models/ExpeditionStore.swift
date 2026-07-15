@@ -6,9 +6,25 @@ enum ExpeditionStore {
     static func importPack(
         _ analysis: ExpeditionImportAnalysis,
         replacing existing: ExpeditionPack?,
+        expectedBrandID: BrandID? = nil,
         context: ModelContext
     ) throws -> ExpeditionPack {
         let document = analysis.document
+        let importedBrandID = analysis.resolvedBrandID
+        if let expectedBrandID, importedBrandID != expectedBrandID {
+            throw ExpeditionStoreError.packBrandMismatch(
+                expected: expectedBrandID,
+                actual: importedBrandID
+            )
+        }
+        if let existing, existing.resolvedBrandID != importedBrandID {
+            // Replacement cannot move an app-owned instance between brands or erase proven
+            // identity with an unresolved v1 document.
+            throw ExpeditionStoreError.packBrandMismatch(
+                expected: existing.resolvedBrandID,
+                actual: importedBrandID
+            )
+        }
         let pack: ExpeditionPack
         if let existing {
             // Replacement keeps the app-owned instance and active selection while swapping only pack content.
@@ -37,9 +53,11 @@ enum ExpeditionStore {
         }
 
         pack.items = document.items.enumerated().map { index, item in
-            let brandIDRaw = LegacyBrandCompatibility.provenBrandID(
-                fromGlobalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            )?.rawValue
+            let brandIDRaw = document.schemaVersion == ExpeditionPackParser.currentSchemaVersion
+                ? importedBrandID?.rawValue
+                : LegacyBrandCompatibility.provenBrandID(
+                    fromGlobalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                )?.rawValue
             let stored = ExpeditionItem(
                 itemID: item.itemID.trimmingCharacters(in: .whitespacesAndNewlines),
                 globalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -57,9 +75,9 @@ enum ExpeditionStore {
             context.insert(stored)
             return stored
         }
-        // A V1 document has no pack identity field. Derive it only when every newly stored item
-        // proves the same brand through its structured key; display brand remains compatibility text.
-        pack.brandIDRaw = exportedBrandIDRaw(for: pack)
+        // V2 uses explicit identity. V1 derives Monster only when every structured key proves it;
+        // display brand remains compatibility text and never participates.
+        pack.brandIDRaw = importedBrandID?.rawValue
         try context.saveWithRollback()
         return pack
     }
@@ -72,7 +90,9 @@ enum ExpeditionStore {
         let expectedBrandID = BrandID.redBull
         let expectedPackID = BundledRedBullExpeditionPackLoader.packID
         let document = analysis.document
-        guard document.packID == expectedPackID else {
+        guard document.packID == expectedPackID,
+              document.schemaVersion == ExpeditionPackParser.currentSchemaVersion,
+              analysis.resolvedBrandID == expectedBrandID else {
             throw ExpeditionStoreError.invalidBundledPackIdentity
         }
         for item in document.items {
@@ -169,8 +189,35 @@ enum ExpeditionStore {
         return pack
     }
 
-    static func setActive(_ selected: ExpeditionPack?, among packs: [ExpeditionPack], context: ModelContext) throws {
-        for pack in packs {
+    static func packs(for brandID: BrandID, among packs: [ExpeditionPack]) -> [ExpeditionPack] {
+        packs.filter { $0.resolvedBrandID == brandID }
+    }
+
+    static func activePack(for brandID: BrandID, among packs: [ExpeditionPack]) -> ExpeditionPack? {
+        // Deterministic ordering prevents a malformed legacy store with duplicate active rows from
+        // changing its visible expedition between launches. The next user selection repairs it.
+        self.packs(for: brandID, among: packs)
+            .filter(\.isActive)
+            .sorted {
+                if $0.importedAt != $1.importedAt { return $0.importedAt > $1.importedAt }
+                return $0.instanceID.uuidString < $1.instanceID.uuidString
+            }
+            .first
+    }
+
+    static func setActive(
+        _ selected: ExpeditionPack?,
+        for brandID: BrandID,
+        among packs: [ExpeditionPack],
+        context: ModelContext
+    ) throws {
+        if let selected, selected.resolvedBrandID != brandID {
+            throw ExpeditionStoreError.packBrandMismatch(
+                expected: brandID,
+                actual: selected.resolvedBrandID
+            )
+        }
+        for pack in self.packs(for: brandID, among: packs) {
             pack.isActive = pack === selected
         }
         try context.saveWithRollback()
@@ -396,7 +443,12 @@ enum ExpeditionStore {
         packs: [ExpeditionPack],
         associations: [GlobalDrinkAssociation]
     ) -> ExpeditionBackupPayload {
-        ExpeditionBackupPayload(
+        let provenBrandIDs = Set(packs.compactMap(\.resolvedBrandID))
+        let activePackIDsByBrand = Dictionary(uniqueKeysWithValues: provenBrandIDs.compactMap {
+            brandID in
+            activePack(for: brandID, among: packs).map { (brandID.rawValue, $0.instanceID) }
+        })
+        return ExpeditionBackupPayload(
             packs: packs.map { pack in
                 ExpeditionPackBackup(
                     instanceID: pack.instanceID,
@@ -427,7 +479,13 @@ enum ExpeditionStore {
                     brandIDRaw: exportedBrandIDRaw(for: pack)
                 )
             },
-            activePackInstanceID: packs.first(where: \ExpeditionPack.isActive)?.instanceID,
+            activePackInstanceIDsByBrand: activePackIDsByBrand,
+            // The compatibility scalar is deliberately Monster-only. Older readers retain the
+            // original collection's selection instead of receiving an arbitrary brand.
+            activePackInstanceID: activePack(
+                for: .monsterEnergy,
+                among: packs
+            )?.instanceID,
             associations: associations.map { association in
                 ExpeditionAssociationBackup(
                     globalDrinkKey: association.globalDrinkKey,
@@ -469,7 +527,13 @@ enum ExpeditionStore {
         context: ModelContext
     ) throws {
         let existingPacks = try context.fetch(FetchDescriptor<ExpeditionPack>())
-        let existingActivePackID = existingPacks.first(where: \.isActive)?.instanceID
+        let existingActivePackIDsByBrand = Dictionary(uniqueKeysWithValues:
+            Set(existingPacks.compactMap(\.resolvedBrandID)).compactMap { brandID in
+                activePack(for: brandID, among: existingPacks).map {
+                    (brandID.rawValue, $0.instanceID)
+                }
+            }
+        )
         let packsByID = Dictionary(uniqueKeysWithValues: existingPacks.map { ($0.instanceID, $0) })
 
         for backup in payload.packs {
@@ -570,15 +634,28 @@ enum ExpeditionStore {
         }
 
         let allPacks = try context.fetch(FetchDescriptor<ExpeditionPack>())
-        // An imported active selection wins only when it resolves. A nil or stale incoming ID must
-        // not silently clear a healthy local selection during an otherwise additive restore.
-        let selectedPackID = payload.activePackInstanceID.flatMap { incomingID in
-            allPacks.contains(where: { $0.instanceID == incomingID }) ? incomingID : nil
-        } ?? existingActivePackID
-        if let selectedPackID {
-            for pack in allPacks {
-                pack.isActive = pack.instanceID == selectedPackID
+        var selectedPackIDsByBrand = existingActivePackIDsByBrand
+        if let incomingByBrand = payload.activePackInstanceIDsByBrand {
+            for (brandIDRaw, incomingID) in incomingByBrand {
+                let matchingPack = allPacks.first {
+                    $0.instanceID == incomingID && $0.brandIDRaw == brandIDRaw
+                }
+                // Stale or contradictory imported selections leave healthy local state intact.
+                if let matchingPack {
+                    selectedPackIDsByBrand[brandIDRaw] = matchingPack.instanceID
+                }
             }
+        } else if let legacyID = payload.activePackInstanceID,
+                  let legacyPack = allPacks.first(where: { $0.instanceID == legacyID }),
+                  let legacyBrandIDRaw = legacyPack.brandIDRaw {
+            // A legacy scalar affects only the proven brand of its selected pack. Other brand
+            // selections survive additive restore unchanged.
+            selectedPackIDsByBrand[legacyBrandIDRaw] = legacyID
+        }
+        for pack in allPacks {
+            guard let brandIDRaw = pack.brandIDRaw,
+                  let selectedID = selectedPackIDsByBrand[brandIDRaw] else { continue }
+            pack.isActive = pack.instanceID == selectedID
         }
         // Collection import owns this transaction and performs one durable save after every
         // collection and expedition mutation has completed successfully.
@@ -615,17 +692,22 @@ enum ExpeditionStore {
 
 nonisolated enum ExpeditionStoreError: LocalizedError, Equatable {
     case crossBrandAssociation
+    case packBrandMismatch(expected: BrandID?, actual: BrandID?)
     case invalidBundledPackIdentity
     case bundledPackConflict(String)
 
     var errorDescription: String? {
         switch self {
         case .crossBrandAssociation:
-            "This expedition drink belongs to a different brand and cannot be linked."
+            return "This expedition drink belongs to a different brand and cannot be linked."
+        case .packBrandMismatch(let expected, let actual):
+            let expectedName = expected?.rawValue ?? "an unresolved brand"
+            let actualName = actual?.rawValue ?? "an unresolved brand"
+            return "This expedition belongs to \(actualName), not \(expectedName)."
         case .invalidBundledPackIdentity:
-            "The bundled expedition identity does not match its expected brand."
+            return "The bundled expedition identity does not match its expected brand."
         case .bundledPackConflict(let packID):
-            "An existing expedition already uses '\(packID)' without matching bundled provenance."
+            return "An existing expedition already uses '\(packID)' without matching bundled provenance."
         }
     }
 }

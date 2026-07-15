@@ -86,14 +86,16 @@ for the evidence rules, interruption recovery, backup boundary, and device safet
 - Import offline country, region, seasonal, limited-edition, discontinued, or custom JSON checklists
 - Compare every item with the global collection as **Found**, **Wishlisted**, or **Missing**
 - Manage automatic and manual `globalDrinkKey` links without creating duplicate drinks
-- Activate one pack to show its progress directly on the Collection screen
+- Activate one pack per brand to show independent progress on each brand's Collection screen
 - Optionally choose a recognised imported country or region as your **Home Base** for local, regional, or away expedition wording
 
-Expedition JSON uses `schemaVersion: 1`, an ISO-8601 `YYYY-MM-DD` update date, and the following shape:
+New expedition JSON uses `schemaVersion: 2`, an explicit stable `brandID`, an ISO-8601
+`YYYY-MM-DD` update date, and the following shape:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "brandID": "monster-energy",
   "packID": "monster-energy:uk-core-range",
   "packType": "country",
   "title": "United Kingdom Core Range",
@@ -118,6 +120,11 @@ Expedition JSON uses `schemaVersion: 1`, an ISO-8601 `YYYY-MM-DD` update date, a
 ```
 
 `countryOrRegion` is required for `country` and `region` packs and optional for `seasonal`, `limitedEdition`, `discontinued`, and `custom` packs.
+
+Version 1 packs remain importable only when every structured key proves legacy Monster identity;
+display names never infer a brand. Pack selectors, links, activation and backup restoration are
+brand-exclusive. See [Brand-scoped Expeditions](docs/BRAND_EXPEDITIONS.md) for the complete identity
+and compatibility contract.
 
 Home Base is stored locally and defaults to **Not Set**. It never uses device location or rewrites collection and expedition data. See [Home Base Expeditions](docs/HOME_BASE_EXPEDITIONS.md) for identity, compatibility, and matching details.
 

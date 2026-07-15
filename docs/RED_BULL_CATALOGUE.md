@@ -58,4 +58,6 @@ neutral accent colours. Brand identification always remains textual.
 red-bull:uk-current-range is a Sipped-owned expedition checklist derived from the same 25 stable
 IDs. It is not an official Red Bull expedition; no official UK collection checklist was found.
 Installation is optional, creates only explicitly Red Bull-scoped expedition rows, and never creates
-collection drinks.
+collection drinks. The bundled checklist uses expedition schema version 2 with the explicit
+`red-bull` brand ID, so it cannot appear in or replace a Monster pack. See
+[Brand-scoped Expeditions](BRAND_EXPEDITIONS.md) for activation and compatibility rules.
