@@ -3,8 +3,8 @@
 Sipped includes Context Insights on the Stats page, summarising the moods, occasions, ratings, and same-log pairings behind consumed drinks. See [Context Insights](docs/CONTEXT_INSIGHTS.md) for calculation and backup details.
 
 A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped preserves the full Monster
-Energy collection and can add Red Bull through a verified offline UK catalogue and staged setup,
-with stable brand identity, safe data migration, and local brand/fridge preferences.
+Energy collection and supports a user-managed Red Bull collection through staged setup, with
+stable brand identity, safe data migration, and local brand/fridge preferences.
 
 ## Features
 
@@ -22,10 +22,10 @@ with stable brand identity, safe data migration, and local brand/fridge preferen
 - Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
-Monster Energy is enabled by default. Red Bull can be enabled through a staged onboarding flow
-backed by a bundled, source-dated 25-product UK catalogue; enabling it creates no placeholder drink
-records. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md),
-[Red Bull Catalogue](docs/RED_BULL_CATALOGUE.md), and
+Monster Energy is enabled by default. Red Bull can be enabled through a staged onboarding flow;
+its collection starts empty and contains only records the user creates. Enabling it never adds
+default or placeholder drinks. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md),
+[Red Bull Collection](docs/RED_BULL_COLLECTION.md), and
 [Red Bull Onboarding](docs/RED_BULL_ONBOARDING.md) for the local contracts, sources and
 data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
 accessibility and performance boundaries, and [Fridge Editing](docs/FRIDGE_EDITING.md) for layout
@@ -37,13 +37,13 @@ validation and fallback rules.
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
-- Browse the Red Bull UK catalogue without creating tracking rows, with exact catalogue-to-record overlays
+- Build a personal Red Bull collection by adding only the drinks you encounter
 - Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every supported brand
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
-- See catalogue completion per brand; user-managed Monster records never receive an invented denominator
+- See finite tracked and Drank counts for user-managed brands without an invented catalogue denominator
 
-See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for overlay identity, completion,
-filtering, catalogue failure and route behaviour.
+See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, completion,
+filtering and route behaviour.
 
 ### Logging
 Per-can fields include:
@@ -56,7 +56,7 @@ Per-can fields include:
 Logging is brand-scoped across History, Ratings, Wishlist, Bought, Favourites and Recent views.
 Combined rows identify their brand textually, monthly reports consume the same exact scope, and
 successful user changes enter a local versioned activity ledger only after persistence succeeds.
-Catalogue tracking creates one explicitly branded record on Save; cancellation creates nothing.
+Adding a drink creates one explicitly branded record on Save; cancellation creates nothing.
 See [Brand-scoped Personal Tracking](docs/BRAND_TRACKING.md) for identity, safe totals, activity,
 tag taxonomy and import-conflict rules.
 

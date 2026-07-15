@@ -4,7 +4,7 @@ import XCTest
 
 final class CataloguePackValidationTests: XCTestCase {
   func testValidPackDecodesAndValidatesAgainstExpectedDefinition() throws {
-    let definition = try XCTUnwrap(BrandRegistry.supported.definition(for: .redBull))
+    let definition = bundledDefinition()
     let pack = makePack()
     let data = try JSONEncoder().encode(pack)
 
@@ -26,27 +26,30 @@ final class CataloguePackValidationTests: XCTestCase {
   }
 
   func testExpectedDefinitionRejectsBrandAndPackIdentityMismatches() throws {
-    let redBull = try XCTUnwrap(BrandRegistry.supported.definition(for: .redBull))
+    let definition = bundledDefinition()
     let wrongBrand = makePack(
       brandID: .monsterEnergy,
       packID: "monster-energy:gb-current-range"
     )
     XCTAssertThrowsError(
-      try CataloguePackValidator.validate(wrongBrand, expectedDefinition: redBull)
+      try CataloguePackValidator.validate(wrongBrand, expectedDefinition: definition)
     ) { error in
       XCTAssertEqual(
         error as? CataloguePackValidationError,
-        .brandMismatch(expected: .redBull, actual: .monsterEnergy)
+        .brandMismatch(expected: definition.id, actual: .monsterEnergy)
       )
     }
 
-    let wrongPack = makePack(packID: "red-bull:different-pack")
+    let wrongPack = makePack(packID: "future-energy:different-pack")
     XCTAssertThrowsError(
-      try CataloguePackValidator.validate(wrongPack, expectedDefinition: redBull)
+      try CataloguePackValidator.validate(wrongPack, expectedDefinition: definition)
     ) { error in
       XCTAssertEqual(
         error as? CataloguePackValidationError,
-        .packMismatch(expected: "red-bull:gb-current-range", actual: "red-bull:different-pack")
+        .packMismatch(
+          expected: "future-energy:gb-current-range",
+          actual: "future-energy:different-pack"
+        )
       )
     }
   }
@@ -144,7 +147,7 @@ final class CataloguePackValidationTests: XCTestCase {
     }
   }
 
-  func testLoaderReportsMalformedJSONAndUnknownRegistryBrand() {
+  func testLoaderReportsMalformedJSONUnknownBrandAndUserManagedBrand() {
     XCTAssertThrowsError(try CataloguePackLoader.decode(data: Data("not json".utf8))) { error in
       guard case .invalidJSON = error as? CataloguePackLoaderError else {
         return XCTFail("Expected invalid JSON, got \(error)")
@@ -157,6 +160,12 @@ final class CataloguePackValidationTests: XCTestCase {
     ) { error in
       XCTAssertEqual(error as? CataloguePackLoaderError, .unknownBrand(unknown))
     }
+
+    XCTAssertThrowsError(
+      try CataloguePackLoader.loadBundledCatalogue(for: .redBull)
+    ) { error in
+      XCTAssertEqual(error as? CataloguePackLoaderError, .catalogueUnavailable(.redBull))
+    }
   }
 
   private var validVisualTokens: DrinkVisualTokens {
@@ -168,8 +177,8 @@ final class CataloguePackValidationTests: XCTestCase {
   }
 
   private func makePack(
-    brandID: BrandID = .redBull,
-    packID: String = "red-bull:gb-current-range",
+    brandID: BrandID = BrandID(rawValue: "future-energy"),
+    packID: String = "future-energy:gb-current-range",
     drinks: [DrinkDefinition]? = nil
   ) -> CataloguePack {
     CataloguePack(
@@ -180,6 +189,25 @@ final class CataloguePackValidationTests: XCTestCase {
       market: "GB",
       sourceDate: "2026-07-12",
       drinks: drinks ?? [makeDrink(id: "original", name: "Original")]
+    )
+  }
+
+  // Generic catalogue validation remains covered with a synthetic bundled brand now that both
+  // supported brands are intentionally user-managed.
+  private func bundledDefinition() -> BrandDefinition {
+    BrandDefinition(
+      id: BrandID(rawValue: "future-energy"),
+      displayName: "Future Energy",
+      defaultOrder: 99,
+      readiness: .fullySupported,
+      catalogueAvailability: .bundled,
+      cataloguePackID: "future-energy:gb-current-range",
+      capabilities: [.bundledCatalogue],
+      themeRecommendations: BrandThemeRecommendations(
+        availableThemeIDs: [.classic],
+        recommendedThemeID: .classic
+      ),
+      fallbackVisual: .unknown
     )
   }
 

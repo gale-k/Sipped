@@ -4,7 +4,6 @@ struct RedBullOnboardingView: View {
   typealias CompletionHandler = (
     RedBullOnboardingDraft,
     String?,
-    CataloguePack?,
     ExpeditionImportAnalysis?
   ) throws -> RedBullOnboardingCompletion
 
@@ -30,7 +29,7 @@ struct RedBullOnboardingView: View {
       Group {
         switch model.phase {
         case .loading:
-          ProgressView("Checking bundled catalogue…")
+          ProgressView("Preparing Red Bull…")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
           failureContent(message)
@@ -99,7 +98,7 @@ struct RedBullOnboardingView: View {
       onboardingHeader(
         monogram: "RB",
         title: "Track Red Bull in Sipped",
-        message: "This short setup keeps catalogue facts, your collection and fridge choices separate."
+        message: "This short setup keeps your collection, optional checklist and fridge choices separate."
       )
       infoCard(
         title: "Nothing is created yet",
@@ -107,34 +106,21 @@ struct RedBullOnboardingView: View {
         message: "You can review every choice. Cancel leaves Red Bull disabled and creates no drink records."
       )
 
-    case .catalogue:
+    case .collection:
       onboardingHeader(
-        monogram: "25",
-        title: "UK current-range catalogue",
-        message: "A source-dated offline catalogue is bundled with this version of Sipped."
+        monogram: "+",
+        title: "Build your own collection",
+        message: "Red Bull starts empty, so your Collection and Shelf show only drinks you add yourself."
       )
-      if let catalogue = model.catalogue {
-        infoCard(
-          title: "\(catalogue.drinks.count) factual products",
-          systemImage: "books.vertical.fill",
-          message: "Source snapshot: \(catalogue.sourceDate). Catalogue entries are definitions only; enabling them creates no collection rows."
-        )
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach(catalogue.drinks.prefix(6)) { drink in
-            Label(drink.factualName, systemImage: "cylinder.fill")
-          }
-          if catalogue.drinks.count > 6 {
-            Text("Plus \(catalogue.drinks.count - 6) more products")
-              .font(.footnote.weight(.semibold))
-              .foregroundStyle(SippedThemeColor.secondaryText)
-          }
-        }
-        .accessibilityElement(children: .contain)
-      }
       infoCard(
-        title: "Original Sipped visuals",
-        systemImage: "paintbrush.pointed.fill",
-        message: "The catalogue uses neutral can silhouettes, text and accessible colour accents. It includes no copied product imagery, logos or marketing copy."
+        title: "No default listings",
+        systemImage: "plus.circle.fill",
+        message: "Use Add from the Red Bull collection whenever you find a drink. Enabling the brand creates no drink records."
+      )
+      infoCard(
+        title: "Existing records stay safe",
+        systemImage: "externaldrive.fill",
+        message: "Any Red Bull drinks already stored in Sipped remain unchanged, including photos, ratings, notes and history."
       )
 
     case .fridge:
@@ -158,7 +144,7 @@ struct RedBullOnboardingView: View {
           systemImage: model.draft.showInFridge ? "square.grid.2x2.fill" : "eye.slash.fill",
           message: model.draft.showInFridge
             ? "Sipped will reuse a valid previous position or choose the first available logical slot."
-            : "Your choice can be changed later without affecting catalogue or personal data."
+            : "Your choice can be changed later without affecting collection or personal data."
         )
       }
 
@@ -202,7 +188,7 @@ struct RedBullOnboardingView: View {
       onboardingHeader(
         monogram: "UK",
         title: "Optional UK checklist",
-        message: "This Sipped-owned expedition mirrors the bundled 25-product snapshot. It is not an official Red Bull checklist."
+        message: "This Sipped-owned expedition contains 25 independent checklist items. It does not seed your collection and is not an official Red Bull checklist."
       )
       Toggle(
         "Install UK current-range checklist",
@@ -217,7 +203,7 @@ struct RedBullOnboardingView: View {
         infoCard(
           title: "Checklist unavailable",
           systemImage: "exclamationmark.triangle.fill",
-          message: "\(error) You can still enable Red Bull with its catalogue."
+          message: "\(error) You can still enable Red Bull and add drinks yourself."
         )
       } else {
         infoCard(
@@ -231,10 +217,10 @@ struct RedBullOnboardingView: View {
       onboardingHeader(
         monogram: "✓",
         title: "Review Red Bull setup",
-        message: "Done validates every bundled file again and publishes brand enablement last."
+        message: "Done validates the optional checklist again and publishes brand enablement last."
       )
       reviewRow("Brand", value: "Red Bull")
-      reviewRow("Catalogue", value: "\(model.catalogue?.drinks.count ?? 0) UK products")
+      reviewRow("Collection", value: "Add drinks yourself")
       reviewRow("Fridge", value: model.draft.showInFridge ? "Show if space is available" : "Keep hidden")
       reviewRow("Theme", value: selectedThemeTitle)
       reviewRow(
@@ -298,7 +284,7 @@ struct RedBullOnboardingView: View {
       if case .hiddenBecauseFull = completion?.placementResolution {
         Text("Your fridge was full, so Red Bull is enabled and safely kept hidden for now.")
       } else {
-        Text("Your catalogue and choices are ready. No collection drink records were created.")
+        Text("Your choices are ready. Add Red Bull drinks as you find them; setup created no collection records.")
       }
     } actions: {
       Button("Close") { dismiss() }
@@ -374,7 +360,6 @@ struct RedBullOnboardingView: View {
       completion = try onComplete(
         model.draft,
         model.resolvedThemeRawID(),
-        model.catalogue,
         model.expeditionAnalysis
       )
       model.finishSaving()

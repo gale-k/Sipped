@@ -9,14 +9,13 @@ tracking record and, when its status is **Drank**, one consumption log.
 `TrackingRecordContext` is immutable for the lifetime of an add/edit form. It contains:
 
 - the stable `BrandID`;
-- an optional catalogue-local drink ID;
-- optional factual name, aliases, supported sizes and verified nutrition.
+- an optional preserved catalogue-local drink ID for imported-data compatibility; and
+- optional user-supplied name and aliases.
 
-Catalogue facts contain no personal state. Opening a Red Bull catalogue drink creates no SwiftData
-row. Choosing **Track this drink** opens a staged form, and exactly one `Can` is inserted only after
-the user chooses **Save**. Cancel leaves the store unchanged. Monster's user-managed add flow also
-passes its brand explicitly; the model's migration-compatible default is never treated as UI
-context.
+Red Bull has no default catalogue rows. Choosing **Add Drink** opens a staged form, and exactly one
+`Can` is inserted only after the user chooses **Save**. Cancel leaves the store unchanged. Monster's
+user-managed add flow follows the same contract. Both pass their brand explicitly; the model's
+migration-compatible default is never treated as UI context.
 
 Editing derives context from the existing record and rejects a mismatched brand. Brand identity is
 not inferred from a drink name, display brand, alias, or navigation title. Expedition creation uses
@@ -28,9 +27,8 @@ Flavour and edition tags are filtered, deduplicated and created using `(brandID,
 name)`. Special tags remain global. Consequently, an `Original` record or an `Original` flavour in
 Monster and Red Bull can coexist without linking their taxonomy or history.
 
-Catalogue-backed records do not require a duplicate edition tag because their factual edition is
-already present in the immutable definition. Monster retains its existing required edition-tag
-workflow until it has a finite catalogue of its own.
+Both user-managed brands retain the normal edition-tag workflow. No bundled definition silently
+adds an edition or flavour relationship.
 
 ## Scope and safe totals
 
@@ -45,9 +43,8 @@ record's brand.
 
 `BrandTrackingSnapshot` is a lightweight, Sendable record projection. Combined aggregates count
 records once and use only explicitly recorded price/nutrition values. A missing Red Bull value is
-reported as unavailable and never replaced by Monster's historical global defaults. Catalogue
-nutrition can be displayed only after an exact supported-size match and is labelled as verified,
-not personal.
+reported as unavailable and never replaced by Monster's historical global defaults or bundled
+product data.
 
 ## Recent activity
 
@@ -91,7 +88,7 @@ Status changes remain reversible and do not destroy historical metadata.
 
 ## Verification
 
-`BrandTrackingTests` covers catalogue identity, brand-scoped tags, Monster edition compatibility,
+`BrandTrackingTests` covers preserved catalogue identity, brand-scoped tags, Monster edition compatibility,
 known-only aggregates, hidden/disabled brand scope, cross-brand mutation rejection, user-versus-
 system activity, atomic ledger failure and activity scoping. Import validation and persistence
 transaction suites cover duplicate identities, dormant-history round trips and rollback boundaries.

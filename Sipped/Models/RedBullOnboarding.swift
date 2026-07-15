@@ -3,7 +3,7 @@ import Foundation
 
 nonisolated enum RedBullOnboardingStep: Int, CaseIterable, Equatable, Sendable {
   case welcome
-  case catalogue
+  case collection
   case fridge
   case theme
   case expedition
@@ -12,7 +12,7 @@ nonisolated enum RedBullOnboardingStep: Int, CaseIterable, Equatable, Sendable {
   var title: String {
     switch self {
     case .welcome: "Welcome"
-    case .catalogue: "Catalogue"
+    case .collection: "Collection"
     case .fridge: "Fridge"
     case .theme: "Theme"
     case .expedition: "UK checklist"
@@ -59,7 +59,6 @@ final class RedBullOnboardingModel: ObservableObject {
   @Published private(set) var phase: RedBullOnboardingPhase = .loading
   @Published private(set) var step: RedBullOnboardingStep = .welcome
   @Published var draft: RedBullOnboardingDraft
-  @Published private(set) var catalogue: CataloguePack?
   @Published private(set) var expeditionAnalysis: ExpeditionImportAnalysis?
   @Published private(set) var optionalExpeditionErrorMessage: String?
   @Published private(set) var hasUnavailableSavedTheme = false
@@ -68,7 +67,6 @@ final class RedBullOnboardingModel: ObservableObject {
   let recommendedThemeRawID: String
   let initialPlacementResolution: FridgePlacementResolution
 
-  private let catalogueLoader: @Sendable () throws -> CataloguePack
   private let expeditionLoader: @Sendable () throws -> ExpeditionImportAnalysis
 
   init(
@@ -76,9 +74,6 @@ final class RedBullOnboardingModel: ObservableObject {
     layout: FridgeLayoutDocument,
     registry: BrandRegistry = .supported,
     planner: FridgePlacementPlanner = FridgePlacementPlanner(),
-    catalogueLoader: @escaping @Sendable () throws -> CataloguePack = {
-      try RedBullUKCatalogue.load()
-    },
     expeditionLoader: @escaping @Sendable () throws -> ExpeditionImportAnalysis = {
       try BundledRedBullExpeditionPackLoader.load()
     }
@@ -112,29 +107,22 @@ final class RedBullOnboardingModel: ObservableObject {
       themeChoice: initialThemeChoice,
       includeUKExpedition: false
     )
-    self.catalogueLoader = catalogueLoader
     self.expeditionLoader = expeditionLoader
   }
 
   func load() {
     phase = .loading
+    // The collection is user-managed, so only the optional checklist needs file validation.
+    // Failure remains non-fatal and never blocks enabling Red Bull or adding personal records.
     do {
-      // Catalogue validation is fatal: Red Bull cannot become enabled with an incomplete pack.
-      catalogue = try catalogueLoader()
-      do {
-        expeditionAnalysis = try expeditionLoader()
-        optionalExpeditionErrorMessage = nil
-      } catch {
-        // The checklist is explicitly optional, so catalogue onboarding may continue without it.
-        expeditionAnalysis = nil
-        draft.includeUKExpedition = false
-        optionalExpeditionErrorMessage = error.localizedDescription
-      }
-      phase = .ready
+      expeditionAnalysis = try expeditionLoader()
+      optionalExpeditionErrorMessage = nil
     } catch {
-      catalogue = nil
-      phase = .failed(error.localizedDescription)
+      expeditionAnalysis = nil
+      draft.includeUKExpedition = false
+      optionalExpeditionErrorMessage = error.localizedDescription
     }
+    phase = .ready
   }
 
   func retry() {

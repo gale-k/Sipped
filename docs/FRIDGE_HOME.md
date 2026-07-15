@@ -21,11 +21,10 @@ Each navigation value is a stable `BrandID`. Display names, monograms and access
 come from `BrandRegistry`; an unknown identifier stays visible with neutral Sipped-owned fallback
 tokens and is never inferred to be Monster Energy.
 
-Monster Energy opens the complete existing user-managed Collection screen, preserving add, search,
-filter, expedition, mass-edit and detail behaviour. Home and that collection share one native
-navigation stack, preserving platform back, swipe and keyboard semantics. Other brands enter a
-strictly scoped, read-only record landing without creating placeholders; issue #43 adds the
-bundled-definition overlay, detail routes and common brand collection tools.
+Monster Energy and Red Bull open the same complete user-managed Collection screen, preserving add,
+search, filter, expedition, mass-edit and detail behaviour within the selected brand. Home and each
+collection share one native navigation stack, preserving platform back, swipe and keyboard
+semantics. Opening a brand never creates placeholder records.
 
 ## Lightweight summaries
 
@@ -37,10 +36,9 @@ rating. It calculates:
 - wishlist record count; and
 - consumed records still awaiting a rating.
 
-It does not load catalogue packs, decode photographs, traverse tag relationships or create `Can`
-records. This preserves the data rule that one `Can` is one user tracking record and, when Drank,
-one consumption log. The Red Bull catalogue overlay is handled by the later brand-collection layer,
-not by Home.
+It does not decode photographs, traverse tag relationships or create `Can` records. This preserves
+the data rule that one `Can` is one user tracking record and, when Drank, one consumption log. Red
+Bull has no bundled collection catalogue for Home to load or summarise.
 
 ## Layout and interaction
 

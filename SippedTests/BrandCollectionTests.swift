@@ -3,54 +3,74 @@ import XCTest
 @testable import Sipped
 
 final class BrandCollectionTests: XCTestCase {
-  func testCatalogueRepositoryLoadsOnlyRequestedBrandsAndCachesValidatedPack() async throws {
+  func testSupportedRedBullCatalogueIsUserManagedAndNeverCallsLoader() async {
     let tracker = LockedCatalogueLoads()
-    let redBullPack = try RedBullUKCatalogue.load()
     let repository = CatalogueRepository(loader: { brandID in
       tracker.record(brandID)
-      return redBullPack
+      throw CataloguePackLoaderError.catalogueUnavailable(brandID)
     })
-
-    _ = await repository.load(
-      scope: .brand(.monsterEnergy),
-      preferences: enabledPreferences()
-    )
-    XCTAssertTrue(tracker.snapshot().isEmpty)
-
-    let first = await repository.load(
-      scope: .brand(.redBull),
-      preferences: enabledPreferences()
-    )
-    let second = await repository.load(
-      scope: .brand(.redBull),
-      preferences: enabledPreferences()
-    )
-
-    XCTAssertEqual(tracker.snapshot(), [.redBull])
-    XCTAssertEqual(first.packsByBrand[.redBull], redBullPack)
-    XCTAssertEqual(second.packsByBrand[.redBull], redBullPack)
-  }
-
-  func testCatalogueRepositoryRejectsPackLoadedUnderWrongBrand() async {
-    let wrongPack = catalogue(
-      brandID: .monsterEnergy,
-      drinks: [drink(id: "original", name: "Original")]
-    )
-    let repository = CatalogueRepository(loader: { _ in wrongPack })
 
     let load = await repository.load(
       scope: .brand(.redBull),
       preferences: enabledPreferences()
     )
 
-    XCTAssertNil(load.packsByBrand[.redBull])
-    guard case .failed = load.statesByBrand[.redBull] else {
+    XCTAssertTrue(tracker.snapshot().isEmpty)
+    XCTAssertTrue(load.packsByBrand.isEmpty)
+    XCTAssertEqual(load.statesByBrand[.redBull], .userManaged)
+  }
+
+  func testCatalogueRepositoryLoadsOnlyRequestedBundledBrandAndCachesValidatedPack() async throws {
+    let tracker = LockedCatalogueLoads()
+    let brandID = BrandID(rawValue: "future-energy")
+    let pack = catalogue(brandID: brandID, drinks: [drink(id: "original", name: "Original")])
+    let repository = CatalogueRepository(registry: try bundledRegistry(brandID: brandID), loader: {
+      loadedBrandID in
+      tracker.record(loadedBrandID)
+      return pack
+    })
+
+    let first = await repository.load(
+      scope: .brand(brandID),
+      preferences: enabledPreferences(including: brandID)
+    )
+    let second = await repository.load(
+      scope: .brand(brandID),
+      preferences: enabledPreferences(including: brandID)
+    )
+
+    XCTAssertEqual(tracker.snapshot(), [brandID])
+    XCTAssertEqual(first.packsByBrand[brandID], pack)
+    XCTAssertEqual(second.packsByBrand[brandID], pack)
+  }
+
+  func testCatalogueRepositoryRejectsPackLoadedUnderWrongBrand() async throws {
+    let brandID = BrandID(rawValue: "future-energy")
+    let wrongPack = catalogue(
+      brandID: .monsterEnergy,
+      drinks: [drink(id: "original", name: "Original")]
+    )
+    let repository = CatalogueRepository(
+      registry: try bundledRegistry(brandID: brandID),
+      loader: { _ in wrongPack }
+    )
+
+    let load = await repository.load(
+      scope: .brand(brandID),
+      preferences: enabledPreferences(including: brandID)
+    )
+
+    XCTAssertNil(load.packsByBrand[brandID])
+    guard case .failed = load.statesByBrand[brandID] else {
       return XCTFail("A wrong-brand pack must fail closed.")
     }
   }
 
-  func testCatalogueDefinitionsAppearWithoutCreatingTrackingRecords() throws {
-    let pack = try RedBullUKCatalogue.load()
+  func testCatalogueDefinitionsAppearWithoutCreatingTrackingRecords() {
+    let pack = catalogue(
+      brandID: .redBull,
+      drinks: (0..<25).map { drink(id: "drink-\($0)", name: "Drink \($0)") }
+    )
     let overlay = BrandCollectionOverlayBuilder.build(
       scope: .brand(.redBull),
       preferences: enabledPreferences(),
@@ -410,7 +430,10 @@ final class BrandCollectionTests: XCTestCase {
   }
 
   func testThousandRecordOverlayAndSearchStayBelowPostDebounceGate() throws {
-    let pack = try RedBullUKCatalogue.load()
+    let pack = catalogue(
+      brandID: .redBull,
+      drinks: (0..<25).map { drink(id: "drink-\($0)", name: "Drink \($0)") }
+    )
     let records = (0..<1_000).map { index in
       record(
         brandID: .redBull,
@@ -436,10 +459,43 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertLessThan(p95, 0.250, "1,000-record overlay and post-debounce search p95 was \(p95)s")
   }
 
-  private func enabledPreferences() -> BrandPreferencesDocument {
+  private func enabledPreferences(
+    including additionalBrandID: BrandID? = nil
+  ) -> BrandPreferencesDocument {
     var preferences = BrandPreferencesDocument.defaultDocument()
     preferences.setEnabled(true, for: .redBull)
+    if let additionalBrandID {
+      preferences.brands.append(
+        BrandPreference(
+          brandIDRaw: additionalBrandID.rawValue,
+          isEnabled: true,
+          isVisibleInFridge: false,
+          logicalOrder: preferences.brands.count
+        )
+      )
+    }
     return preferences
+  }
+
+  // A synthetic brand preserves repository coverage for future bundled providers without making
+  // either supported user-managed brand depend on a shipped product list.
+  private func bundledRegistry(brandID: BrandID) throws -> BrandRegistry {
+    try BrandRegistry(definitions: [
+      BrandDefinition(
+        id: brandID,
+        displayName: "Future Energy",
+        defaultOrder: 0,
+        readiness: .fullySupported,
+        catalogueAvailability: .bundled,
+        cataloguePackID: "\(brandID.rawValue):test",
+        capabilities: [.bundledCatalogue],
+        themeRecommendations: BrandThemeRecommendations(
+          availableThemeIDs: [.classic],
+          recommendedThemeID: .classic
+        ),
+        fallbackVisual: .unknown
+      )
+    ])
   }
 
   private func catalogue(
@@ -466,6 +522,14 @@ final class BrandCollectionTests: XCTestCase {
       id: id,
       factualName: name,
       availability: availability,
+      supportedSizesMillilitres: [250],
+      nutrition: [
+        VerifiedNutrition(
+          sizeMillilitres: 250,
+          caffeineMilligrams: 80,
+          verifiedOn: "2026-07-13"
+        )
+      ],
       visualTokens: DrinkVisualTokens(silhouette: "slim-can", primaryAccentHex: "#5577B8")
     )
   }

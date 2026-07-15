@@ -2,6 +2,25 @@ import XCTest
 @testable import Sipped
 
 final class CollectionImportValidationTests: XCTestCase {
+    func testCurrentImportAcceptsUserManagedRedBullWithoutCatalogueIdentity() throws {
+        var incoming = makeCanExport(brandID: .redBull)
+        incoming.catalogueDrinkIDRaw = nil
+        incoming.name = "User-added Red Bull"
+        let url = try write(CollectionExport(
+            version: CollectionExporter.currentVersion,
+            exportDate: .now,
+            cans: [incoming]
+        ))
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+
+        XCTAssertTrue(analysis.duplicates.isEmpty)
+        XCTAssertEqual(analysis.newCans.count, 1)
+        XCTAssertEqual(analysis.newCans.first?.0.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertNil(analysis.newCans.first?.0.catalogueDrinkIDRaw)
+    }
+
     func testImportRejectsRatingAboveFive() throws {
         let can = makeCanExport(rating: 5.5)
         let url = try write(CollectionExport(version: CollectionExporter.currentVersion, exportDate: .now, cans: [can]))

@@ -18,7 +18,7 @@ nonisolated enum BundledExpeditionPackLoaderError: LocalizedError, Equatable {
     case .unexpectedBrandKey(let key):
       "The bundled expedition item '\(key)' does not belong to Red Bull."
     case .unexpectedItemIDs:
-      "The bundled expedition does not match the expected 25 catalogue identities."
+      "The bundled expedition does not match the expected 25 checklist identities."
     }
   }
 }
@@ -30,6 +30,17 @@ nonisolated enum BundledRedBullExpeditionPackLoader {
   static let packID = "red-bull:uk-current-range"
   static let instanceID = UUID(uuidString: "39B011ED-7B11-4C4B-9A1D-250000000001")!
   static let resourceName = "red-bull-uk-current-range"
+  // These Sipped-owned IDs belong to the optional expedition only. They do not seed collection
+  // listings and remain stable so installed checklist progress survives app updates.
+  static let expectedItemIDs = [
+    "original", "zero", "sugarfree", "summer-edition", "summer-edition-sugarfree",
+    "cherry-edition", "apple-edition", "apple-edition-sugarfree", "peach-edition",
+    "peach-edition-sugarfree", "ice-edition", "ice-edition-sugarfree",
+    "lilac-edition-sugarfree", "pink-edition-sugarfree", "blue-edition",
+    "blue-edition-sugarfree", "red-edition", "tropical-edition", "coconut-edition",
+    "coconut-edition-sugarfree", "green-edition", "green-edition-sugarfree",
+    "apricot-edition", "ruby-edition", "ruby-edition-sugarfree",
+  ]
 
   static func load(bundle: Bundle = .main) throws -> ExpeditionImportAnalysis {
     guard let url =
@@ -61,7 +72,7 @@ nonisolated enum BundledRedBullExpeditionPackLoader {
         analysis.document.brandID?.rawValue ?? "missing-brandID"
       )
     }
-    guard analysis.document.items.map(\.itemID) == RedBullUKCatalogue.expectedDrinkIDs else {
+    guard analysis.document.items.map(\.itemID) == expectedItemIDs else {
       throw BundledExpeditionPackLoaderError.unexpectedItemIDs
     }
     for item in analysis.document.items {

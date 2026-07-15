@@ -4,6 +4,57 @@ import XCTest
 
 @MainActor
 final class BackupV13Tests: XCTestCase {
+    func testUserManagedRedBullSingleBrandRoundTripPreservesIdentityWithoutCatalogueListing() throws {
+        let backupID = UUID()
+        let flavour = Tag(
+            name: "Wild cherry",
+            kind: .flavour,
+            brandIDRaw: BrandID.redBull.rawValue
+        )
+        let can = Can(
+            name: "Red Bull found locally",
+            backupID: backupID,
+            brandIDRaw: BrandID.redBull.rawValue,
+            catalogueDrinkIDRaw: nil,
+            aliases: ["My cherry Red Bull"],
+            manuallyStoredBarcodes: ["9012345678901"],
+            status: .bought,
+            notes: "Added manually",
+            flavourTags: [flavour]
+        )
+        // A single-brand export is produced from only the selected brand's records and scoped
+        // tags; no bundled definition is needed to preserve its stable Red Bull identity.
+        let snapshot = CollectionExporter.makeSnapshot(from: [can], tags: [flavour])
+        let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+        let exported = try XCTUnwrap(analysis.export.cans.first)
+        XCTAssertEqual(analysis.export.cans.count, 1)
+        XCTAssertEqual(exported.id, backupID)
+        XCTAssertEqual(exported.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertNil(exported.catalogueDrinkIDRaw)
+        XCTAssertEqual(analysis.export.tagNutrition.first?.brandIDRaw, BrandID.redBull.rawValue)
+
+        let destination = try makeContainer()
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [],
+            context: destination.mainContext,
+            existingTags: []
+        )
+        try destination.mainContext.save()
+
+        let restored = try XCTUnwrap(destination.mainContext.fetch(FetchDescriptor<Can>()).first)
+        XCTAssertEqual(restored.backupID, backupID)
+        XCTAssertEqual(restored.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertNil(restored.catalogueDrinkIDRaw)
+        XCTAssertEqual(restored.aliases, ["My cherry Red Bull"])
+        XCTAssertEqual(restored.manuallyStoredBarcodes, ["9012345678901"])
+        XCTAssertEqual(restored.notes, "Added manually")
+        XCTAssertEqual(restored.flavourTags.first?.brandIDRaw, BrandID.redBull.rawValue)
+    }
+
     func testV13RoundTripPreservesDormantConsumptionHistoryOutsideDrankShelf() throws {
         let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
         let can = Can(

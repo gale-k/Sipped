@@ -412,12 +412,10 @@ extension BrandDefinition {
     displayName: "Red Bull",
     aliases: ["RedBull"],
     defaultOrder: 1,
-    // The bundled UK pack is validated before onboarding can publish enablement.
+    // Red Bull is intentionally user-managed: its shelf contains only records the person adds.
     readiness: .onboardingAvailable,
-    catalogueAvailability: .bundled,
-    cataloguePackID: "red-bull:gb-current-range",
+    catalogueAvailability: .userManaged,
     capabilities: [
-      .bundledCatalogue,
       .expeditions,
       .regionalAvailability,
       .stories,

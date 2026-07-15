@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-// Monster keeps its mature user-managed collection UI. Catalogue-backed and combined scopes use
-// the value-only overlay below, so enabling Red Bull does not create placeholder Can records.
+// Monster keeps its mature user-managed collection UI. Other brands and combined scopes use the
+// value-only layer below, which supports personal records with or without an installed catalogue.
 struct BrandCollectionHostView: View {
   let scope: BrandScope
   @Binding var navigationPath: [AppRoute]
@@ -39,6 +39,12 @@ struct BrandCollectionHostView: View {
   }
 }
 
+private struct BrandCollectionAddRequest: Identifiable {
+  let brandID: BrandID
+
+  var id: BrandID { brandID }
+}
+
 private struct CatalogueBrandCollectionView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Query private var allCans: [Can]
@@ -50,6 +56,7 @@ private struct CatalogueBrandCollectionView: View {
   @State private var debouncedSearchText = ""
   @State private var filter = BrandCollectionFilter()
   @State private var showingFilters = false
+  @State private var addRequest: BrandCollectionAddRequest?
   @State private var overlay = BrandCollectionOverlay(
     entries: [],
     progress: [],
@@ -70,6 +77,13 @@ private struct CatalogueBrandCollectionView: View {
   private let shelfColumns = [GridItem(.adaptive(minimum: 138, maximum: 190), spacing: 12)]
 
   private var preferences: BrandPreferencesDocument { brandPreferencesController.document }
+
+  private var userManagedBrandID: BrandID? {
+    guard case .brand(let brandID) = scope,
+      registry.definition(for: brandID)?.catalogueAvailability == .userManaged
+    else { return nil }
+    return brandID
+  }
 
   private var loadIdentity: String {
     let scopeID: String
@@ -137,7 +151,7 @@ private struct CatalogueBrandCollectionView: View {
           catalogueNotices
 
           if isLoadingCatalogue && overlay.entries.isEmpty {
-            ProgressView("Loading catalogue…")
+            ProgressView("Loading collection…")
               .frame(maxWidth: .infinity, minHeight: 380)
           } else if visibleEntries.isEmpty {
             emptyState
@@ -187,7 +201,14 @@ private struct CatalogueBrandCollectionView: View {
           manageBrands: manageBrands
         )
       }
-      ToolbarItem(placement: .primaryAction) {
+      ToolbarItemGroup(placement: .primaryAction) {
+        if let brandID = userManagedBrandID {
+          Button {
+            addRequest = BrandCollectionAddRequest(brandID: brandID)
+          } label: {
+            Label("Add \(drinkSingular(for: brandID))", systemImage: "plus.circle.fill")
+          }
+        }
         Button { showingFilters = true } label: {
           Label("Filter and sort", systemImage: filter.isActive
             ? "line.3.horizontal.decrease.circle.fill"
@@ -212,6 +233,11 @@ private struct CatalogueBrandCollectionView: View {
         editionOptions: collectionTagOptions(\.editionNames),
         specialTagOptions: collectionOptions(\.specialTagNames)
       )
+    }
+    .sheet(item: $addRequest) { request in
+      // A concrete brand context is captured before presentation, so a scope switch cannot create
+      // the record under a different brand while the form is open.
+      CanFormView(trackingContext: TrackingRecordContext(brandID: request.brandID))
     }
     .task(id: loadIdentity) {
       isLoadingCatalogue = true
@@ -280,15 +306,31 @@ private struct CatalogueBrandCollectionView: View {
     }
   }
 
+  private var emptyStateDescription: String {
+    if filter.hasInvalidDateRange {
+      return "The After date must be on or before the Before date. Correct the range in Filter & Sort."
+    }
+    if filter.isActive || !searchText.isEmpty {
+      return "Try clearing a filter or broadening the search."
+    }
+    if userManagedBrandID != nil {
+      return "No drinks have been added to this brand yet. Add one whenever you find it."
+    }
+    return "This brand has no installed catalogue or tracked drinks. No placeholder records were created."
+  }
+
   private var emptyState: some View {
     ContentUnavailableView {
       Label(filter.isActive || !searchText.isEmpty ? "No matching drinks" : "No collection entries", systemImage: "refrigerator")
     } description: {
-      Text(filter.hasInvalidDateRange
-        ? "The After date must be on or before the Before date. Correct the range in Filter & Sort."
-        : filter.isActive || !searchText.isEmpty
-          ? "Try clearing a filter or broadening the search."
-          : "This brand has no installed catalogue or tracked drinks. No placeholder records were created.")
+      Text(emptyStateDescription)
+    } actions: {
+      if let brandID = userManagedBrandID, !filter.isActive, searchText.isEmpty {
+        Button("Add \(drinkSingular(for: brandID))") {
+          addRequest = BrandCollectionAddRequest(brandID: brandID)
+        }
+        .buttonStyle(.borderedProminent)
+      }
     }
     .frame(maxWidth: .infinity, minHeight: 390)
   }
@@ -374,6 +416,10 @@ private struct CatalogueBrandCollectionView: View {
 
   private func brandName(_ brandID: BrandID) -> String {
     registry.definition(for: brandID)?.displayName ?? "Unknown brand (\(brandID.rawValue))"
+  }
+
+  private func drinkSingular(for brandID: BrandID) -> String {
+    registry.definition(for: brandID)?.terminology?.drinkSingular ?? "drink"
   }
 
   private func collectionOptions(
@@ -1016,7 +1062,7 @@ struct TrackedBrandDrinkDetailView: View {
               personal: can.customSugarGrams.map { "\($0) g" },
               verified: exactNutrition?.sugarGrams.map { "\($0.formatted()) g" }
             )
-            if selectedSize == nil {
+            if selectedSize == nil, definition != nil {
               Text("Choose a personal size before catalogue nutrition can be matched exactly.")
                 .font(.caption)
                 .foregroundStyle(SippedThemeColor.secondaryText)

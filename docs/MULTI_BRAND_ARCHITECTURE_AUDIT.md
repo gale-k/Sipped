@@ -5,6 +5,12 @@
 > external evidence ledger, recovery launch gate and minimum backup v13 fields. Sections describing
 > the pre-overhaul baseline remain intentionally historical; see
 > [Multi-brand data migration](MULTI_BRAND_MIGRATION.md) for the live migration contract.
+>
+> Product amendment, 15 July 2026: Red Bull is user-managed and ships without a bundled product
+> catalogue. The optional 25-item Red Bull UK expedition checklist remains a separate, Sipped-owned
+> checklist and never creates Collection records. This amendment supersedes the catalogue plan in
+> the original issue while preserving generic catalogue-compatible identities for imported data and
+> future formats.
 
 Issue: [#34](https://github.com/gale-k/Sipped/issues/34)  
 Epic: [#25](https://github.com/gale-k/Sipped/issues/25)  
@@ -31,19 +37,24 @@ These decisions are not left for individual child issues to reinterpret:
 1. One `Can` remains one collection/tracking record. When its status is `Drank`, that same record is also one consumption log. Legacy data must not be split into speculative catalogue and history entities.
 2. `backupID` remains the durable identity of a user record. SwiftData's `persistentModelID` remains store-local and must not appear in portable routes, catalogues or backups.
 3. `BrandID` is an open raw-string identifier. `monster-energy` and `red-bull` are known constants, but unknown values must round-trip without being collapsed or reassigned.
-4. `DrinkKey` is a composite of a `BrandID` and a catalogue-local drink identifier. A display name is never identity.
+4. `DrinkKey` is a composite of a `BrandID` and a catalogue-local drink identifier retained for
+   imported-data compatibility and future optional catalogues. A display name is never identity.
 5. `BrandScope` has real scope cases: one brand, all enabled brands, and an explicit include-disabled scope. “All brands” is never represented by a fake `BrandID`.
 6. The immutable brand registry contains supported definitions, aliases, readiness, catalogue availability, recommendations and capabilities. User enablement, visibility, ordering and selected themes live in local preference documents instead.
-7. Monster remains user-managed. Red Bull is definition-led and overlays optional `Can` records; enabling Red Bull must create no placeholder `Can` rows.
+7. Monster and Red Bull are user-managed. Enabling Red Bull creates no default or placeholder `Can`
+   rows; its collection contains only records the user creates or explicitly imports.
 8. Unknown imported brands are not inferred from names and are not assigned to Monster. Legacy data is Monster only when its origin is structurally proven.
 9. Preferences and fridge placements remain local and versioned. No account, CloudKit, server, analytics or location system is introduced.
 10. Onboarding and fridge editing stage changes until Done. Cancel or interruption persists nothing.
 11. Internal routes and notification routes are versioned, validated and consumed once. Every brand-specific route carries a stable brand and entity identity.
 12. Theme IDs remain stable, semantic values are environment-injected, and changing a theme must not rebuild entire tabs or recompute unrelated data.
-13. Red Bull artwork uses Sipped-owned silhouettes, factual text and accessible colour accents. It contains no copied product images, logos or marketing copy.
+13. Red Bull uses textual brand identity and Sipped-owned interface styling. Sipped bundles no Red
+    Bull product images, logos, can artwork or marketing copy.
 14. Alternate icon selection is per-device, independent of brands and themes, and excluded from portable backups.
 15. The phone's V1 store must never be reopened by an older build after it has opened V2. Migration failures stay on a recovery screen with the safety backup available.
-16. Catalogue definitions and user records have different route identities. A definition uses `DrinkKey`; an existing user record uses `(BrandID, backupID)`. Tracking a definition may create or resolve an overlay record, but it never changes the definition's identity.
+16. User records route by `(BrandID, backupID)`. Catalogue-definition route identity remains a
+    compatibility contract for imported or future optional packs, but Red Bull ships no definition
+    routes or definition-only cards.
 17. A reusable per-brand achievement instance uses a composite key containing the stable `AchievementID` and its global/brand scope. Notification history cannot use `AchievementID` alone once reusable milestones ship.
 
 ## Feature scope contract
@@ -51,7 +62,7 @@ These decisions are not left for individual child issues to reinterpret:
 | Scope | Features |
 | --- | --- |
 | Global | Brands & Fridge settings, app icon, theme mode, import/export, notification permission and Home Base |
-| Brand-specific | Catalogue, collection completion, edition/flavour tags, expeditions, missing-data tools and per-brand theme selection |
+| Brand-specific | User-managed collections, edition/flavour tags, expeditions, missing-data tools and per-brand theme selection |
 | Both brand and all-enabled scopes | History/logging, random selection, statistics, ratings, wishlist/bought/favourite state, achievements, search and notification destinations |
 
 Hidden brands remain queryable through direct routes and explicit include-disabled scopes. Disabled brands preserve all data. Default “all” views include enabled brands only.
@@ -68,7 +79,7 @@ Current role: the complete user-owned drink record and, for `Drank`, the consump
 | Tracking | `status`, `buyAgain`, `isFavourite`, `dateAdded`, `dateBought`, `dateDrank` | Require explicit brand context for every create/edit/delete/status transition. |
 | Personal content | `notes`, `story`, `photoData`, `photoRevision`, shelves and context tags | Preserve losslessly; notes become searchable only inside the record's brand scope. |
 | Ratings | Main, taste, design, chaos and attachment ratings | Aggregate by `BrandScope`; lifetime/global achievement rules remain explicit. |
-| Nutrition and price | Per-record overrides plus edition/global defaults | Catalogue values may provide verified defaults without overwriting user overrides. |
+| Nutrition and price | Per-record overrides plus edition/global defaults | Red Bull uses only its user-record values; Monster compatibility defaults must never cross brands. |
 | Size and context | Size, custom millilitres, temperature, occasion and mood values | Preserve legacy singular context fields and current arrays. |
 | Relationships | Flavour, edition and special `Tag` arrays | Enforce brand-compatible flavour/edition relationships; special tags remain global. |
 
@@ -76,7 +87,7 @@ Risks:
 
 - `backupID` is durable but not currently declared unique in SwiftData. Import validation rejects duplicate incoming IDs, while corrupted local duplicates are tolerated by choosing the first record.
 - Many UI values and cache keys use `persistentModelID`; these are valid only within the current store and must not become route or catalogue identity.
-- Nutrition currently falls back through the alphabetically first edition tag, then global defaults. Catalogue overlays must not silently change existing effective values.
+- Nutrition currently falls back through the alphabetically first edition tag, then global defaults. Multi-brand work must not apply Monster defaults to Red Bull records.
 - Status correction intentionally preserves historical dates and metadata. Brand work must not make these transitions destructive.
 
 Owners: #35, #36, #43, #44, #48, #49, #52 and #53.
@@ -165,7 +176,7 @@ High-risk facts:
 | `sippedShareCardAppearanceMode` | Share-card light/dark mode | Global. |
 | `sippedReduceBackgroundMotion` | Background animation preference | Global. |
 | `sippedImageTintEnabled` / `sippedImageTintIntensity` | Drink-image tinting | Global unless later product scope explicitly changes it. |
-| `defaultEstimatedPrice` / `defaultCanSize` | Form defaults | Preserve the existing global fallback. Brand catalogue/edition values can override it only through the documented nutrition/default hierarchy. |
+| `defaultEstimatedPrice` / `defaultCanSize` | Form defaults | Preserve Monster's existing fallback without applying it to Red Bull or other brands. |
 | `drinkDetailHeaderLayout` | Detail presentation | Global UI preference. |
 | `collectionShelfViewEnabled` / `collectionShelfFavouriteColour` | Collection presentation | Preserve as the collection presentation default; fridge layout is a separate document and must not reuse these keys. |
 | `showFlavourTagCloud` / `flavourTagCloudDisplayStyle` | Statistics | Global presentation preference, data scoped at calculation time. |
@@ -191,7 +202,7 @@ Owners: #38, #39, #41, #42, #45, #47 and #53.
 
 | Tab/surface | Current path | Problems | Target |
 | --- | --- | --- | --- |
-| Collection | `[CollectionDestination]`; cases carry `Can` and `ExpeditionPack` | Implicit brand, store-bound objects, no cold route validation | Home tab plus separate catalogue-definition and user-record `AppRoute` values |
+| Collection | `[CollectionDestination]`; cases carry `Can` and `ExpeditionPack` | Implicit brand, store-bound objects, no cold route validation | Home tab plus stable user-record `AppRoute` values |
 | Log | `[Can]` | Store-bound and unscoped | Brand-aware record routes |
 | Random | `[Can]` | Store-bound and unscoped | Scope plus stable record route |
 | Stats | `[Can]` plus a separate achievements Boolean | Cannot express all-enabled scope or exact achievement destination | Scoped stats and achievement routes |
@@ -203,10 +214,10 @@ Owners: #38, #39, #41, #42, #45, #47 and #53.
 Internal URL examples:
 
 - `sipped://v1/brand/red-bull/drink/<backupID>`
-- `sipped://v1/brand/red-bull/catalogue/<catalogueDrinkID>`
 - `sipped://v1/global/stats`
 
-The first brand URL resolves a user record by `(BrandID, backupID)`; the catalogue URL resolves a `DrinkKey` even when no `Can` overlay exists. Opening a definition can offer tracking or open its existing overlay without replacing either identity.
+The brand URL resolves a user record by `(BrandID, backupID)`. Red Bull has no bundled definition
+route; its collection routes only to user-created records.
 
 #51 registers the `sipped` URL scheme in `Info.plist`. `SippedApp`/`LaunchLoadingView` owns a single route inbox above store startup and receives both warm and cold `.onOpenURL` values plus notification payloads. The parser validates before enqueueing; the selected tab router consumes one queued route after the store and preferences are ready, acknowledges it once and clears it. Hidden or disabled brands remain distinguishable from unknown brands and missing entities. Unsupported destinations fall back to the selected brand's collection.
 
@@ -245,8 +256,8 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | Cache/calculator | Current key/input | Multi-brand risk and required partition |
 | --- | --- | --- |
 | `ThumbnailCache` | Store-local model ID, photo revision and visual variant | Safe for one store session, but every visual variant must include theme/tint where relevant; no main-thread large-image decoding. |
-| `LaunchWarmup` | All cans; warms Collection, Random and Log | Warm only the initial visible scope and avoid loading disabled catalogues. |
-| `CollectionDerivedResults` | Global cans/tags, filter and search signatures | Add `BrandScope`, catalogue overlay revision and preference revision. |
+| `LaunchWarmup` | All cans; warms Collection, Random and Log | Warm only the initial visible scope. |
+| `CollectionDerivedResults` | Global cans/tags, filter and search signatures | Add `BrandScope`, record revision and preference revision. |
 | `CanDetailCache` | Selected record, visible cans and all cans | Both visible context and comparison population require explicit scope/brand. |
 | `StatsDerivedResults` | Global arrays and UI filters | Partition by scope, time, filter and data revision; never reuse one brand's result for another. |
 | `AchievementEngine` | All cans/tags on every root signature change | Partition rules by achievement scope while retaining lifetime truth. |
@@ -285,7 +296,9 @@ Current colour resolution reads `SippedAppTheme.current` from `UserDefaults` thr
 | `AccentColor.colorset` | One system asset colour | Keep as fallback; semantic runtime theme remains authoritative. |
 | `Zemke-Hand-ITC-Std-Regular.otf` | Bundled story typography | Global asset; no brand copy or identity. |
 
-There are currently no product catalogues, brand marks or product image assets. Red Bull catalogue visuals must therefore be new Sipped-owned code/vector silhouettes or original raster assets, never scraped remote imagery. Catalogue data is bundled, offline, versioned and source-dated.
+Sipped ships no Red Bull product catalogue, brand marks or product image assets. Red Bull brand
+identification is textual and uses Sipped-owned interface styling; no product visuals or remote
+marketing data are bundled.
 
 ## Test inventory and gaps
 
@@ -304,7 +317,7 @@ There are currently no product catalogues, brand marks or product image assets. 
 
 Missing infrastructure to add across the epic:
 
-- Identity, registry and catalogue validation suites.
+- Identity and registry validation suites.
 - Preference and fridge-layout round trips/conflict repair.
 - Generated V1 persistent-store fixtures: empty, large Monster, images, tags, achievements, expeditions and malformed/partial states.
 - V1→V2 count/hash and repeated/interrupted migration tests.
@@ -319,15 +332,17 @@ Missing infrastructure to add across the epic:
 
 The integration gate immediately before #40 records the pre-fridge Release baseline, attached to the final pre-UI child PR (#39) and retained in `docs/MULTI_BRAND_PERFORMANCE_BASELINE.md`. #54 owns the final comparison; neither issue may substitute Debug timings.
 
-The baseline records hardware, OS, build commit, fixture hash, sample count, p50/p95 and trace location for cold/warm launch, collection render/scroll, Random, Stats, search, theme switch, import and steady-state memory. It covers Monster-only, the 25-definition Red Bull pack and the synthetic 1,000-record/two-brand fixture. Repeated measurements use the same connected iPhone/simulator model, Release configuration and fixture. The report also records unsupported or unavailable gates rather than silently omitting them.
+The baseline records hardware, OS, build commit, fixture hash, sample count, p50/p95 and trace location for cold/warm launch, collection render/scroll, Random, Stats, search, theme switch, import and steady-state memory. It covers Monster-only, a user-created Red Bull collection and the synthetic 1,000-record/two-brand fixture. Repeated measurements use the same connected iPhone/simulator model, Release configuration and fixture. The report also records unsupported or unavailable gates rather than silently omitting them.
 
-## Red Bull catalogue boundary
+## Red Bull user-managed collection boundary
 
-The first bundled pack is `red-bull:gb-current-range`, sourced from the [official Red Bull UK product index](https://www.redbull.com/gb-en/energydrink) and rechecked immediately before release. The fixed 25-product planning set is:
+Red Bull has no bundled/default Collection listings. Enabling the brand starts with an empty
+collection, and each visible drink is a `Can` the user creates or explicitly imports. Existing Red
+Bull records and optional catalogue-local IDs already stored on them are preserved losslessly.
 
-Original; Zero; Sugarfree; Summer; Summer Sugarfree; Cherry; Apple; Apple Sugarfree; Peach; Peach Sugarfree; Ice; Ice Sugarfree; Lilac Sugarfree; Pink Sugarfree; Blue; Blue Sugarfree; Red; Tropical; Coconut; Coconut Sugarfree; Green; Green Sugarfree; Apricot; Ruby; Ruby Sugarfree.
-
-Definitions may contain stable identity, factual names/aliases, edition/flavour, availability, supported sizes, verified nutrition, optional verified barcodes and neutral visual tokens. They contain no user status, rating, notes, image, favourite state or dates.
+The separately versioned `red-bull:uk-current-range` expedition may retain its 25 checklist items.
+Those entries are Sipped-owned expedition metadata, not catalogue definitions. Installing the
+optional pack creates no `Can` rows and does not make its item names appear on Collection or Shelf.
 
 ## Source ownership appendix
 
@@ -388,14 +403,14 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | ---: | ---: | --- | --- |
 | 1 | #34 | This audit and fixed boundaries | Clean post-#55 baseline |
 | 2 | #35 | Identity values, exact V1 schema, compatibility adapters and safety backup coordinator | #34 |
-| 3 | #37 | Immutable registry and validated catalogue-pack loading | #35 |
+| 3 | #37 | Immutable registry, stable capabilities and compatibility catalogue-pack validation | #35 |
 | 4 | #36 | V2 schema, lossless Monster migration and ledger/recovery | #35, #37 |
 | 5 | #38 | Versioned brand/fridge preferences and settings | #36 |
-| 6 | #39 | Red Bull catalogue and staged onboarding | #37, #38 |
+| 6 | #39 | User-managed Red Bull staged onboarding and optional UK expedition choice | #37, #38 |
 | 7 | #40 | Fridge Home and accessible list alternative | #38, #39 |
 | 8 | #41 | Staged adaptive fridge editing | #40 |
 | 9 | #42 | `AppTab`, per-tab routers, `AppRoute` and startup choices | #38, #40 |
-| 10 | #43 | Catalogue overlays, brand-scoped collection/filter/detail/missing data | #39, #42 |
+| 10 | #43 | Record-backed brand-scoped collection/filter/detail/missing data | #39, #42 |
 | 11 | #44 | Brand-scoped log, ratings and personal tracking mutations | #42, #43 |
 | 12 | #45 | Stable theme IDs, global/per-brand modes and environment resolver | #38, #42 |
 | 13 | #46 | Ten accessible semantic themes | #45 |
@@ -404,7 +419,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | 16 | #49 | Global/reusable-per-brand/brand-specific achievements | #43, #44, #48 |
 | 17 | #50 | Expedition schema v2, branded matching and Red Bull UK pack | #36, #39, #43 |
 | 18 | #51 | Central URL/notification route parsing and exact destinations | #42, #49, #50 |
-| 19 | #52 | Versioned per-brand search index and barcode conflicts | #39, #43, #51 |
+| 19 | #52 | Versioned per-brand record search index and barcode conflicts | #39, #43, #51 |
 | 20 | #53 | Backup v13 scopes, conflicts, preferences and complete brand identity | All persisted/preference work |
 | 21 | #54 | Release matrix, related fixes and final documentation | #34–#53 |
 
@@ -415,7 +430,7 @@ Release is blocked by any of the following:
 - A pre/post migration mismatch outside added brand/migration metadata.
 - A migration path that can expose a partially migrated store.
 - A phone downgrade after the live container opens V2.
-- Cross-brand tag, association, route, search or catalogue matches.
+- Cross-brand tag, association, route or search matches.
 - Placeholder `Can` creation when enabling Red Bull.
 - Disabled-brand data deletion, relocking achievements or leaking into default all-enabled totals.
 - A Monster-only sustained performance regression above 15%.
@@ -424,4 +439,6 @@ Release is blocked by any of the following:
 - Missing VoiceOver move actions/list parity, non-textual brand identification, inaccessible charts, or theme contrast failures.
 - Missing iPhone 17 Pro Max, smallest supported iPhone, iPad, macOS narrow/wide/keyboard and visionOS compile gates described by #54.
 
-The final release review refreshes the Red Bull primary source, the architecture and catalogue documents, migration evidence, theme/icon documentation, backup schema and verification report before the integration branch can target `main`.
+The final release review verifies that no default Red Bull listings are bundled, then refreshes the
+architecture and collection documents, migration evidence, theme/icon documentation, backup schema
+and verification report before the integration branch can target `main`.

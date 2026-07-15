@@ -2,14 +2,14 @@ import Foundation
 import SwiftData
 
 nonisolated enum RedBullOnboardingCompletionError: LocalizedError, Equatable {
-  case catalogueNotReady
+  case brandNotReady
   case expeditionNotReady
   case unsupportedTheme(String)
 
   var errorDescription: String? {
     switch self {
-    case .catalogueNotReady:
-      "The Red Bull UK catalogue is not ready, so the brand was not enabled."
+    case .brandNotReady:
+      "Red Bull is not ready for user-managed tracking in this build."
     case .expeditionNotReady:
       "The optional UK checklist is unavailable. Turn it off or retry loading."
     case .unsupportedTheme(let rawID):
@@ -28,7 +28,6 @@ enum RedBullOnboardingCoordinator {
   static func complete(
     draft: RedBullOnboardingDraft,
     selectedThemeRawID: String?,
-    catalogue: CataloguePack?,
     expeditionAnalysis: ExpeditionImportAnalysis?,
     basePreferences: BrandPreferencesDocument,
     expectedPreferences: BrandPreferencesDocument,
@@ -38,17 +37,13 @@ enum RedBullOnboardingCoordinator {
     registry: BrandRegistry = .supported,
     planner: FridgePlacementPlanner = FridgePlacementPlanner()
   ) throws -> RedBullOnboardingCompletion {
-    guard let catalogue else {
-      throw RedBullOnboardingCompletionError.catalogueNotReady
-    }
     guard
       let definition = registry.definition(for: .redBull),
       definition.readiness.isReadyForSelection,
-      definition.catalogueAvailability == .bundled
+      definition.catalogueAvailability == .userManaged
     else {
-      throw RedBullOnboardingCompletionError.catalogueNotReady
+      throw RedBullOnboardingCompletionError.brandNotReady
     }
-    _ = try RedBullUKCatalogue.validate(catalogue, registry: registry)
     if let selectedThemeRawID,
       !definition.themeRecommendations.availableThemeRawIDs.contains(selectedThemeRawID),
       expectedPreferences.preference(for: .redBull)?.selectedThemeRawID != selectedThemeRawID
@@ -98,8 +93,8 @@ enum RedBullOnboardingCoordinator {
       try layoutController.commit(updatedLayout, expectedSource: sourceLayout)
     }
     do {
-      // Preferences publish last. Catalogue loading never creates Can rows, and a dormant
-      // checklist/placement is safe if a crash occurs before this final enablement boundary.
+      // Preferences publish last. The user-managed collection creates no Can rows during setup,
+      // and a dormant checklist/placement is safe before this final enablement boundary.
       try preferencesController.commit(
         updatedPreferences,
         expectedSource: expectedPreferences
