@@ -1496,6 +1496,7 @@ struct SettingsView: View {
         .environmentObject(FridgeLayoutController(
             document: .defaultDocument(preferences: .defaultDocument())
         ))
+        .environmentObject(AppIconSelectionController())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

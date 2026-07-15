@@ -2,6 +2,7 @@ import SwiftUI
 
 private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
     case theme
+    case appIcon
     case detailHeader
     case collectionShelf
     case flavourCloud
@@ -33,6 +34,7 @@ extension SettingsView {
         // nested generic type while keeping the existing bindings and behaviour intact.
         switch section {
         case .theme: appearanceThemePickerSettings
+        case .appIcon: AnyView(AppIconSettingsView())
         case .detailHeader: AnyView(detailHeaderLayoutSettings)
         case .collectionShelf: AnyView(collectionShelfSettings)
         case .flavourCloud: AnyView(flavourTagCloudSettings)
