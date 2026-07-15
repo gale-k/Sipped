@@ -43,7 +43,7 @@ struct TagPickerView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Selected")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(selectedTags) { tag in
@@ -79,7 +79,7 @@ struct TagPickerView: View {
             if !unselectedTags.isEmpty || !uncreatedSuggestedTagNames.isEmpty {
                 Text("Tap to add")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(unselectedTags) { tag in
                         TagChip(name: tag.name, tint: kind.tint, isSelected: false, showsRemove: false) {
@@ -162,12 +162,13 @@ struct TagPickerView: View {
 
 struct TagChip: View {
     let name: String
-    let tint: Color
+    let tint: SippedThemeColor.Role
     let isSelected: Bool
     let showsRemove: Bool
     let onTap: () -> Void
 
     var body: some View {
+        let semanticTint = SippedThemeColor(tint)
         Button(action: onTap) {
             HStack(spacing: 4) {
                 if isSelected {
@@ -185,24 +186,37 @@ struct TagChip: View {
             .padding(.vertical, 8)
             .frame(minHeight: 38)
             .background(
-                Capsule().fill(isSelected ? tint : Color.monsterCard.opacity(0.92))
+                Capsule().fill(
+                    isSelected
+                        ? AnyShapeStyle(semanticTint)
+                        : AnyShapeStyle(SippedThemeColor.card.opacity(0.92))
+                )
             )
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(
+                isSelected
+                    ? AnyShapeStyle(SippedThemeColor.onAccent)
+                    : AnyShapeStyle(SippedThemeColor.primaryText)
+            )
             .overlay(
-                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.4) : tint.opacity(0.45), lineWidth: isSelected ? 1.5 : 1)
+                Capsule().stroke(
+                    isSelected
+                        ? AnyShapeStyle(SippedThemeColor.onAccent.opacity(0.4))
+                        : AnyShapeStyle(semanticTint.opacity(0.45)),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
             )
-            .shadow(color: isSelected ? tint.opacity(0.16) : Color.clear, radius: 6, y: 2)
+            .shadow(color: semanticTint.opacity(isSelected ? 0.16 : 0), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
     }
 }
 
 extension TagKind {
-    var tint: Color {
+    var tint: SippedThemeColor.Role {
         switch self {
         case .flavour: .flavourTag
         case .edition: .editionTag
-        case .special: .statOrange
+        case .special: .warning
         }
     }
 }

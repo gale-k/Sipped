@@ -47,6 +47,12 @@ struct SippedApp: App {
                 LaunchLoadingView()
                     .environmentObject(brandPreferencesController)
                     .environmentObject(fridgeLayoutController)
+                    // Theme scopes observe only enablement and theme choices, avoiding repaint work
+                    // when the broader preferences document records navigation or fridge edits.
+                    .environment(
+                        \.brandThemePreferencesProjection,
+                        brandPreferencesController.themeProjection
+                    )
             }
         }
     }

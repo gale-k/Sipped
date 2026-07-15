@@ -138,7 +138,7 @@ extension StatsView {
                 label: "Caffeine Consumed",
                 systemImage: "bolt.fill",
                 value: formattedMilligrams(totalCaffeineMilligrams),
-                color: .statRed
+                color: .danger
             ),
             MeasurementStatItem(
                 label: "Taurine Consumed",
@@ -150,7 +150,7 @@ extension StatsView {
                 label: "Sugar Consumed",
                 systemImage: "cube.fill",
                 value: formattedGrams(totalSugarGrams),
-                color: .statYellow
+                color: .rating
             ),
             MeasurementStatItem(
                 label: "Spent",
@@ -406,7 +406,10 @@ extension StatsView {
             }
     }
 
-    func averageRatingBuckets(by keyPath: KeyPath<Can, [Tag]>, color: Color) -> [AverageRatingBucket] {
+    func averageRatingBuckets(
+        by keyPath: KeyPath<Can, [Tag]>,
+        color: SippedThemeColor.Role
+    ) -> [AverageRatingBucket] {
         var ratingsByTag: [String: [Double]] = [:]
 
         for can in filteredCans where can.status == .drank && can.rating > 0 {
@@ -560,10 +563,10 @@ extension StatsView {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    func heatmapColor(for count: Int) -> Color {
+    func heatmapColor(for count: Int) -> SippedThemeColor {
         // Each theme gets its own calendar accent so the heatmap stays legible on similarly tinted backgrounds.
-        guard count > 0 else { return Color.monsterCardElevated.opacity(0.92) }
-        return Color.calendarHeatmap.opacity(min(0.30 + (Double(count) * 0.18), 1.0))
+        guard count > 0 else { return SippedThemeColor.elevatedCard.opacity(0.92) }
+        return SippedThemeColor.calendarHeatmap.opacity(min(0.30 + (Double(count) * 0.18), 1.0))
     }
 
     func monthAxisLabel(for date: Date?, previous: Date?) -> String {

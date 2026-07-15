@@ -78,7 +78,7 @@ struct AchievementsView: View {
         .navigationTitle("Achievements")
         .sippedInlineNavigationTitle()
         .sippedNavBarStyle()
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .sheet(item: $selectedAchievement) { achievement in
             AchievementDetailSheet(achievement: achievement)
@@ -99,24 +99,24 @@ struct AchievementsView: View {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
                     Circle()
-                        .fill(Color.monsterGreen.opacity(0.16))
+                        .fill(SippedThemeColor.accent.opacity(0.16))
                     Image(systemName: "rosette")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
                 .frame(width: 56, height: 56)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Overview")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .textCase(.uppercase)
                     Text("\(snapshot.unlockedCount) unlocked")
                         .font(.title2.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("\(snapshot.achievements.count - snapshot.unlockedCount) still locked, \(nearCompletionCount) almost there")
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
 
                 Spacer(minLength: 0)
@@ -124,15 +124,15 @@ struct AchievementsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView(value: unlockProgress)
-                    .tint(Color.monsterGreen)
+                    .tint(SippedThemeColor.accent)
                 HStack {
                     Text("Showing \(visibleAchievements.count) achievements with the current filters")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Spacer()
                     Text("\(Int(unlockProgress * 100))% complete")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
             }
 
@@ -144,10 +144,10 @@ struct AchievementsView: View {
         }
         .padding(16)
         .background(
-            LinearGradient(
+            SippedLinearGradient(
                 colors: [
-                    Color.monsterCardElevated,
-                    Color.monsterCard
+                    SippedThemeColor.elevatedCard,
+                    SippedThemeColor.card
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -156,7 +156,7 @@ struct AchievementsView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.monsterGreen.opacity(0.18), lineWidth: 1)
+                .stroke(SippedThemeColor.accent.opacity(0.18), lineWidth: 1)
         )
     }
 
@@ -164,16 +164,16 @@ struct AchievementsView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .textCase(.uppercase)
             Text(value)
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
-        .background(Color.monsterSurfaceStroke.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.surfaceStroke.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func categoryPicker(snapshot: AchievementSnapshot) -> some View {
@@ -220,15 +220,20 @@ struct AchievementsView: View {
                     .font(.caption.weight(.bold))
                     .padding(.vertical, 2)
                     .padding(.horizontal, 6)
-                    .background(Color.monsterCard.opacity(0.7), in: Capsule())
+                    .background(SippedThemeColor.card.opacity(0.7), in: Capsule())
             }
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText)
             .padding(.vertical, 10)
             .padding(.horizontal, 14)
-            .background(isSelected ? Color.monsterGreen : Color.monsterCard, in: Capsule())
+            .background(isSelected ? SippedThemeColor.accent : SippedThemeColor.card, in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(isSelected ? Color.clear : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                    .stroke(
+                        isSelected
+                            ? AnyShapeStyle(Color.clear)
+                            : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
+                        lineWidth: 1
+                    )
             )
         }
         .buttonStyle(.plain)
@@ -242,7 +247,7 @@ struct AchievementsView: View {
             HStack {
                 Text("Filters")
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 if selectedCategory != nil || !searchText.isEmpty || visibilityFilter != .all {
                     Button("Clear") {
@@ -252,7 +257,7 @@ struct AchievementsView: View {
                         visibilityFilter = .all
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
 
@@ -270,10 +275,10 @@ struct AchievementsView: View {
             }
         }
         .padding(16)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 20))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 20))
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.monsterSurfaceStroke.opacity(0.7), lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke.opacity(0.7), lineWidth: 1)
         )
     }
 
@@ -282,14 +287,14 @@ struct AchievementsView: View {
             HStack {
                 Label("Near completion", systemImage: "sparkles")
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 Text("\(achievements.count)")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
-                    .background(Color.monsterGreen.opacity(0.14), in: Capsule())
+                    .background(SippedThemeColor.accent.opacity(0.14), in: Capsule())
             }
 
             LazyVGrid(columns: achievementColumns, spacing: 12) {
@@ -304,10 +309,10 @@ struct AchievementsView: View {
             }
         }
         .padding(16)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 20))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 20))
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.monsterGreen.opacity(0.14), lineWidth: 1)
+                .stroke(SippedThemeColor.accent.opacity(0.14), lineWidth: 1)
         )
     }
 
@@ -316,11 +321,11 @@ struct AchievementsView: View {
             HStack {
                 Label(section.category.title, systemImage: section.category.symbolName)
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 Text("\(section.achievements.count)")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             LazyVGrid(columns: achievementColumns, spacing: 12) {
@@ -335,10 +340,10 @@ struct AchievementsView: View {
             }
         }
         .padding(16)
-        .background(Color.monsterCard.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
+        .background(SippedThemeColor.card.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.monsterSurfaceStroke.opacity(0.8), lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke.opacity(0.8), lineWidth: 1)
         )
     }
 
@@ -346,13 +351,13 @@ struct AchievementsView: View {
         VStack(spacing: 16) {
             Image(systemName: "rosette")
                 .font(.system(size: 64))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text("No achievements yet")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
             Text("Add some cans to start unlocking achievements.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
         }
@@ -362,19 +367,19 @@ struct AchievementsView: View {
         VStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text("No achievements match those filters")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
             Text("Try another category, clear the status filter, or search something broader.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func filteredAchievements(from snapshot: AchievementSnapshot) -> [Achievement] {
@@ -501,59 +506,64 @@ private struct AchievementTile: View {
 
                     Image(systemName: achievement.systemImage)
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(achievement.isUnlocked ? Color.monsterOnAccent : Color.monsterSecondaryText)
+                        .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.onAccent : SippedThemeColor.secondaryText)
                         .frame(width: 40, height: 40)
                         .background(
-                            achievement.isUnlocked ? Color.monsterGreen : Color.monsterCard,
+                            achievement.isUnlocked ? SippedThemeColor.accent : SippedThemeColor.card,
                             in: RoundedRectangle(cornerRadius: 10)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 10)
-                                .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.7) : Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                                .stroke(achievement.isUnlocked ? SippedThemeColor.accent.opacity(0.7) : SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
                         )
                         .scaleEffect((achievement.isUnlocked ? 1 : 0.96) * badgeScale)
-                        .shadow(color: achievement.isUnlocked ? Color.monsterGreen.opacity(isCelebrating ? 0.35 : 0.16) : .clear, radius: isCelebrating ? 10 : 0)
+                        .shadow(
+                            color: SippedThemeColor.accent.opacity(
+                                achievement.isUnlocked ? (isCelebrating ? 0.35 : 0.16) : 0
+                            ),
+                            radius: isCelebrating ? 10 : 0
+                        )
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(achievement.name)
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(achievement.isUnlocked ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                            .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.primaryText : SippedThemeColor.secondaryText)
                         if achievement.isUnlocked {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.successGreen)
+                                .foregroundStyle(SippedThemeColor.success)
                         }
                     }
                     Text(achievement.description)
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .lineLimit(2)
                     if let unlockedAt = achievement.unlockedAt {
                         Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     } else if let progress = achievement.progress {
                         ProgressView(value: progress.fraction)
-                            .tint(Color.monsterGreen)
+                            .tint(SippedThemeColor.accent)
                         Text(progress.label)
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     } else {
                         Label("Locked", systemImage: "lock.fill")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
-            .background(achievement.isUnlocked ? Color.monsterCardElevated : Color.monsterCard.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
+            .background(achievement.isUnlocked ? SippedThemeColor.elevatedCard : SippedThemeColor.card.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(achievement.isUnlocked ? Color.monsterGreen.opacity(0.38) : Color.monsterPrimaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
+                    .stroke(achievement.isUnlocked ? SippedThemeColor.accent.opacity(0.38) : SippedThemeColor.primaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -567,13 +577,13 @@ private struct AchievementTile: View {
         ZStack {
             Image(systemName: "sparkles")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .offset(x: -16, y: -14 - sparkleOffset)
                 .opacity(sparkleOpacity)
 
             Image(systemName: "sparkles")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .offset(x: 16, y: -12 - sparkleOffset)
                 .opacity(sparkleOpacity)
         }
@@ -615,20 +625,20 @@ private struct AchievementDetailSheet: View {
                 detailCard(title: "About", systemImage: "info.circle.fill") {
                     Text(achievement.description)
                         .font(.body)
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                 }
 
                 if let progress = achievement.progress, !achievement.isUnlocked {
                     detailCard(title: "Progress", systemImage: "chart.line.uptrend.xyaxis") {
                         VStack(alignment: .leading, spacing: 10) {
                             ProgressView(value: progress.fraction)
-                                .tint(Color.monsterGreen)
+                                .tint(SippedThemeColor.accent)
                             Text(progress.label)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                             Text("You're \(Int(progress.fraction * 100))% of the way there.")
                                 .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                     }
                 }
@@ -637,19 +647,19 @@ private struct AchievementDetailSheet: View {
                     detailCard(title: "Unlocked", systemImage: "checkmark.seal.fill") {
                         Text("Unlocked on \(achievement.unlockedAt?.formatted(date: .long, time: .omitted) ?? "an earlier date").")
                             .font(.body)
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                     }
                 } else {
                     detailCard(title: "Status", systemImage: "lock.fill") {
                         Text("Locked for now. Keep using the app and this one will light up when you hit the requirement.")
                             .font(.body)
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                     }
                 }
             }
             .padding()
         }
-        .background(Color.monsterCard)
+        .background(SippedThemeColor.card)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -659,20 +669,20 @@ private struct AchievementDetailSheet: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .fill(Color.monsterGreen.opacity(0.16))
+                        .fill(SippedThemeColor.accent.opacity(0.16))
                     Image(systemName: achievement.systemImage)
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(achievement.isUnlocked ? Color.monsterGreen : Color.monsterSecondaryText)
+                        .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.accent : SippedThemeColor.secondaryText)
                 }
                 .frame(width: 60, height: 60)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(achievement.name)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text(achievement.category.title)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .textCase(.uppercase)
                 }
 
@@ -684,18 +694,18 @@ private struct AchievementDetailSheet: View {
                 if let progress = achievement.progress, !achievement.isUnlocked {
                     Text(progress.label)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .padding(.vertical, 6)
                         .padding(.horizontal, 10)
-                        .background(Color.monsterCard.opacity(0.8), in: Capsule())
+                        .background(SippedThemeColor.card.opacity(0.8), in: Capsule())
                 }
             }
         }
         .padding(16)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 20))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 20))
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.monsterGreen.opacity(0.14), lineWidth: 1)
+                .stroke(SippedThemeColor.accent.opacity(0.14), lineWidth: 1)
         )
     }
 
@@ -708,10 +718,10 @@ private struct AchievementDetailSheet: View {
             }
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(achievement.isUnlocked ? Color.successGreen : Color.monsterSecondaryText)
+        .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.success : SippedThemeColor.secondaryText)
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
-        .background(Color.monsterCard.opacity(0.8), in: Capsule())
+        .background(SippedThemeColor.card.opacity(0.8), in: Capsule())
     }
 
     private func detailCard<Content: View>(
@@ -722,15 +732,15 @@ private struct AchievementDetailSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: systemImage)
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
 
             content()
         }
         .padding(16)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 18))
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.monsterSurfaceStroke.opacity(0.8), lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke.opacity(0.8), lineWidth: 1)
         )
     }
 }

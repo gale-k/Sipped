@@ -286,6 +286,11 @@ final class BrandPreferencesController: ObservableObject {
   @Published private(set) var document: BrandPreferencesDocument
   @Published private(set) var loadErrorMessage: String?
 
+  // Theme scopes observe this deliberately narrow projection instead of the whole preferences
+  // controller. Navigation snapshots, fridge order and visibility therefore cannot repaint every
+  // preserved tab when their values change.
+  private(set) lazy var themeProjection = BrandThemePreferencesProjection(document: document)
+
   private let registry: BrandRegistry
   private let legacyThemeRawID: String?
   private let store: BrandPreferencesFileStore?
@@ -343,6 +348,7 @@ final class BrandPreferencesController: ObservableObject {
     do {
       persistedFileData = try store.currentData()
       document = try store.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+      themeProjection.update(from: document)
       loadErrorMessage = nil
     } catch {
       loadErrorMessage = error.localizedDescription
@@ -365,6 +371,7 @@ final class BrandPreferencesController: ObservableObject {
     }
     // Publish only after the complete atomic write and read-back verification succeeds.
     document = repaired
+    themeProjection.update(from: repaired)
   }
 
   func preflightCommit(expectedSource: BrandPreferencesDocument) throws {
@@ -386,5 +393,39 @@ final class BrandPreferencesController: ObservableObject {
     // Navigation records use the same verified CAS path as visible settings. A stale external
     // edit wins rather than being overwritten by low-priority last-opened state.
     try commit(updated, expectedSource: document)
+  }
+}
+
+@MainActor
+final class BrandThemePreferencesProjection: ObservableObject {
+  @Published private(set) var document: BrandPreferencesDocument
+
+  init(document: BrandPreferencesDocument) {
+    self.document = document
+  }
+
+  func update(from updatedDocument: BrandPreferencesDocument) {
+    guard Self.signature(for: document) != Self.signature(for: updatedDocument) else { return }
+    document = updatedDocument
+  }
+
+  private struct Entry: Hashable {
+    let brandIDRaw: String
+    let isEnabled: Bool
+    let selectedThemeRawID: String?
+  }
+
+  private static func signature(for document: BrandPreferencesDocument) -> [Entry] {
+    // Ordering and fridge-only values are intentionally absent because the resolver never reads
+    // them. Sorting makes the comparison deterministic for repaired and imported documents.
+    document.brands
+      .map {
+        Entry(
+          brandIDRaw: $0.brandIDRaw,
+          isEnabled: $0.isEnabled,
+          selectedThemeRawID: $0.selectedThemeRawID
+        )
+      }
+      .sorted { $0.brandIDRaw < $1.brandIDRaw }
   }
 }

@@ -118,7 +118,7 @@ struct BrandsAndFridgeSettingsView: View {
       Section {
         Text("Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data.")
           .font(.subheadline)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
       Section("Supported brands") {
@@ -179,16 +179,16 @@ struct BrandsAndFridgeSettingsView: View {
           VStack(alignment: .leading, spacing: 3) {
             Text(resolution.settingsDisplayName)
               .font(.headline)
-              .foregroundStyle(Color.monsterPrimaryText)
+              .foregroundStyle(SippedThemeColor.primaryText)
             Text(brandStatusText(preference: preference, resolution: resolution))
               .font(.caption)
-              .foregroundStyle(Color.monsterSecondaryText)
+              .foregroundStyle(SippedThemeColor.secondaryText)
           }
           Spacer()
           if footprint.hasPreservedData {
             Label("Saved data", systemImage: "externaldrive.fill")
               .labelStyle(.iconOnly)
-              .foregroundStyle(Color.monsterGreen)
+              .foregroundStyle(SippedThemeColor.accent)
               .accessibilityLabel("Saved user data exists")
           }
         }
@@ -206,17 +206,17 @@ struct BrandsAndFridgeSettingsView: View {
       if let definition, !definition.readiness.isReadyForSelection, !preference.isEnabled {
         Label("Available after catalogue setup", systemImage: "shippingbox")
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       } else if definition == nil {
         Label("Unavailable in this version of Sipped", systemImage: "questionmark.circle")
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
       HStack(spacing: 10) {
         Text("Position \(preference.logicalOrder + 1)")
           .font(.caption.weight(.semibold))
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
         Spacer()
         Button { draft.move(brandID, by: -1) } label: {
           Label("Move up", systemImage: "arrow.up")
@@ -418,7 +418,7 @@ private struct BrandSettingsDetailView: View {
               .font(.title2.weight(.bold))
             Text(footprint.retainedDataDescription)
               .font(.subheadline)
-              .foregroundStyle(Color.monsterSecondaryText)
+              .foregroundStyle(SippedThemeColor.secondaryText)
           }
         }
       }
@@ -443,9 +443,9 @@ private struct BrandSettingsDetailView: View {
                 .tag(Optional(selectedThemeRawID))
             }
           }
-          Text("This choice is saved per brand. Applying it while browsing a brand is added by the brand-aware theme work.")
+          Text("In Per Brand mode, this theme is applied while browsing this brand. Use global app theme inherits the global choice.")
             .font(.footnote)
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
 
         Section("Catalogue") {

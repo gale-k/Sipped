@@ -130,7 +130,7 @@ struct SipLogFlightOverlay: View {
                     .scaleEffect(1 - (shrinkProgress * 0.92))
                     .rotationEffect(.degrees(Double(state.flightProgress * 8)))
                     .offset(y: liftOffset)
-                    .shadow(color: Color.monsterShadow.opacity(0.22), radius: 14, y: 8)
+                    .shadow(color: SippedThemeColor.shadow.opacity(0.22), radius: 14, y: 8)
                     .opacity(proxy.size == .zero ? 0 : 1)
                     .animation(.easeOut(duration: 0.18), value: state.liftProgress)
                     .animation(.easeOut(duration: 0.28), value: state.flightProgress)
@@ -168,7 +168,7 @@ private struct SipLogFlightToken: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.monsterCardElevated.opacity(0.96))
+                .fill(SippedThemeColor.elevatedCard.opacity(0.96))
 
             CachedDrinkThumbnail(
                 photoData: snapshot.photoData,
@@ -177,21 +177,21 @@ private struct SipLogFlightToken: View {
             ) {
                 AnyView(
                     ZStack {
-                        LinearGradient(
-                            colors: [Color.monsterCardElevated, Color.monsterCard],
+                        SippedLinearGradient(
+                            colors: [SippedThemeColor.elevatedCard, SippedThemeColor.card],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                         Image(systemName: snapshot.fallbackSystemImage)
                             .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 )
             }
         }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong.opacity(0.9), lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke.opacity(0.9), lineWidth: 1)
         )
     }
 }

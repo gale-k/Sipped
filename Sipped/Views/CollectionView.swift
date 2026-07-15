@@ -42,7 +42,8 @@ struct CollectionView: View {
     let showsNavigationChrome: Bool
     let embedsNavigationStack: Bool
     let externalHeroNamespace: Namespace.ID?
-    let reportVisibleRecordOrder: ([UUID]) -> Void
+    let openTrackedDrink: ((Can) -> Void)?
+    let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
@@ -142,7 +143,8 @@ struct CollectionView: View {
         showsNavigationChrome: Bool = true,
         embedsNavigationStack: Bool = true,
         externalHeroNamespace: Namespace.ID? = nil,
-        reportVisibleRecordOrder: @escaping ([UUID]) -> Void = { _ in }
+        openTrackedDrink: ((Can) -> Void)? = nil,
+        reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void = { _ in }
     ) {
         self._navigationPath = navigationPath
         self.brandID = brandID
@@ -152,6 +154,7 @@ struct CollectionView: View {
         self.showsNavigationChrome = showsNavigationChrome
         self.embedsNavigationStack = embedsNavigationStack
         self.externalHeroNamespace = externalHeroNamespace
+        self.openTrackedDrink = openTrackedDrink
         self.reportVisibleRecordOrder = reportVisibleRecordOrder
     }
 
@@ -163,7 +166,7 @@ struct CollectionView: View {
                 collectionScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 
@@ -208,7 +211,7 @@ struct CollectionView: View {
         .onChange(of: visibleCanIDs, initial: true) { _, _ in
             // Home owns the only AppRoute destination resolver, so it receives the current filtered
             // order to preserve Monster's previous/next detail navigation semantics.
-            reportVisibleRecordOrder(derivedResults.visibleCans.map(\.backupID))
+            reportVisibleRecordOrder(derivedResults.visibleCans.map(\.persistentModelID))
         }
         .onDisappear {
             searchDebounceTask?.cancel()
@@ -452,7 +455,7 @@ struct CollectionView: View {
                     // Match the compact visual scale of the native Filter and Select toolbar glyphs.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Add Can")
         }
@@ -469,7 +472,7 @@ struct CollectionView: View {
                     // Keep both leading icons matched at the same compact toolbar scale.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Expedition Packs")
         }
@@ -509,7 +512,7 @@ struct CollectionView: View {
                 Label("Filter & Sort", systemImage: filter.hasAppliedCriteria ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .labelStyle(.iconOnly)
                     // Keep the toolbar icon inside the app's accent colour instead of falling back to the default black system tint.
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Filter and Sort")
 
@@ -518,7 +521,7 @@ struct CollectionView: View {
                     Label("Select", systemImage: "checkmark.circle")
                         .labelStyle(.iconOnly)
                         // The selection button uses the same themed foreground so the top-right actions read as part of the app chrome.
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
                 .accessibilityLabel("Select Cans")
             }
@@ -535,9 +538,7 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(
-                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-                )
+                navigateToDetail(can)
             }
         } label: {
             CanGridItem(
@@ -557,9 +558,9 @@ struct CollectionView: View {
                 .overlay {
                     if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.successGreen.opacity(0.12))
+                            .fill(SippedThemeColor.success.opacity(0.12))
                         RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.successGreen, lineWidth: 3)
+                            .stroke(SippedThemeColor.success, lineWidth: 3)
                     }
                 }
         }
@@ -581,9 +582,7 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(
-                    .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-                )
+                navigateToDetail(can)
             }
         } label: {
             CollectionShelfCard(
@@ -604,9 +603,9 @@ struct CollectionView: View {
             .overlay {
                 if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.successGreen.opacity(0.12))
+                        .fill(SippedThemeColor.success.opacity(0.12))
                     RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.successGreen, lineWidth: 3)
+                        .stroke(SippedThemeColor.success, lineWidth: 3)
                 }
             }
         }
@@ -617,7 +616,7 @@ struct CollectionView: View {
             CollectionShelfCard(can: can, favouriteStyle: collectionShelfFavouriteStyle)
                 .frame(width: 210)
                 .padding(18)
-                .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
+                .background(SippedThemeColor.card.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -658,24 +657,24 @@ struct CollectionView: View {
     private func selectionIndicator(isSelected: Bool) -> some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.fill")
             .font(.title2.weight(.bold))
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText.opacity(0.5))
+            .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText.opacity(0.5))
             .frame(width: 34, height: 34)
-            .background(isSelected ? Color.successGreen : Color.monsterCardElevated.opacity(0.92), in: Circle())
-            .overlay(Circle().stroke(isSelected ? Color.successGreen : Color.monsterSurfaceStrokeStrong, lineWidth: 1.5))
-            .shadow(color: Color.monsterShadow.opacity(0.28), radius: 5, y: 2)
+            .background(isSelected ? SippedThemeColor.success : SippedThemeColor.elevatedCard.opacity(0.92), in: Circle())
+            .overlay(Circle().stroke(isSelected ? SippedThemeColor.success : SippedThemeColor.strongSurfaceStroke, lineWidth: 1.5))
+            .shadow(color: SippedThemeColor.shadow.opacity(0.28), radius: 5, y: 2)
     }
 
     private var selectionBanner: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.successGreen)
+                .foregroundStyle(SippedThemeColor.success)
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectedCount == 0 ? "Select cans to edit together" : "\(selectedCount) selected")
                     .font(.subheadline.weight(.bold))
                 Text("Tap cards to build a batch, then use the action bar below.")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
             Spacer()
             Button("Clear") {
@@ -683,12 +682,12 @@ struct CollectionView: View {
                 selectedCanIDs.removeAll()
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .disabled(selectedCanIDs.isEmpty)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(Color.monsterCard.opacity(0.96))
+        .background(SippedThemeColor.card.opacity(0.96))
     }
 
     private var selectionBottomBar: some View {
@@ -720,7 +719,7 @@ struct CollectionView: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(.regularMaterial)
-        .overlay(Rectangle().fill(Color.monsterSurfaceStroke).frame(height: 1), alignment: .top)
+        .overlay(Rectangle().fill(SippedThemeColor.surfaceStroke).frame(height: 1), alignment: .top)
     }
 
     private func beginSelection() {
@@ -842,9 +841,19 @@ struct CollectionView: View {
     private func openDetail(for can: Can) {
         SippedHaptics.selection()
         selectedHeroCanID = can.persistentModelID
-        navigationPath.append(
-            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-        )
+        navigateToDetail(can)
+    }
+
+    private func navigateToDetail(_ can: Can) {
+        // Home supplies a selection-aware route for legacy duplicate IDs. Standalone previews and
+        // any older host retain the durable route-only behaviour.
+        if let openTrackedDrink {
+            openTrackedDrink(can)
+        } else {
+            navigationPath.append(
+                .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+            )
+        }
     }
 
     private func recordTrackingActivity(for can: Can, kind: TrackingActivityKind) {
@@ -904,7 +913,7 @@ struct CollectionView: View {
                         systemImage: status.systemImage,
                         count: derivedResults.statusCounts[status, default: 0],
                         isSelected: filter.statuses.contains(status),
-                        accent: status.tint
+                        semanticAccent: status.tint
                     ) {
                         SippedHaptics.selection()
                         updateFilter { draft in
@@ -926,7 +935,7 @@ struct CollectionView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(derivedResults.visibleCans.count) match\(derivedResults.visibleCans.count == 1 ? "" : "es")")
                     .font(.subheadline.weight(.bold))
@@ -935,7 +944,7 @@ struct CollectionView: View {
                     ? "\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortDescription)"
                     : "Sort: \(filter.sortDescription)")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .contentTransition(.numericText())
             }
             Spacer()
@@ -944,11 +953,11 @@ struct CollectionView: View {
                 updateFilter { $0 = CollectionFilter() }
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(Color.monsterCard.opacity(0.96))
+        .background(SippedThemeColor.card.opacity(0.96))
     }
 
     private func updateFilter(_ changes: (inout CollectionFilter) -> Void) {
@@ -964,13 +973,13 @@ struct CollectionView: View {
             Spacer()
             Image(systemName: filter.isActive ? "magnifyingglass" : "bolt.circle.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text(copy.title)
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
             Text(copy.subtitle)
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
             Spacer()
             Spacer()
@@ -1055,8 +1064,41 @@ struct FilterChip: View {
     let systemImage: String
     let count: Int
     let isSelected: Bool
-    var accent: Color = .monsterGreen
+    let accent: AnyShapeStyle
     let action: () -> Void
+
+    init(
+        title: String,
+        systemImage: String,
+        count: Int,
+        isSelected: Bool,
+        accent: Color? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.count = count
+        self.isSelected = isSelected
+        self.accent = accent.map(AnyShapeStyle.init) ?? AnyShapeStyle(SippedThemeColor.accent)
+        self.action = action
+    }
+
+    init(
+        title: String,
+        systemImage: String,
+        count: Int,
+        isSelected: Bool,
+        semanticAccent: SippedThemeColor,
+        action: @escaping () -> Void
+    ) {
+        // The status token stays unresolved until the chip is rendered inside its brand theme.
+        self.title = title
+        self.systemImage = systemImage
+        self.count = count
+        self.isSelected = isSelected
+        self.accent = AnyShapeStyle(semanticAccent)
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
@@ -1076,21 +1118,23 @@ struct FilterChip: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        Capsule().fill(isSelected ? Color.monsterShadow.opacity(0.2) : Color.monsterPrimaryText.opacity(0.1))
+                        Capsule().fill(isSelected ? SippedThemeColor.shadow.opacity(0.2) : SippedThemeColor.primaryText.opacity(0.1))
                     )
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .background(
-                Capsule().fill(isSelected ? accent : Color.monsterCard.opacity(0.92))
+                Capsule().fill(
+                    isSelected ? accent : AnyShapeStyle(SippedThemeColor.card.opacity(0.92))
+                )
             )
             .overlay(
-                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.42) : Color.monsterSurfaceStrokeStrong, lineWidth: isSelected ? 1.5 : 1)
+                Capsule().stroke(isSelected ? SippedThemeColor.onAccent.opacity(0.42) : SippedThemeColor.strongSurfaceStroke, lineWidth: isSelected ? 1.5 : 1)
             )
-            .shadow(color: isSelected ? accent.opacity(0.18) : Color.clear, radius: 8, y: 2)
+            .shadow(color: Color.black.opacity(isSelected ? 0.18 : 0), radius: 8, y: 2)
         }
         .buttonStyle(.plain)
     }
@@ -1109,20 +1153,20 @@ private struct CanCardPreview: View {
                 Text(can.name)
                     .font(.headline.weight(.bold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
 
                 Text(can.status.rawValue)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .padding(18)
-        .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(SippedThemeColor.card.opacity(0.98), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
-        .shadow(color: Color.monsterShadow.opacity(0.22), radius: 22, y: 10)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.22), radius: 22, y: 10)
         .sippedThemeResponsive()
     }
 }
@@ -1149,7 +1193,7 @@ private struct QuickNoteSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(can.name)
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
 
                 TextField("Add a note…", text: $notes, axis: .vertical)
                     .lineLimit(7...12)
@@ -1167,7 +1211,7 @@ private struct QuickNoteSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -1175,7 +1219,7 @@ private struct QuickNoteSheet: View {
                         save()
                     }
                     .fontWeight(.bold)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
             .task {

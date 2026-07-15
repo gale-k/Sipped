@@ -16,12 +16,13 @@ nonisolated enum CanStatus: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 
     @MainActor
-    var tint: Color {
+    var tint: SippedThemeColor {
         switch self {
-        // Drank uses the app's success green so checkmark-style status stays green in every theme.
-        case .drank: .successGreen
-        case .bought: .statOrange
-        case .wishlist: .statYellow
+        // Statuses return semantic tokens instead of resolving a process-wide Color here. SwiftUI
+        // therefore resolves each badge against the nearest brand-aware theme environment.
+        case .drank: .success
+        case .bought: .warning
+        case .wishlist: .rating
         }
     }
 }

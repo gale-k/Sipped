@@ -34,6 +34,23 @@ extension SettingsView {
                 SippedHaptics.selection()
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Theme behaviour", selection: selectedThemeMode) {
+                    ForEach(SippedThemeMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: selectedThemeMode.wrappedValue) {
+                    SippedHaptics.selection()
+                }
+
+                Text(selectedThemeMode.wrappedValue.explanation)
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             themeWardrobePreview(theme: previewTheme)
                 .transaction { transaction in
                     // Palette samples should swap immediately so the picker feels live while the backdrop crossfades.
@@ -64,17 +81,17 @@ extension SettingsView {
             HStack(spacing: 12) {
                 Image(systemName: "camera.filters")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .frame(width: 30, height: 30)
-                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Tint images with theme colour")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Photos gently pick up the active theme accent without losing detail.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -82,20 +99,20 @@ extension SettingsView {
 
                 Toggle("", isOn: $imageTintEnabled)
                     .labelsHidden()
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text("Intensity")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                     Spacer(minLength: 0)
 
                     Text(imageTintIntensity, format: .percent.precision(.fractionLength(0)))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(imageTintEnabled ? Color.monsterPrimaryText : Color.monsterSecondaryText)
+                        .foregroundStyle(imageTintEnabled ? SippedThemeColor.primaryText : SippedThemeColor.secondaryText)
                 }
 
                 // The slider stays visible while disabled so users can see the available range before turning tinting on.
@@ -106,13 +123,13 @@ extension SettingsView {
                     ),
                     in: 0...1
                 )
-                .tint(.monsterGreen)
+                .sippedThemeTint()
                 .disabled(!imageTintEnabled)
                 .opacity(imageTintEnabled ? 1 : 0.45)
             }
         }
         .padding(12)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10)))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
     }
 
     private var reduceMotionSettings: AnyView {
@@ -120,17 +137,17 @@ extension SettingsView {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .frame(width: 30, height: 30)
-                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reduce motion")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Keeps the background still and respects Accessibility motion features.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -138,11 +155,11 @@ extension SettingsView {
 
                 Toggle("", isOn: $reduceBackgroundMotion)
                     .labelsHidden()
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
             }
         }
         .padding(12)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10)))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
     }
 
     var flavourTagCloudSettings: some View {
@@ -150,17 +167,17 @@ extension SettingsView {
             HStack(spacing: 12) {
                 Image(systemName: "tag.fill")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.flavourTag)
+                    .foregroundStyle(SippedThemeColor.flavourTag)
                     .frame(width: 30, height: 30)
-                    .background(Color.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(SippedThemeColor.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Show flavour tag cloud")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Adds the flavour cloud button to the stats toolbar.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -168,11 +185,11 @@ extension SettingsView {
 
                 Toggle("", isOn: $showFlavourTagCloud)
                     .labelsHidden()
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
             }
         }
         .padding(12)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 
     var collectionShelfSettings: some View {
@@ -180,17 +197,17 @@ extension SettingsView {
             HStack(spacing: 12) {
                 Image(systemName: "rectangle.grid.3x2.fill")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .frame(width: 30, height: 30)
-                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Collection shelf view")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Show drinks as collectible shelf cards with tried/untried visual states.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -198,21 +215,21 @@ extension SettingsView {
 
                 Toggle("", isOn: $collectionShelfViewEnabled)
                     .labelsHidden()
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
             }
 
             if collectionShelfViewEnabled {
                 Divider()
-                    .overlay(Color.monsterSurfaceStrokeStrong)
+                    .overlay(SippedThemeColor.strongSurfaceStroke)
                     .padding(.vertical, 2)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Favourite Colour")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Choose the colour used to highlight favourited cans in your collection.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -226,7 +243,7 @@ extension SettingsView {
             }
         }
         .padding(12)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
     }
 
@@ -242,11 +259,11 @@ extension SettingsView {
                 Circle()
                     .fill(style.accent)
                     .frame(width: 17, height: 17)
-                    .overlay(Circle().stroke(Color.monsterPrimaryText.opacity(0.22), lineWidth: 1))
+                    .overlay(Circle().stroke(SippedThemeColor.primaryText.opacity(0.22), lineWidth: 1))
 
                 Text(colour.title)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
@@ -263,7 +280,12 @@ extension SettingsView {
             .background(style.accent.opacity(isSelected ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(isSelected ? style.accent.opacity(0.92) : Color.monsterSurfaceStrokeStrong, lineWidth: isSelected ? 2 : 1)
+                    .stroke(
+                        isSelected
+                            ? AnyShapeStyle(style.accent.opacity(0.92))
+                            : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
+                        lineWidth: isSelected ? 2 : 1
+                    )
             )
         }
         .buttonStyle(.plain)
@@ -273,6 +295,20 @@ extension SettingsView {
 
     func themeButton(_ theme: SippedAppTheme) -> some View {
         let isSelected = draftTheme.wrappedValue == theme
+        // Explicit type erasure keeps fixed preview colours composable with live semantic chrome
+        // and also gives the compiler a small boundary for this intentionally rich card.
+        let iconForeground = isSelected
+            ? AnyShapeStyle(SippedThemeColor.onAccent)
+            : AnyShapeStyle(theme.accent)
+        let iconBackground = AnyShapeStyle(
+            isSelected ? theme.accent : theme.accent.opacity(0.14)
+        )
+        let cardBackground = isSelected
+            ? AnyShapeStyle(theme.accent.opacity(0.20))
+            : AnyShapeStyle(SippedThemeColor.elevatedCard)
+        let cardStroke = isSelected
+            ? AnyShapeStyle(theme.accent.opacity(0.82))
+            : AnyShapeStyle(SippedThemeColor.primaryText.opacity(0.08))
 
         return Button {
             SippedHaptics.selection()
@@ -283,14 +319,14 @@ extension SettingsView {
             HStack(spacing: 10) {
                 Image(systemName: theme.systemImage)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(isSelected ? Color.monsterOnAccent : theme.accent)
+                    .foregroundStyle(iconForeground)
                     .frame(width: 30, height: 30)
-                    .background(isSelected ? theme.accent : theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(iconBackground, in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(theme.title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
 
                     HStack(spacing: 4) {
                         ForEach(themePreviewColors(for: theme), id: \.index) { swatch in
@@ -310,10 +346,10 @@ extension SettingsView {
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: isSelected ? 76 : 64)
-            .background(isSelected ? theme.accent.opacity(0.20) : Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+            .background(cardBackground, in: RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? theme.accent.opacity(0.82) : Color.monsterPrimaryText.opacity(0.08), lineWidth: isSelected ? 2 : 1)
+                    .stroke(cardStroke, lineWidth: isSelected ? 2 : 1)
             )
             .shadow(color: isSelected ? theme.accent.opacity(0.34) : Color.clear, radius: isSelected ? 16 : 0, y: isSelected ? 6 : 0)
             .scaleEffect(isSelected ? 1.035 : 1)
@@ -323,7 +359,10 @@ extension SettingsView {
     }
 
     func themeSwatch(_ color: Color) -> some View {
-        themeSwatch(color, border: Color.monsterPrimaryText.opacity(0.12))
+        themeSwatch(
+            color,
+            border: previewColorScheme == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.12)
+        )
     }
 
     func themeSwatch(_ color: Color, border: Color) -> some View {
@@ -339,18 +378,18 @@ extension SettingsView {
         switch appearanceMode {
         case .system:
             return [
-                (0, theme.lightPalette.background, Color.monsterPrimaryText.opacity(0.12)),
-                (1, theme.darkPalette.background, Color.monsterInverseText.opacity(0.22))
+                (0, theme.lightPalette.background, Color.black.opacity(0.12)),
+                (1, theme.darkPalette.background, Color.white.opacity(0.22))
             ]
         case .light:
             return [
-                (0, theme.lightPalette.background, Color.monsterPrimaryText.opacity(0.12)),
-                (1, theme.lightPalette.card, Color.monsterPrimaryText.opacity(0.12))
+                (0, theme.lightPalette.background, Color.black.opacity(0.12)),
+                (1, theme.lightPalette.card, Color.black.opacity(0.12))
             ]
         case .dark:
             return [
-                (0, theme.darkPalette.background, Color.monsterInverseText.opacity(0.22)),
-                (1, theme.darkPalette.card, Color.monsterInverseText.opacity(0.22))
+                (0, theme.darkPalette.background, Color.white.opacity(0.22)),
+                (1, theme.darkPalette.card, Color.white.opacity(0.22))
             ]
         }
     }

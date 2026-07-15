@@ -104,8 +104,8 @@ final class BrandRegistryTests: XCTestCase {
       catalogueAvailability: .unavailable,
       capabilities: [],
       themeRecommendations: BrandThemeRecommendations(
-        availableThemeRawIDs: ["classic"],
-        recommendedThemeRawID: "missing"
+        availableThemeIDs: [.classic],
+        recommendedThemeID: ThemeID(rawValue: "missing")
       ),
       fallbackVisual: .unknown
     )
@@ -151,8 +151,8 @@ final class BrandRegistryTests: XCTestCase {
       catalogueAvailability: .unavailable,
       capabilities: [.customDrinks],
       themeRecommendations: BrandThemeRecommendations(
-        availableThemeRawIDs: ["classic"],
-        recommendedThemeRawID: "classic"
+        availableThemeIDs: [.classic],
+        recommendedThemeID: .classic
       ),
       fallbackVisual: BrandFallbackVisual(
         silhouetteToken: "standard-can",

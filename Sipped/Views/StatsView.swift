@@ -116,7 +116,7 @@ struct StatsView: View {
                 statsScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .task {
             updateDerivedStats(signature: statsDataSignature)
@@ -162,14 +162,14 @@ struct StatsView: View {
                     NavigationLink(value: AppRoute.sillyStats(brandScope)) {
                         Image(systemName: "party.popper.fill")
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: AppRoute.achievements(brandScope)) {
                         Image(systemName: "rosette")
                             // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
@@ -180,7 +180,7 @@ struct StatsView: View {
                         } label: {
                             Image(systemName: "tag.fill")
                                 // Keep the flavour cloud button within the active theme instead of the stock toolbar tint.
-                                .foregroundStyle(Color.monsterGreen)
+                                .foregroundStyle(SippedThemeColor.accent)
                         }
                         .accessibilityLabel("Flavour tag cloud")
                     }
@@ -281,13 +281,13 @@ struct StatsView: View {
         VStack(spacing: 16) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 64))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text("No stats yet")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
             Text("Add some cans to see your collection breakdown.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
         }

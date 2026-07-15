@@ -138,7 +138,11 @@ final class StatsDerivedResults: ObservableObject {
             }
     }
 
-    private static func averageRatingBuckets(cans: [Can], by keyPath: KeyPath<Can, [Tag]>, color: Color) -> [AverageRatingBucket] {
+    private static func averageRatingBuckets(
+        cans: [Can],
+        by keyPath: KeyPath<Can, [Tag]>,
+        color: SippedThemeColor.Role
+    ) -> [AverageRatingBucket] {
         var ratingsByTag: [String: [Double]] = [:]
         for can in cans where can.status == .drank && can.rating > 0 {
             for tag in can[keyPath: keyPath] {

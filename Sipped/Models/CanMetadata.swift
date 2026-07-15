@@ -3,7 +3,9 @@ import SwiftUI
 // These optional presets stay intentionally small so logging can remain a fast tap instead of a typing task.
 protocol CanMetadataPreset: CaseIterable, Codable, Identifiable, Hashable, RawRepresentable where RawValue == String {
     var displayName: String { get }
-    var tint: Color { get }
+    // Metadata presets expose semantic theme tokens so the form, details, and recommendations all
+    // resolve their colours from the brand scope in which they are currently rendered.
+    var tint: SippedThemeColor { get }
 }
 
 enum CanOccasion: String, Codable, CaseIterable, Identifiable, CanMetadataPreset {
@@ -24,18 +26,18 @@ enum CanOccasion: String, Codable, CaseIterable, Identifiable, CanMetadataPreset
         rawValue.capitalized
     }
 
-    var tint: Color {
+    var tint: SippedThemeColor {
         switch self {
-        case .study: .statYellow
-        case .coding: .monsterGreen
+        case .study: .rating
+        case .coding: .accent
         case .gaming: .flavourTag
-        case .travel: .statOrange
-        case .tired: .statRed
-        case .treat: .successGreen
+        case .travel: .warning
+        case .tired: .danger
+        case .treat: .success
         case .work: .editionTag
-        case .workout: .statOrange
+        case .workout: .warning
         case .social: .flavourTag
-        case .relaxing: .monsterGreen
+        case .relaxing: .accent
         }
     }
 }
@@ -57,17 +59,17 @@ enum CanMood: String, Codable, CaseIterable, Identifiable, CanMetadataPreset {
         rawValue.capitalized
     }
 
-    var tint: Color {
+    var tint: SippedThemeColor {
         switch self {
-        case .excited: .statYellow
-        case .sleepy: .statOrange
+        case .excited: .rating
+        case .sleepy: .warning
         case .focused: .editionTag
-        case .stressed: .statRed
-        case .cosy: .successGreen
+        case .stressed: .danger
+        case .cosy: .success
         case .chaotic: .flavourTag
-        case .calm: .monsterGreen
-        case .bored: .monsterSecondaryText
-        case .celebratory: .statYellow
+        case .calm: .accent
+        case .bored: .secondaryText
+        case .celebratory: .rating
         }
     }
 }

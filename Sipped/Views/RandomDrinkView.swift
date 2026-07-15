@@ -92,7 +92,7 @@ struct RandomDrinkView: View {
                 randomScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .onChange(of: filter) { _, _ in
             // A result must always belong to the current filters, not a candidate list captured
@@ -196,11 +196,11 @@ struct RandomDrinkView: View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(Color.monsterGreen.opacity(0.14))
+                    .fill(SippedThemeColor.accent.opacity(0.14))
                     .frame(width: 104, height: 104)
                 Image(systemName: "shuffle.circle.fill")
                     .font(.system(size: 72, weight: .bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .rotationEffect(.degrees(isShuffling ? 18 : 0))
                     .scaleEffect(isShuffling ? 1.08 : 1)
             }
@@ -211,7 +211,7 @@ struct RandomDrinkView: View {
                     .font(.title2.weight(.bold))
                 Text(filter.isActive ? "Random will choose from your filtered matches." : "Add filters to narrow down what random can pick.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .multilineTextAlignment(.center)
             }
 
@@ -232,7 +232,7 @@ struct RandomDrinkView: View {
             if matches.isEmpty {
                 Text(cans.isEmpty ? "Add cans before using random." : "No drinks match these filters.")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .frame(maxWidth: .infinity)
@@ -244,7 +244,7 @@ struct RandomDrinkView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("What is this for?")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
 
             Menu {
                 Button {
@@ -283,7 +283,7 @@ struct RandomDrinkView: View {
                  ? "Log an occasion on a consumed drink to unlock context-aware picks."
                  : "Choose one of your logged occasions, or keep normal random selection.")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -297,10 +297,10 @@ struct RandomDrinkView: View {
                     Text(isFinal ? randomResultCaption(for: can) : "Shuffling through...")
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(can.name)
                         .font(.title3.weight(.heavy))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                         .lineLimit(2)
 
                     if can.rating > 0 {
@@ -314,9 +314,9 @@ struct RandomDrinkView: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .foregroundStyle(tag.kind.tint)
-                                .background(tag.kind.tint.opacity(0.14), in: Capsule())
-                                .overlay(Capsule().stroke(tag.kind.tint.opacity(0.38), lineWidth: 1))
+                                .foregroundStyle(SippedThemeColor(tag.kind.tint))
+                                .background(SippedThemeColor(tag.kind.tint).opacity(0.14), in: Capsule())
+                                .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.38), lineWidth: 1))
                         }
                     }
                 }
@@ -350,14 +350,14 @@ struct RandomDrinkView: View {
                 // Keep the card height steady while shuffling so the filter card below does not jump.
                 ProgressView("Choosing for you...")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .padding(16)
         // Keep the shuffle result card aligned to the same full-width lane as the rest of the random
         // screen so card swaps do not make the layout wobble as different cans appear.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sippedCardStyle(cornerRadius: 18, fill: Color.monsterCard.opacity(0.98), stroke: isFinal ? Color.monsterGreen.opacity(0.42) : Color.monsterSurfaceStroke)
+        .sippedCardStyle(cornerRadius: 18, fill: SippedThemeColor.card.opacity(0.98), stroke: isFinal ? SippedThemeColor.accent.opacity(0.42) : SippedThemeColor.surfaceStroke)
         .scaleEffect(isFinal ? 1 : 0.98)
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: isFinal)
     }
@@ -384,11 +384,11 @@ struct RandomDrinkView: View {
                 selectedOccasion = nil
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .padding(.top, 3)
         }
         .font(.subheadline)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -428,7 +428,7 @@ struct RandomDrinkView: View {
     private func resultPhoto(for can: Can) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color.monsterCardElevated)
+                .fill(SippedThemeColor.elevatedCard)
 
             CachedDrinkThumbnail(
                 photoData: can.photoData,
@@ -443,7 +443,7 @@ struct RandomDrinkView: View {
                 AnyView(
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 )
             }
         }
@@ -451,7 +451,7 @@ struct RandomDrinkView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
     }
 
@@ -460,7 +460,7 @@ struct RandomDrinkView: View {
             HStack(spacing: 8) {
                 Label(matchCountText(for: matchCount), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 Spacer()
                 if filter.isActive {
                     Button("Clear") {
@@ -470,18 +470,18 @@ struct RandomDrinkView: View {
                         rouletteCan = nil
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
 
             if filter.isActive {
                 Text("\(filter.activeFilterCount) filter\(filter.activeFilterCount == 1 ? "" : "s") active")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             } else {
                 Text("No filters active")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             Button {
@@ -507,7 +507,7 @@ struct RandomDrinkView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Possible Picks")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
 
                 ForEach(previewCans) { can in
                     Button {
@@ -523,16 +523,16 @@ struct RandomDrinkView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.monsterPrimaryText)
+                                    .foregroundStyle(SippedThemeColor.primaryText)
                                     .lineLimit(1)
                                 Text(can.status.rawValue)
                                     .font(.caption)
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                         .padding(.vertical, 6)
                     }

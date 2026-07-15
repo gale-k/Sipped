@@ -76,7 +76,7 @@ struct MassEditSheet: View {
                 VStack(spacing: 14) {
                     Text("Applying changes to \(selectedCans.count) can\(selectedCans.count == 1 ? "" : "s"). Toggle each field you want to update.")
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, 4)
 
@@ -103,11 +103,11 @@ struct MassEditSheet: View {
                             dateEditRow(title: "Date Bought", isOn: $changeDateBought, date: $newDateBought)
                             Text("Date Bought applies to Bought and Drank cans only.")
                                 .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                             dateEditRow(title: "Date Drank", isOn: $changeDateDrank, date: $newDateDrank)
                             Text("Date Drank applies to Drank cans only.")
                                 .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                     }
 
@@ -123,7 +123,7 @@ struct MassEditSheet: View {
                     massEditRow(title: "Cost", systemImage: "sterlingsign.circle.fill", isOn: $changeCost) {
                         HStack {
                             Text("£")
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                             TextField("0.00", text: $newCostText)
                                 .sippedTextFieldStyle()
                                 .sippedDecimalKeyboard()
@@ -131,7 +131,7 @@ struct MassEditSheet: View {
                         if hasInvalidCost {
                             Label("Enter a non-negative amount before applying.", systemImage: "exclamationmark.circle.fill")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.statRed)
+                                .foregroundStyle(SippedThemeColor.danger)
                         }
                     }
 
@@ -166,10 +166,10 @@ struct MassEditSheet: View {
                         .buttonStyle(.bordered)
                     }
                     .padding(14)
-                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.statRed.opacity(0.28), lineWidth: 1)
+                            .stroke(SippedThemeColor.danger.opacity(0.28), lineWidth: 1)
                     )
                 }
                 .padding()
@@ -212,7 +212,7 @@ struct MassEditSheet: View {
         } message: {
             Text(saveError ?? "Please try again.")
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 
@@ -228,7 +228,7 @@ struct MassEditSheet: View {
                 Label(title, systemImage: systemImage)
                     .font(.subheadline.weight(.semibold))
             }
-            .tint(.monsterGreen)
+            .sippedThemeTint()
 
             if isOn.wrappedValue {
                 content()
@@ -236,10 +236,10 @@ struct MassEditSheet: View {
             }
         }
         .padding(14)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(isOn.wrappedValue ? Color.monsterGreen.opacity(0.4) : Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(isOn.wrappedValue ? SippedThemeColor.accent.opacity(0.4) : SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
         .animation(.easeInOut(duration: 0.18), value: isOn.wrappedValue)
     }
@@ -248,7 +248,7 @@ struct MassEditSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             TagPickerView(
                 kind: kind,
                 selectedTags: selectedTags,
@@ -262,7 +262,7 @@ struct MassEditSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(title, isOn: isOn)
                 .font(.subheadline.weight(.semibold))
-                .tint(.monsterGreen)
+                .sippedThemeTint()
 
             if isOn.wrappedValue {
                 DatePicker(title, selection: date, displayedComponents: .date)
@@ -270,7 +270,7 @@ struct MassEditSheet: View {
             }
         }
         .padding(10)
-        .background(Color.monsterBackground, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.background, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func applyChanges() -> Bool {

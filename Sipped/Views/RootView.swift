@@ -8,8 +8,6 @@ struct RootView: View {
     @Query(sort: \Tag.name) private var allTags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
-    // Listen to the app theme here so the entire tab hierarchy redraws immediately when the palette changes.
-    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
     @State private var achievementUnlockTracker = AchievementUnlockTracker()
@@ -29,11 +27,6 @@ struct RootView: View {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
     }
 
-    private var themeRefreshID: String {
-        // Changing this identity forces every tab child to rebuild from the newly selected theme palette.
-        "\(appThemeRaw)-\(appearanceModeRaw)"
-    }
-
     private var selectedTabBinding: Binding<AppTab> {
         Binding(
             get: { selectedTab },
@@ -49,21 +42,7 @@ struct RootView: View {
             .map { "\($0.id.rawValue):\($0.isUnlocked)" }
             .joined(separator: "|")
 
-        ZStack {
-            TabView(selection: selectedTabBinding) {
-                homeTab
-                logTab
-                randomTab
-                statsTab
-                settingsTab
-            }
-            .environmentObject(sipLogAnimator)
-            .environmentObject(achievementNotificationService)
-
-            SipLogFlightOverlay()
-                .environmentObject(sipLogAnimator)
-                .allowsHitTesting(false)
-        }
+        rootContent
         .onPreferenceChange(SipLogLandingTargetPreferenceKey.self) { frame in
             sipLogAnimator.updateLandingFrame(frame)
         }
@@ -109,10 +88,31 @@ struct RootView: View {
         }
         // Keeping the root container themed prevents the default system background from peeking through transitions.
         .sippedScreenBackground()
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
+        .sippedThemeScope(.global)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+    }
+
+    private var rootContent: some View {
+        // Keeping the stable tab shell in a separate expression gives the compiler a small generic
+        // boundary and prevents theme-scope modifiers from making the root body prohibitively deep.
+        ZStack {
+            TabView(selection: selectedTabBinding) {
+                homeTab
+                logTab
+                randomTab
+                statsTab
+                settingsTab
+            }
+            .environmentObject(sipLogAnimator)
+            .environmentObject(achievementNotificationService)
+
+            SipLogFlightOverlay()
+                .environmentObject(sipLogAnimator)
+                .allowsHitTesting(false)
+        }
     }
 
     private var homeTab: some View {
@@ -124,9 +124,7 @@ struct RootView: View {
             openLog: { selectedTab = .log },
             openRandom: { selectedTab = .random }
         )
-        // Home replaces Collection as the multi-brand landing surface. The temporary identity
-        // refresh remains until #45 replaces whole-tab theme reconstruction.
-        .id("\(themeRefreshID)-home")
+        .sippedThemeScope(themeContext(for: homeRouter))
         .tabItem { Label("Home", systemImage: "refrigerator.fill") }
         .tag(AppTab.home)
     }
@@ -138,7 +136,7 @@ struct RootView: View {
             selectScope: { selectScope($0, in: .log) },
             manageBrands: openBrandManagement
         )
-        .id("\(themeRefreshID)-log")
+        .sippedThemeScope(themeContext(for: logRouter))
         .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
         .tag(AppTab.log)
     }
@@ -150,7 +148,7 @@ struct RootView: View {
             selectScope: { selectScope($0, in: .random) },
             manageBrands: openBrandManagement
         )
-        .id("\(themeRefreshID)-random")
+        .sippedThemeScope(themeContext(for: randomRouter))
         .tabItem { Label("Random", systemImage: "shuffle") }
         .tag(AppTab.random)
     }
@@ -163,7 +161,7 @@ struct RootView: View {
             manageBrands: openBrandManagement,
             timelineReplayID: statsTimelineReplayID
         )
-        .id("\(themeRefreshID)-stats")
+        .sippedThemeScope(themeContext(for: statsRouter))
         .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
         .tag(AppTab.stats)
     }
@@ -179,7 +177,7 @@ struct RootView: View {
                 settingsRouter.reset()
             }
         )
-        .id("\(themeRefreshID)-settings")
+        .sippedThemeScope(themeContext(for: settingsRouter))
         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         .tag(AppTab.settings)
     }
@@ -198,6 +196,16 @@ struct RootView: View {
             break
         }
         recordNavigationSnapshot()
+    }
+
+    private func themeContext(for router: AppRouter) -> ThemePresentationContext {
+        // Route identity wins over the root scope so pushed drink and brand screens receive the
+        // correct palette without rebuilding another tab's independent navigation stack.
+        ThemePresentationContext.routeAware(
+            tab: router.tab,
+            scope: router.scope,
+            path: router.path
+        )
     }
 
     private func handleTabSelection(_ newTab: AppTab) {

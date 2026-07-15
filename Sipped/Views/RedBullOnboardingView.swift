@@ -60,7 +60,7 @@ struct RedBullOnboardingView: View {
       VStack(alignment: .leading, spacing: 6) {
         Text("Step \(stepNumber) of \(RedBullOnboardingStep.allCases.count)")
           .font(.caption.weight(.semibold))
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
         ProgressView(
           value: Double(stepNumber),
           total: Double(RedBullOnboardingStep.allCases.count)
@@ -126,7 +126,7 @@ struct RedBullOnboardingView: View {
           if catalogue.drinks.count > 6 {
             Text("Plus \(catalogue.drinks.count - 6) more products")
               .font(.footnote.weight(.semibold))
-              .foregroundStyle(Color.monsterSecondaryText)
+              .foregroundStyle(SippedThemeColor.secondaryText)
           }
         }
         .accessibilityElement(children: .contain)
@@ -195,7 +195,7 @@ struct RedBullOnboardingView: View {
       if case .preserveUnknown = model.draft.themeChoice {
         Label("The unavailable saved theme will be preserved unless you choose a replacement.", systemImage: "externaldrive.fill")
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
     case .expedition:
@@ -320,7 +320,7 @@ struct RedBullOnboardingView: View {
         .accessibilityAddTraits(.isHeader)
       Text(message)
         .font(.body)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
     }
   }
 
@@ -330,11 +330,11 @@ struct RedBullOnboardingView: View {
         .font(.headline)
       Text(message)
         .font(.subheadline)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding()
-    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 18))
+    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 18))
   }
 
   private func themeChoiceButton(
@@ -347,13 +347,13 @@ struct RedBullOnboardingView: View {
     } label: {
       HStack(spacing: 12) {
         Image(systemName: model.draft.themeChoice == choice ? "checkmark.circle.fill" : "circle")
-          .foregroundStyle(Color.monsterGreen)
+          .foregroundStyle(SippedThemeColor.accent)
         VStack(alignment: .leading, spacing: 2) {
           Text(title)
-            .foregroundStyle(Color.monsterPrimaryText)
+            .foregroundStyle(SippedThemeColor.primaryText)
           Text(subtitle)
             .font(.caption)
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         Spacer()
       }

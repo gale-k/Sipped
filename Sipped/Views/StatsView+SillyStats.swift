@@ -21,7 +21,7 @@ extension StatsView {
                                 HStack(alignment: .bottom, spacing: 2) {
                                     ForEach(buckets) { bucket in
                                         RoundedRectangle(cornerRadius: 3)
-                                            .fill(bucket.series == "Rating" ? Color.statYellow : Color.monsterGreen)
+                                            .fill(bucket.series == "Rating" ? SippedThemeColor.rating : SippedThemeColor.accent)
                                             .frame(
                                                 height: max(
                                                     2,
@@ -37,7 +37,7 @@ extension StatsView {
 
                                 Text(rating.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(rating))★" : "")
                                     .font(.caption2)
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                                     .frame(height: 12)
                             }
                         }
@@ -49,8 +49,8 @@ extension StatsView {
             }
 
             HStack(spacing: 14) {
-                sillyLegendItem(label: "Rating", color: .statYellow)
-                sillyLegendItem(label: "Silly Avg", color: .monsterGreen)
+                sillyLegendItem(label: "Rating", color: .rating)
+                sillyLegendItem(label: "Silly Avg", color: .accent)
             }
             .frame(maxWidth: .infinity)
 
@@ -71,7 +71,7 @@ extension StatsView {
         .navigationTitle("Silly Stats")
         .sippedInlineNavigationTitle()
         .sippedNavBarStyle()
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .onAppear {
             // Reset the award reveal each time the page is opened so the grid gently wakes up again.
@@ -85,7 +85,7 @@ extension StatsView {
             StatsCard(title: "Silly Stats") {
                 Text("No silly ratings yet. Add taste, design, chaos, or emotional attachment ratings to unlock this section.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8)
             }
@@ -120,7 +120,7 @@ extension StatsView {
                         HStack {
                             Text("\(visibleSillyHighlights.count) award\(visibleSillyHighlights.count == 1 ? "" : "s")")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
 
                             Spacer()
 
@@ -133,7 +133,7 @@ extension StatsView {
                                         .labelStyle(.titleAndIcon)
                                 }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.monsterGreen)
+                                .foregroundStyle(SippedThemeColor.accent)
                             }
                         }
 
@@ -157,7 +157,7 @@ extension StatsView {
                     } else {
                         Text("Click an award to see how to unlock it or why it was chosen.")
                             .font(.caption)
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 4)
                     }
@@ -192,7 +192,7 @@ extension StatsView {
                         sillyBarChart(
                             title: "Top 5 by Average Silly Score",
                             rows: topSillyAverageRows,
-                            color: .monsterGreen
+                            color: .accent
                         )
                     }
 
@@ -226,14 +226,14 @@ extension StatsView {
                                     path.move(to: CGPoint(x: x, y: inset))
                                     path.addLine(to: CGPoint(x: x, y: inset + plotHeight))
                                 }
-                                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
 
                                 Path { path in
                                     let y = inset + plotHeight * CGFloat(step) / 5
                                     path.move(to: CGPoint(x: inset, y: y))
                                     path.addLine(to: CGPoint(x: inset + plotWidth, y: y))
                                 }
-                                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
                             }
 
                             ForEach(sillyScatterRows) { point in
@@ -241,7 +241,7 @@ extension StatsView {
                                     selectedSillyScatterKey = selectedSillyScatterKey == point.id ? nil : point.id
                                 } label: {
                                     Circle()
-                                        .fill(sillyScatterColor(for: point.buyAgainLabel))
+                                        .fill(SippedThemeColor(sillyScatterColor(for: point.buyAgainLabel)))
                                         .frame(
                                             width: selectedSillyScatterPoint?.id == point.id ? 14 : 10,
                                             height: selectedSillyScatterPoint?.id == point.id ? 14 : 10
@@ -259,9 +259,9 @@ extension StatsView {
                     .frame(height: 220)
 
                     HStack(spacing: 12) {
-                        sillyLegendItem(label: "Yes", color: .successGreen)
-                        sillyLegendItem(label: "No", color: .statRed)
-                        sillyLegendItem(label: "Unsure", color: .statOrange)
+                        sillyLegendItem(label: "Yes", color: .success)
+                        sillyLegendItem(label: "No", color: .danger)
+                        sillyLegendItem(label: "Unsure", color: .warning)
                     }
                     .frame(maxWidth: .infinity)
 
@@ -274,11 +274,11 @@ extension StatsView {
                                         .lineLimit(2)
                                     HStack(spacing: 6) {
                                         Label(String(format: "%.1f", point.taste), systemImage: "mouth.fill")
-                                            .foregroundStyle(Color.statYellow)
+                                            .foregroundStyle(SippedThemeColor.rating)
                                         Label(String(format: "%.1f", point.chaos), systemImage: "sparkles")
-                                            .foregroundStyle(Color.statRed)
+                                            .foregroundStyle(SippedThemeColor.danger)
                                         Text(point.buyAgainLabel)
-                                            .foregroundStyle(Color.monsterSecondaryText)
+                                            .foregroundStyle(SippedThemeColor.secondaryText)
                                     }
                                     .font(.caption.weight(.medium))
                                 }
@@ -288,23 +288,23 @@ extension StatsView {
                                     selectedSillyScatterKey = nil
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                         .imageScale(.medium)
                                 }
                                 .buttonStyle(.plain)
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity)
-                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
-                                    .stroke(Color.monsterPrimaryText.opacity(0.1), lineWidth: 1)
+                                    .stroke(SippedThemeColor.primaryText.opacity(0.1), lineWidth: 1)
                             )
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         } else {
                             Text("Tap a point to identify the drink")
                                 .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                                 .frame(maxWidth: .infinity)
                                 .transition(.opacity)
                         }
@@ -350,7 +350,7 @@ extension StatsView {
                     HStack {
                         Text("Compare each drink's main rating with its average silly score.")
                             .font(.caption)
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                         Spacer(minLength: 8)
                         if let image = ratingVsSillyAverageImage(rows: ratingVsSillyAverageRows) {
                             ShareLink(
@@ -359,7 +359,7 @@ extension StatsView {
                             ) {
                                 Image(systemName: "square.and.arrow.up")
                             }
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                         }
                     }
 
@@ -383,7 +383,7 @@ extension StatsView {
                             ) {
                                 Image(systemName: "square.and.arrow.up")
                             }
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                         }
                         Menu {
                             ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
@@ -409,8 +409,13 @@ extension StatsView {
         }
     }
 
-    func sillyBarChart(title: String, rows: [SillyDrinkScore], color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    func sillyBarChart(
+        title: String,
+        rows: [SillyDrinkScore],
+        color: SippedThemeColor.Role
+    ) -> some View {
+        let semanticColor = SippedThemeColor(color)
+        return VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.bold))
 
@@ -421,7 +426,7 @@ extension StatsView {
                             HStack(spacing: 8) {
                                 Text(row.can.name)
                                     .font(.caption)
-                                    .foregroundStyle(Color.monsterPrimaryText.opacity(0.85))
+                                    .foregroundStyle(SippedThemeColor.primaryText.opacity(0.85))
                                     .lineLimit(1)
 
                                 Spacer(minLength: 8)
@@ -429,17 +434,17 @@ extension StatsView {
                                 // Keep the exact score visible even while the bar reveals.
                                 Text(String(format: "%.1f", row.score))
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(Color.monsterPrimaryText)
+                                    .foregroundStyle(SippedThemeColor.primaryText)
                             }
 
                             GeometryReader { geometry in
                                 // Native SwiftUI bars avoid the categorical Charts layout trap
                                 // seen on-device while retaining the same zero-to-five scale.
                                 RoundedRectangle(cornerRadius: 4)
-                                    .fill(color.opacity(0.12))
+                                    .fill(semanticColor.opacity(0.12))
                                     .overlay(alignment: .leading) {
                                         RoundedRectangle(cornerRadius: 4)
-                                            .fill(color.gradient)
+                                            .fill(semanticColor.gradient)
                                             .frame(
                                                 width: geometry.size.width
                                                     * min(max(row.score / 5.0, 0.0), 1.0)
@@ -485,7 +490,7 @@ extension StatsView {
                                 sillyMetricBar(
                                     label: row.series,
                                     value: row.score,
-                                    color: row.series == "Rating" ? .statYellow : .monsterGreen,
+                                    color: row.series == "Rating" ? .rating : .accent,
                                     progress: revealProgress
                                 )
                             }
@@ -496,30 +501,36 @@ extension StatsView {
         }
     }
 
-    func sillyLegendItem(label: String, color: Color) -> some View {
+    func sillyLegendItem(label: String, color: SippedThemeColor.Role) -> some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(color)
+                .fill(SippedThemeColor(color))
                 .frame(width: 7, height: 7)
             Text(label)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
     }
 
-    func sillyMetricBar(label: String, value: Double, color: Color, progress: Double) -> some View {
-        HStack(spacing: 8) {
+    func sillyMetricBar(
+        label: String,
+        value: Double,
+        color: SippedThemeColor.Role,
+        progress: Double
+    ) -> some View {
+        let semanticColor = SippedThemeColor(color)
+        return HStack(spacing: 8) {
             Text(label)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .frame(width: 66, alignment: .leading)
 
             GeometryReader { geometry in
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(color.opacity(0.12))
+                    .fill(semanticColor.opacity(0.12))
                     .overlay(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(color.gradient)
+                            .fill(semanticColor.gradient)
                             .frame(
                                 width: geometry.size.width
                                     * min(max(value / 5, 0), 1)
@@ -535,20 +546,20 @@ extension StatsView {
         }
     }
 
-    func sillyMetricColor(for metric: String) -> Color {
+    func sillyMetricColor(for metric: String) -> SippedThemeColor.Role {
         switch metric {
-        case "Taste": .statYellow
-        case "Chaos": .statRed
+        case "Taste": .rating
+        case "Chaos": .danger
         case "Design": .flavourTag
-        default: .statOrange
+        default: .warning
         }
     }
 
-    func sillyScatterColor(for buyAgainLabel: String) -> Color {
+    func sillyScatterColor(for buyAgainLabel: String) -> SippedThemeColor.Role {
         switch buyAgainLabel {
-        case "Yes": .successGreen
-        case "No": .statRed
-        default: .statOrange
+        case "Yes": .success
+        case "No": .danger
+        default: .warning
         }
     }
 
@@ -575,7 +586,7 @@ extension StatsView {
                 } else {
                     Text("Pick two drinks to compare rating, dates, tags, size, and price.")
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -598,14 +609,14 @@ extension StatsView {
                     if bucket.count > 0 {
                         Text("\(bucket.count)")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.monsterOnAccent)
+                            .foregroundStyle(SippedThemeColor.onAccent)
                     }
                 }
             }
             .chartForegroundStyleScale([
-                CanStatus.drank.rawValue: Color.successGreen,
-                CanStatus.bought.rawValue: Color.statOrange,
-                CanStatus.wishlist.rawValue: Color.statYellow
+                CanStatus.drank.rawValue: SippedThemeColor.success,
+                CanStatus.bought.rawValue: SippedThemeColor.warning,
+                CanStatus.wishlist.rawValue: SippedThemeColor.rating
             ])
             .chartLegend(position: .bottom, alignment: .center, spacing: 12)
             .chartAngleSelection(value: $selectedStatusAngle)
@@ -632,18 +643,18 @@ extension StatsView {
                     x: .value("Count", animatedChartValue(Double(bucket.count), progress: revealProgress)),
                     y: .value("Flavour", bucket.category)
                 )
-                .foregroundStyle(Color.flavourTag.gradient)
+                .foregroundStyle(SippedThemeColor.flavourTag.gradient)
                 .cornerRadius(4)
                 .annotation(position: .trailing) {
                     Text("\(bucket.count)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                         .padding(.leading, 2)
                 }
 
                 if selectedFlavourCategory == bucket.category {
                     RuleMark(y: .value("Flavour", bucket.category))
-                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.45))
+                        .foregroundStyle(SippedThemeColor.primaryText.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                 }
             }
@@ -670,7 +681,7 @@ extension StatsView {
             if flavourRatingBreakdown.isEmpty {
                 Text("No rated drank drinks match the current filters.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
             } else {
@@ -680,18 +691,18 @@ extension StatsView {
                         x: .value("Average Rating", animatedChartValue(bucket.average, progress: revealProgress)),
                         y: .value("Flavour", bucket.category)
                     )
-                    .foregroundStyle(Color.flavourRating.gradient)
+                    .foregroundStyle(SippedThemeColor.flavourRating.gradient)
                     .cornerRadius(4)
                     .annotation(position: .trailing) {
                         Text(String(format: "%.1f", bucket.average))
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                             .padding(.leading, 2)
                     }
 
                     if selectedRatingFlavourCategory == bucket.category {
                         RuleMark(y: .value("Flavour", bucket.category))
-                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.45))
+                            .foregroundStyle(SippedThemeColor.primaryText.opacity(0.45))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                     }
                 }
@@ -728,12 +739,12 @@ extension StatsView {
                 if showBoughtLine {
                     Label("Bought", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.statOrange)
+                        .foregroundStyle(SippedThemeColor.warning)
                 }
                 if showDrankLine {
                     Label("Drank", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.successGreen)
+                        .foregroundStyle(SippedThemeColor.success)
                 }
                 Spacer()
             }
@@ -768,22 +779,22 @@ extension StatsView {
 
                     ForEach(timelineBoundaries) { boundary in
                         RuleMark(x: .value("Boundary", boundary.date))
-                            .foregroundStyle(boundary.isYear ? Color.monsterPrimaryText.opacity(0.35) : Color.monsterPrimaryText.opacity(0.1))
+                            .foregroundStyle(boundary.isYear ? SippedThemeColor.primaryText.opacity(0.35) : SippedThemeColor.primaryText.opacity(0.1))
                             .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
                             .annotation(position: .top, alignment: .center, spacing: 2) {
                                 Text(boundary.label)
                                     .font(.caption2.weight(boundary.isYear ? .bold : .regular))
-                                    .foregroundStyle(boundary.isYear ? Color.monsterPrimaryText.opacity(0.55) : Color.monsterSecondaryText.opacity(0.8))
+                                    .foregroundStyle(boundary.isYear ? SippedThemeColor.primaryText.opacity(0.55) : SippedThemeColor.secondaryText.opacity(0.8))
                             }
                     }
 
                     if let selectedTimelineSummary {
                         RuleMark(x: .value("Selected date", selectedTimelineSummary.date))
-                            .foregroundStyle(Color.monsterPrimaryText.opacity(0.5))
+                            .foregroundStyle(SippedThemeColor.primaryText.opacity(0.5))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                     }
             }
-            .chartForegroundStyleScale(["Bought": Color.statOrange, "Drank": Color.successGreen])
+            .chartForegroundStyleScale(["Bought": SippedThemeColor.warning, "Drank": SippedThemeColor.success])
             .chartLegend(.hidden)
             .chartXAxis { dateXAxis() }
             .chartYAxis { countYAxis() }

@@ -12,23 +12,23 @@ struct SettingsMetricTile: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .frame(width: 34, height: 34)
-                .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(value)")
                     .font(.title2.weight(.bold))
                 Text(label)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             Spacer(minLength: 0)
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .sippedThemeResponsive()
     }
 }
@@ -42,32 +42,32 @@ struct SettingsActionLabel: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.headline.weight(.semibold))
-                .foregroundStyle(Color.monsterOnAccent)
+                .foregroundStyle(SippedThemeColor.onAccent)
                 .frame(width: 40, height: 40)
-                .background(Color.monsterGreen, in: RoundedRectangle(cornerRadius: 10))
+                .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(14)
         .frame(minHeight: 68)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
         .sippedThemeResponsive()
     }
@@ -194,18 +194,18 @@ struct MissingDataSettingsSection: View {
             HStack(alignment: .top, spacing: 12) {
                 Text("Find drinks that could use a little more collection detail.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
 
                 Text(totalMissing == 0 ? "All tidy" : "\(totalMissing) to review")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(totalMissing == 0 ? Color.successGreen : Color.monsterSecondaryText)
+                    .foregroundStyle(totalMissing == 0 ? SippedThemeColor.success : SippedThemeColor.secondaryText)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(Color.monsterCardElevated, in: Capsule())
-                    .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+                    .background(SippedThemeColor.elevatedCard, in: Capsule())
+                    .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
             }
 
             VStack(spacing: 8) {
@@ -232,17 +232,17 @@ private struct MissingDataCategoryRow: View {
         HStack(spacing: 12) {
             Image(systemName: category.systemImage)
                 .font(.headline.weight(.semibold))
-                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterGreen)
+                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.accent)
                 .frame(width: 36, height: 36)
-                .background((count == 0 ? Color.successGreen : Color.monsterGreen).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .background((count == 0 ? SippedThemeColor.success : SippedThemeColor.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(category.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Text(count == 0 ? category.emptyMessage : "\(count) drink\(count == 1 ? "" : "s") to fill in")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(2)
             }
 
@@ -250,20 +250,20 @@ private struct MissingDataCategoryRow: View {
 
             Text("\(count)")
                 .font(.callout.weight(.bold))
-                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterPrimaryText)
+                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.primaryText)
                 .monospacedDigit()
                 .frame(minWidth: 28, alignment: .trailing)
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
     }
 }
@@ -279,16 +279,16 @@ struct MissingDataDrinkListView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(category.title, systemImage: category.systemImage)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
 
                     Text(drinks.isEmpty ? category.emptyMessage : category.listSubtitle)
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
 
                 if drinks.isEmpty {
                     MissingDataEmptyState(category: category)
@@ -340,27 +340,27 @@ private struct MissingDataDrinkRow: View {
                 AnyView(
                     Image(systemName: category.systemImage)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.monsterGreen.opacity(0.12))
+                        .background(SippedThemeColor.accent.opacity(0.12))
                 )
             }
             .frame(width: 52, height: 68)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                    .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
             )
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(can.name)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(1)
 
                 Text(tagSummary)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(1)
 
                 if can.status == .drank, can.rating > 0 {
@@ -372,14 +372,14 @@ private struct MissingDataDrinkRow: View {
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 }
@@ -391,24 +391,24 @@ private struct MissingDataEmptyState: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.successGreen)
+                .foregroundStyle(SippedThemeColor.success)
 
             Text(category.emptyMessage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .multilineTextAlignment(.center)
 
             Text("Nothing needs attention here right now.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.successGreen.opacity(0.28), lineWidth: 1)
+                .stroke(SippedThemeColor.success.opacity(0.28), lineWidth: 1)
         )
     }
 }
@@ -439,11 +439,11 @@ struct ImportDuplicateResolutionView: View {
                             .font(.headline)
                         Text("\(analysis.newCans.count) new can\(analysis.newCans.count == 1 ? "" : "s") will be added automatically. Duplicates match an existing can by name and date added.")
                             .font(.subheadline)
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
 
                     HStack {
                         Button("Skip All") {
@@ -460,7 +460,7 @@ struct ImportDuplicateResolutionView: View {
 
                         Text("\(replacementCount) replace, \(skippedCount) skip")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
 
                     ForEach(analysis.duplicates) { duplicate in
@@ -489,7 +489,7 @@ struct ImportDuplicateResolutionView: View {
                 }
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 
@@ -521,7 +521,7 @@ struct ImportDuplicateRow: View {
                     .font(.headline)
                 Text("Added \(duplicate.incoming.dateAdded.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             HStack(alignment: .top, spacing: 10) {
@@ -549,10 +549,10 @@ struct ImportDuplicateRow: View {
             .pickerStyle(.segmented)
         }
         .padding(14)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(decision == .replace ? Color.monsterGreen.opacity(0.5) : Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(decision == .replace ? SippedThemeColor.accent.opacity(0.5) : SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 }
@@ -568,25 +568,25 @@ struct ImportCanSummary: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text(status)
                 .font(.subheadline.weight(.semibold))
             Text(size)
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             if rating > 0 {
                 StarRatingDisplay(rating: rating, size: 10, spacing: 1)
             }
             if !tags.isEmpty {
                 Text(tags.joined(separator: ", "))
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
         .padding(10)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

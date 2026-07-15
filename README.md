@@ -126,7 +126,12 @@ Home Base is stored locally and defaults to **Not Set**. It never uses device lo
 - Similar drink recommendations based on shared tags
 - Shareable drink summary cards
 - Customisable edition nutrition values and completion totals
-- Multiple Monster-inspired themes, appearance modes, image tinting, and grid or shelf collection layouts
+- Stable global and per-brand theme modes, appearance modes, image tinting, and grid or shelf collection layouts
+
+Theme IDs remain compatible with existing installs. Global and all-enabled screens always use the
+global theme; concrete brand screens may use a supported brand preference in **Per Brand** mode,
+with deterministic fallbacks for missing, unknown, disabled, or unavailable choices. See
+[Brand-aware theme architecture](docs/THEME_ARCHITECTURE.md) for the resolution contract.
 
 See [Data Semantics](docs/DATA_SEMANTICS.md) for the default-value hierarchy and Stats inclusion rules.
 

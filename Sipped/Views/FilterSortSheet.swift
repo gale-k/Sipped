@@ -91,16 +91,16 @@ struct FilterSortSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 sheetActionBar
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
-        .presentationBackground(Color.monsterBackground.opacity(0.86))
+        .presentationBackground(SippedThemeColor.background.opacity(0.86))
     }
 
     private var filterSummaryCard: some View {
@@ -108,22 +108,22 @@ struct FilterSortSheet: View {
             HStack(spacing: 10) {
                 Label("\(workingMatchesCount) match\(workingMatchesCount == 1 ? "" : "es")", systemImage: "line.3.horizontal.decrease.circle.fill")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 Spacer()
                 if workingFilter.isActive {
                     Text("\(workingFilter.activeFilterCount) active")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterOnAccent)
+                        .foregroundStyle(SippedThemeColor.onAccent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.monsterGreen, in: Capsule())
+                        .background(SippedThemeColor.accent, in: Capsule())
                 }
             }
 
             if activeSummaryItems.isEmpty {
                 Text("No filters yet. Sorting still applies when you tap Apply.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             } else {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(activeSummaryItems, id: \.self) { item in
@@ -134,10 +134,10 @@ struct FilterSortSheet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.monsterCard.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
+        .background(SippedThemeColor.card.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
         .animation(.snappy(duration: 0.22), value: workingFilter)
     }
@@ -175,7 +175,7 @@ struct FilterSortSheet: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(.regularMaterial)
-        .overlay(Rectangle().fill(Color.monsterSurfaceStroke).frame(height: 1), alignment: .top)
+        .overlay(Rectangle().fill(SippedThemeColor.surfaceStroke).frame(height: 1), alignment: .top)
     }
 
     private var activeSummaryItems: [String] {
@@ -251,10 +251,10 @@ struct FilterSortSheet: View {
                         }
                     }
                     .frame(width: 44, height: 34)
-                    .background(Color.monsterCardElevated.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+                    .background(SippedThemeColor.elevatedCard.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                            .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -282,7 +282,7 @@ struct FilterSortSheet: View {
                                 label: status.rawValue,
                                 systemImage: status.systemImage,
                                 isSelected: workingFilter.statuses.contains(status),
-                                accentColor: status.tint
+                                semanticAccent: status.tint
                             ) {
                                 withAnimation(.snappy(duration: 0.2)) {
                                     SippedHaptics.selection()
@@ -311,9 +311,9 @@ struct FilterSortSheet: View {
                             label: "Favourites",
                             systemImage: "heart.fill",
                             isSelected: workingFilter.favouritesOnly,
-                            accentColor: .monsterFavourite,
-                            selectedForegroundColor: .monsterOnFavourite,
-                            selectedStrokeColor: .monsterFavourite.opacity(0.46)
+                            semanticAccent: .favourite,
+                            semanticSelectedForeground: .onFavourite,
+                            semanticSelectedStroke: .favourite.opacity(0.46)
                         ) {
                             withAnimation(.snappy(duration: 0.2)) {
                                 SippedHaptics.selection()
@@ -335,7 +335,7 @@ struct FilterSortSheet: View {
                             ? "Any rating"
                             : String(format: "%.1f stars & above", workingFilter.minimumRating))
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                             .contentTransition(.numericText())
                             .accessibilityLabel("Minimum rating")
                             .accessibilityValue(workingFilter.minimumRating == 0
@@ -359,7 +359,7 @@ struct FilterSortSheet: View {
                                 label: option.shortLabel,
                                 systemImage: option.systemImage,
                                 isSelected: workingFilter.buyAgain == option,
-                                accentColor: option.tint
+                                semanticAccent: option.tint
                             ) {
                                 withAnimation(.snappy(duration: 0.2)) {
                                     SippedHaptics.selection()
@@ -432,22 +432,22 @@ struct FilterSortSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: systemImage)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     if !selectedIDs.wrappedValue.isEmpty {
                         Text("\(selectedIDs.wrappedValue.count)")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.monsterOnAccent)
+                            .foregroundStyle(SippedThemeColor.onAccent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.monsterGreen, in: Capsule())
+                            .background(SippedThemeColor.accent, in: Capsule())
                     }
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
                         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: isExpanded.wrappedValue)
                 }
@@ -458,7 +458,12 @@ struct FilterSortSheet: View {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(tags) { tag in
                         let isOn = selectedIDs.wrappedValue.contains(tag.persistentModelID)
-                        OptionChip(label: tag.name, systemImage: tag.kind == .edition ? "sparkles" : "tag", isSelected: isOn, accentColor: tag.kind.tint) {
+                        OptionChip(
+                            label: tag.name,
+                            systemImage: tag.kind == .edition ? "sparkles" : "tag",
+                            isSelected: isOn,
+                            semanticAccent: semanticTagAccent(for: tag.kind)
+                        ) {
                             withAnimation(.snappy(duration: 0.2)) {
                                 SippedHaptics.selection()
                                 if isOn {
@@ -525,7 +530,7 @@ struct FilterSortSheet: View {
                 Text(title)
                     .font(.subheadline.weight(.medium))
             }
-            .tint(.monsterGreen)
+            .sippedThemeTint()
             if isEnabled.wrappedValue {
                 DatePicker(title, selection: date, displayedComponents: .date)
                     .labelsHidden()
@@ -544,15 +549,15 @@ struct FilterSortSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 16))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -563,10 +568,20 @@ struct FilterSortSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .textCase(.uppercase)
                 .tracking(0.4)
             content()
+        }
+    }
+
+    private func semanticTagAccent(for kind: TagKind) -> SippedThemeColor {
+        // Tag identity is persisted data, but its visible colour is a theme role so brand and
+        // high-contrast palettes can change without rewriting the stored tag.
+        switch kind {
+        case .flavour: .flavourTag
+        case .edition: .editionTag
+        case .special: .warning
         }
     }
 }
@@ -577,9 +592,12 @@ private struct OptionChip: View {
     let label: String
     var systemImage: String? = nil
     let isSelected: Bool
-    var accentColor: Color = .monsterGreen
-    var selectedForegroundColor: Color = .monsterOnAccent
+    var accentColor: Color? = nil
+    var semanticAccent: SippedThemeColor = .accent
+    var selectedForegroundColor: Color? = nil
+    var semanticSelectedForeground: SippedThemeColor = .onAccent
     var selectedStrokeColor: Color? = nil
+    var semanticSelectedStroke: SippedThemeColor? = nil
     let action: () -> Void
 
     var body: some View {
@@ -602,21 +620,49 @@ private struct OptionChip: View {
             .frame(minHeight: 38)
             .background(
                 isSelected
-                    ? accentColor
-                    : Color.monsterCardElevated.opacity(0.9),
+                    ? selectedBackgroundStyle
+                    : AnyShapeStyle(SippedThemeColor.elevatedCard.opacity(0.9)),
                 in: Capsule()
             )
-            .foregroundStyle(isSelected ? selectedForegroundColor : Color.monsterPrimaryText)
+            .foregroundStyle(
+                isSelected
+                    ? selectedForegroundStyle
+                    : AnyShapeStyle(SippedThemeColor.primaryText)
+            )
             .overlay(
                 Capsule()
                     .stroke(
-                        isSelected ? (selectedStrokeColor ?? selectedForegroundColor.opacity(0.4)) : Color.monsterSurfaceStrokeStrong,
+                        isSelected
+                            ? selectedOutlineStyle
+                            : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
                         lineWidth: isSelected ? 1.5 : 1
                     )
                 )
-            .shadow(color: isSelected ? accentColor.opacity(0.16) : Color.clear, radius: 6, y: 2)
+            // Keep explicit status-series shadows and semantic theme shadows separate so neither
+            // needs to be flattened into the process-global legacy palette.
+            .shadow(color: accentColor?.opacity(isSelected ? 0.16 : 0) ?? .clear, radius: 6, y: 2)
+            .shadow(
+                color: semanticAccent.opacity(accentColor == nil && isSelected ? 0.16 : 0),
+                radius: 6,
+                y: 2
+            )
         }
         .buttonStyle(.plain)
+    }
+
+    private var selectedBackgroundStyle: AnyShapeStyle {
+        accentColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(semanticAccent)
+    }
+
+    private var selectedForegroundStyle: AnyShapeStyle {
+        selectedForegroundColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(semanticSelectedForeground)
+    }
+
+    private var selectedOutlineStyle: AnyShapeStyle {
+        if let selectedStrokeColor { return AnyShapeStyle(selectedStrokeColor) }
+        if let semanticSelectedStroke { return AnyShapeStyle(semanticSelectedStroke) }
+        if let selectedForegroundColor { return AnyShapeStyle(selectedForegroundColor.opacity(0.4)) }
+        return AnyShapeStyle(semanticSelectedForeground.opacity(0.4))
     }
 }
 
@@ -631,10 +677,10 @@ private struct FilterSummaryPill: View {
                 .lineLimit(1)
         }
         .font(.caption.weight(.bold))
-        .foregroundStyle(Color.monsterGreen)
+        .foregroundStyle(SippedThemeColor.accent)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .background(Color.monsterGreen.opacity(0.14), in: Capsule())
-        .overlay(Capsule().stroke(Color.monsterGreen.opacity(0.42), lineWidth: 1))
+        .background(SippedThemeColor.accent.opacity(0.14), in: Capsule())
+        .overlay(Capsule().stroke(SippedThemeColor.accent.opacity(0.42), lineWidth: 1))
     }
 }

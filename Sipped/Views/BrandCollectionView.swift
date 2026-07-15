@@ -9,7 +9,8 @@ struct BrandCollectionHostView: View {
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
-  let reportMonsterVisibleRecordOrder: ([UUID]) -> Void
+  let openMonsterRecord: (Can) -> Void
+  let reportMonsterVisibleRecordOrder: ([PersistentIdentifier]) -> Void
 
   var body: some View {
     if scope == .brand(.monsterEnergy) {
@@ -23,6 +24,7 @@ struct BrandCollectionHostView: View {
         // Home owns this navigation stack. Cross-destination zoom sources proved unstable when a
         // collection was itself a pushed route, so embedded collections use ordinary navigation.
         externalHeroNamespace: nil,
+        openTrackedDrink: openMonsterRecord,
         reportVisibleRecordOrder: reportMonsterVisibleRecordOrder
       )
     } else {
@@ -239,11 +241,11 @@ private struct CatalogueBrandCollectionView: View {
               if let total = progress.eligibleCatalogueCount {
                 Text("\(progress.completedCatalogueCount) of \(total) catalogue drinks completed")
                   .font(.caption)
-                  .foregroundStyle(Color.monsterSecondaryText)
+                  .foregroundStyle(SippedThemeColor.secondaryText)
               } else {
                 Text("\(progress.trackedCount) tracked • \(progress.drankCount) drank")
                   .font(.caption)
-                  .foregroundStyle(Color.monsterSecondaryText)
+                  .foregroundStyle(SippedThemeColor.secondaryText)
               }
             }
             Spacer()
@@ -271,7 +273,7 @@ private struct CatalogueBrandCollectionView: View {
       if let message = catalogueNotice(for: brandID) {
         Label(message, systemImage: "info.circle.fill")
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal)
       }
@@ -430,7 +432,7 @@ private struct BrandCollectionCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Color.monsterCard
+      SippedThemeColor.card
         .aspectRatio(3 / 4, contentMode: .fit)
         .overlay {
           CatalogueCanSilhouette(
@@ -444,21 +446,24 @@ private struct BrandCollectionCard: View {
           if entry.isFavourite {
             Image(systemName: "heart.fill")
               .font(.caption2.bold())
-              .foregroundStyle(Color.monsterOnAccent)
+              .foregroundStyle(SippedThemeColor.onAccent)
               .padding(6)
-              .background(Color.statRed, in: Circle())
+              .background(SippedThemeColor.danger, in: Circle())
               .padding(8)
           }
         }
         .overlay(alignment: .topTrailing) {
           Image(systemName: entry.status?.systemImage ?? "circle.dashed")
             .font(.caption2.bold())
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
-            .background(entry.status?.tint ?? accent, in: Circle())
+            .background(
+              entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
+              in: Circle()
+            )
             .padding(8)
         }
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
 
       VStack(alignment: .leading, spacing: 4) {
         if alwaysShowsBrand {
@@ -468,11 +473,11 @@ private struct BrandCollectionCard: View {
         }
         Text(entry.displayName)
           .font(.subheadline.weight(.semibold))
-          .foregroundStyle(Color.monsterPrimaryText)
+          .foregroundStyle(SippedThemeColor.primaryText)
           .lineLimit(2)
         Text(metadata)
           .font(.caption)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
           .lineLimit(1)
       }
       .frame(height: alwaysShowsBrand ? 84 : 64, alignment: .topLeading)
@@ -480,7 +485,7 @@ private struct BrandCollectionCard: View {
       HStack {
         Label(statusText, systemImage: entry.status?.systemImage ?? "circle.dashed")
           .font(.caption.bold())
-          .foregroundStyle(entry.status?.tint ?? accent)
+          .foregroundStyle(entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent))
         Spacer()
         if entry.rating > 0 {
           Label(entry.rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
@@ -547,18 +552,18 @@ private struct BrandCollectionShelfCard: View {
       result.append(ShelfBadge(title: "Favourite", color: favouriteStyle.accent))
     }
     result.append(contentsOf: entry.specialTagNames.map {
-      ShelfBadge(title: $0, color: .statOrange)
+      ShelfBadge(title: $0, semanticColor: .warning)
     })
     result.append(contentsOf: (entry.editionNames + entry.flavourNames).compactMap { name in
       let lowercased = name.localizedLowercase
       if lowercased.contains("discontinued") {
-        return ShelfBadge(title: "Discontinued", color: .statRed)
+        return ShelfBadge(title: "Discontinued", semanticColor: .danger)
       } else if lowercased.contains("limited") {
-        return ShelfBadge(title: "Limited", color: .statOrange)
+        return ShelfBadge(title: "Limited", semanticColor: .warning)
       } else if lowercased.contains("import") {
-        return ShelfBadge(title: "Imported", color: .editionTag)
+        return ShelfBadge(title: "Imported", semanticColor: .editionTag)
       } else if lowercased.contains("rare") {
-        return ShelfBadge(title: "Rare", color: .flavourTag)
+        return ShelfBadge(title: "Rare", semanticColor: .flavourTag)
       }
       return nil
     })
@@ -571,7 +576,7 @@ private struct BrandCollectionShelfCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
-      Color.monsterCard
+      SippedThemeColor.card
         .aspectRatio(1, contentMode: .fit)
         .overlay {
           CatalogueCanSilhouette(
@@ -585,7 +590,7 @@ private struct BrandCollectionShelfCard: View {
         .overlay {
           if !isTried {
             RoundedRectangle(cornerRadius: 8)
-              .fill(Color.monsterCard.opacity(0.34))
+              .fill(SippedThemeColor.card.opacity(0.34))
               .overlay {
                 Text(entry.record == nil ? "Untracked" : "Untried")
                   .font(.caption2.weight(.black))
@@ -609,12 +614,15 @@ private struct BrandCollectionShelfCard: View {
         .overlay(alignment: .topTrailing) {
           Image(systemName: entry.status?.systemImage ?? "circle.dashed")
             .font(.caption2.bold())
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
-            .background(entry.status?.tint ?? accent, in: Circle())
+            .background(
+              entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
+              in: Circle()
+            )
             .padding(7)
         }
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
 
       VStack(alignment: .leading, spacing: 5) {
         if alwaysShowsBrand {
@@ -624,14 +632,14 @@ private struct BrandCollectionShelfCard: View {
         }
         Text(entry.displayName)
           .font(.subheadline.weight(.bold))
-          .foregroundStyle(Color.monsterPrimaryText)
+          .foregroundStyle(SippedThemeColor.primaryText)
           .lineLimit(2)
         if isTried, entry.rating > 0 {
           StarRatingDisplay(rating: entry.rating, size: 11, spacing: 2)
         } else {
           Text(entry.record == nil ? "Untracked" : (isTried ? "Tried" : "Untried"))
             .font(.caption.weight(.bold))
-            .foregroundStyle(isTried ? Color.successGreen : Color.monsterSecondaryText)
+            .foregroundStyle(isTried ? SippedThemeColor.success : SippedThemeColor.secondaryText)
         }
 
         if !badges.isEmpty {
@@ -640,11 +648,11 @@ private struct BrandCollectionShelfCard: View {
               Text(badge.title)
                 .font(.caption2.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(badge.color)
+                .foregroundStyle(badge.foregroundStyle)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .background(badge.color.opacity(0.13), in: Capsule())
-                .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
+                .background(badge.backgroundStyle, in: Capsule())
+                .overlay(Capsule().stroke(badge.strokeStyle, lineWidth: 1))
             }
           }
         } else {
@@ -657,7 +665,7 @@ private struct BrandCollectionShelfCard: View {
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .background {
       RoundedRectangle(cornerRadius: 14)
-        .fill(Color.monsterCardElevated)
+        .fill(SippedThemeColor.elevatedCard)
         .overlay {
           if entry.isFavourite {
             RoundedRectangle(cornerRadius: 14).fill(favouriteStyle.accent.opacity(0.28))
@@ -665,13 +673,18 @@ private struct BrandCollectionShelfCard: View {
         }
     }
     .overlay(RoundedRectangle(cornerRadius: 14).stroke(
-      entry.isFavourite ? favouriteStyle.accent.opacity(0.88) : Color.monsterSurfaceStrokeStrong,
+      entry.isFavourite
+        ? AnyShapeStyle(favouriteStyle.accent.opacity(0.88))
+        : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
       lineWidth: entry.isFavourite ? 1.5 : 1
     ))
     .shadow(
-      color: entry.isFavourite
-        ? favouriteStyle.accent.opacity(0.18)
-        : Color.monsterShadow.opacity(0.18),
+      color: entry.isFavourite ? favouriteStyle.accent.opacity(0.18) : Color.clear,
+      radius: 8,
+      y: 4
+    )
+    .shadow(
+      color: SippedThemeColor.shadow.opacity(entry.isFavourite ? 0 : 0.18),
       radius: 8,
       y: 4
     )
@@ -764,7 +777,7 @@ struct CatalogueDrinkDetailView: View {
                       Text(can.name).font(.subheadline.bold())
                       Text(can.dateDrank ?? can.displayDateBought ?? can.dateAdded, format: .dateTime.day().month().year())
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     Spacer()
                     Label(can.status.rawValue, systemImage: can.status.systemImage)
@@ -772,7 +785,7 @@ struct CatalogueDrinkDetailView: View {
                       .foregroundStyle(can.status.tint)
                   }
                   .padding(10)
-                  .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                  .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
               }
@@ -794,7 +807,7 @@ struct CatalogueDrinkDetailView: View {
               ForEach(Array(definition.nutrition.enumerated()), id: \.offset) { _, nutrition in
                 VStack(alignment: .leading, spacing: 4) {
                   Text("\(nutrition.sizeMillilitres) ml").font(.subheadline.bold())
-                  Text(nutritionSummary(nutrition)).font(.footnote).foregroundStyle(Color.monsterSecondaryText)
+                  Text(nutritionSummary(nutrition)).font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
                   if let sourceURL = nutrition.sourceURL {
                     Link("Open factual source", destination: sourceURL).font(.footnote.bold())
                   }
@@ -809,7 +822,7 @@ struct CatalogueDrinkDetailView: View {
             systemImage: "info.circle.fill"
           )
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding()
         .frame(maxWidth: 720)
@@ -842,7 +855,7 @@ struct CatalogueDrinkDetailView: View {
 
   private func factRow(_ label: String, _ value: String) -> some View {
     HStack(alignment: .top) {
-      Text(label).foregroundStyle(Color.monsterSecondaryText)
+      Text(label).foregroundStyle(SippedThemeColor.secondaryText)
       Spacer()
       Text(value).multilineTextAlignment(.trailing)
     }
@@ -972,7 +985,7 @@ struct TrackedBrandDrinkDetailView: View {
               if can.isFavourite {
                 Label("Favourite", systemImage: "heart.fill")
                   .font(.caption.bold())
-                  .foregroundStyle(Color.statRed)
+                  .foregroundStyle(SippedThemeColor.danger)
               }
             }
           }
@@ -1006,7 +1019,7 @@ struct TrackedBrandDrinkDetailView: View {
             if selectedSize == nil {
               Text("Choose a personal size before catalogue nutrition can be matched exactly.")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             }
           }
 
@@ -1029,7 +1042,7 @@ struct TrackedBrandDrinkDetailView: View {
               systemImage: "info.circle.fill"
             )
             .font(.footnote)
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
           }
 
           if !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1098,7 +1111,7 @@ struct TrackedBrandDrinkDetailView: View {
 
   private func factRow(_ label: String, _ value: String) -> some View {
     HStack(alignment: .top) {
-      Text(label).foregroundStyle(Color.monsterSecondaryText)
+      Text(label).foregroundStyle(SippedThemeColor.secondaryText)
       Spacer()
       Text(value).multilineTextAlignment(.trailing)
     }
@@ -1119,7 +1132,7 @@ struct TrackedBrandDrinkDetailView: View {
 
   private var statusActions: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Move to").font(.caption.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
+      Text("Move to").font(.caption.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
       FlowLayout(spacing: 8, lineSpacing: 8) {
         ForEach(CanStatus.allCases) { status in
           Button {
@@ -1239,7 +1252,7 @@ private struct BrandCollectionFilterSheet: View {
               systemImage: "exclamationmark.triangle.fill"
             )
             .font(.footnote)
-            .foregroundStyle(Color.statRed)
+            .foregroundStyle(SippedThemeColor.danger)
           }
         }
         Section("Catalogue availability") {

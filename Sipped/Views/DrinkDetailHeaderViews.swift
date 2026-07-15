@@ -101,7 +101,7 @@ struct CompactDrinkHeader: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(can.name)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -126,11 +126,11 @@ struct CompactDrinkHeader: View {
                         if hasOverflowTags {
                             Text("+\(overflowCount)")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(Color.monsterCardElevated, in: Capsule())
-                                .overlay(Capsule().stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+                                .background(SippedThemeColor.elevatedCard, in: Capsule())
+                                .overlay(Capsule().stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
                         }
                     }
                 }
@@ -146,11 +146,11 @@ struct CompactDrinkHeader: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            LinearGradient(
-                colors: [
-                    Color.monsterCardElevated,
-                    Color.monsterCard.opacity(0.96),
-                    can.status.tint.opacity(0.12)
+            SippedAdaptiveLinearGradient(
+                stops: [
+                    .semantic(SippedThemeColor.elevatedCard),
+                    .semantic(SippedThemeColor.card.opacity(0.96)),
+                    .semantic(can.status.tint.opacity(0.12))
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -159,9 +159,9 @@ struct CompactDrinkHeader: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
-        .shadow(color: Color.monsterShadow.opacity(0.12), radius: 14, y: 6)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.12), radius: 14, y: 6)
     }
 }
 
@@ -189,7 +189,7 @@ private struct DrinkHeaderArtwork: View {
         can.photoData != nil
     }
 
-    private var accentColor: Color {
+    private var accentColor: SippedThemeColor {
         can.status.tint
     }
 
@@ -229,21 +229,21 @@ private struct DrinkHeaderArtwork: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
             } else {
-                LinearGradient(
-                    colors: [
-                        Color.monsterCardElevated,
-                        accentColor.opacity(0.22),
-                        Color.monsterCard
+                SippedAdaptiveLinearGradient(
+                    stops: [
+                        .semantic(SippedThemeColor.elevatedCard),
+                        .semantic(accentColor.opacity(0.22)),
+                        .semantic(SippedThemeColor.card)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             }
 
-            LinearGradient(
+            SippedLinearGradient(
                 colors: [
-                    Color.monsterOverlaySurface.opacity(0.36),
-                    Color.monsterOverlaySurface.opacity(0.18)
+                    SippedThemeColor.overlaySurface.opacity(0.36),
+                    SippedThemeColor.overlaySurface.opacity(0.18)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -261,11 +261,11 @@ private struct DrinkHeaderArtwork: View {
 
                     Text("No photo yet")
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
 
                     Text("Add a photo to unlock the full hero.")
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -276,9 +276,9 @@ private struct DrinkHeaderArtwork: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
-        .shadow(color: Color.monsterShadow.opacity(0.14), radius: 18, y: 8)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.14), radius: 18, y: 8)
     }
 
     private func fittedHeroPhoto(_ photoImage: Image, aspectRatio: CGFloat) -> some View {
@@ -365,7 +365,7 @@ private struct DrinkHeaderArtwork: View {
     private var compactArtwork: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.monsterCardElevated)
+                .fill(SippedThemeColor.elevatedCard)
 
             if let platformImage {
                 platformImageView(platformImage)
@@ -379,7 +379,7 @@ private struct DrinkHeaderArtwork: View {
                         .foregroundStyle(accentColor)
                     Text("No photo")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -387,7 +387,7 @@ private struct DrinkHeaderArtwork: View {
             LinearGradient(
                 colors: [
                     Color.clear,
-                    Color.monsterShadow.opacity(0.16)
+                    Color.black.opacity(0.16)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -395,7 +395,7 @@ private struct DrinkHeaderArtwork: View {
         }
         .frame(width: 96, height: 96)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Color.monsterShadow.opacity(0.08), radius: 8, y: 3)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.08), radius: 8, y: 3)
     }
 
     private var frameReporter: some View {
@@ -431,7 +431,8 @@ private struct DrinkDetailStatusBadge: View {
 private struct DrinkDetailStateBadge: View {
     let text: String
     let icon: String
-    let tint: Color
+    // The badge keeps the semantic token intact until SwiftUI resolves its local brand theme.
+    let tint: SippedThemeColor
 
     var body: some View {
         HStack(spacing: 6) {
@@ -454,11 +455,11 @@ private struct DrinkDetailTagChip: View {
         Text(tag.name)
             .font(.caption.weight(.semibold))
             .lineLimit(1)
-            .foregroundStyle(tag.kind.tint)
+            .foregroundStyle(SippedThemeColor(tag.kind.tint))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(tag.kind.tint.opacity(0.16), in: Capsule())
-            .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
+            .background(SippedThemeColor(tag.kind.tint).opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.45), lineWidth: 1))
     }
 }
 
@@ -470,15 +471,15 @@ private struct DrinkDetailMetadataBadge: View {
         HStack(spacing: 6) {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             Text(value)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
         }
         .lineLimit(1)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.monsterCardElevated, in: Capsule())
-        .overlay(Capsule().stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+        .background(SippedThemeColor.elevatedCard, in: Capsule())
+        .overlay(Capsule().stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
     }
 }

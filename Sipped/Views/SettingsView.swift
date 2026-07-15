@@ -55,6 +55,7 @@ struct SettingsView: View {
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedThemeMode.storageKey) private var themeModeRaw: String = SippedThemeMode.constant.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
@@ -103,6 +104,13 @@ struct SettingsView: View {
         Binding(
             get: { SippedAppTheme(rawValue: appThemeRaw) ?? .classic },
             set: { appThemeRaw = $0.rawValue }
+        )
+    }
+
+    var selectedThemeMode: Binding<SippedThemeMode> {
+        Binding(
+            get: { SippedThemeMode(rawValue: themeModeRaw) ?? .constant },
+            set: { themeModeRaw = $0.rawValue }
         )
     }
 
@@ -233,7 +241,7 @@ struct SettingsView: View {
                 settingsScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         // Keep the settings screen on the committed app theme so only the preview card shows the draft palette.
         .onChange(of: appThemeRaw) {
@@ -463,14 +471,14 @@ struct SettingsView: View {
                 settingsCard(title: "Brands & Fridge", systemImage: "refrigerator.fill") {
                     Text("Choose which brands you track, which appear in your fridge and their saved order.")
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                     HStack(spacing: 10) {
                         Label("\(enabledKnownBrandCount) enabled", systemImage: "checkmark.circle.fill")
                         Label("\(visibleKnownBrandCount) visible", systemImage: "eye.fill")
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                     Button {
                         SippedHaptics.selection()
@@ -559,14 +567,14 @@ struct SettingsView: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sterlingsign.circle.fill")
                                         .font(.headline.weight(.semibold))
-                                        .foregroundStyle(Color.monsterGreen)
+                                        .foregroundStyle(SippedThemeColor.accent)
                                         .frame(width: 34, height: 34)
-                                        .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                                        .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Default cost")
                                             .font(.caption)
-                                            .foregroundStyle(Color.monsterSecondaryText)
+                                            .foregroundStyle(SippedThemeColor.secondaryText)
                                         Text(String(format: "£%.2f", defaultEstimatedPrice))
                                             .font(.title3.weight(.bold))
                                     }
@@ -574,19 +582,19 @@ struct SettingsView: View {
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity)
-                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
 
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 10) {
                                     Image(systemName: "cylinder.fill")
                                         .font(.headline.weight(.semibold))
-                                        .foregroundStyle(Color.flavourTag)
+                                        .foregroundStyle(SippedThemeColor.flavourTag)
                                         .frame(width: 34, height: 34)
-                                        .background(Color.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                                        .background(SippedThemeColor.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Default size")
                                             .font(.caption)
-                                            .foregroundStyle(Color.monsterSecondaryText)
+                                            .foregroundStyle(SippedThemeColor.secondaryText)
                                         Text(defaultSize.wrappedValue.rawValue)
                                             .font(.title3.weight(.bold))
                                     }
@@ -600,7 +608,7 @@ struct SettingsView: View {
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity)
-                            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
                         }
                     }
 
@@ -621,14 +629,14 @@ struct SettingsView: View {
                             HStack(spacing: 6) {
                                 Label("Tags", systemImage: "tag.fill")
                                     .font(.headline)
-                                    .foregroundStyle(Color.monsterGreen)
+                                    .foregroundStyle(SippedThemeColor.accent)
                                 Spacer()
                                 Text("\(tags.count)")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                                 Image(systemName: "chevron.down")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                                     .rotationEffect(.degrees(tagsExpanded ? 0 : -90))
                                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
                             }
@@ -643,10 +651,10 @@ struct SettingsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(18)
-                        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                            .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
                     )
                     .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
 
@@ -665,7 +673,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Create a portable zip backup or import one back into Sipped.")
                                 .font(.subheadline)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Button {
@@ -687,7 +695,7 @@ struct SettingsView: View {
 
                             Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
                                 .font(.subheadline)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Button {
@@ -707,7 +715,7 @@ struct SettingsView: View {
                     if let exportError {
                         settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
                             Text(exportError)
-                                .foregroundStyle(Color.statRed)
+                                .foregroundStyle(SippedThemeColor.danger)
                                 .font(.footnote)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -732,7 +740,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Toggle("Normal achievement notifications", isOn: $normalAchievementNotificationsEnabled)
@@ -756,7 +764,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Send the same styled notification payload used by real achievement unlocks.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 HStack(spacing: 10) {
                     notificationTestButton(title: "Test Normal", category: .normal, systemImage: "rosette")
@@ -766,7 +774,7 @@ struct SettingsView: View {
                 if let notificationTestMessage {
                     Text(notificationTestMessage)
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
             }
         }
@@ -790,7 +798,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .tint(category == .normal ? Color.monsterGreen : Color.flavourTag)
+        .sippedThemeTint(category == .normal ? .accent : .flavourTag)
         .accessibilityHint("Sends a test \(category.rawValue) achievement system notification.")
     }
     #endif
@@ -801,7 +809,7 @@ struct SettingsView: View {
         case .denied:
             VStack(alignment: .leading, spacing: 10) {
                 Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
-                    .foregroundStyle(Color.statRed)
+                    .foregroundStyle(SippedThemeColor.danger)
                 Button("Open System Settings") {
                     openNotificationSystemSettings()
                 }
@@ -811,11 +819,11 @@ struct SettingsView: View {
         case .authorised, .provisional, .ephemeral:
             Label("System notifications are allowed.", systemImage: "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
         case .notDetermined:
             Text("Permission will be requested when you enable either option.")
                 .font(.footnote)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
     }
 
@@ -837,16 +845,16 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
 
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
         .sippedThemeResponsive()
     }
@@ -867,13 +875,13 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
 
                     Spacer()
 
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
                 }
                 .contentShape(Rectangle())
@@ -887,10 +895,10 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded.wrappedValue)
         .sippedThemeResponsive()
@@ -901,20 +909,20 @@ struct SettingsView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.monsterOnAccent)
+                    .foregroundStyle(SippedThemeColor.onAccent)
                     .frame(width: 42, height: 42)
-                    .background(Color.successGreen, in: RoundedRectangle(cornerRadius: 10))
+                    .background(SippedThemeColor.success, in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Backup saved")
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text("Created \(createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(exportFilename)
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -955,10 +963,10 @@ struct SettingsView: View {
             }
         }
         .padding(14)
-        .background(Color.successGreen.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.success.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.successGreen.opacity(0.38), lineWidth: 1)
+                .stroke(SippedThemeColor.success.opacity(0.38), lineWidth: 1)
         )
         .sippedThemeResponsive()
     }
@@ -968,7 +976,7 @@ struct SettingsView: View {
         if tags.isEmpty {
             Text("No tags yet. Add edition, special, and flavour tags when logging drinks.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 if !editionTags.isEmpty {
@@ -990,7 +998,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: systemImage)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
 
             ForEach(tags) { tag in
                 tagRow(for: tag)
@@ -1009,11 +1017,11 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label("Danger Zone", systemImage: "exclamationmark.triangle.fill")
                         .font(.headline)
-                        .foregroundStyle(Color.statRed)
+                        .foregroundStyle(SippedThemeColor.danger)
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.statRed.opacity(0.85))
+                        .foregroundStyle(SippedThemeColor.danger.opacity(0.85))
                         .rotationEffect(.degrees(dangerZoneExpanded ? 0 : -90))
                 }
                 .contentShape(Rectangle())
@@ -1025,11 +1033,11 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Delete your entire Sipped collection from this device.")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
 
                 Text("This removes every drink and tag, including photos, ratings, dates, notes, shelves, contexts, and custom values. Export a ZIP backup first unless you are absolutely sure.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(role: .destructive) {
@@ -1050,10 +1058,10 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.statRed.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.danger.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.statRed.opacity(0.42), lineWidth: 1.25)
+                .stroke(SippedThemeColor.danger.opacity(0.42), lineWidth: 1.25)
         )
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: dangerZoneExpanded)
     }
@@ -1072,15 +1080,15 @@ struct SettingsView: View {
                     .onSubmit { commitRename(tag) }
                 Button("Done") { commitRename(tag) }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tag.name)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                     Text(drinkUsageText(for: tag))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
                 Spacer()
                 Button {
@@ -1089,7 +1097,7 @@ struct SettingsView: View {
                 } label: {
                     Image(systemName: "pencil")
                         .font(.footnote)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
                 Button(role: .destructive) {
                     SippedHaptics.notification(.warning)
@@ -1098,13 +1106,13 @@ struct SettingsView: View {
                 } label: {
                     Image(systemName: "trash")
                         .font(.footnote)
-                        .foregroundStyle(Color.statRed.opacity(0.7))
+                        .foregroundStyle(SippedThemeColor.danger.opacity(0.7))
                 }
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 8))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func drinkUsageCount(for tag: Tag) -> Int {

@@ -239,11 +239,11 @@ struct CanFormView: View {
                             if trackingContext.catalogueDrinkID != nil {
                                 Label("Linked to a verified catalogue definition", systemImage: "checkmark.seal.fill")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                             } else {
                                 Text("This record stays inside this brand's tracking history.")
                                     .font(.caption)
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -259,22 +259,22 @@ struct CanFormView: View {
                                 HStack(spacing: 8) {
                                     Text("Name")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                                     Text("Required")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(isNameMissing ? Color.statRed : Color.successGreen)
+                                        .foregroundStyle(isNameMissing ? SippedThemeColor.danger : SippedThemeColor.success)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
                                         .background(
-                                            Capsule().fill((isNameMissing ? Color.statRed : Color.successGreen).opacity(0.14))
+                                            Capsule().fill((isNameMissing ? SippedThemeColor.danger : SippedThemeColor.success).opacity(0.14))
                                         )
 
                                     Spacer()
 
                                     Text(saveReadinessCopy)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(isSaveDisabled ? Color.statRed : Color.successGreen)
+                                        .foregroundStyle(isSaveDisabled ? SippedThemeColor.danger : SippedThemeColor.success)
                                 }
 
                                 TextField("Can name", text: $name)
@@ -287,14 +287,14 @@ struct CanFormView: View {
                                 if isNameMissing {
                                     Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.statRed)
+                                        .foregroundStyle(SippedThemeColor.danger)
                                 }
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Status")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                                 Picker("Status", selection: $status) {
                                     ForEach(CanStatus.allCases) { status in
                                         Text(status.rawValue).tag(status)
@@ -307,7 +307,7 @@ struct CanFormView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Buy Again?")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                     Picker("Buy Again", selection: $buyAgain) {
                                         ForEach(BuyAgain.allCases) { option in
                                             Label(option.shortLabel, systemImage: option.systemImage)
@@ -436,11 +436,11 @@ struct CanFormView: View {
                     Button("Cancel") {
                         cancelForm()
                     }
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .fontWeight(.bold)
                         .disabled(isSaveDisabled)
                         .opacity(isSaveDisabled ? 0.45 : 1)
@@ -507,7 +507,7 @@ struct CanFormView: View {
                 Text(saveError ?? "Please try again.")
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .sippedFormSheetSize()
     }
@@ -520,16 +520,16 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
 
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -549,14 +549,14 @@ struct CanFormView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                     Spacer()
                     Text(isExpanded.wrappedValue ? "Hide" : "Show")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
                 }
                 .contentShape(Rectangle())
@@ -570,28 +570,28 @@ struct CanFormView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
     private func requiredBadge(text: String, isSatisfied: Bool) -> some View {
         Text(text)
             .font(.caption.weight(.bold))
-            .foregroundStyle(isSatisfied ? Color.successGreen : Color.statRed)
+            .foregroundStyle(isSatisfied ? SippedThemeColor.success : SippedThemeColor.danger)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
-                Capsule().fill((isSatisfied ? Color.successGreen : Color.statRed).opacity(0.14))
+                Capsule().fill((isSatisfied ? SippedThemeColor.success : SippedThemeColor.danger).opacity(0.14))
             )
     }
 
     private func numericValidationLabel(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.statRed)
+            .foregroundStyle(SippedThemeColor.danger)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -603,7 +603,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             Picker(title, selection: selection) {
                 content()
             }
@@ -620,7 +620,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             // "Skip" keeps the field optional so the form still feels like a quick log screen.
             Picker(title, selection: selection) {
                 Text("Skip").tag(nil as Selection?)
@@ -639,7 +639,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
 
             // Wrapping chips keep every preset reachable at compact widths and expose each choice
             // as an independent selected-state button to VoiceOver.
@@ -655,7 +655,11 @@ struct CanFormView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .foregroundStyle(isSelected ? Color.monsterOnAccent : preset.tint)
+                            .foregroundStyle(
+                                isSelected
+                                    ? AnyShapeStyle(SippedThemeColor.onAccent)
+                                    : AnyShapeStyle(preset.tint)
+                            )
                             .background(isSelected ? preset.tint : preset.tint.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -677,7 +681,7 @@ struct CanFormView: View {
             } else {
                 Text("Date unknown")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -687,7 +691,7 @@ struct CanFormView: View {
         HStack(spacing: 10) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .frame(width: isCompact ? 140 : 160, alignment: .leading)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -699,7 +703,7 @@ struct CanFormView: View {
             if rating.wrappedValue > 0 {
                 Button("Clear") { rating.wrappedValue = 0 }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
         }
         .frame(minHeight: 34)
@@ -714,7 +718,7 @@ struct CanFormView: View {
 
                 Text("Optional vibe ratings")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
                 ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
@@ -730,7 +734,7 @@ struct CanFormView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Date Added")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     DatePicker("Date Added", selection: $dateAdded, displayedComponents: .date)
                         .labelsHidden()
                 }
@@ -740,7 +744,7 @@ struct CanFormView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Date Bought")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                         DatePicker("Date Bought", selection: $dateBought, displayedComponents: .date)
                             .labelsHidden()
                     }
@@ -801,7 +805,7 @@ struct CanFormView: View {
 
                 Text("Use one of the defaults above, or type a custom millilitre amount.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
     }
@@ -813,7 +817,7 @@ struct CanFormView: View {
                     ? "Leave these blank to use the edition default for this can."
                     : "Personal values are optional. Verified catalogue facts remain separate and are shown only for an exact size match.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 TextField(
                     usesLegacyMonsterDefaults

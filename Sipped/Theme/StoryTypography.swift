@@ -32,8 +32,8 @@ private struct StoryTextStyle: ViewModifier {
             .lineSpacing(-2.8)
             .multilineTextAlignment(.leading)
             // Two nearly invisible offset impressions soften the digital edge like lightly textured ink.
-            .shadow(color: Color.monsterPrimaryText.opacity(0.035), radius: 0.18, x: 0.18, y: 0.12)
-            .shadow(color: Color.monsterCard.opacity(0.04), radius: 0.12, x: -0.14, y: -0.1)
+            .shadow(color: SippedThemeColor.primaryText.opacity(0.035), radius: 0.18, x: 0.18, y: 0.12)
+            .shadow(color: SippedThemeColor.card.opacity(0.04), radius: 0.12, x: -0.14, y: -0.1)
     }
 }
 

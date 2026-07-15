@@ -311,23 +311,23 @@ private struct SippedLoadingScreen: View {
                 VStack(spacing: 10) {
                     Text("loading")
                         .font(.system(size: 44, weight: .black, design: .rounded))
-                        .foregroundStyle(Color.monsterInverseText)
+                        .foregroundStyle(SippedThemeColor.inverseText)
                         .accessibilityAddTraits(.isHeader)
 
                     Text(progress.label)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.68))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.68))
                 }
 
                 VStack(spacing: 12) {
                     // The progress view and percentage read from the same smoothed value so they never disagree.
                     ProgressView(value: displayedFraction, total: 1)
-                        .tint(.monsterGreen)
+                        .sippedThemeTint()
                         .progressViewStyle(.linear)
 
                     Text("\(Int(displayedFraction * 100))%")
                         .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.7))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.7))
                         .contentTransition(.numericText(value: displayedFraction))
                 }
                 .frame(maxWidth: 320)
@@ -342,12 +342,12 @@ private struct SippedLoadingScreen: View {
                     Text("Monster fact")
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
 
                     Text(fact.text)
                         .font(.callout)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.84))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.84))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: 420)
@@ -369,17 +369,17 @@ private struct SippedLaunchFailureView: View {
             VStack(spacing: 12) {
                 Text("Could not load Sipped")
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText)
+                    .foregroundStyle(SippedThemeColor.inverseText)
 
                 Text(message)
                     .font(.callout)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.72))
+                    .foregroundStyle(SippedThemeColor.inverseText.opacity(0.72))
 
                 Text("Your collection has not been opened in a partially migrated state.")
                     .font(.caption)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.64))
+                    .foregroundStyle(SippedThemeColor.inverseText.opacity(0.64))
 
                 if let safetyBackupURL {
                     // ShareLink exports the already verified frozen v12 ZIP; recovery never runs
@@ -388,17 +388,17 @@ private struct SippedLaunchFailureView: View {
                         Label("Save Safety Backup", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.bordered)
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
                     .accessibilityHint("Shares the verified backup created before migration")
 
                     Text(safetyBackupDetails(for: safetyBackupURL))
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.56))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.56))
                 }
 
                 Button("Try Again", action: retry)
                     .buttonStyle(.borderedProminent)
-                    .tint(.monsterGreen)
+                    .sippedThemeTint()
                     .accessibilityHint("Retries opening the local store and verifying its safety backup")
             }
             .padding(32)
@@ -422,7 +422,7 @@ private struct SippedLaunchBackground: View {
         ZStack {
             // The shared theme background includes translucent accent layers, so this solid base keeps
             // the warming app tree from showing through the loading screen.
-            Color.monsterBackground
+            SippedThemeColor.background
                 .ignoresSafeArea()
 
             // Reusing the shared background keeps launch visuals in sync with the rest of the themed app.
