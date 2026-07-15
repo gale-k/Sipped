@@ -51,11 +51,23 @@ struct FridgeEditView: View {
 
   private var columns: [GridItem] {
     if dynamicTypeSize.isAccessibilitySize {
-      return [GridItem(.flexible())]
+      return [GridItem(.flexible(), alignment: .top)]
     }
     // Two flexible columns mirror the persisted logical grid on ordinary iPhone and macOS widths.
     // Cards expand on wider windows, so arrow-key Up/Down always matches the visible row above/below.
-    return [GridItem(.flexible()), GridItem(.flexible())]
+    return [
+      GridItem(.flexible(), alignment: .top),
+      GridItem(.flexible(), alignment: .top),
+    ]
+  }
+
+  private var moveControlColumns: [GridItem] {
+    // A two-by-two control grid preserves a full 44-point tap target in ordinary two-column
+    // fridge cards. Keeping all four arrows on one row forced each card beyond its grid cell.
+    [
+      GridItem(.flexible(), spacing: 8),
+      GridItem(.flexible(), spacing: 8),
+    ]
   }
 
   var body: some View {
@@ -157,31 +169,43 @@ struct FridgeEditView: View {
     let placement = layoutDraft.placements.first { $0.brandIDRaw == brandID.rawValue }
     let positionText = placement.map { "Shelf \($0.shelf + 1), position \($0.slot + 1)" }
       ?? "Position pending"
+    let shelfText = placement.map { "Shelf \($0.shelf + 1)" } ?? "Position pending"
+    let slotText = placement.map { "Position \($0.slot + 1)" }
 
-    return VStack(alignment: .leading, spacing: 13) {
-      HStack(spacing: 12) {
+    return VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .top, spacing: 10) {
         Text(definition?.fallbackVisual.monogram ?? "?")
           .font(.title2.weight(.black))
           .foregroundStyle(.white)
-          .frame(width: 44, height: 52)
+          .frame(width: 40, height: 48)
           .background(
             Color(sippedHex: definition?.fallbackVisual.accentHex ?? "#6B7280") ?? .gray,
             in: RoundedRectangle(cornerRadius: 11)
           )
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
-          Text(displayName).font(.headline)
-          Text(positionText)
+          Text(displayName)
+            .font(.headline)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(shelfText)
             .font(.caption.weight(.semibold))
             .foregroundStyle(SippedThemeColor.secondaryText)
+          if let slotText {
+            Text(slotText)
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
         }
-        Spacer()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Spacer(minLength: 0)
         Image(systemName: "line.3.horizontal")
+          .frame(width: 20, height: 44, alignment: .top)
           .foregroundStyle(SippedThemeColor.secondaryText)
           .accessibilityHidden(true)
       }
 
-      HStack(spacing: 8) {
+      LazyVGrid(columns: moveControlColumns, spacing: 8) {
         moveButton(brandID, direction: .left, displayName: displayName)
         moveButton(brandID, direction: .right, displayName: displayName)
         moveButton(brandID, direction: .up, displayName: displayName)
@@ -197,13 +221,18 @@ struct FridgeEditView: View {
         preferencesDraft = result.preferences
         layoutDraft = result.layout
       } label: {
-        Label("Hide from Fridge", systemImage: "eye.slash")
-          .frame(maxWidth: .infinity)
+        ViewThatFits(in: .horizontal) {
+          Label("Hide from Fridge", systemImage: "eye.slash")
+          Label("Hide", systemImage: "eye.slash")
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity)
       }
       .buttonStyle(.bordered)
       .accessibilityHint("Keeps the brand enabled and preserves all saved data.")
     }
-    .padding(15)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .padding(12)
     .sippedCardStyle(cornerRadius: 18)
     .draggable(FridgeDragItem(brandIDRaw: brandID.rawValue))
     .dropDestination(for: FridgeDragItem.self) { items, _ in
@@ -244,6 +273,7 @@ struct FridgeEditView: View {
       Label("Move \(direction.rawValue)", systemImage: direction.systemImage)
         .labelStyle(.iconOnly)
         .frame(maxWidth: .infinity)
+        .frame(minHeight: 44)
     }
     .buttonStyle(.bordered)
     .accessibilityLabel("Move \(displayName) \(direction.rawValue)")
