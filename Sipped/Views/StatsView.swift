@@ -6,8 +6,10 @@ import AppKit
 #endif
 
 struct StatsView: View {
-    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
-    @Query private var allCans: [Can]
+    // Extensions that own the value-only statistics pipeline need these shared query inputs. They
+    // remain internal to the app target and are not passed further down the view hierarchy.
+    @EnvironmentObject var brandPreferencesController: BrandPreferencesController
+    @Query var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]
 
     @State var selectedStatus: CanStatus?
@@ -38,6 +40,11 @@ struct StatsView: View {
     // walking every can and tag again whenever a lazy card enters the viewport.
     @State var activeStatsSignature: Int?
     @StateObject var derivedStats = StatsDerivedResults()
+    @State var brandStatisticsRangeMode: BrandStatisticsRangeMode = .allTime
+    @State var brandStatisticsCustomStart = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .now
+    @State var brandStatisticsCustomEnd = Date.now
+    @State var brandStatisticsResult: BrandStatisticsResult?
+    @State var isLoadingBrandStatistics = false
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @AppStorage(FlavourTagCloudDisplayStyle.storageKey) var flavourTagCloudDisplayStyleRaw: String = FlavourTagCloudDisplayStyle.wordCloud.rawValue
     let timelineReplayID: UUID
@@ -132,6 +139,9 @@ struct StatsView: View {
             // Scope-specific selections cannot leak into another brand's filter vocabulary.
             resetScopedSelections()
         }
+        .task(id: brandStatisticsRequestIdentity) {
+            await updateBrandStatistics()
+        }
     }
 
     private func resetScopedSelections() {
@@ -153,6 +163,9 @@ struct StatsView: View {
                     BrandScopeSwitcher(
                         scope: brandScope,
                         includesAllEnabled: true,
+                        // Stats is the one ordinary surface where preserved disabled-brand
+                        // history is useful. It remains opt-in and never changes brand settings.
+                        includesAllIncludingDisabled: true,
                         select: selectScope,
                         manageBrands: manageBrands
                     )
@@ -173,7 +186,9 @@ struct StatsView: View {
                     }
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
-                    if showFlavourTagCloud {
+                    if showFlavourTagCloud, brandScope.brandID != nil {
+                        // The legacy cloud groups raw tag names. Brand comparison charts use
+                        // qualified labels, while the interactive cloud stays within one brand.
                         Button {
                             SippedHaptics.selection()
                             showingFlavourTagCloudMenu = true
@@ -235,7 +250,16 @@ struct StatsView: View {
             SippedThemeBackground()
 
             if cans.isEmpty {
-                emptyState
+                ScrollView {
+                    VStack(spacing: 18) {
+                        emptyState
+                        // A zero-record brand is still a meaningful comparison row. Keeping the
+                        // scoped overview visible distinguishes numeric zero from unavailable data.
+                        brandStatisticsOverviewCard
+                    }
+                    .padding()
+                }
+                .sippedScrollableBottomInset()
             } else {
                 ScrollView {
                     statsCardStack
@@ -258,23 +282,34 @@ struct StatsView: View {
     @ViewBuilder
     private var statsCardContent: some View {
         statsFilters
-        summaryCard
-        if selectedStatus == nil || selectedStatus == .drank {
-            drinkingCalendarCard
+        brandStatisticsOverviewCard
+        if brandStatisticsRangeMode == .allTime {
+            // Existing deep-dive cards describe lifetime collection state. Hiding them for a
+            // bounded consumption range prevents contradictory all-time totals on the same screen.
+            summaryCard
+            if selectedStatus == nil || selectedStatus == .drank {
+                drinkingCalendarCard
+            }
+            contextInsightsCard
+            collectionBreakdownCard
+            if selectedStatus == nil {
+                statusChartCard
+            }
+            if brandScope == .brand(.monsterEnergy) {
+                // This legacy card uses Monster's saved edition totals. User-managed Red Bull and
+                // combined scope must not invent a finite catalogue denominator.
+                editionCompletionCard
+            }
+            flavourChartCard
+            if selectedStatus == nil || selectedStatus == .drank {
+                flavourRatingChartCard
+                ratingHistogramCard
+                headToHeadCard
+            }
+            timelineChartCard
+        } else {
+            boundedRangeExplanationCard
         }
-        contextInsightsCard
-        collectionBreakdownCard
-        if selectedStatus == nil {
-            statusChartCard
-        }
-        editionCompletionCard
-        flavourChartCard
-        if selectedStatus == nil || selectedStatus == .drank {
-            flavourRatingChartCard
-            ratingHistogramCard
-            headToHeadCard
-        }
-        timelineChartCard
     }
 
     var emptyState: some View {

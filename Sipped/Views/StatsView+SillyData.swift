@@ -73,7 +73,14 @@ extension StatsView {
         var values: [String: (taste: [Double], chaos: [Double], design: [Double], attachment: [Double])] = [:]
 
         for can in sillyRatedCans {
-            let categories = can.editionTags.isEmpty ? ["Unspecified"] : can.editionTags.map(\.name)
+            let rawCategories = can.editionTags.isEmpty ? ["Unspecified"] : can.editionTags.map(\.name)
+            // Edition names are only brand-local. Prefixing them in combined scope prevents two
+            // brands with the same label from being aggregated into one misleading series.
+            let categories = rawCategories.map { category in
+                guard brandScope.brandID == nil else { return category }
+                let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+                return "\(brandName) · \(category)"
+            }
             for category in categories {
                 if let taste = can.tasteRating { values[category, default: ([], [], [], [])].taste.append(taste) }
                 if let chaos = can.chaosRating { values[category, default: ([], [], [], [])].chaos.append(chaos) }
@@ -245,7 +252,8 @@ extension StatsView {
     }
 
     func sillyKey(for can: Can) -> String {
-        "\(can.name)|\(can.dateAdded.timeIntervalSinceReferenceDate)|\(can.dateDrank?.timeIntervalSinceReferenceDate ?? 0)"
+        // Brand plus durable record identity cannot collide when equal names and dates are logged.
+        "\(can.resolvedBrandID.rawValue)|\(can.backupID.uuidString.lowercased())"
     }
 
     func sillyScoreSort(_ lhs: SillyDrinkScore, _ rhs: SillyDrinkScore) -> Bool {

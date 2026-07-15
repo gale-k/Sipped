@@ -237,10 +237,10 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | Mass edit/delete | Acts on selected global IDs and invalidates unscoped expedition associations | #44 and #50 |
 | Drink Log | All `Drank` records in one list and path | #44 |
 | Random | All eligible records and recommendation evidence in one pool | #44 |
-| Stats and Silly Stats | Global source arrays, name/persistent-ID derived keys and unpartitioned snapshots | #48 |
-| Stats helper copy | “matching monsters” is hard-coded in the flavour details | #48 uses selected-brand or neutral “drinks” wording |
-| Context insights | Treats all `Drank` records as one log population | #48 |
-| Flavour tag cloud | Counts names globally and identifies matches with store-local IDs | #43, #48 and #52 |
+| Stats and Silly Stats | Explicit `BrandScope`, brand-qualified category keys and scope/time/filter/revision cache partitions | #48 complete; #49 adds scoped achievement truth |
+| Stats helper copy | Uses brand names in combined comparisons and neutral “drinks” wording | #48 complete |
+| Context insights | Consumes the already brand-scoped Drank population; bounded summaries use drinking dates | #48 complete |
+| Flavour tag cloud | Remains available within one concrete brand; combined charts use qualified labels | #48 complete; #52 owns indexed search |
 | Achievements | One computed lifetime snapshot; collection/tag milestones have no brand dimension | #49 |
 | Expeditions | Pack/item display-brand strings and cross-brand-capable association matching | #50 |
 | Missing data | Categories inspect all cans and tags without scope | #43 and #44 |
