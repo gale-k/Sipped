@@ -343,13 +343,11 @@ struct BrandsAndFridgeSettingsView: View {
   private func completeRedBullOnboarding(
     onboardingDraft: RedBullOnboardingDraft,
     selectedThemeRawID: String?,
-    catalogue: CataloguePack?,
     expeditionAnalysis: ExpeditionImportAnalysis?
   ) throws -> RedBullOnboardingCompletion {
     let result = try RedBullOnboardingCoordinator.complete(
       draft: onboardingDraft,
       selectedThemeRawID: selectedThemeRawID,
-      catalogue: catalogue,
       expeditionAnalysis: expeditionAnalysis,
       basePreferences: draft,
       expectedPreferences: sourceDocument,

@@ -120,6 +120,15 @@ struct CanFormView: View {
     private var usesLegacyMonsterDefaults: Bool {
         trackingContext.brandID == .monsterEnergy && trackingContext.catalogueDrinkID == nil
     }
+    private var nutritionHelpText: String {
+        if usesLegacyMonsterDefaults {
+            return "Leave these blank to use the edition default for this can."
+        }
+        if trackingContext.catalogueDrinkID != nil {
+            return "Personal values are optional. Saved catalogue facts are shown only when this build can resolve the exact drink and size."
+        }
+        return "Personal nutrition values are optional. Leave any value blank when it is unknown."
+    }
     private var isSaveDisabled: Bool {
         requiredFieldsRemaining > 0 || numericValidationMessage != nil
     }
@@ -237,7 +246,9 @@ struct CanFormView: View {
                             Text(brandDisplayName)
                                 .font(.headline)
                             if trackingContext.catalogueDrinkID != nil {
-                                Label("Linked to a verified catalogue definition", systemImage: "checkmark.seal.fill")
+                                // Imported and older records retain catalogue identity even when
+                                // this build does not ship the original definition.
+                                Label("Keeps its saved catalogue identity", systemImage: "externaldrive.fill")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.secondaryText)
                             } else {
@@ -813,9 +824,7 @@ struct CanFormView: View {
     private var nutritionCard: some View {
         formCard(title: "Nutrition", systemImage: "bolt.fill") {
             VStack(alignment: .leading, spacing: 12) {
-                Text(usesLegacyMonsterDefaults
-                    ? "Leave these blank to use the edition default for this can."
-                    : "Personal values are optional. Verified catalogue facts remain separate and are shown only for an exact size match.")
+                Text(nutritionHelpText)
                     .font(.footnote)
                     .foregroundStyle(SippedThemeColor.secondaryText)
 

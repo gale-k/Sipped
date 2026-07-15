@@ -32,7 +32,8 @@ grammar. Red Bull names, aliases, titles, country fields and old display `brand`
 identity evidence. Unresolved or mixed legacy documents cannot enter a brand selector.
 
 The bundled Red Bull UK checklist is schema version 2 with `brandID: red-bull`. Its 25 structured
-keys are validated against the catalogue identities before installation.
+keys belong only to the separately versioned expedition document; they are not default Collection
+listings and are not validated against a bundled product catalogue.
 
 ## Links and matching
 

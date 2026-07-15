@@ -7,8 +7,8 @@ collection, so changing a setting cannot delete a drink, tag, expedition, or ass
 ## Shipped behaviour
 
 - **Monster Energy** starts enabled and visible in the fridge.
-- **Red Bull** starts disabled and hidden. Enabling it opens the bundled-catalogue onboarding flow,
-  preventing a half-configured brand from becoming active.
+- **Red Bull** starts disabled and hidden. Enabling it opens staged onboarding without creating
+  default collection records.
 - Each supported brand has independent tracking, fridge visibility, logical order, and preferred
   theme values.
 - Brand changes are staged in the sheet. **Done** performs one verified atomic write; **Cancel**,
@@ -20,8 +20,8 @@ collection, so changing a setting cannot delete a drink, tag, expedition, or ass
 - Unknown or retired brand IDs, theme IDs, and positions are retained. Their unsupported controls
   remain unavailable rather than guessing a replacement brand.
 
-The brand detail screen reports registry readiness, catalogue availability, available capabilities,
-saved-data counts, and the staged per-brand theme choice. In **Per Brand** mode that choice is
+The brand detail screen reports registry readiness, available capabilities, saved-data counts, and
+the staged per-brand theme choice. In **Per Brand** mode that choice is
 resolved within concrete brand screens; **Use global app theme** inherits the global palette.
 
 ## Local document contracts

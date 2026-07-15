@@ -94,13 +94,11 @@ final class FridgePlacementPlannerTests: XCTestCase {
 
 @MainActor
 final class RedBullOnboardingModelTests: XCTestCase {
-  func testStateMachineLoadsCatalogueAndMovesThroughEveryGuardedStep() throws {
-    let catalogue = try RedBullUKCatalogue.load()
+  func testStateMachineLoadsOptionalExpeditionAndMovesThroughEveryGuardedStep() throws {
     let expedition = try BundledRedBullExpeditionPackLoader.load()
     let model = RedBullOnboardingModel(
       preference: BrandPreferencesDocument.defaultDocument().preference(for: .redBull),
       layout: .defaultDocument(preferences: .defaultDocument()),
-      catalogueLoader: { catalogue },
       expeditionLoader: { expedition }
     )
 
@@ -108,7 +106,7 @@ final class RedBullOnboardingModelTests: XCTestCase {
     XCTAssertEqual(model.step, .welcome)
     model.load()
     XCTAssertEqual(model.phase, .ready)
-    XCTAssertEqual(model.catalogue?.drinks.count, 25)
+    XCTAssertEqual(model.expeditionAnalysis?.document.items.count, 25)
     for expectedStep in RedBullOnboardingStep.allCases.dropFirst() {
       model.moveForward()
       XCTAssertEqual(model.step, expectedStep)
@@ -121,23 +119,10 @@ final class RedBullOnboardingModelTests: XCTestCase {
     XCTAssertEqual(model.phase, .complete)
   }
 
-  func testMissingCatalogueIsFatalButMissingOptionalExpeditionStillAllowsSetup() throws {
-    let catalogue = try RedBullUKCatalogue.load()
-    let fatal = RedBullOnboardingModel(
-      preference: nil,
-      layout: .init(placements: []),
-      catalogueLoader: { throw FixtureError.missing },
-      expeditionLoader: { throw FixtureError.missing }
-    )
-    fatal.load()
-    guard case .failed = fatal.phase else {
-      return XCTFail("A missing catalogue must block enablement.")
-    }
-
+  func testMissingOptionalExpeditionStillAllowsUserManagedSetup() {
     let optionalMissing = RedBullOnboardingModel(
       preference: nil,
       layout: .init(placements: []),
-      catalogueLoader: { catalogue },
       expeditionLoader: { throw FixtureError.missing }
     )
     optionalMissing.load()
@@ -221,7 +206,6 @@ final class RedBullOnboardingCoordinatorTests: XCTestCase {
         includeUKExpedition: true
       ),
       selectedThemeRawID: nil,
-      catalogue: RedBullUKCatalogue.load(),
       expeditionAnalysis: BundledRedBullExpeditionPackLoader.load(),
       basePreferences: base,
       expectedPreferences: base,
@@ -267,7 +251,6 @@ final class RedBullOnboardingCoordinatorTests: XCTestCase {
     let completion = try RedBullOnboardingCoordinator.complete(
       draft: .init(showInFridge: true, themeChoice: .recommended, includeUKExpedition: false),
       selectedThemeRawID: "ocean",
-      catalogue: RedBullUKCatalogue.load(),
       expeditionAnalysis: nil,
       basePreferences: base,
       expectedPreferences: base,
@@ -319,7 +302,6 @@ final class RedBullOnboardingCoordinatorTests: XCTestCase {
         includeUKExpedition: false
       ),
       selectedThemeRawID: "future-theme",
-      catalogue: RedBullUKCatalogue.load(),
       expeditionAnalysis: nil,
       basePreferences: base,
       expectedPreferences: base,
@@ -349,7 +331,6 @@ final class RedBullOnboardingCoordinatorTests: XCTestCase {
           includeUKExpedition: false
         ),
         selectedThemeRawID: "invented-theme",
-        catalogue: RedBullUKCatalogue.load(),
         expeditionAnalysis: nil,
         basePreferences: staged,
         expectedPreferences: expected,
@@ -387,7 +368,6 @@ final class RedBullOnboardingCoordinatorTests: XCTestCase {
       try RedBullOnboardingCoordinator.complete(
         draft: .init(showInFridge: true, themeChoice: .global, includeUKExpedition: true),
         selectedThemeRawID: nil,
-        catalogue: RedBullUKCatalogue.load(),
         expeditionAnalysis: BundledRedBullExpeditionPackLoader.load(),
         basePreferences: stale.document,
         expectedPreferences: stale.document,

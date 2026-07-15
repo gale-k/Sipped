@@ -30,7 +30,8 @@ final class BrandRegistryTests: XCTestCase {
     XCTAssertTrue(monster.supports(.customDrinks))
     XCTAssertTrue(monster.supports(.expeditions))
     XCTAssertFalse(monster.supports(.bundledCatalogue))
-    XCTAssertTrue(registry.supports(.bundledCatalogue, for: .redBull))
+    XCTAssertFalse(registry.supports(.bundledCatalogue, for: .redBull))
+    XCTAssertTrue(redBull.supports(.customDrinks))
     XCTAssertTrue(redBull.supports(.barcodeLookup))
     XCTAssertFalse(registry.supports(.achievements, for: BrandID(rawValue: "future-brand")))
   }
@@ -43,8 +44,8 @@ final class BrandRegistryTests: XCTestCase {
     XCTAssertEqual(monster.readiness, .fullySupported)
     XCTAssertEqual(monster.catalogueAvailability, .userManaged)
     XCTAssertEqual(redBull.readiness, .onboardingAvailable)
-    XCTAssertEqual(redBull.catalogueAvailability, .bundled)
-    XCTAssertEqual(redBull.cataloguePackID, "red-bull:gb-current-range")
+    XCTAssertEqual(redBull.catalogueAvailability, .userManaged)
+    XCTAssertNil(redBull.cataloguePackID)
     XCTAssertEqual(registry.selectableBrands.map(\.id), [.monsterEnergy, .redBull])
   }
 

@@ -6,13 +6,13 @@ this flow during migration or ordinary launch.
 
 ## Staged flow
 
-The six textual steps are Welcome, Catalogue, Fridge, Theme, UK checklist and Review. Until the user
+The five textual steps are Welcome, Fridge, Theme, UK checklist and Review. Until the user
 chooses **Done**, all choices exist only in the ephemeral onboarding model. Cancel, swipe dismissal,
 navigation away or process interruption writes no preference, layout, expedition or Can data.
 
-Onboarding validates the complete 25-product catalogue before setup can continue. A missing or
-invalid catalogue is fatal and leaves Red Bull disabled. The Sipped-owned UK checklist is explicitly
-optional; a missing checklist is explained and does not block catalogue onboarding.
+Red Bull has no bundled product catalogue. Onboarding therefore creates no default listings and
+does not need catalogue availability before setup can continue. The Sipped-owned UK expedition
+checklist is explicitly optional; a missing checklist is explained and does not block onboarding.
 
 The default choices are:
 
@@ -43,9 +43,9 @@ the brand remains disabled. Retrying reuses valid app-owned data. If preference 
 Sipped attempts to roll the provisional layout back; an orphan placement is inert while disabled.
 Exact source-byte and in-memory source checks reject stale edits from another window.
 
-Catalogue onboarding never receives a Can object or ModelContext collection mutation. Enabling,
-disabling and re-enabling therefore cannot fabricate activity, replay achievements or deliver
-notifications for existing records.
+Onboarding never receives a Can object or ModelContext collection mutation. Enabling, disabling and
+re-enabling therefore cannot fabricate activity, replay achievements or deliver notifications for
+existing records.
 
 A backup import carrying explicit red-bull identity is saved without silently enabling the brand.
 After import, Sipped offers **Set Up Red Bull** or **Keep Stored & Hidden**. Legacy display text,
@@ -55,7 +55,7 @@ unknown brands and brandless backups never trigger this offer.
 
 Disabling remains separate from deletion. It hides Red Bull and excludes it from normal enabled
 scope while preserving collection/history records, images, ratings, notes, theme choice, logical
-position, catalogue facts, checklist progress and historical notifications.
+position, checklist progress and historical notifications.
 
 Re-enabling uses the same onboarding flow. It restores a compatible saved theme and reuses a
 non-conflicting saved fridge position. If the fridge is full, Red Bull is enabled but hidden.
@@ -63,7 +63,7 @@ The optional bundled checklist updates one proven app-owned pack rather than cre
 
 ## Accessibility
 
-Every step exposes its title and “Step n of 6” progress text. Brand and theme names are textual;
+Every step exposes its title and “Step n of 5” progress text. Brand and theme names are textual;
 selection never relies on colour or logos. The scrollable layout supports compact iPhone widths,
 Dynamic Type, VoiceOver, macOS keyboard navigation and reduced motion. Saving disables dismissal
 until the enablement-last transaction reaches a safe result.
