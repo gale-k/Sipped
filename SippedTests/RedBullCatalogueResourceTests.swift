@@ -138,7 +138,8 @@ final class RedBullCatalogueResourceTests: XCTestCase {
     let analysis = try BundledRedBullExpeditionPackLoader.load()
     let document = analysis.document
 
-    XCTAssertEqual(document.schemaVersion, 1)
+    XCTAssertEqual(document.schemaVersion, 2)
+    XCTAssertEqual(document.brandID, .redBull)
     XCTAssertEqual(document.packID, "red-bull:uk-current-range")
     XCTAssertEqual(document.packType, .country)
     XCTAssertEqual(document.countryOrRegion, "United Kingdom")
@@ -160,7 +161,7 @@ final class RedBullCatalogueResourceTests: XCTestCase {
     let root = try XCTUnwrap(
       try JSONSerialization.jsonObject(with: data) as? [String: Any]
     )
-    // Expedition schema v1 requires an item `notes` field, so this list targets user-state and
+    // Expedition schema v2 requires an item `notes` field, so this list targets user-state and
     // copied-artwork fields while allowing that neutral factual compatibility field.
     let forbiddenChecklistKeys: Set<String> = [
       "status", "rating", "ratings", "photodata", "photo", "photourl", "image",
@@ -220,14 +221,15 @@ final class RedBullCatalogueResourceTests: XCTestCase {
 
     XCTAssertThrowsError(try BundledRedBullExpeditionPackLoader.decode(data: malformedData)) {
       error in
-      XCTAssertEqual(
-        error as? BundledExpeditionPackLoaderError,
-        .unexpectedBrandKey("monster-energy:original")
-      )
+      XCTAssertTrue(error.localizedDescription.contains("belongs to a different brand"))
     }
 
-    items.removeLast()
-    root["items"] = items
+    let originalRoot = try XCTUnwrap(
+      try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    )
+    var incompleteItems = try XCTUnwrap(originalRoot["items"] as? [[String: Any]])
+    incompleteItems.removeLast()
+    root["items"] = incompleteItems
     let incompleteData = try JSONSerialization.data(withJSONObject: root)
     XCTAssertThrowsError(try BundledRedBullExpeditionPackLoader.decode(data: incompleteData)) {
       error in

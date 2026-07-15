@@ -217,9 +217,12 @@ final class GlobalDrinkAssociation {
 
 typealias GlobalDrinkAssociation = SippedSchemaV2.GlobalDrinkAssociation
 
-// These value types define schemaVersion 1 and are deliberately independent from SwiftData.
+// These value types are deliberately independent from SwiftData. Version 2 adds stable brand
+// identity while the optional field keeps version 1 documents decodable for evidence-based
+// Monster compatibility.
 nonisolated struct ExpeditionPackDocument: Codable, Sendable {
     let schemaVersion: Int
+    let brandID: BrandID?
     let packID: String
     let packType: ExpeditionPackType
     let title: String
@@ -227,6 +230,28 @@ nonisolated struct ExpeditionPackDocument: Codable, Sendable {
     let lastUpdated: String
     let sourceNotes: String
     let items: [ExpeditionItemDocument]
+
+    init(
+        schemaVersion: Int,
+        brandID: BrandID? = nil,
+        packID: String,
+        packType: ExpeditionPackType,
+        title: String,
+        countryOrRegion: String?,
+        lastUpdated: String,
+        sourceNotes: String,
+        items: [ExpeditionItemDocument]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.brandID = brandID
+        self.packID = packID
+        self.packType = packType
+        self.title = title
+        self.countryOrRegion = countryOrRegion
+        self.lastUpdated = lastUpdated
+        self.sourceNotes = sourceNotes
+        self.items = items
+    }
 }
 
 nonisolated struct ExpeditionItemDocument: Codable, Sendable {
@@ -247,6 +272,23 @@ nonisolated struct ExpeditionImportAnalysis: Identifiable, Sendable {
     let document: ExpeditionPackDocument
     let lastUpdated: Date
     let warnings: [String]
+
+    var resolvedBrandID: BrandID? {
+        if document.schemaVersion == ExpeditionPackParser.currentSchemaVersion {
+            return document.brandID
+        }
+        // Version 1 had only display text. It is accepted as Monster exclusively when every
+        // structured item key independently proves the original Sipped brand.
+        let provenBrands = document.items.compactMap {
+            LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: $0.globalDrinkKey)
+        }
+        guard !document.items.isEmpty,
+              provenBrands.count == document.items.count,
+              Set(provenBrands).count == 1 else {
+            return nil
+        }
+        return provenBrands[0]
+    }
 }
 
 nonisolated enum ExpeditionImportError: LocalizedError, Equatable {
@@ -267,9 +309,10 @@ nonisolated enum ExpeditionImportError: LocalizedError, Equatable {
 }
 
 nonisolated enum ExpeditionPackParser {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
+    static let supportedSchemaVersions = Set([1, currentSchemaVersion])
     private static let packKeys: Set<String> = [
-        "schemaVersion", "packID", "packType", "title", "countryOrRegion", "lastUpdated", "sourceNotes", "items"
+        "schemaVersion", "brandID", "packID", "packType", "title", "countryOrRegion", "lastUpdated", "sourceNotes", "items"
     ]
     private static let itemKeys: Set<String> = [
         "itemID", "globalDrinkKey", "canonicalName", "brand", "aliases", "availability", "rarity", "priority", "bestStores", "notes"
@@ -289,8 +332,19 @@ nonisolated enum ExpeditionPackParser {
         let trimmedTitle = document.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let geography = document.countryOrRegion?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if document.schemaVersion != currentSchemaVersion {
-            errors.append("schemaVersion must be 1.")
+        if !supportedSchemaVersions.contains(document.schemaVersion) {
+            errors.append("schemaVersion must be 1 or 2.")
+        }
+        if document.schemaVersion == currentSchemaVersion {
+            if let brandID = document.brandID {
+                if brandID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    errors.append("brandID must not be empty.")
+                }
+            } else {
+                errors.append("brandID is required for schemaVersion 2.")
+            }
+        } else if document.brandID != nil {
+            errors.append("brandID requires schemaVersion 2.")
         }
         if trimmedPackID.isEmpty { errors.append("packID must not be empty.") }
         if trimmedTitle.isEmpty { errors.append("title must not be empty.") }
@@ -319,6 +373,14 @@ nonisolated enum ExpeditionPackParser {
             if itemID.isEmpty { errors.append("\(label).itemID must not be empty.") }
             if !itemIDs.insert(itemID).inserted { errors.append("Duplicate itemID '\(itemID)'.") }
             if !isValidGlobalDrinkKey(key) { errors.append("\(label).globalDrinkKey is invalid.") }
+            if document.schemaVersion == currentSchemaVersion,
+               let documentBrandID = document.brandID,
+               let keyBrandID = LegacyBrandCompatibility.structurallyEncodedBrandID(
+                   fromGlobalDrinkKey: key
+               ),
+               keyBrandID != documentBrandID {
+                errors.append("\(label).globalDrinkKey belongs to a different brand.")
+            }
             if !globalKeys.insert(key).inserted { errors.append("Duplicate globalDrinkKey '\(key)'.") }
             if item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 errors.append("\(label).canonicalName must not be empty.")
@@ -547,6 +609,9 @@ nonisolated enum ExpeditionMatchingEngine {
 // The backup payload is optional in collection archives so version 9 and older files remain readable.
 nonisolated struct ExpeditionBackupPayload: Codable, Sendable {
     var packs: [ExpeditionPackBackup]
+    // Version 13+ stores one active selection for each proven brand. The scalar remains readable
+    // for older backups and represents Monster only in newly written archives.
+    var activePackInstanceIDsByBrand: [String: UUID]? = nil
     var activePackInstanceID: UUID?
     var associations: [ExpeditionAssociationBackup]
 }

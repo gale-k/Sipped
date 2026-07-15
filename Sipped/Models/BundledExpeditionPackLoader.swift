@@ -23,8 +23,9 @@ nonisolated enum BundledExpeditionPackLoaderError: LocalizedError, Equatable {
   }
 }
 
-// This loader is deliberately specific to Sipped's optional UK checklist. Generic v1 imports
-// retain their legacy evidence rules and cannot gain brand identity from display text.
+// This loader is deliberately specific to Sipped's optional UK checklist. The bundled document
+// uses schema v2 identity; generic v1 imports retain their Monster-only evidence rules and cannot
+// gain brand identity from display text.
 nonisolated enum BundledRedBullExpeditionPackLoader {
   static let packID = "red-bull:uk-current-range"
   static let instanceID = UUID(uuidString: "39B011ED-7B11-4C4B-9A1D-250000000001")!
@@ -53,6 +54,12 @@ nonisolated enum BundledRedBullExpeditionPackLoader {
   ) throws -> ExpeditionImportAnalysis {
     guard analysis.document.packID == packID else {
       throw BundledExpeditionPackLoaderError.unexpectedPackID(analysis.document.packID)
+    }
+    guard analysis.document.schemaVersion == ExpeditionPackParser.currentSchemaVersion,
+          analysis.resolvedBrandID == .redBull else {
+      throw BundledExpeditionPackLoaderError.unexpectedBrandKey(
+        analysis.document.brandID?.rawValue ?? "missing-brandID"
+      )
     }
     guard analysis.document.items.map(\.itemID) == RedBullUKCatalogue.expectedDrinkIDs else {
       throw BundledExpeditionPackLoaderError.unexpectedItemIDs

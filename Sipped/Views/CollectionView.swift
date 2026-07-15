@@ -394,9 +394,10 @@ struct CollectionView: View {
         // The top chips stay in the scroll flow so they move with the grid and feel like part of the
         // same continuous surface.
         VStack(spacing: 0) {
-            if let activePack = expeditionPacks.first(where: {
-                $0.isActive && $0.resolvedBrandID == brandID
-            }) {
+            if let activePack = ExpeditionStore.activePack(
+                for: brandID,
+                among: expeditionPacks
+            ) {
                 Button {
                     SippedHaptics.selection()
                     navigationPath.append(

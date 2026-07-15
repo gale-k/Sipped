@@ -89,6 +89,7 @@ struct ExpeditionPacksView: View {
     @Query private var associations: [GlobalDrinkAssociation]
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
+    let brandID: BrandID
     let openPack: (ExpeditionPack) -> Void
     let openLinks: () -> Void
 
@@ -100,10 +101,23 @@ struct ExpeditionPacksView: View {
     @State private var packPendingDeletion: ExpeditionPack?
     @State private var message: String?
 
+    private var brandPacks: [ExpeditionPack] {
+        ExpeditionStore.packs(for: brandID, among: packs)
+    }
+
+    private var brandName: String {
+        BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
+    }
+
     private var orderedPacks: [ExpeditionPack] {
-        // The active expedition remains discoverable even when newer packs are imported later.
-        packs.sorted { left, right in
-            if left.isActive != right.isActive { return left.isActive }
+        // The deterministic per-brand active expedition remains first even if a malformed legacy
+        // store still contains duplicate raw active flags.
+        let activePack = ExpeditionStore.activePack(for: brandID, among: packs)
+        return brandPacks.sorted { left, right in
+            let leftIsActive = left === activePack
+            let rightIsActive = right === activePack
+            if leftIsActive != rightIsActive { return leftIsActive }
             return left.importedAt > right.importedAt
         }
     }
@@ -111,11 +125,11 @@ struct ExpeditionPacksView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if packs.isEmpty {
+                if brandPacks.isEmpty {
                     ContentUnavailableView(
-                        "No Expedition Packs",
+                        "No \(brandName) Expedition Packs",
                         systemImage: "map.fill",
-                        description: Text("Import a local JSON checklist to start exploring.")
+                        description: Text("Import a \(brandName) JSON checklist to start exploring.")
                     )
                     .padding(.top, 70)
                 } else {
@@ -127,7 +141,7 @@ struct ExpeditionPacksView: View {
             .padding()
         }
         .sippedScreenBackground()
-        .navigationTitle("Expedition Packs")
+        .navigationTitle("\(brandName) Expeditions")
         .sippedInlineNavigationTitle()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -153,13 +167,13 @@ struct ExpeditionPacksView: View {
         }
         .sheet(isPresented: $showingPasteImporter) {
             PasteExpeditionJSONView { analysis in
-                pendingAnalysis = analysis
+                acceptAnalysis(analysis)
             }
         }
         .sheet(item: $pendingAnalysis) { analysis in
             ExpeditionImportPreviewView(
                 analysis: analysis,
-                matchingPacks: packs.filter { $0.packID == analysis.document.packID },
+                matchingPacks: brandPacks.filter { $0.packID == analysis.document.packID },
                 forcedReplacement: forcedReplacement,
                 onImport: { replacement in
                     importPack(analysis, replacing: replacement)
@@ -193,6 +207,7 @@ struct ExpeditionPacksView: View {
     }
 
     private func packCard(_ pack: ExpeditionPack) -> some View {
+        let isActive = ExpeditionStore.activePack(for: brandID, among: packs) === pack
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
@@ -216,7 +231,7 @@ struct ExpeditionPacksView: View {
                             Text(pack.title)
                                 .font(.headline.weight(.bold))
                                 .foregroundStyle(SippedThemeColor.primaryText)
-                            if pack.isActive {
+                            if isActive {
                                 Text("Active")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(SippedThemeColor.onAccent)
@@ -250,23 +265,23 @@ struct ExpeditionPacksView: View {
 
             Button {
                 SippedHaptics.selection()
-                setActive(pack.isActive ? nil : pack)
+                setActive(isActive ? nil : pack)
             } label: {
                 Label(
-                    pack.isActive ? "Active Expedition — Tap to Deactivate" : "Set as Active Expedition",
-                    systemImage: pack.isActive ? "checkmark.circle.fill" : "flag.fill"
+                    isActive ? "Active Expedition — Tap to Deactivate" : "Set as Active Expedition",
+                    systemImage: isActive ? "checkmark.circle.fill" : "flag.fill"
                 )
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(pack.isActive ? SippedThemeColor.onAccent : SippedThemeColor.accent)
+                .foregroundStyle(isActive ? SippedThemeColor.onAccent : SippedThemeColor.accent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
                 .background(
-                    pack.isActive ? SippedThemeColor.accent : SippedThemeColor.accent.opacity(0.13),
+                    isActive ? SippedThemeColor.accent : SippedThemeColor.accent.opacity(0.13),
                     in: RoundedRectangle(cornerRadius: 11)
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityHint(pack.isActive ? "Stops showing this expedition on the Collection tab." : "Pins this expedition and shows its progress on the Collection tab.")
+            .accessibilityHint(isActive ? "Stops showing this expedition on the Collection tab." : "Pins this expedition and shows its progress on the Collection tab.")
         }
         .padding(16)
         .sippedGlassCardStyle(cornerRadius: 18)
@@ -279,8 +294,8 @@ struct ExpeditionPacksView: View {
                     clearCustomIcon(for: pack)
                 }
             }
-            Button(pack.isActive ? "Deactivate" : "Make Active", systemImage: pack.isActive ? "pause.circle" : "flag.fill") {
-                setActive(pack.isActive ? nil : pack)
+            Button(isActive ? "Deactivate" : "Make Active", systemImage: isActive ? "pause.circle" : "flag.fill") {
+                setActive(isActive ? nil : pack)
             }
             Button("Replace from JSON", systemImage: "arrow.triangle.2.circlepath") {
                 forcedReplacement = pack
@@ -325,7 +340,7 @@ struct ExpeditionPacksView: View {
                 if let forcedReplacement, forcedReplacement.packID != analysis.document.packID {
                     message = "Replacement JSON must use packID '\(forcedReplacement.packID)'."
                 } else {
-                    pendingAnalysis = analysis
+                    acceptAnalysis(analysis)
                 }
             } catch {
                 message = error.localizedDescription
@@ -335,9 +350,23 @@ struct ExpeditionPacksView: View {
         }
     }
 
+    private func acceptAnalysis(_ analysis: ExpeditionImportAnalysis) {
+        guard analysis.resolvedBrandID == brandID else {
+            let actual = analysis.resolvedBrandID?.rawValue ?? "unresolved legacy data"
+            message = "This pack belongs to \(actual), not \(brandName)."
+            return
+        }
+        pendingAnalysis = analysis
+    }
+
     private func importPack(_ analysis: ExpeditionImportAnalysis, replacing pack: ExpeditionPack?) {
         do {
-            let imported = try ExpeditionStore.importPack(analysis, replacing: pack, context: modelContext)
+            let imported = try ExpeditionStore.importPack(
+                analysis,
+                replacing: pack,
+                expectedBrandID: brandID,
+                context: modelContext
+            )
             try ExpeditionStore.saveAutomaticMatches(
                 for: imported.items,
                 cans: cans,
@@ -354,7 +383,12 @@ struct ExpeditionPacksView: View {
 
     private func setActive(_ pack: ExpeditionPack?) {
         do {
-            try ExpeditionStore.setActive(pack, among: packs, context: modelContext)
+            try ExpeditionStore.setActive(
+                pack,
+                for: brandID,
+                among: packs,
+                context: modelContext
+            )
         } catch {
             message = error.localizedDescription
         }
@@ -380,13 +414,19 @@ private struct ExpeditionImportPreviewView: View {
     let onImport: (ExpeditionPack?) -> Void
     @State private var selectedReplacementID: UUID?
 
+    private var brandName: String {
+        guard let brandID = analysis.resolvedBrandID else { return "Unresolved brand" }
+        return BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(analysis.document.title).font(.title2.weight(.bold))
-                        Text("\(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
+                        Text("\(brandName) • \(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
                             .foregroundStyle(SippedThemeColor.secondaryText)
                         Text("Updated \(analysis.document.lastUpdated)")
                             .font(.caption.weight(.semibold))
@@ -478,7 +518,7 @@ private struct PasteExpeditionJSONView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Paste a complete schemaVersion 1 expedition pack.")
+                Text("Paste a complete schemaVersion 2 pack, or a proven legacy Monster version 1 pack.")
                     .font(.subheadline)
                     .foregroundStyle(SippedThemeColor.secondaryText)
                 TextEditor(text: $json)
@@ -788,6 +828,7 @@ struct ExpeditionPackDetailView: View {
 
     private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {
         ExpeditionLinkRequest(
+            brandID: item.resolvedBrandID ?? pack.resolvedBrandID,
             globalDrinkKey: item.globalDrinkKey,
             currentDrinkBackupID: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations)?.backupID
         )
@@ -799,11 +840,15 @@ struct ExpeditionPackDetailView: View {
     }
 
     private func rerun(_ item: ExpeditionItem) {
+        guard let brandID = item.resolvedBrandID ?? pack.resolvedBrandID else {
+            message = "This legacy expedition item has no proven brand identity."
+            return
+        }
         guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
             message = "No similar collection drink was found."
             return
         }
-        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate))
+        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate, brandID: brandID))
     }
 
     private func resetPresentedSheet() {
@@ -846,6 +891,7 @@ private struct ExpeditionAddRequest: Identifiable {
 
 private struct ExpeditionLinkRequest: Identifiable {
     let id = UUID()
+    let brandID: BrandID?
     let globalDrinkKey: String
     let currentDrinkBackupID: UUID?
 }
@@ -857,8 +903,9 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
     let candidateDrinkBackupID: UUID
     let candidateDrinkName: String
     let similarityScore: Double
+    let brandID: BrandID
 
-    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate) {
+    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate, brandID: BrandID) {
         globalDrinkKey = item.globalDrinkKey
         let canonical = item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -868,9 +915,16 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
         candidateDrinkBackupID = candidate.drinkBackupID
         candidateDrinkName = candidate.drinkName
         similarityScore = candidate.score
+        self.brandID = brandID
     }
 
-    init(globalDrinkKey: String, expeditionDrinkName: String, candidate: ExpeditionFuzzyMatchCandidate) {
+    init(
+        brandID: BrandID,
+        globalDrinkKey: String,
+        expeditionDrinkName: String,
+        candidate: ExpeditionFuzzyMatchCandidate
+    ) {
+        self.brandID = brandID
         self.globalDrinkKey = globalDrinkKey
         self.expeditionDrinkName = expeditionDrinkName
         candidateDrinkBackupID = candidate.drinkBackupID
@@ -916,13 +970,15 @@ private struct DrinkLinkPicker: View {
     }
 
     private var visibleCans: [Can] {
-        guard !searchText.isEmpty else { return cans }
-        return cans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        guard let brandID = request.brandID else { return [] }
+        let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+        guard !searchText.isEmpty else { return brandCans }
+        return brandCans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
     }
 
     private var selectedCan: Can? {
         guard let selectedDrinkBackupID else { return nil }
-        return cans.first { $0.backupID == selectedDrinkBackupID }
+        return visibleCans.first { $0.backupID == selectedDrinkBackupID }
     }
 
     var body: some View {
@@ -1092,7 +1148,10 @@ private struct FuzzyMatchConfirmationView: View {
     }
 
     private func confirm() {
-        guard let can = cans.first(where: { $0.backupID == request.candidateDrinkBackupID }) else {
+        guard let can = cans.first(where: {
+            $0.backupID == request.candidateDrinkBackupID
+                && $0.resolvedBrandID == request.brandID
+        }) else {
             saveError = "That collection drink is no longer available."
             return
         }
@@ -1118,13 +1177,26 @@ struct GlobalDrinkLinksView: View {
     @Query private var items: [ExpeditionItem]
     @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
+    let brandID: BrandID
+
+    private var visibleAssociations: [GlobalDrinkAssociation] {
+        associations.filter { $0.resolvedBrandID == brandID }
+    }
+
+    private var visibleCans: [Can] {
+        cans.filter { $0.resolvedBrandID == brandID }
+    }
+
+    private var visibleItems: [ExpeditionItem] {
+        items.filter { $0.resolvedBrandID == brandID }
+    }
 
     var body: some View {
         List {
-            if associations.isEmpty {
+            if visibleAssociations.isEmpty {
                 ContentUnavailableView("No Global Drink Links", systemImage: "link", description: Text("Unique automatic and manual matches will appear here."))
             } else {
-                ForEach(associations) { association in
+                ForEach(visibleAssociations) { association in
                     linkRow(association)
                 }
             }
@@ -1165,7 +1237,11 @@ struct GlobalDrinkLinksView: View {
             }
             Menu("Manage") {
                 Button("Change Linked Drink", systemImage: "link.badge.plus") {
-                    presentedSheet = .link(.init(globalDrinkKey: association.globalDrinkKey, currentDrinkBackupID: can?.backupID))
+                    presentedSheet = .link(.init(
+                        brandID: brandID,
+                        globalDrinkKey: association.globalDrinkKey,
+                        currentDrinkBackupID: can?.backupID
+                    ))
                 }
                 Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { remove(association) }
                 Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(association) }
@@ -1177,7 +1253,7 @@ struct GlobalDrinkLinksView: View {
 
     private func linkedCan(_ association: GlobalDrinkAssociation) -> Can? {
         guard !association.requiresResolution, let id = association.targetDrinkBackupID else { return nil }
-        return cans.first { $0.backupID == id }
+        return visibleCans.first { $0.backupID == id }
     }
 
     private func remove(_ association: GlobalDrinkAssociation) {
@@ -1186,15 +1262,18 @@ struct GlobalDrinkLinksView: View {
     }
 
     private func rerun(_ association: GlobalDrinkAssociation) {
-        guard let item = items.first(where: { $0.globalDrinkKey == association.globalDrinkKey }) else {
+        guard let item = visibleItems.first(where: {
+            $0.globalDrinkKey == association.globalDrinkKey
+        }) else {
             message = "No imported expedition item currently uses this key."
             return
         }
-        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
+        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: visibleCans) else {
             message = "No similar collection drink was found."
             return
         }
         presentedSheet = .fuzzyReview(.init(
+            brandID: brandID,
             globalDrinkKey: association.globalDrinkKey,
             expeditionDrinkName: "\(item.brand) \(item.canonicalName)",
             candidate: candidate
