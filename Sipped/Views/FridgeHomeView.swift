@@ -337,6 +337,9 @@ struct FridgeHomeView: View {
     .background(
       SippedThemeColor.fridgeFrame, in: RoundedRectangle(cornerRadius: 28, style: .continuous)
     )
+    // The glass bay is a rectangular child of the rounded cooler. Clipping the complete stack to
+    // the frame shape keeps its gradient and reflection inside the lower continuous corners.
+    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     .overlay {
       RoundedRectangle(cornerRadius: 28, style: .continuous)
         .stroke(SippedThemeColor.fridgeShelf, lineWidth: 2)
