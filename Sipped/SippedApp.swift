@@ -10,6 +10,7 @@ struct SippedApp: App {
     // Hosted unit tests receive an in-memory controller and never inspect the developer's files.
     @StateObject private var brandPreferencesController: BrandPreferencesController
     @StateObject private var fridgeLayoutController: FridgeLayoutController
+    @StateObject private var appIconController: AppIconSelectionController
 
     init() {
         let brandController = SippedTestHostIsolation.isActive
@@ -24,6 +25,9 @@ struct SippedApp: App {
                 ? FridgeLayoutController(document: defaultLayout)
                 : FridgeLayoutController(defaultDocument: defaultLayout)
         )
+        // App icons are a per-device process concern, so their controller lives beside (rather
+        // than inside) portable brand and fridge preference documents.
+        _appIconController = StateObject(wrappedValue: AppIconSelectionController())
         if !SippedTestHostIsolation.isActive {
             // Hosted unit tests need only a process to load the test bundle. Avoid installing app
             // services that could read notifications or preferences from the developer's account.
@@ -47,12 +51,21 @@ struct SippedApp: App {
                 LaunchLoadingView()
                     .environmentObject(brandPreferencesController)
                     .environmentObject(fridgeLayoutController)
+                    .environmentObject(appIconController)
                     // Theme scopes observe only enablement and theme choices, avoiding repaint work
                     // when the broader preferences document records navigation or fridge edits.
                     .environment(
                         \.brandThemePreferencesProjection,
                         brandPreferencesController.themeProjection
                     )
+                    .task {
+                        // Restoration is best-effort and never delays persistence migration or
+                        // turns a temporary macOS Dock-image problem into a launch failure.
+                        await appIconController.restoreAtLaunch()
+                        #if DEBUG
+                        await applyAppIconUITestOverrideIfRequested()
+                        #endif
+                    }
             }
         }
     }
@@ -66,6 +79,28 @@ struct SippedApp: App {
         UINavigationBar.appearance().titleTextAttributes = titleAttributes
         UINavigationBar.appearance().scrollEdgeAppearance?.titleTextAttributes = titleAttributes
         UINavigationBar.appearance().compactAppearance?.titleTextAttributes = titleAttributes
+    }
+    #endif
+
+    #if DEBUG
+    @MainActor
+    private func applyAppIconUITestOverrideIfRequested() async {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["SIPPED_UI_TESTING"] == "1" else { return }
+        guard let rawID = environment["SIPPED_TEST_APP_ICON_ID"] else { return }
+        guard let definition = AppIconCatalogue.definition(for: AppIconID(rawValue: rawID)) else {
+            return
+        }
+
+        // The explicit test-only launch hook drives the production async adapter. It never exists
+        // in Release builds and lets UI automation verify system success before state persistence.
+        print("AppIcon UI test override requested: \(definition.id.rawValue)")
+        // A launch-environment hook has no user tap to guarantee an active scene. Give UIKit the
+        // same settled foreground state that the real Settings button naturally has.
+        try? await Task.sleep(for: .seconds(2))
+        await appIconController.select(definition)
+        let errorDescription = appIconController.errorMessage ?? "none"
+        print("AppIcon UI test override result: \(appIconController.selectedIconID.rawValue), error: \(errorDescription)")
     }
     #endif
 }
