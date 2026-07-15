@@ -8,7 +8,7 @@ extension SettingsView {
         if editionTags.isEmpty {
             Text("Add an Edition tag before setting custom caffeine, taurine, and sugar values.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 Picker(
@@ -74,7 +74,7 @@ extension SettingsView {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
 
                 Button("Reset Selected Edition to Defaults") {
                     selectedEdition?.caffeineMilligrams = nil
@@ -83,7 +83,7 @@ extension SettingsView {
                     selectedEdition?.completionTotal = nil
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             }
         }
     }
@@ -107,14 +107,14 @@ extension SettingsView {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.headline.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .frame(width: 34, height: 34)
-                    .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                    .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.caption)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text("\(value.wrappedValue)\(unit)")
                         .font(.title3.weight(.bold))
                 }
@@ -122,6 +122,6 @@ extension SettingsView {
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 }

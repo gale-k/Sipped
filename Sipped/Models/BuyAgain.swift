@@ -31,12 +31,13 @@ enum BuyAgain: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var tint: Color {
+    var tint: SippedThemeColor {
         switch self {
-        // Yes/no/unsure are semantic colors, which lets each theme keep the badges readable.
-        case .yes: .successGreen
-        case .no: .statRed
-        case .unsure: .statOrange
+        // Returning tokens keeps the meaning stable while allowing each visible brand subtree to
+        // resolve its own accessible palette without consulting the legacy global theme singleton.
+        case .yes: .success
+        case .no: .danger
+        case .unsure: .warning
         }
     }
 }

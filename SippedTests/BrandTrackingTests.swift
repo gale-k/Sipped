@@ -202,10 +202,30 @@ final class BrandTrackingTests: XCTestCase {
       backupID: duplicateID,
       in: [first, second]
     ))
+    XCTAssertTrue(uniqueTrackingRecord(
+      brandID: .monsterEnergy,
+      backupID: duplicateID,
+      selectionHint: TrackingRouteSelectionHint(can: first),
+      in: [first, second]
+    ) === first)
+    XCTAssertTrue(uniqueTrackingRecord(
+      brandID: .monsterEnergy,
+      backupID: duplicateID,
+      selectionHint: TrackingRouteSelectionHint(can: second),
+      in: [first, second]
+    ) === second)
+
+    let unrelated = Can(name: "Unrelated", backupID: UUID())
+    XCTAssertNil(uniqueTrackingRecord(
+      brandID: .monsterEnergy,
+      backupID: duplicateID,
+      selectionHint: TrackingRouteSelectionHint(can: unrelated),
+      in: [first, second, unrelated]
+    ))
   }
 
   @MainActor
-  func testDetailOrderKeepsUniqueRecordWhenUnrelatedIDsAreDuplicated() {
+  func testDetailOrderKeepsEveryRecordWhenStableIDsAreDuplicated() {
     let uniqueID = UUID()
     let duplicateID = UUID()
     let unique = Can(name: "Tap target", backupID: uniqueID)
@@ -214,11 +234,15 @@ final class BrandTrackingTests: XCTestCase {
 
     let resolved = uniqueTrackingRecords(
       brandID: .monsterEnergy,
-      preferredBackupIDOrder: [uniqueID, duplicateID],
+      preferredPersistentIDOrder: [
+        unique.persistentModelID,
+        duplicateOne.persistentModelID,
+        duplicateTwo.persistentModelID
+      ],
       in: [duplicateOne, unique, duplicateTwo]
     )
 
-    XCTAssertEqual(resolved.map(\.backupID), [uniqueID])
+    XCTAssertEqual(resolved.map(\.name), ["Tap target", "Duplicate one", "Duplicate two"])
   }
 
   private func snapshot(

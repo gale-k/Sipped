@@ -110,7 +110,7 @@ struct FridgeEditView: View {
       Text(saveErrorMessage ?? "Please try again.")
     }
     .sippedScreenBackground()
-    .tint(.monsterGreen)
+    .sippedThemeTint()
   }
 
   private var editorExplanation: some View {
@@ -119,10 +119,10 @@ struct FridgeEditView: View {
         .font(.title2.bold())
       Text("Drag brands or use the move controls. Changes stay in this draft until you choose Done; Cancel leaves your saved fridge untouched.")
         .font(.subheadline)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
       Label("Hiding a brand never disables it or deletes its drinks.", systemImage: "externaldrive.fill")
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
     }
     .padding(16)
     .sippedGlassCardStyle(cornerRadius: 18)
@@ -173,11 +173,11 @@ struct FridgeEditView: View {
           Text(displayName).font(.headline)
           Text(positionText)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         Spacer()
         Image(systemName: "line.3.horizontal")
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
           .accessibilityHidden(true)
       }
 
@@ -257,7 +257,7 @@ struct FridgeEditView: View {
       if enabledHiddenBrands.isEmpty {
         Text("No enabled brands are hidden. Set up more brands in Settings, then return here to place them.")
           .font(.subheadline)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       } else {
         ForEach(enabledHiddenBrands) { preference in
           let name = registry.definition(for: preference.id)?.displayName
@@ -276,7 +276,7 @@ struct FridgeEditView: View {
               Spacer()
               Text("Adds a shelf if needed")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             }
             .padding(12)
           }
@@ -289,7 +289,7 @@ struct FridgeEditView: View {
       if !disabledSupportedBrands.isEmpty {
         Label("Additional supported brands can be enabled from Brands & Fridge in Settings.", systemImage: "gearshape.fill")
           .font(.footnote)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
     }
   }

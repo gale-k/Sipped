@@ -50,13 +50,13 @@ struct CanStoryEditorView: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .fontWeight(.bold)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .disabled(!hasChanges)
                 }
             }
@@ -81,24 +81,24 @@ struct CanStoryEditorView: View {
         VStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(Color.monsterGreen.opacity(0.14))
+                    .fill(SippedThemeColor.accent.opacity(0.14))
                     .frame(width: 78, height: 78)
                 Circle()
-                    .stroke(Color.monsterGreen.opacity(0.42), lineWidth: 1)
+                    .stroke(SippedThemeColor.accent.opacity(0.42), lineWidth: 1)
                     .frame(width: 78, height: 78)
                 Image(systemName: "book.closed.fill")
                     .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
 
             Text(can.name)
                 .font(.title2.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .multilineTextAlignment(.center)
 
             Text("The tale printed on the back of the can")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -108,13 +108,13 @@ struct CanStoryEditorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: "quote.opening")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(Color.monsterGreen.opacity(0.7))
+                .foregroundStyle(SippedThemeColor.accent.opacity(0.7))
 
             ZStack(alignment: .topLeading) {
                 if story.isEmpty {
                     Text("Write the can's story here…")
                         .sippedStoryTextStyle(size: 19.5)
-                        .foregroundStyle(Color.monsterSecondaryText.opacity(0.75))
+                        .foregroundStyle(SippedThemeColor.secondaryText.opacity(0.75))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
                         .allowsHitTesting(false)
@@ -123,10 +123,10 @@ struct CanStoryEditorView: View {
                 TextEditor(text: $story)
                     .focused($isStoryFocused)
                     .sippedStoryTextStyle(size: 19.5)
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 260)
-                    .tint(Color.monsterGreen)
+                    .tint(SippedThemeColor.accent)
                     .accessibilityLabel("Can story")
             }
 
@@ -136,12 +136,12 @@ struct CanStoryEditorView: View {
                 Text("\(story.count) characters")
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(18)
         .background(
-            LinearGradient(
-                colors: [Color.monsterGreen.opacity(0.1), Color.monsterCardElevated],
+            SippedLinearGradient(
+                colors: [SippedThemeColor.accent.opacity(0.1), SippedThemeColor.elevatedCard],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             ),
@@ -149,14 +149,14 @@ struct CanStoryEditorView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.monsterGreen.opacity(0.38), lineWidth: 1)
+                .stroke(SippedThemeColor.accent.opacity(0.38), lineWidth: 1)
         )
     }
 
     private var writingHint: some View {
         Label("Paragraph breaks and punctuation will appear exactly as written on the can profile.", systemImage: "sparkles")
             .font(.caption)
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
     }

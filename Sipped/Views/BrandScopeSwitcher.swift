@@ -108,11 +108,11 @@ private struct BrandScopeSelectorSheet: View {
               HStack(spacing: 12) {
                 scopeIcon(option)
                 Text(BrandScopePresentation.displayName(for: option, registry: registry))
-                  .foregroundStyle(Color.monsterPrimaryText)
+                  .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 if option == selectedScope {
                   Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .accessibilityHidden(true)
                 }
               }
@@ -148,7 +148,7 @@ private struct BrandScopeSelectorSheet: View {
     }
     .frame(minWidth: 340, idealWidth: 460, minHeight: 440, idealHeight: 620)
     .sippedScreenBackground()
-    .tint(.monsterGreen)
+    .sippedThemeTint()
   }
 
   @ViewBuilder
@@ -168,12 +168,12 @@ private struct BrandScopeSelectorSheet: View {
     case .allEnabled:
       Image(systemName: "square.grid.2x2.fill")
         .frame(width: 30, height: 36)
-        .foregroundStyle(Color.monsterGreen)
+        .foregroundStyle(SippedThemeColor.accent)
         .accessibilityHidden(true)
     case .allIncludingDisabled:
       Image(systemName: "archivebox.fill")
         .frame(width: 30, height: 36)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
         .accessibilityHidden(true)
     }
   }

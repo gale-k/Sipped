@@ -400,6 +400,12 @@ struct SippedShareCardStyle: Equatable {
         theme.palette(for: appearance.colorScheme)
     }
 
+    func semanticColor(_ role: SippedThemeColor.Role) -> Color {
+        // Export cards intentionally resolve semantic tokens against their explicit saved style,
+        // not the live view environment, so generated images remain reproducible.
+        SippedThemeColor(role).resolvedColor(theme: theme, scheme: appearance.colorScheme)
+    }
+
     var primaryText: Color {
         appearance == .dark
             ? Color(red: 0.98, green: 0.99, blue: 1.00)
@@ -465,6 +471,9 @@ struct SippedThemePalette {
 struct SippedThemeBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.sippedThemeResolution) private var themeResolution
     @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
     @State private var isAnimatingBlobs = false
@@ -473,26 +482,25 @@ struct SippedThemeBackground: View {
         self.theme = theme
     }
 
-    private var resolvedPalette: SippedThemePalette? {
-        // A nil theme keeps the global semantic background path for normal app screens.
-        theme?.palette(for: colorScheme)
+    private var activeTheme: SippedAppTheme {
+        // Explicit wardrobe previews can override the environment without changing the live app.
+        theme ?? themeResolution.theme
     }
 
     private var activePalette: SippedThemePalette {
-        // Backgrounds can be previewed with an explicit theme or follow the app-wide selected theme.
-        resolvedPalette ?? SippedAppTheme.current.palette(for: colorScheme)
+        activeTheme.palette(for: colorScheme)
     }
 
     private var backgroundColor: Color {
-        resolvedPalette?.background ?? Color.monsterBackground
+        activePalette.background
     }
 
     private var elevatedColor: Color {
-        resolvedPalette?.elevatedCard ?? Color.monsterCardElevated
+        activePalette.elevatedCard
     }
 
     private var accentColor: Color {
-        theme?.accent ?? Color.monsterGreen
+        activeTheme.accent
     }
 
     private var shouldAnimateBlobs: Bool {
@@ -509,6 +517,10 @@ struct SippedThemeBackground: View {
         colorScheme == .dark ? 0.82 : 1.0
     }
 
+    private var surfaceContrastBoost: Double {
+        colorSchemeContrast == .increased ? 0.18 : 0
+    }
+
     var body: some View {
         ZStack {
             // The base gradient mirrors the loading screen so each theme keeps the same atmosphere after launch.
@@ -516,7 +528,7 @@ struct SippedThemeBackground: View {
                 colors: [
                     backgroundColor,
                     elevatedColor,
-                    accentColor.opacity(0.55)
+                    accentColor.opacity(accessibilityReduceTransparency ? 0.28 : 0.55)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -525,7 +537,7 @@ struct SippedThemeBackground: View {
             // A radial accent pushes the selected theme color into the upper corner without flattening the whole screen.
             RadialGradient(
                 colors: [
-                    accentColor.opacity(0.35),
+                    accentColor.opacity(accessibilityReduceTransparency ? 0.18 : 0.35),
                     Color.clear
                 ],
                 center: .topTrailing,
@@ -536,8 +548,8 @@ struct SippedThemeBackground: View {
             // A subtle dark wash keeps foreground cards and text readable across the brighter palettes.
             LinearGradient(
                 colors: [
-                    Color.monsterShadow.opacity(0.34),
-                    Color.monsterShadow.opacity(0.16)
+                    Color.black.opacity(0.34 + surfaceContrastBoost),
+                    Color.black.opacity(0.16 + surfaceContrastBoost)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -546,7 +558,7 @@ struct SippedThemeBackground: View {
             backgroundBlobs
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.45), value: theme?.rawValue)
+        .animation(.easeInOut(duration: 0.45), value: activeTheme.rawValue)
         .onAppear(perform: syncBlobAnimationState)
         .onChange(of: shouldAnimateBlobs) {
             syncBlobAnimationState()
@@ -908,8 +920,8 @@ extension View {
 
     func sippedCardStyle(
         cornerRadius: CGFloat = 18,
-        fill: Color = .monsterCard,
-        stroke: Color = .monsterSurfaceStroke
+        fill: SippedThemeColor = .card,
+        stroke: SippedThemeColor = .surfaceStroke
     ) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
@@ -921,10 +933,10 @@ extension View {
 
     func sippedGlassCardStyle(cornerRadius: CGFloat = 18) -> some View {
         // Expedition surfaces reuse one translucent treatment so every theme keeps its own palette underneath.
-        background(Color.monsterCard.opacity(0.72), in: RoundedRectangle(cornerRadius: cornerRadius))
+        background(SippedThemeColor.card.opacity(0.72), in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.monsterSurfaceStrokeStrong.opacity(0.8), lineWidth: 1)
+                    .stroke(SippedThemeColor.strongSurfaceStroke.opacity(0.8), lineWidth: 1)
             )
             .sippedThemeResponsive()
     }
@@ -943,13 +955,13 @@ extension View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
-            .foregroundStyle(Color.monsterPrimaryText)
-            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .foregroundStyle(SippedThemeColor.primaryText)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                    .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
             )
-            .tint(.monsterGreen)
+            .sippedThemeTint()
             .sippedThemeResponsive()
     }
 
@@ -983,6 +995,8 @@ enum SippedActionKind {
 struct SippedCapsuleButtonStyle: ButtonStyle {
     let kind: SippedActionKind
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.sippedThemeResolution) private var themeResolution
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -1000,39 +1014,48 @@ struct SippedCapsuleButtonStyle: ButtonStyle {
     }
 
     private var foreground: Color {
-        guard isEnabled else { return Color.monsterSecondaryText }
+        guard isEnabled else { return resolved(.secondaryText) }
         switch kind {
         case .primary:
-            return Color.monsterOnAccent
+            return resolved(.onAccent)
         case .secondary:
-            return Color.monsterPrimaryText
+            return resolved(.primaryText)
         case .destructive:
-            return Color.statRed
+            return resolved(.danger)
         }
     }
 
     private var background: Color {
-        guard isEnabled else { return Color.monsterCardElevated.opacity(0.45) }
+        guard isEnabled else { return resolved(.elevatedCard).opacity(0.45) }
         switch kind {
         case .primary:
-            return Color.monsterGreen
+            return resolved(.accent)
         case .secondary:
-            return Color.monsterCardElevated.opacity(0.86)
+            return resolved(.elevatedCard).opacity(0.86)
         case .destructive:
-            return Color.statRed.opacity(0.13)
+            return resolved(.danger).opacity(0.13)
         }
     }
 
     private var stroke: Color {
-        guard isEnabled else { return Color.monsterSurfaceStroke }
+        guard isEnabled else { return resolved(.surfaceStroke) }
         switch kind {
         case .primary:
-            return Color.monsterGreen.opacity(0.9)
+            return resolved(.accent).opacity(0.9)
         case .secondary:
-            return Color.monsterSurfaceStrokeStrong
+            return resolved(.strongSurfaceStroke)
         case .destructive:
-            return Color.statRed.opacity(0.55)
+            return resolved(.danger).opacity(0.55)
         }
+    }
+
+    // ButtonStyle requires concrete Colors for its stored style decisions, so resolve the
+    // semantic role from the nearest brand-aware theme environment at render time.
+    private func resolved(_ role: SippedThemeColor.Role) -> Color {
+        SippedThemeColor(role).resolvedColor(
+            theme: themeResolution.theme,
+            scheme: colorScheme
+        )
     }
 
     private var strokeWidth: CGFloat {
@@ -1098,13 +1121,12 @@ enum SippedHaptics {
 }
 
 private struct SippedThemeResponsiveModifier: ViewModifier {
-    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
-    @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    @Environment(\.sippedThemeResolution) private var themeResolution
 
     func body(content: Content) -> some View {
-        let _ = appThemeRaw
-        let _ = appearanceModeRaw
-        // Semantic colors read UserDefaults, so observing appearance and theme keys makes reused views redraw with the current palette.
+        let _ = themeResolution.resolvedThemeID
+        // Feature boundaries inject resolution once; legacy semantic components observe only that
+        // environment value instead of subscribing separately to process-wide preferences.
         content
     }
 }

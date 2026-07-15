@@ -21,8 +21,8 @@ collection, so changing a setting cannot delete a drink, tag, expedition, or ass
   remain unavailable rather than guessing a replacement brand.
 
 The brand detail screen reports registry readiness, catalogue availability, available capabilities,
-saved-data counts, and the staged per-brand theme choice. Applying that theme to brand-scoped views
-belongs to the later brand-aware theme resolver; this screen only owns the preference.
+saved-data counts, and the staged per-brand theme choice. In **Per Brand** mode that choice is
+resolved within concrete brand screens; **Use global app theme** inherits the global palette.
 
 ## Local document contracts
 

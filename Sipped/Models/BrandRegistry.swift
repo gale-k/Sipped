@@ -40,16 +40,21 @@ nonisolated enum BrandCatalogueAvailability: String, Codable, CaseIterable, Hash
   case unavailable
 }
 
-// Theme raw IDs are references only until #45 introduces the complete ThemeID architecture. The
-// registry can still validate recommendations without owning any user's selected theme.
+// The registry owns only immutable theme compatibility metadata. User selections remain in the
+// local preferences document and open ThemeID values preserve future identifiers.
 nonisolated struct BrandThemeRecommendations: Hashable, Sendable {
-  let availableThemeRawIDs: [String]
-  let recommendedThemeRawID: String
+  let availableThemeIDs: [ThemeID]
+  let recommendedThemeID: ThemeID
 
-  init(availableThemeRawIDs: [String], recommendedThemeRawID: String) {
-    self.availableThemeRawIDs = availableThemeRawIDs
-    self.recommendedThemeRawID = recommendedThemeRawID
+  init(availableThemeIDs: [ThemeID], recommendedThemeID: ThemeID) {
+    self.availableThemeIDs = availableThemeIDs
+    self.recommendedThemeID = recommendedThemeID
   }
+
+  // Compatibility accessors keep older settings and onboarding code source-compatible while
+  // persisted documents continue storing their existing raw strings.
+  var availableThemeRawIDs: [String] { availableThemeIDs.map(\.rawValue) }
+  var recommendedThemeRawID: String { recommendedThemeID.rawValue }
 }
 
 // Fallback visuals contain only neutral Sipped-owned tokens. Logos and official artwork are never
@@ -296,11 +301,11 @@ nonisolated struct BrandRegistry: Sendable {
       throw BrandRegistryError.invalidDefinition(
         definition.id, "lookup names or aliases are duplicated")
     }
-    let themeIDs = definition.themeRecommendations.availableThemeRawIDs
+    let themeIDs = definition.themeRecommendations.availableThemeIDs
     guard !themeIDs.isEmpty,
       Set(themeIDs).count == themeIDs.count,
-      themeIDs.allSatisfy(isSlug),
-      themeIDs.contains(definition.themeRecommendations.recommendedThemeRawID)
+      themeIDs.allSatisfy({ isSlug($0.rawValue) }),
+      themeIDs.contains(definition.themeRecommendations.recommendedThemeID)
     else {
       throw BrandRegistryError.invalidDefinition(
         definition.id, "theme recommendations are incomplete")
@@ -382,8 +387,8 @@ extension BrandDefinition {
       .customDrinks,
     ],
     themeRecommendations: BrandThemeRecommendations(
-      availableThemeRawIDs: ["classic", "citrus", "berry", "ocean", "grape", "midnight"],
-      recommendedThemeRawID: "classic"
+      availableThemeIDs: [.classic, .citrus, .berry, .ocean, .grape, .midnight],
+      recommendedThemeID: .classic
     ),
     fallbackVisual: BrandFallbackVisual(
       silhouetteToken: "standard-can",
@@ -418,8 +423,8 @@ extension BrandDefinition {
       .customDrinks,
     ],
     themeRecommendations: BrandThemeRecommendations(
-      availableThemeRawIDs: ["classic", "berry", "ocean", "midnight"],
-      recommendedThemeRawID: "ocean"
+      availableThemeIDs: [.classic, .berry, .ocean, .midnight],
+      recommendedThemeID: .ocean
     ),
     fallbackVisual: BrandFallbackVisual(
       silhouetteToken: "slim-can",

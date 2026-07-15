@@ -18,7 +18,8 @@ struct FridgeHomeView: View {
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw = FridgeHomePresentation.fridge.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
-  @State private var monsterVisibleRecordOrder: [UUID] = []
+  @State private var monsterVisibleRecordOrder: [PersistentIdentifier] = []
+  @State private var trackingSelectionHint: TrackingRouteSelectionHint?
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -84,6 +85,7 @@ struct FridgeHomeView: View {
             activeScope: activeScope,
             selectScope: selectScope,
             manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
             reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
         case .allEnabledCollection:
@@ -93,10 +95,16 @@ struct FridgeHomeView: View {
             activeScope: activeScope,
             selectScope: selectScope,
             manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
             reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
         case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
-          if let can = uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans) {
+          if let can = uniqueTrackingRecord(
+            brandID: brandID,
+            backupID: backupID,
+            selectionHint: trackingSelectionHint,
+            in: cans
+          ) {
             if brandID == .monsterEnergy {
               CanDetailView(
                 can: can,
@@ -155,7 +163,7 @@ struct FridgeHomeView: View {
         layoutController: fridgeLayoutController
       )
     }
-    .tint(.monsterGreen)
+    .sippedThemeTint()
     .sippedThemeResponsive()
   }
 
@@ -169,10 +177,16 @@ struct FridgeHomeView: View {
       get: {
         navigationPath.compactMap { route in
           guard case .drink(let brandID, let backupID) = route else { return nil }
-          return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
+          return uniqueTrackingRecord(
+            brandID: brandID,
+            backupID: backupID,
+            selectionHint: trackingSelectionHint,
+            in: cans
+          )
         }
       },
       set: { newPath in
+        trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
         navigationPath.removeAll(where: \.isDrink)
         navigationPath.append(contentsOf: newPath.map {
           .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
@@ -182,14 +196,23 @@ struct FridgeHomeView: View {
   }
 
   private var monsterDetailCans: [Can] {
-    // Legacy stores can contain duplicate durable IDs. The shared helper omits ambiguous records
-    // instead of constructing a duplicate-key dictionary that traps as soon as any can is opened.
+    // Store-local ordering keeps every visible legacy duplicate individually navigable without
+    // changing the durable backup IDs used by imports, expeditions and saved routes.
     return uniqueTrackingRecords(
       brandID: .monsterEnergy,
-      preferredBackupIDOrder: activeScope == .brand(.monsterEnergy)
+      preferredPersistentIDOrder: activeScope == .brand(.monsterEnergy)
         ? monsterVisibleRecordOrder
         : [],
       in: cans
+    )
+  }
+
+  private func openTrackedDrink(_ can: Can) {
+    // The hint distinguishes duplicate legacy IDs only for this live stack. Persisted navigation
+    // remains value-only and therefore continues to fail closed if identity is ambiguous.
+    trackingSelectionHint = TrackingRouteSelectionHint(can: can)
+    navigationPath.append(
+      .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
     )
   }
 
@@ -205,10 +228,10 @@ struct FridgeHomeView: View {
       VStack(alignment: .leading, spacing: 3) {
         Text("Your fridge")
           .font(.largeTitle.bold())
-          .foregroundStyle(Color.monsterPrimaryText)
+          .foregroundStyle(SippedThemeColor.primaryText)
         Text("Pick a brand to open its collection.")
           .font(.subheadline)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
       Spacer()
       if !dynamicTypeSize.isAccessibilitySize {
@@ -262,13 +285,13 @@ struct FridgeHomeView: View {
   private var fridge: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        Circle().fill(Color.statRed).frame(width: 9, height: 9)
-        Capsule().fill(Color.monsterPrimaryText.opacity(0.20)).frame(width: 54, height: 7)
+        Circle().fill(SippedThemeColor.danger).frame(width: 9, height: 9)
+        Capsule().fill(SippedThemeColor.primaryText.opacity(0.20)).frame(width: 54, height: 7)
         Spacer()
         Text("SIPPED COOLER")
           .font(.caption2.weight(.black))
           .tracking(1.2)
-          .foregroundStyle(Color.monsterSecondaryText)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
       .padding(.horizontal, 18)
       .padding(.vertical, 13)
@@ -293,8 +316,8 @@ struct FridgeHomeView: View {
       .background {
         // A static gradient suggests chilled glass without a continuously recomputed blur or
         // reflection, keeping scroll and theme updates inexpensive.
-        LinearGradient(
-          colors: [Color.monsterCard.opacity(0.76), Color.monsterCardElevated.opacity(0.48)],
+        SippedLinearGradient(
+          colors: [SippedThemeColor.card.opacity(0.76), SippedThemeColor.elevatedCard.opacity(0.48)],
           startPoint: .topLeading,
           endPoint: .bottomTrailing
         )
@@ -310,12 +333,12 @@ struct FridgeHomeView: View {
         .accessibilityHidden(true)
       }
     }
-    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     .overlay {
       RoundedRectangle(cornerRadius: 28, style: .continuous)
-        .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 2)
+        .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 2)
     }
-    .shadow(color: Color.monsterShadow.opacity(0.20), radius: 16, y: 8)
+    .shadow(color: SippedThemeColor.shadow.opacity(0.20), radius: 16, y: 8)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Brand fridge")
   }
@@ -340,12 +363,12 @@ struct FridgeHomeView: View {
               Text(summary.displayName).font(.headline)
               Text(summary.accessibilityValue)
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             }
             Spacer()
             Image(systemName: "chevron.right")
               .font(.caption.weight(.bold))
-              .foregroundStyle(Color.monsterSecondaryText)
+              .foregroundStyle(SippedThemeColor.secondaryText)
           }
           .padding(14)
           .contentShape(Rectangle())
@@ -413,7 +436,7 @@ private struct FridgeBrandCard: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(summary.displayName)
           .font(isSingleBrand ? .title2.bold() : .headline)
-          .foregroundStyle(Color.monsterPrimaryText)
+          .foregroundStyle(SippedThemeColor.primaryText)
           .lineLimit(2)
         Text(summary.primaryCountText)
           .font(.subheadline.weight(.semibold))
@@ -427,7 +450,7 @@ private struct FridgeBrandCard: View {
         }
       }
       .font(.caption.weight(.semibold))
-      .foregroundStyle(Color.monsterSecondaryText)
+      .foregroundStyle(SippedThemeColor.secondaryText)
     }
     .frame(maxWidth: .infinity, minHeight: isSingleBrand ? 210 : 170, alignment: .leading)
     .padding(16)
@@ -436,7 +459,7 @@ private struct FridgeBrandCard: View {
     .background {
       if reduceTransparency {
         RoundedRectangle(cornerRadius: 20, style: .continuous)
-          .fill(Color.monsterCardElevated)
+          .fill(SippedThemeColor.elevatedCard)
       }
     }
     .glassEffect(

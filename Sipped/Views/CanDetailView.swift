@@ -188,14 +188,14 @@ struct CanDetailView: View {
                 ) {
                     Image(systemName: "square.and.arrow.up")
                         // The share action should match the theme accent used elsewhere in the app.
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") {
                     showingEdit = true
                 }
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .fontWeight(.semibold)
             }
         }
@@ -283,10 +283,10 @@ struct CanDetailView: View {
                 if let currentIndex = detailCache.currentIndex {
                     Text("\(currentIndex + 1) of \(cans.count)")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.monsterCardElevated.opacity(0.76), in: Capsule())
+                        .background(SippedThemeColor.elevatedCard.opacity(0.76), in: Capsule())
                         .accessibilityLabel("Drink \(currentIndex + 1) of \(cans.count)")
                 }
 
@@ -339,7 +339,7 @@ struct CanDetailView: View {
         VStack(spacing: 12) {
             Text(detail.name)
                 .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -368,10 +368,10 @@ struct CanDetailView: View {
                         )
                         RollingRecordNumber(value: detail.rating, style: .oneDecimal, isActive: detailCache.highestRatedDrinkID == can.persistentModelID)
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                         Text("Main")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
 
                         sillyAverageBadge
                     }
@@ -383,7 +383,7 @@ struct CanDetailView: View {
                         RecordBadgePill(text: "New record")
                         Text("Highest rated drink in the collection")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: true, vertical: false)
@@ -398,10 +398,10 @@ struct CanDetailView: View {
         if let average = detail.averageCatalogueRating, average > 0 {
             Text(String(format: "Avg %.1f", average))
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.statYellow)
+                .foregroundStyle(SippedThemeColor.rating)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(Color.statYellow.opacity(0.14), in: Capsule())
+                .background(SippedThemeColor.rating.opacity(0.14), in: Capsule())
         }
     }
 
@@ -460,14 +460,14 @@ struct CanDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Notes")
                 .font(.headline)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text(detail.trimmedNotes)
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .sippedCardStyle(stroke: Color.monsterSurfaceStroke)
+        .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
     }
 
     private var storyCard: some View {
@@ -497,30 +497,30 @@ struct CanDetailView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
 
             if detail.trimmedStory.isEmpty {
                 Text("Add the story printed on the back of this can")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             } else {
                 Text(detail.trimmedStory)
                     .sippedStoryTextStyle(size: 18.5)
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(
-            LinearGradient(
-                colors: [Color.monsterGreen.opacity(0.12), Color.monsterCard.opacity(0.94)],
+            SippedLinearGradient(
+                colors: [SippedThemeColor.accent.opacity(0.12), SippedThemeColor.card.opacity(0.94)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             ),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
-        .sippedCardStyle(stroke: Color.monsterGreen.opacity(0.45))
+        .sippedCardStyle(stroke: SippedThemeColor.accent.opacity(0.45))
     }
 
     @ViewBuilder
@@ -560,12 +560,22 @@ struct CanDetailView: View {
         }
     }
 
-    private var contextChips: [(label: String, value: String, tint: Color)] {
+    private var contextChips: [(label: String, value: String, tint: AnyShapeStyle)] {
         let occasions = detail.occasionTags.map { value in
-            ("Occasion", ContextInsightsBuilder.displayName(value), CanOccasion(rawValue: value)?.tint ?? Color.statOrange)
+            (
+                "Occasion",
+                ContextInsightsBuilder.displayName(value),
+                CanOccasion(rawValue: value).map { AnyShapeStyle($0.tint) }
+                    ?? AnyShapeStyle(SippedThemeColor.warning)
+            )
         }
         let moods = detail.moodTags.map { value in
-            ("Mood", ContextInsightsBuilder.displayName(value), CanMood(rawValue: value)?.tint ?? Color.editionTag)
+            (
+                "Mood",
+                ContextInsightsBuilder.displayName(value),
+                CanMood(rawValue: value).map { AnyShapeStyle($0.tint) }
+                    ?? AnyShapeStyle(SippedThemeColor.editionTag)
+            )
         }
         return occasions + moods
     }
@@ -577,12 +587,12 @@ struct CanDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .foregroundStyle(tag.kind.tint)
-            .background(tag.kind.tint.opacity(0.16), in: Capsule())
-            .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
+            .foregroundStyle(SippedThemeColor(tag.kind.tint))
+            .background(SippedThemeColor(tag.kind.tint).opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.45), lineWidth: 1))
     }
 
-    private func contextChip(label: String, value: String, tint: Color) -> some View {
+    private func contextChip(label: String, value: String, tint: AnyShapeStyle) -> some View {
         // These optional chips mirror the tag style so the metadata stays readable without demanding attention.
         Text("\(label): \(value)")
             .font(.subheadline.weight(.medium))
@@ -669,13 +679,13 @@ struct CanDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: systemImage)
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
 
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .sippedCardStyle(stroke: Color.monsterSurfaceStroke)
+        .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
     }
 
     private func metadataChip(
@@ -689,21 +699,21 @@ struct CanDetailView: View {
         HStack(spacing: 6) {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             if let numericValue {
                 RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 if let unit {
                     // The unit sits beside the animated value so the chip still reads correctly once the numeric label is rolling.
                     Text(unit)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
             } else {
                 Text(value)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
             }
 
             if isRecord {
@@ -721,9 +731,9 @@ struct CanDetailView: View {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.monsterSurfaceStroke, lineWidth: 1))
-        .shadow(color: isRecord ? Color.monsterGreen.opacity(0.16) : .clear, radius: isRecord ? 9 : 0, y: 3)
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
+        .shadow(color: SippedThemeColor.accent.opacity(isRecord ? 0.16 : 0), radius: isRecord ? 9 : 0, y: 3)
         // VoiceOver reads the chip as one value and explains the decorative sparkle without focusing it separately.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
@@ -746,11 +756,11 @@ struct CanDetailView: View {
 
     private var sillyMetrics: [SillyMetric] {
         [
-            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: detail.averageSillyRating, tint: .monsterGreen),
-            SillyMetric(label: "Taste", systemImage: "mouth.fill", value: detail.tasteRating, tint: .statYellow),
+            SillyMetric(label: "Silly Avg", systemImage: "star.circle.fill", value: detail.averageSillyRating, tint: .accent),
+            SillyMetric(label: "Taste", systemImage: "mouth.fill", value: detail.tasteRating, tint: .rating),
             SillyMetric(label: "Design", systemImage: "paintpalette.fill", value: detail.canDesignRating, tint: .flavourTag),
-            SillyMetric(label: "Chaos", systemImage: "sparkles", value: detail.chaosRating, tint: .statRed),
-            SillyMetric(label: "Attachment", systemImage: "heart.fill", value: detail.emotionalAttachmentRating, tint: .statOrange)
+            SillyMetric(label: "Chaos", systemImage: "sparkles", value: detail.chaosRating, tint: .danger),
+            SillyMetric(label: "Attachment", systemImage: "heart.fill", value: detail.emotionalAttachmentRating, tint: .warning)
         ].compactMap { metric in
             guard let value = metric.value, value > 0 else { return nil }
             return SillyMetric(label: metric.label, systemImage: metric.systemImage, value: value, tint: metric.tint)
@@ -758,7 +768,8 @@ struct CanDetailView: View {
     }
 
     private func sillyMetricChip(_ metric: SillyMetric) -> some View {
-        HStack(spacing: 6) {
+        let semanticTint = SippedThemeColor(metric.tint)
+        return HStack(spacing: 6) {
             Image(systemName: metric.systemImage)
                 .font(.caption.weight(.bold))
             Text(metric.label)
@@ -766,11 +777,11 @@ struct CanDetailView: View {
             Text(String(format: "%.1f", metric.value ?? 0))
                 .font(.caption.weight(.bold))
         }
-        .foregroundStyle(metric.tint)
+        .foregroundStyle(semanticTint)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(metric.tint.opacity(0.14), in: Capsule())
-        .overlay(Capsule().stroke(metric.tint.opacity(0.4), lineWidth: 1))
+        .background(semanticTint.opacity(0.14), in: Capsule())
+        .overlay(Capsule().stroke(semanticTint.opacity(0.4), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -779,7 +790,7 @@ struct CanDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Similar Drinks")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -798,7 +809,7 @@ struct CanDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .sippedCardStyle(stroke: Color.monsterSurfaceStroke)
+            .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
         }
     }
 
@@ -939,7 +950,7 @@ private struct SillyMetric: Identifiable {
     let label: String
     let systemImage: String
     let value: Double?
-    let tint: Color
+    let tint: SippedThemeColor.Role
 }
 
 private struct CanDetailScrollOffsetPreferenceKey: PreferenceKey {
@@ -962,7 +973,7 @@ private struct PoppingStarRatingDisplay: View {
             ForEach(1...maxRating, id: \.self) { star in
                 starImage(for: star)
                     .font(.system(size: size))
-                    .foregroundStyle(rating >= Double(star) - 0.5 ? Color.statYellow : Color.monsterSecondaryText.opacity(0.45))
+                    .foregroundStyle(rating >= Double(star) - 0.5 ? SippedThemeColor.rating : SippedThemeColor.secondaryText.opacity(0.45))
                     .scaleEffect(isActive ? 1 : 0.55)
                     .opacity(isActive ? 1 : 0)
                     .animation(
@@ -1021,13 +1032,13 @@ private struct SimilarDrinkCard: View {
             // The image keeps the card visually anchored while the top-right badge shows the drink state.
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.monsterCardElevated)
+                    .fill(SippedThemeColor.elevatedCard)
 
                 CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
                     AnyView(
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     )
                 }
             }
@@ -1039,12 +1050,12 @@ private struct SimilarDrinkCard: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                    .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
             )
 
             Text(can.name)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .lineLimit(2)
                 .frame(width: cardWidth, height: 34, alignment: .topLeading)
 
@@ -1064,10 +1075,10 @@ private struct SimilarDrinkCard: View {
         // The badge reuses the app's status symbols so drank, bought, and wishlist cards stay consistent everywhere.
         Image(systemName: can.status.systemImage)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
             .background(can.status.tint, in: Circle())
-            .shadow(color: Color.monsterShadow.opacity(0.4), radius: 3, y: 1)
+            .shadow(color: SippedThemeColor.shadow.opacity(0.4), radius: 3, y: 1)
     }
 
     @ViewBuilder
@@ -1082,12 +1093,15 @@ private struct SimilarDrinkCard: View {
                 }
 
                 if overflowCount > 0 {
+                    let overflowTint = visibleTags.first.map {
+                        AnyShapeStyle(SippedThemeColor($0.kind.tint))
+                    } ?? AnyShapeStyle(SippedThemeColor.secondaryText)
                     Text("+\(overflowCount)")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(visibleTags.first?.kind.tint ?? Color.monsterSecondaryText)
+                        .foregroundStyle(overflowTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background((visibleTags.first?.kind.tint ?? Color.monsterSecondaryText).opacity(0.14), in: Capsule())
+                        .background(overflowTint.opacity(0.14), in: Capsule())
                 }
 
                 Spacer(minLength: 0)
@@ -1101,11 +1115,11 @@ private struct SimilarDrinkCard: View {
         Text(tag.name)
             .font(.caption2.weight(.semibold))
             .lineLimit(1)
-            .foregroundStyle(tag.kind.tint)
+            .foregroundStyle(SippedThemeColor(tag.kind.tint))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(tag.kind.tint.opacity(0.16), in: Capsule())
-            .overlay(Capsule().stroke(tag.kind.tint.opacity(0.45), lineWidth: 1))
+            .background(SippedThemeColor(tag.kind.tint).opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.45), lineWidth: 1))
     }
 }
 

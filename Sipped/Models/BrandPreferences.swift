@@ -79,11 +79,9 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         isEnabled: isMonster,
         isVisibleInFridge: isMonster,
         logicalOrder: definition.defaultOrder,
-        // Existing users keep their current theme as Monster's future per-brand selection.
-        // New brands follow the global theme until onboarding records an explicit choice.
-        selectedThemeRawID: isMonster
-          ? (legacyThemeRawID ?? definition.themeRecommendations.recommendedThemeRawID)
-          : nil
+        // Nil always means inherit the global theme. The legacy global value remains in AppStorage
+        // and is not copied into a per-brand override during preference creation or repair.
+        selectedThemeRawID: nil
       )
     }
     return BrandPreferencesDocument(brands: entries)
@@ -117,7 +115,7 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
 
   mutating func setSelectedThemeRawID(_ themeRawID: String?, for brandID: BrandID) {
     guard let index = index(for: brandID) else { return }
-    // Nil means follow the registry recommendation. Unknown non-empty IDs are preserved so a
+    // Nil means follow the global theme. Unknown non-empty IDs are preserved so a
     // preference written by a newer Sipped version survives a temporary downgrade.
     brands[index].selectedThemeRawID = themeRawID?.isEmpty == true ? nil : themeRawID
   }

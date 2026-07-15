@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // A tracking context is the only supported input for creating a new user record. It carries
 // stable identity and optional catalogue facts, but deliberately contains no personal state.
@@ -172,40 +173,65 @@ nonisolated enum BrandTrackingPolicy {
   }
 }
 
-// Routes intentionally fail closed when malformed data contains duplicate durable IDs inside one
-// brand. Choosing `.first` would make edit/delete target an arbitrary user record.
+// A direct in-app tap can safely distinguish malformed legacy records that share a durable ID by
+// retaining SwiftData's store-local identity for the lifetime of the navigation stack. The hint is
+// never encoded into URLs, notification payloads or saved startup state.
+@MainActor
+struct TrackingRouteSelectionHint: Equatable {
+  let brandID: BrandID
+  let backupID: UUID
+  let persistentModelID: PersistentIdentifier
+
+  init(can: Can) {
+    brandID = can.resolvedBrandID
+    backupID = can.backupID
+    persistentModelID = can.persistentModelID
+  }
+}
+
+// Routes without a matching in-session hint intentionally fail closed when malformed data contains
+// duplicate durable IDs. Choosing `.first` would make edit/delete target an arbitrary user record.
 @MainActor
 func uniqueTrackingRecord(
   brandID: BrandID,
   backupID: UUID,
+  selectionHint: TrackingRouteSelectionHint? = nil,
   in cans: [Can]
 ) -> Can? {
   let matches = cans.filter {
     $0.resolvedBrandID == brandID && $0.backupID == backupID
   }
-  return matches.count == 1 ? matches[0] : nil
+  if matches.count == 1 { return matches[0] }
+  guard matches.count > 1,
+        let selectionHint,
+        selectionHint.brandID == brandID,
+        selectionHint.backupID == backupID else {
+    return nil
+  }
+  return matches.first { $0.persistentModelID == selectionHint.persistentModelID }
 }
 
-// Previous/next detail navigation must be just as defensive as a direct route lookup. Grouping
-// avoids Dictionary(uniqueKeysWithValues:) traps in legacy stores and omits only ambiguous IDs,
-// leaving unrelated valid records navigable while recovery tools can repair the duplicates.
+// Previous/next navigation is ordered by store-local identity because UUID order cannot distinguish
+// malformed legacy duplicates. The durable route still uses backupID; the selected object supplies
+// the matching in-session hint when the user moves between records.
 @MainActor
 func uniqueTrackingRecords(
   brandID: BrandID,
-  preferredBackupIDOrder: [UUID],
+  preferredPersistentIDOrder: [PersistentIdentifier],
   in cans: [Can]
 ) -> [Can] {
-  let grouped = Dictionary(grouping: cans.filter { $0.resolvedBrandID == brandID }) {
-    $0.backupID
-  }
-  let uniqueByID = grouped.compactMapValues { records in
-    records.count == 1 ? records[0] : nil
-  }
-  let ordered = preferredBackupIDOrder.compactMap { uniqueByID[$0] }
+  let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
+  let byPersistentID = Dictionary(uniqueKeysWithValues: scopedCans.map {
+    ($0.persistentModelID, $0)
+  })
+  let ordered = preferredPersistentIDOrder.compactMap { byPersistentID[$0] }
   if !ordered.isEmpty { return ordered }
-  return uniqueByID.values.sorted {
+  return scopedCans.sorted {
     if $0.dateAdded != $1.dateAdded { return $0.dateAdded < $1.dateAdded }
-    return $0.backupID.uuidString < $1.backupID.uuidString
+    if $0.backupID != $1.backupID {
+      return $0.backupID.uuidString < $1.backupID.uuidString
+    }
+    return String(describing: $0.persistentModelID) < String(describing: $1.persistentModelID)
   }
 }
 

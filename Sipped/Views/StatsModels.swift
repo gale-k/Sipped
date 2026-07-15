@@ -17,7 +17,7 @@ struct AverageRatingBucket: Identifiable {
     let category: String
     let average: Double
     let count: Int
-    let color: Color
+    let color: SippedThemeColor.Role
     var id: String { category }
 }
 
@@ -62,7 +62,7 @@ struct SillyCategoryAverage: Identifiable {
     let category: String
     let metric: String
     let average: Double
-    let color: Color
+    let color: SippedThemeColor.Role
     var id: String { "\(category)-\(metric)" }
 }
 
@@ -100,7 +100,7 @@ struct SillyHighlight: Identifiable {
     let systemImage: String
     let can: Can?
     let value: Double?
-    let color: Color
+    let color: SippedThemeColor.Role
     let categories: [SillyHighlightCategory]
     let unlockPrompt: String
     let criteria: String
@@ -176,7 +176,7 @@ struct MeasurementStatItem: Identifiable {
     let label: String
     let systemImage: String
     let value: String
-    let color: Color
+    let color: SippedThemeColor.Role
     var id: String { label }
 }
 
@@ -184,6 +184,6 @@ struct SillyScoreMetric: Identifiable {
     let title: String
     let systemImage: String
     let value: Double?
-    let color: Color
+    let color: SippedThemeColor.Role
     var id: String { title }
 }

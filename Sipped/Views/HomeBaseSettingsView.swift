@@ -21,7 +21,7 @@ struct HomeBaseSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Choose the country or region you consider home. Sipped uses this only to tailor expedition wording and does not access your location.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             Menu {
@@ -43,24 +43,24 @@ struct HomeBaseSettingsView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "house.and.flag.fill")
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Home Base")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                         Text(selectedName)
                             .font(.headline)
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                             .multilineTextAlignment(.leading)
                     }
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+                .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -71,7 +71,7 @@ struct HomeBaseSettingsView: View {
             if choices.isEmpty {
                 Label("Import a recognised country or region expedition pack to add Home Base choices.", systemImage: "info.circle")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

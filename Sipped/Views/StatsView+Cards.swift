@@ -63,11 +63,11 @@ extension StatsView {
             Text("Total cans")
                 .font(.caption.weight(.bold))
                 .textCase(.uppercase)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
 
             Text("\(total)")
                 .font(.system(size: 56, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
 
             // The completion pill only belongs on the unfiltered "All" view, where the percentage
             // describes the whole collection instead of a sliced-up subset.
@@ -80,14 +80,14 @@ extension StatsView {
                 .foregroundStyle(.black)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(Color.monsterGreen))
+                .background(Capsule().fill(SippedThemeColor.accent))
             }
 
             if selectedStatus == nil {
                 HStack(spacing: 10) {
-                    SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .successGreen)
-                    SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .statOrange)
-                    SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .statYellow)
+                    SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .success)
+                    SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .warning)
+                    SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .rating)
                 }
                 .padding(.top, 4)
             }
@@ -107,11 +107,11 @@ extension StatsView {
         }
         .frame(maxWidth: .infinity)
         .padding(20)
-        .background(Color.monsterCard)
+        .background(SippedThemeColor.card)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(
             RoundedRectangle(cornerRadius: 22)
-                .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
         )
     }
 
@@ -122,8 +122,8 @@ extension StatsView {
                 // Tag counts stay grouped with the other collection totals so the section reads as one breakdown.
                 HStack(spacing: 10) {
                     SummaryStat(label: "Edition Tags", systemImage: "sparkles", count: editionTagCount, color: .editionTag)
-                    SummaryStat(label: "Special Tags", systemImage: "seal.fill", count: specialTagCount, color: .statOrange)
-                    SummaryStat(label: "Flavour Tags", systemImage: "tag", count: flavourTagCount, color: .statMint)
+                    SummaryStat(label: "Special Tags", systemImage: "seal.fill", count: specialTagCount, color: .warning)
+                    SummaryStat(label: "Flavour Tags", systemImage: "tag", count: flavourTagCount, color: .success)
                 }
             }
         }
@@ -144,7 +144,7 @@ extension StatsView {
             }
             .sippedScrollableBottomInset()
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         #else
         NavigationStack {
@@ -165,11 +165,11 @@ extension StatsView {
                     Button("Done") {
                         showingFlavourTagCloudMenu = false
                     }
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         #endif
     }
@@ -178,7 +178,7 @@ extension StatsView {
         HStack(alignment: .center, spacing: 12) {
             Text("Flavour Cloud")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
 
             Spacer(minLength: 12)
 
@@ -186,13 +186,13 @@ extension StatsView {
                 showingFlavourTagCloudMenu = false
             }
             .font(.headline.weight(.bold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(Color.monsterOnAccent.opacity(0.24), lineWidth: 1)
+                    .stroke(SippedThemeColor.onAccent.opacity(0.24), lineWidth: 1)
             )
         }
         .padding(.top, 8)
@@ -223,7 +223,7 @@ extension StatsView {
                 onSelect: selectFlavourFromCloud
             )
             .padding(14)
-            .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 14))
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -236,14 +236,14 @@ extension StatsView {
                 HStack(spacing: 8) {
                     Text(selectedFlavourName)
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
 
                     Text("\(matches.count)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterOnAccent)
+                        .foregroundStyle(SippedThemeColor.onAccent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.monsterGreen, in: Capsule())
+                        .background(SippedThemeColor.accent, in: Capsule())
 
                     Spacer(minLength: 0)
                 }
@@ -251,7 +251,7 @@ extension StatsView {
                 if matches.isEmpty {
                     Text("No drinks match this flavour in the current source mode.")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 } else {
                     FlavourMatchingCanList(cans: matches)
                 }
@@ -259,7 +259,7 @@ extension StatsView {
         } else {
             Text("Tap a flavour to see the matching monsters.")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
     }
 
@@ -320,7 +320,7 @@ extension StatsView {
                             } label: {
                                 Image(systemName: "chevron.left")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(calendarYear > earliestYear ? Color.monsterGreen : Color.monsterSecondaryText)
+                                    .foregroundStyle(calendarYear > earliestYear ? SippedThemeColor.accent : SippedThemeColor.secondaryText)
                             }
                             .disabled(calendarYear <= earliestYear)
                             .buttonStyle(.plain)
@@ -338,7 +338,7 @@ extension StatsView {
                             } label: {
                                 Image(systemName: "chevron.right")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(calendarYear < currentYear ? Color.monsterGreen : Color.monsterSecondaryText)
+                                    .foregroundStyle(calendarYear < currentYear ? SippedThemeColor.accent : SippedThemeColor.secondaryText)
                             }
                             .disabled(calendarYear >= currentYear)
                             .buttonStyle(.plain)
@@ -353,7 +353,7 @@ extension StatsView {
                                 ForEach(weekdayLabels.indices, id: \.self) { index in
                                     Text(weekdayLabels[index])
                                         .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                         .frame(width: 12, height: 12)
                                 }
                             }
@@ -365,7 +365,7 @@ extension StatsView {
                                             let week = weeks[index]
                                             Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
                                                 .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(Color.monsterSecondaryText)
+                                                .foregroundStyle(SippedThemeColor.secondaryText)
                                                 .frame(width: 12, height: 14, alignment: .leading)
                                         }
                                     }
@@ -383,6 +383,8 @@ extension StatsView {
                                                         totalCells: days.count,
                                                         progress: revealProgress
                                                     )
+                                                    let drinkCountLabel = count == 1 ? "drink" : "drinks"
+                                                    let accessibilityLabel = "\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique \(drinkCountLabel)"
                                                     Button {
                                                         if count > 0 {
                                                             SippedHaptics.selection()
@@ -390,11 +392,17 @@ extension StatsView {
                                                         }
                                                     } label: {
                                                         RoundedRectangle(cornerRadius: 3)
-                                                            .fill(isOutOfRange ? Color.clear : heatmapColor(for: count))
+                                                            .fill(
+                                                                heatmapColor(for: count)
+                                                                    .opacity(isOutOfRange ? 0 : 1)
+                                                            )
                                                             .overlay(
                                                                 RoundedRectangle(cornerRadius: 3)
                                                                     // A faint stroke keeps the day cells readable when the fill sits close to the background hue.
-                                                                    .stroke(isOutOfRange ? Color.clear : Color.monsterPrimaryText.opacity(0.16), lineWidth: 0.7)
+                                                                    .stroke(
+                                                                        SippedThemeColor.primaryText.opacity(isOutOfRange ? 0 : 0.16),
+                                                                        lineWidth: 0.7
+                                                                    )
                                                             )
                                                             .opacity(isOutOfRange ? 1.0 : cellOpacity)
                                                             .frame(width: 12, height: 12)
@@ -402,7 +410,7 @@ extension StatsView {
                                                         .buttonStyle(.plain)
                                                         .disabled(isOutOfRange || count == 0)
                                                         .accessibilityHidden(isOutOfRange || count == 0)
-                                                        .accessibilityLabel("\(day.formatted(date: .abbreviated, time: .omitted)): \(count) unique drink\(count == 1 ? "" : "s")")
+                                                        .accessibilityLabel(accessibilityLabel)
                                                         .accessibilityHint("Opens the drinks logged on this date.")
                                                         .popover(isPresented: Binding(
                                                             get: { calendarSelectedDay == dayStart },
@@ -454,11 +462,11 @@ extension StatsView {
                             Spacer()
                             Text("\(row.tried) / \(row.total)")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                         ProgressView(value: Double(row.tried), total: Double(max(row.total, 1)))
                             // Edition completion uses the edition tag accent so progress bars match the active theme.
-                            .tint(.editionTag)
+                            .sippedThemeTint(.editionTag)
                     }
                 }
             }
@@ -476,36 +484,36 @@ extension StatsView {
                     y: .value("Count", animatedChartValue(bucket.count == 0 ? 0.2 : Double(bucket.count), progress: revealProgress)),
                     width: .fixed(22)
                 )
-                .foregroundStyle(Color.statYellow.gradient)
+                .foregroundStyle(SippedThemeColor.rating.gradient)
                 .cornerRadius(4)
                 .opacity(snappedRatingSelection == nil || snappedRatingSelection == bucket.rating ? 1.0 : 0.35)
                 .annotation(position: .top, alignment: .center) {
                     if bucket.count > 0 {
                         Text("\(bucket.count)")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.monsterPrimaryText)
+                            .foregroundStyle(SippedThemeColor.primaryText)
                     }
                 }
             }
             .chartXAxis {
                 AxisMarks(values: [1.0, 2.0, 3.0, 4.0, 5.0]) { value in
-                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+                    AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
                     AxisValueLabel {
                         if let v = value.as(Double.self) {
                             Text("\(Int(v))★")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.monsterPrimaryText.opacity(0.86))
+                                .foregroundStyle(SippedThemeColor.primaryText.opacity(0.86))
                         }
                     }
                 }
             }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-                    AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+                    AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+                    AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
                     AxisValueLabel()
-                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.86))
+                        .foregroundStyle(SippedThemeColor.primaryText.opacity(0.86))
                         .font(.caption.weight(.semibold))
                 }
             }
@@ -518,7 +526,7 @@ extension StatsView {
             if ratingHistogram.allSatisfy({ $0.count == 0 }) {
                 Text("No rated drinks in current filter.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
             } else if let snapped = snappedRatingSelection {

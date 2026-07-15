@@ -12,7 +12,8 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(document.orderedBrands.map(\.id), [.monsterEnergy, .redBull])
     XCTAssertTrue(monster.isEnabled)
     XCTAssertTrue(monster.isVisibleInFridge)
-    XCTAssertEqual(monster.selectedThemeRawID, "berry")
+    // The legacy theme remains the global selection; brand overrides start by inheriting it.
+    XCTAssertNil(monster.selectedThemeRawID)
     XCTAssertFalse(redBull.isEnabled)
     XCTAssertFalse(redBull.isVisibleInFridge)
     XCTAssertNil(redBull.selectedThemeRawID)

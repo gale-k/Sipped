@@ -128,7 +128,7 @@ struct DrinkLogView: View {
                 drinkLogScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 
@@ -148,7 +148,7 @@ struct DrinkLogView: View {
                         NavigationLink(value: AppRoute.monthlyReport(brandScope)) {
                             Image(systemName: "calendar.badge.clock")
                                 // Keep the top-right log shortcut within the app's themed accent colour.
-                                .foregroundStyle(Color.monsterGreen)
+                                .foregroundStyle(SippedThemeColor.accent)
                         }
                     }
 
@@ -260,12 +260,12 @@ struct DrinkLogView: View {
         VStack(spacing: 16) {
             Image(systemName: "calendar.badge.clock")
                 .font(.system(size: 64))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text("No drink log yet")
                 .font(.title2.weight(.bold))
             Text(emptyStateDescription)
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
         }
@@ -320,20 +320,20 @@ struct DrinkLogView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: event.kind.systemImage)
-                                    .foregroundStyle(Color.monsterGreen)
+                                    .foregroundStyle(SippedThemeColor.accent)
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(event.drinkNameSnapshot)
                                         .font(.headline)
-                                        .foregroundStyle(Color.monsterPrimaryText)
+                                        .foregroundStyle(SippedThemeColor.primaryText)
                                     Text(activitySubtitle(event))
                                         .font(.caption)
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                 }
                                 Spacer()
                                 Text(event.timestamp, format: .relative(presentation: .named))
                                     .font(.caption2)
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                             }
                             .padding(12)
                             .sippedGlassCardStyle(cornerRadius: 14)
@@ -397,11 +397,11 @@ struct DrinkLogView: View {
     private var sipLandingTarget: some View {
         Image(systemName: "calendar.badge.clock")
             .font(.caption.weight(.bold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.monsterCardElevated.opacity(0.82), in: Capsule())
-            .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+            .background(SippedThemeColor.elevatedCard.opacity(0.82), in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
             .opacity(0.001)
             .background(
                 GeometryReader { proxy in
@@ -469,7 +469,7 @@ private struct DrinkTimelineEntry: View {
                 systemImage: "calendar"
             )
             .font(.headline)
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
 
             entryCard
         }
@@ -481,14 +481,14 @@ private struct DrinkTimelineEntry: View {
             VStack(spacing: 0) {
                 // A soft rail keeps the timeline visible even where the active segments are short.
                 Rectangle()
-                    .fill(Color.monsterSurfaceStroke)
+                    .fill(SippedThemeColor.surfaceStroke)
                     .frame(width: 4, height: 18)
                 Rectangle()
                     .fill(
-                        LinearGradient(
+                        SippedLinearGradient(
                             colors: [
-                                Color.monsterGreen.opacity(0.92),
-                                Color.monsterGreen.opacity(0.65)
+                                SippedThemeColor.accent.opacity(0.92),
+                                SippedThemeColor.accent.opacity(0.65)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -496,7 +496,7 @@ private struct DrinkTimelineEntry: View {
                     )
                     .frame(width: 4)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .shadow(color: Color.monsterGreen.opacity(0.35), radius: 3, y: 0)
+                    .shadow(color: SippedThemeColor.accent.opacity(0.35), radius: 3, y: 0)
             }
             .frame(maxHeight: .infinity)
 
@@ -513,14 +513,14 @@ private struct DrinkTimelineEntry: View {
             Text(displayDate.formatted(.dateTime.day()))
                     .font(.title3.weight(.heavy))
         }
-        .foregroundStyle(Color.monsterOnAccent)
+        .foregroundStyle(SippedThemeColor.onAccent)
         .frame(width: 48, height: 48)
-        .background(Color.monsterGreen, in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterBackground, lineWidth: 3)
+                .stroke(SippedThemeColor.background, lineWidth: 3)
         )
-        .shadow(color: Color.monsterGreen.opacity(0.2), radius: 6, y: 2)
+        .shadow(color: SippedThemeColor.accent.opacity(0.2), radius: 6, y: 2)
     }
 
     private var entryCard: some View {
@@ -539,10 +539,10 @@ private struct DrinkTimelineEntry: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 16))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -551,7 +551,7 @@ private struct DrinkTimelineEntry: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(can.name)
                     .font(.headline)
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 Spacer(minLength: 8)
             }
@@ -559,7 +559,7 @@ private struct DrinkTimelineEntry: View {
             if showsBrand {
                 Text(brandDisplayName)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .accessibilityLabel("Brand, \(brandDisplayName)")
             }
 
@@ -574,7 +574,7 @@ private struct DrinkTimelineEntry: View {
     private var photo: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.monsterCardElevated)
+                .fill(SippedThemeColor.elevatedCard)
 
             CachedDrinkThumbnail(
                 photoData: can.photoData,
@@ -589,7 +589,7 @@ private struct DrinkTimelineEntry: View {
                 AnyView(
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 )
             }
         }
@@ -597,7 +597,7 @@ private struct DrinkTimelineEntry: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
         )
     }
 
@@ -606,7 +606,7 @@ private struct DrinkTimelineEntry: View {
         if allTags.isEmpty {
             Text("No tags")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         } else {
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 // Showing every tag keeps the card height tied directly to its real content.
@@ -616,9 +616,9 @@ private struct DrinkTimelineEntry: View {
                         .lineLimit(1)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .foregroundStyle(tag.kind.tint)
-                        .background(tag.kind.tint.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
+                        .foregroundStyle(SippedThemeColor(tag.kind.tint))
+                        .background(SippedThemeColor(tag.kind.tint).opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.35), lineWidth: 1))
                 }
             }
         }
