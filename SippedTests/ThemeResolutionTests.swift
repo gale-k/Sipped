@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Sipped
 
 final class ThemeResolutionTests: XCTestCase {
@@ -65,7 +66,7 @@ final class ThemeResolutionTests: XCTestCase {
     XCTAssertEqual(resolution.fallbackReason, .inheritsGlobal)
   }
 
-  func testUnknownAndDisallowedBrandThemesFallBackButRemainRequested() {
+  func testUnknownBrandThemeFallsBackButRemainsRequested() {
     var preferences = BrandPreferencesDocument.defaultDocument()
     preferences.setSelectedThemeRawID("future-neon", for: .monsterEnergy)
     var resolution = SippedThemeResolver.resolve(
@@ -77,17 +78,29 @@ final class ThemeResolutionTests: XCTestCase {
     XCTAssertEqual(resolution.requestedThemeID, ThemeID(rawValue: "future-neon"))
     XCTAssertEqual(resolution.fallbackReason, .unknownBrandTheme)
 
+  }
+
+  func testEveryBaseThemeIsAvailableToBothSupportedBrands() throws {
+    var preferences = BrandPreferencesDocument.defaultDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .redBull)
-    resolution = SippedThemeResolver.resolve(
+    let resolution = SippedThemeResolver.resolve(
       mode: .perBrand,
       globalThemeID: .citrus,
       context: .brand(.redBull),
       preferences: preferences
     )
     XCTAssertEqual(resolution.requestedThemeID, .grape)
-    XCTAssertEqual(resolution.resolvedThemeID, .citrus)
-    XCTAssertEqual(resolution.fallbackReason, .disallowedBrandTheme)
+    XCTAssertEqual(resolution.resolvedThemeID, .grape)
+    XCTAssertEqual(resolution.fallbackReason, .none)
+
+    for brand in BrandRegistry.supported.allBrands {
+      XCTAssertEqual(
+        try XCTUnwrap(BrandRegistry.supported.definition(for: brand.id))
+          .themeRecommendations.availableThemeIDs,
+        ThemeID.ordered
+      )
+    }
   }
 
   func testDisabledAndAllEnabledContextsUseGlobalTheme() {

@@ -1,5 +1,5 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 private enum FridgeHomePresentation: String {
   case fridge
@@ -12,10 +12,12 @@ struct FridgeHomeView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
-  @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw = FridgeHomePresentation.fridge.rawValue
+  @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
+    FridgeHomePresentation.fridge.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
   @State private var monsterVisibleRecordOrder: [PersistentIdentifier] = []
@@ -71,9 +73,9 @@ struct FridgeHomeView: View {
       .sippedInlineNavigationTitle()
       .toolbar {
         #if os(macOS)
-        ToolbarItem(placement: .principal) {
-          SippedNavigationTitle(title: "Sipped")
-        }
+          ToolbarItem(placement: .principal) {
+            SippedNavigationTitle(title: "Sipped")
+          }
         #endif
       }
       .navigationDestination(for: AppRoute.self) { route in
@@ -120,7 +122,8 @@ struct FridgeHomeView: View {
               TrackedBrandDrinkDetailView(can: can)
             }
           } else {
-            UnsupportedAppRouteView(fallbackMessage: "This tracked drink is unavailable in its brand.")
+            UnsupportedAppRouteView(
+              fallbackMessage: "This tracked drink is unavailable in its brand.")
           }
         case .catalogueDrink(let key) where routeBrandIsAvailable(key.brandID):
           CatalogueRouteDestinationView(key: key)
@@ -188,9 +191,10 @@ struct FridgeHomeView: View {
       set: { newPath in
         trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
         navigationPath.removeAll(where: \.isDrink)
-        navigationPath.append(contentsOf: newPath.map {
-          .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-        })
+        navigationPath.append(
+          contentsOf: newPath.map {
+            .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+          })
       }
     )
   }
@@ -239,7 +243,8 @@ struct FridgeHomeView: View {
         // control that could not visibly switch back to the fridge is not exposed to the user.
         Button {
           withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            presentationRaw = usesAccessibleList
+            presentationRaw =
+              usesAccessibleList
               ? FridgeHomePresentation.fridge.rawValue
               : FridgeHomePresentation.list.rawValue
           }
@@ -251,7 +256,9 @@ struct FridgeHomeView: View {
           .labelStyle(.iconOnly)
         }
         .buttonStyle(.bordered)
-        .accessibilityLabel(usesAccessibleList ? "Show visual fridge" : "Show accessible brand list")
+        .accessibilityLabel(
+          usesAccessibleList ? "Show visual fridge" : "Show accessible brand list"
+        )
         .accessibilityHint("Both layouts provide the same brand actions and summaries.")
       }
     }
@@ -299,16 +306,7 @@ struct FridgeHomeView: View {
       GlassEffectContainer(spacing: 14) {
         LazyVGrid(columns: fridgeColumns, spacing: 14) {
           ForEach(snapshot.brands) { summary in
-            Button {
-              openBrand(summary.id)
-            } label: {
-              FridgeBrandCard(summary: summary, isSingleBrand: snapshot.brands.count == 1)
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary.displayName)
-            .accessibilityValue(summary.accessibilityValue)
-            .accessibilityHint("Opens the \(summary.displayName) collection.")
+            fridgeBrandButton(summary)
           }
         }
       }
@@ -317,30 +315,58 @@ struct FridgeHomeView: View {
         // A static gradient suggests chilled glass without a continuously recomputed blur or
         // reflection, keeping scroll and theme updates inexpensive.
         SippedLinearGradient(
-          colors: [SippedThemeColor.card.opacity(0.76), SippedThemeColor.elevatedCard.opacity(0.48)],
+          colors: fridgeGlassGradientColors,
           startPoint: .topLeading,
           endPoint: .bottomTrailing
         )
       }
       .overlay(alignment: .topLeading) {
-        LinearGradient(
-          colors: [.white.opacity(0.17), .clear],
-          startPoint: .topLeading,
-          endPoint: .bottom
-        )
-        .frame(width: 76)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        if !reduceTransparency {
+          SippedLinearGradient(
+            colors: [.fridgeReflection, .fridgeReflection.opacity(0)],
+            startPoint: .topLeading,
+            endPoint: .bottom
+          )
+          .frame(width: 76)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+        }
       }
     }
-    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    .background(
+      SippedThemeColor.fridgeFrame, in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+    )
     .overlay {
       RoundedRectangle(cornerRadius: 28, style: .continuous)
-        .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 2)
+        .stroke(SippedThemeColor.fridgeShelf, lineWidth: 2)
     }
     .shadow(color: SippedThemeColor.shadow.opacity(0.20), radius: 16, y: 8)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Brand fridge")
+  }
+
+  private var fridgeGlassGradientColors: [SippedThemeColor] {
+    // Keeping the conditional outside the view-builder expression avoids rebuilding a deeply
+    // nested generic type when Reduce Transparency changes.
+    if reduceTransparency {
+      return [.fridgeInterior, .fridgeInterior]
+    }
+    return [.fridgeGlass, .fridgeInterior.opacity(0.88)]
+  }
+
+  private func fridgeBrandButton(_ summary: FridgeBrandSummary) -> some View {
+    // This small boundary keeps the fridge grid type-checkable as theme and accessibility
+    // modifiers grow, while preserving the existing direct brand route.
+    Button {
+      openBrand(summary.id)
+    } label: {
+      FridgeBrandCard(summary: summary, isSingleBrand: snapshot.brands.count == 1)
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(summary.displayName)
+    .accessibilityValue(summary.accessibilityValue)
+    .accessibilityHint("Opens the \(summary.displayName) collection.")
   }
 
   private var fridgeColumns: [GridItem] {
@@ -512,10 +538,14 @@ private struct FridgeBrandMonogram: View {
     openLog: {},
     openRandom: {}
   )
-    .environmentObject(BrandPreferencesController(document: .defaultDocument()))
-    .environmentObject(FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument())))
-    .modelContainer(
-      for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
-      inMemory: true
-    )
+  .environmentObject(BrandPreferencesController(document: .defaultDocument()))
+  .environmentObject(
+    FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))
+  )
+  .modelContainer(
+    for: [
+      Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self,
+    ],
+    inMemory: true
+  )
 }

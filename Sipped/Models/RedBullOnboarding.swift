@@ -85,7 +85,7 @@ final class RedBullOnboardingModel: ObservableObject {
   ) {
     let definition = registry.definition(for: .redBull)
     let allowedRawIDs = Set(definition?.themeRecommendations.availableThemeRawIDs ?? [])
-    compatibleThemes = SippedAppTheme.allCases.filter { allowedRawIDs.contains($0.rawValue) }
+    compatibleThemes = SippedAppTheme.selectableCases.filter { allowedRawIDs.contains($0.rawValue) }
     recommendedThemeRawID =
       definition?.themeRecommendations.recommendedThemeRawID
       ?? SippedAppTheme.classic.rawValue
@@ -96,15 +96,17 @@ final class RedBullOnboardingModel: ObservableObject {
     )
 
     let savedThemeRawID = preference?.selectedThemeRawID
-    let savedThemeIsValid = savedThemeRawID.map {
-      allowedRawIDs.contains($0) && SippedAppTheme(rawValue: $0) != nil
-    } ?? false
+    let savedThemeIsValid =
+      savedThemeRawID.map {
+        allowedRawIDs.contains($0) && SippedAppTheme(rawValue: $0) != nil
+      } ?? false
     hasUnavailableSavedTheme = savedThemeRawID != nil && !savedThemeIsValid
-    let initialThemeChoice = savedThemeRawID.flatMap { rawID in
-      savedThemeIsValid
-        ? RedBullOnboardingThemeChoice.specific(rawID)
-        : RedBullOnboardingThemeChoice.preserveUnknown(rawID)
-    } ?? .global
+    let initialThemeChoice =
+      savedThemeRawID.flatMap { rawID in
+        savedThemeIsValid
+          ? RedBullOnboardingThemeChoice.specific(rawID)
+          : RedBullOnboardingThemeChoice.preserveUnknown(rawID)
+      } ?? .global
     draft = RedBullOnboardingDraft(
       showInFridge: initialPlacementResolution.isVisible,
       themeChoice: initialThemeChoice,
