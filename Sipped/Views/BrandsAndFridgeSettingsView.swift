@@ -1,5 +1,5 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct BrandsAndFridgeSettingsView: View {
   @Environment(\.dismiss) private var dismiss
@@ -61,9 +61,9 @@ struct BrandsAndFridgeSettingsView: View {
           Button("Cancel") { dismiss() }
         }
         #if os(iOS)
-        ToolbarItem(placement: .secondaryAction) {
-          EditButton()
-        }
+          ToolbarItem(placement: .secondaryAction) {
+            EditButton()
+          }
         #endif
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { saveAndDismiss() }
@@ -97,7 +97,9 @@ struct BrandsAndFridgeSettingsView: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Monster Energy will be enabled and visible. Other supported brands will be disabled and hidden. Saved drink and expedition data will not be changed.")
+      Text(
+        "Monster Energy will be enabled and visible. Other supported brands will be disabled and hidden. Saved drink and expedition data will not be changed."
+      )
     }
     .alert("Couldn’t save brand settings", isPresented: saveErrorBinding) {
       Button("OK", role: .cancel) { saveErrorMessage = nil }
@@ -116,9 +118,11 @@ struct BrandsAndFridgeSettingsView: View {
   private var settingsList: some View {
     List {
       Section {
-        Text("Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data.")
-          .font(.subheadline)
-          .foregroundStyle(SippedThemeColor.secondaryText)
+        Text(
+          "Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data."
+        )
+        .font(.subheadline)
+        .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
       Section("Supported brands") {
@@ -155,7 +159,9 @@ struct BrandsAndFridgeSettingsView: View {
       } header: {
         Text("Order & defaults")
       } footer: {
-        Text("Order is saved independently from visibility, so hiding a brand does not lose its position. Fridge shelf placement is customised separately.")
+        Text(
+          "Order is saved independently from visibility, so hiding a brand does not lose its position. Fridge shelf placement is customised separately."
+        )
       }
     }
     .scrollContentBackground(.hidden)
@@ -168,9 +174,10 @@ struct BrandsAndFridgeSettingsView: View {
     let resolution = registry.resolve(brandID)
     let definition = registry.definition(for: brandID)
     let footprint = footprint(for: brandID)
-    let canChangeEnablement = definition.map {
-      $0.readiness.isReadyForSelection || preference.isEnabled
-    } ?? false
+    let canChangeEnablement =
+      definition.map {
+        $0.readiness.isReadyForSelection || preference.isEnabled
+      } ?? false
 
     VStack(alignment: .leading, spacing: 12) {
       NavigationLink(value: brandID) {
@@ -218,14 +225,18 @@ struct BrandsAndFridgeSettingsView: View {
           .font(.caption.weight(.semibold))
           .foregroundStyle(SippedThemeColor.secondaryText)
         Spacer()
-        Button { draft.move(brandID, by: -1) } label: {
+        Button {
+          draft.move(brandID, by: -1)
+        } label: {
           Label("Move up", systemImage: "arrow.up")
             .labelStyle(.iconOnly)
         }
         .disabled(preference.logicalOrder == 0)
         .accessibilityLabel("Move \(resolution.settingsDisplayName) up")
 
-        Button { draft.move(brandID, by: 1) } label: {
+        Button {
+          draft.move(brandID, by: 1)
+        } label: {
           Label("Move down", systemImage: "arrow.down")
             .labelStyle(.iconOnly)
         }
@@ -375,7 +386,8 @@ struct BrandsAndFridgeSettingsView: View {
 
   private var disableDialogMessage: String {
     guard let brandID = pendingDisableBrandID else { return "Nothing will be deleted." }
-    return "Nothing will be deleted. \(footprint(for: brandID).retainedDataDescription) will remain on this device and will be available if you enable the brand again."
+    return
+      "Nothing will be deleted. \(footprint(for: brandID).retainedDataDescription) will remain on this device and will be available if you enable the brand again."
   }
 
   private func brandStatusText(
@@ -384,7 +396,8 @@ struct BrandsAndFridgeSettingsView: View {
   ) -> String {
     guard resolution.isKnown else { return "Unavailable · saved position retained" }
     if !preference.isEnabled { return "Disabled · hidden from fridge" }
-    return preference.isVisibleInFridge ? "Enabled · visible in fridge" : "Enabled · hidden from fridge"
+    return preference.isVisibleInFridge
+      ? "Enabled · visible in fridge" : "Enabled · hidden from fridge"
   }
 
   private func enablementHint(
@@ -443,28 +456,38 @@ private struct BrandSettingsDetailView: View {
                 .tag(Optional(selectedThemeRawID))
             }
           }
-          Text("In Per Brand mode, this theme is applied while browsing this brand. Use global app theme inherits the global choice.")
-            .font(.footnote)
-            .foregroundStyle(SippedThemeColor.secondaryText)
+          Text(
+            "In Per Brand mode, this theme is applied while browsing this brand. Use global app theme inherits the global choice."
+          )
+          .font(.footnote)
+          .foregroundStyle(SippedThemeColor.secondaryText)
         }
 
         Section("Catalogue") {
           LabeledContent("Status", value: definition.catalogueAvailability.settingsTitle)
           if definition.catalogueAvailability == .userManaged {
-            Text("This brand uses your own collection records; it does not require a separate catalogue pack.")
+            Text(
+              "This brand uses your own collection records; it does not require a separate catalogue pack."
+            )
           } else if definition.catalogueAvailability == .unavailable {
-            Text("Catalogue setup is not available in this build yet. Your saved preference and position are already preserved.")
+            Text(
+              "Catalogue setup is not available in this build yet. Your saved preference and position are already preserved."
+            )
           }
         }
 
         Section("Available features") {
-          ForEach(definition.capabilities.sorted(by: { $0.settingsTitle < $1.settingsTitle }), id: \.self) { capability in
+          ForEach(
+            definition.capabilities.sorted(by: { $0.settingsTitle < $1.settingsTitle }), id: \.self
+          ) { capability in
             Label(capability.settingsTitle, systemImage: capability.settingsSystemImage)
           }
         }
       } else {
         Section("Unavailable brand") {
-          Text("Sipped has preserved the stable identifier ‘\(resolution.id.rawValue)’ and its saved position. Unsupported controls are hidden, and associated data remains untouched.")
+          Text(
+            "Sipped has preserved the stable identifier ‘\(resolution.id.rawValue)’ and its saved position. Unsupported controls are hidden, and associated data remains untouched."
+          )
         }
       }
     }
@@ -476,7 +499,7 @@ private struct BrandSettingsDetailView: View {
 
   private func availableThemes(for definition: BrandDefinition) -> [SippedAppTheme] {
     let allowedIDs = Set(definition.themeRecommendations.availableThemeRawIDs)
-    return SippedAppTheme.allCases.filter { allowedIDs.contains($0.rawValue) }
+    return SippedAppTheme.selectableCases.filter { allowedIDs.contains($0.rawValue) }
   }
 
 }
@@ -495,28 +518,28 @@ private struct BrandMonogramView: View {
   }
 }
 
-private extension BrandResolution {
-  var settingsDisplayName: String {
+extension BrandResolution {
+  fileprivate var settingsDisplayName: String {
     switch self {
     case .known(let definition): definition.displayName
     case .unknown(let unknown): "\(unknown.displayName) (\(unknown.id.rawValue))"
     }
   }
 
-  var settingsFallbackVisual: BrandFallbackVisual {
+  fileprivate var settingsFallbackVisual: BrandFallbackVisual {
     switch self {
     case .known(let definition): definition.fallbackVisual
     case .unknown(let unknown): unknown.fallbackVisual
     }
   }
 
-  var settingsAccent: Color {
+  fileprivate var settingsAccent: Color {
     Color(sippedHex: settingsFallbackVisual.accentHex) ?? Color.gray
   }
 }
 
-private extension BrandCatalogueAvailability {
-  var settingsTitle: String {
+extension BrandCatalogueAvailability {
+  fileprivate var settingsTitle: String {
     switch self {
     case .userManaged: "User managed"
     case .bundled: "Bundled"
@@ -526,8 +549,8 @@ private extension BrandCatalogueAvailability {
   }
 }
 
-private extension BrandCapability {
-  var settingsTitle: String {
+extension BrandCapability {
+  fileprivate var settingsTitle: String {
     switch self {
     case .bundledCatalogue: "Bundled catalogue"
     case .importedCatalogue: "Imported catalogues"
@@ -543,7 +566,7 @@ private extension BrandCapability {
     }
   }
 
-  var settingsSystemImage: String {
+  fileprivate var settingsSystemImage: String {
     switch self {
     case .bundledCatalogue, .importedCatalogue: "books.vertical.fill"
     case .expeditions, .regionalAvailability: "map.fill"

@@ -305,6 +305,9 @@ nonisolated struct BrandRegistry: Sendable {
     guard !themeIDs.isEmpty,
       Set(themeIDs).count == themeIDs.count,
       themeIDs.allSatisfy({ isSlug($0.rawValue) }),
+      themeIDs.allSatisfy({
+        SippedThemeCatalogue.definition(for: $0)?.availability.isSelectable == true
+      }),
       themeIDs.contains(definition.themeRecommendations.recommendedThemeID)
     else {
       throw BrandRegistryError.invalidDefinition(
@@ -387,7 +390,9 @@ extension BrandDefinition {
       .customDrinks,
     ],
     themeRecommendations: BrandThemeRecommendations(
-      availableThemeIDs: [.classic, .citrus, .berry, .ocean, .grape, .midnight],
+      // Every supported brand can use the complete accessible base wardrobe. The recommendation
+      // is only a starting point and never overwrites a person's saved choice.
+      availableThemeIDs: SippedThemeCatalogue.selectableThemeIDs,
       recommendedThemeID: .classic
     ),
     fallbackVisual: BrandFallbackVisual(
@@ -423,7 +428,7 @@ extension BrandDefinition {
       .customDrinks,
     ],
     themeRecommendations: BrandThemeRecommendations(
-      availableThemeIDs: [.classic, .berry, .ocean, .midnight],
+      availableThemeIDs: SippedThemeCatalogue.selectableThemeIDs,
       recommendedThemeID: .ocean
     ),
     fallbackVisual: BrandFallbackVisual(

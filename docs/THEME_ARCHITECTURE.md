@@ -8,6 +8,7 @@ history, scroll position, catalogue pack, achievement, or expedition.
 
 - `ThemeID` is an open raw-string value. Existing IDs (`classic`, `citrus`, `berry`, `ocean`,
   `grape`, and `midnight`) remain valid; unknown values are preserved by their owning preference.
+  The immutable catalogue adds `clean-glass`, `monochrome`, `retro-cooler`, and `high-contrast`.
 - `SippedThemeMode.constant` uses the global theme throughout the app.
 - `SippedThemeMode.perBrand` may use a brand preference only inside a concrete enabled brand.
 - The global theme remains in its existing `sippedAppTheme` preference. Mode uses
@@ -45,10 +46,12 @@ place, preserving the independent router and view state owned by each tab.
 
 ## Accessibility and compatibility
 
-Semantic roles resolve separately for light and dark appearance. Reduced transparency and increased
-contrast continue through the shared background and surface roles. Brand identity is always
+Semantic roles resolve separately for light and dark appearance. Brand identity is always
 communicated with text, never colour alone. Unknown future themes fail visibly but safely to a known
-palette and remain round-trippable for a newer app version.
+palette and remain round-trippable for a newer app version. Retired IDs have an explicit replacement
+path and are never reused. Increased Contrast strengthens semantic boundaries and disabled states;
+Reduce Transparency removes blurred decoration and uses opaque fridge surfaces; Reduce Motion
+suppresses decorative animation.
 
-Issue #46 expands the semantic palette to ten accessible base themes and completes its dedicated
-contrast matrix; this document defines the resolver and compatibility boundary those themes use.
+See [Accessible Base Themes](BASE_THEMES.md) for the ten-theme wardrobe, semantic role contract,
+preview behaviour and verification matrix.

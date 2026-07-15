@@ -17,8 +17,104 @@ nonisolated struct ThemeID: RawRepresentable, Codable, Hashable, Sendable, Ident
   static let ocean = ThemeID(rawValue: "ocean")
   static let grape = ThemeID(rawValue: "grape")
   static let midnight = ThemeID(rawValue: "midnight")
+  static let cleanGlass = ThemeID(rawValue: "clean-glass")
+  static let monochrome = ThemeID(rawValue: "monochrome")
+  static let retroCooler = ThemeID(rawValue: "retro-cooler")
+  static let highContrast = ThemeID(rawValue: "high-contrast")
 
-  static let known: Set<ThemeID> = [.classic, .citrus, .berry, .ocean, .grape, .midnight]
+  // This order is the stable wardrobe order used by Settings, previews, tests and backups.
+  static let ordered: [ThemeID] = [
+    .classic, .citrus, .berry, .ocean, .grape, .midnight,
+    .cleanGlass, .monochrome, .retroCooler, .highContrast,
+  ]
+  static let known = Set(ordered)
+}
+
+// Availability is explicit so a future platform restriction or retirement never requires
+// deleting or reusing a persisted identifier.
+nonisolated enum SippedThemeAvailability: Hashable, Sendable {
+  case available
+  case experimental
+  case platformUnavailable(reason: String)
+  case retired(replacement: ThemeID)
+
+  var isSelectable: Bool {
+    switch self {
+    case .available, .experimental: true
+    case .platformUnavailable, .retired: false
+    }
+  }
+}
+
+// Decorations are small, optional accents. Essential state always uses text, symbols and semantic
+// colours so Reduce Motion and Reduce Transparency can remove decoration without losing meaning.
+nonisolated struct SippedThemeDecoration: Hashable, Sendable {
+  let reflectionOpacity: Double
+  let glowOpacity: Double
+  let supportsMotion: Bool
+
+  static let restrained = SippedThemeDecoration(
+    reflectionOpacity: 0.16,
+    glowOpacity: 0.12,
+    supportsMotion: true
+  )
+}
+
+// One immutable catalogue owns theme metadata and ordering. SippedAppTheme remains the rendering
+// enum so existing stored values and call sites stay source-compatible.
+nonisolated struct SippedThemeDefinition: Hashable, Sendable, Identifiable {
+  let id: ThemeID
+  let displayName: String
+  let accessibilityDescription: String
+  let availability: SippedThemeAvailability
+  let decoration: SippedThemeDecoration
+}
+
+nonisolated enum SippedThemeCatalogue {
+  static let definitions: [SippedThemeDefinition] = [
+    definition(.classic, "Classic Sipped", "Fresh green surfaces with familiar Sipped accents."),
+    definition(.citrus, "Bright Store", "Warm, bright cooler colours with a citrus accent."),
+    definition(
+      .berry, "Berry Pop", "Pink berry surfaces with strong blue and gold status colours."),
+    definition(.ocean, "Ember", "Warm ember surfaces with cool contrasting detail colours."),
+    definition(.grape, "Neon Grape", "Purple neon surfaces with vivid accessible accents."),
+    definition(.midnight, "Midnight", "Deep blue surfaces with a clear sky-blue accent."),
+    definition(.cleanGlass, "Clean Glass", "Cool glass surfaces with restrained teal highlights."),
+    definition(.monochrome, "Monochrome", "Neutral grey surfaces with shape-led state cues."),
+    definition(
+      .retroCooler, "Retro Cooler", "Cream and teal colours inspired by a vintage cooler."),
+    definition(.highContrast, "High Contrast", "Maximum black, white and yellow separation."),
+  ]
+
+  static let byID = Dictionary(uniqueKeysWithValues: definitions.map { ($0.id, $0) })
+  static let selectableThemeIDs = definitions.filter(\.availability.isSelectable).map(\.id)
+
+  // Retired identifiers stay decodable and receive an explicit replacement. The current release
+  // has no retired public themes, but this compatibility entry exercises the forward-safe path.
+  static let retiredReplacements: [ThemeID: ThemeID] = [
+    ThemeID(rawValue: "sipped-original-beta"): .classic
+  ]
+
+  static func definition(for id: ThemeID) -> SippedThemeDefinition? { byID[id] }
+
+  static func resolvedSupportedID(for id: ThemeID) -> ThemeID? {
+    if let definition = byID[id], definition.availability.isSelectable { return id }
+    return retiredReplacements[id]
+  }
+
+  private static func definition(
+    _ id: ThemeID,
+    _ displayName: String,
+    _ accessibilityDescription: String
+  ) -> SippedThemeDefinition {
+    SippedThemeDefinition(
+      id: id,
+      displayName: displayName,
+      accessibilityDescription: accessibilityDescription,
+      availability: .available,
+      decoration: .restrained
+    )
+  }
 }
 
 // Constant mode keeps one palette throughout the app. Per-brand mode applies an explicit saved
@@ -73,12 +169,14 @@ nonisolated enum ThemePresentationContext: Hashable, Sendable {
 nonisolated enum ThemeFallbackReason: String, Codable, Hashable, Sendable {
   case none
   case unknownGlobalTheme
+  case retiredGlobalTheme
   case globalContext
   case missingBrandPreference
   case disabledBrand
   case unknownBrand
   case inheritsGlobal
   case unknownBrandTheme
+  case retiredBrandTheme
   case disallowedBrandTheme
 }
 
@@ -111,9 +209,16 @@ nonisolated enum SippedThemeResolver {
     preferences: BrandPreferencesDocument,
     registry: BrandRegistry = .supported
   ) -> ThemeResolution {
-    let validGlobalID = ThemeID.known.contains(globalThemeID) ? globalThemeID : .classic
-    let globalFallback: ThemeFallbackReason = ThemeID.known.contains(globalThemeID)
-      ? .none : .unknownGlobalTheme
+    let resolvedGlobal = SippedThemeCatalogue.resolvedSupportedID(for: globalThemeID)
+    let validGlobalID = resolvedGlobal ?? .classic
+    let globalFallback: ThemeFallbackReason
+    if ThemeID.known.contains(globalThemeID) {
+      globalFallback = .none
+    } else if resolvedGlobal != nil {
+      globalFallback = .retiredGlobalTheme
+    } else {
+      globalFallback = .unknownGlobalTheme
+    }
 
     guard mode == .perBrand else {
       return ThemeResolution(
@@ -146,17 +251,18 @@ nonisolated enum SippedThemeResolver {
     }
 
     let brandThemeID = ThemeID(rawValue: rawBrandThemeID)
-    guard ThemeID.known.contains(brandThemeID) else {
+    guard let resolvedBrandThemeID = SippedThemeCatalogue.resolvedSupportedID(for: brandThemeID)
+    else {
       return fallback(context, brandThemeID, validGlobalID, .unknownBrandTheme)
     }
-    guard definition.themeRecommendations.availableThemeIDs.contains(brandThemeID) else {
+    guard definition.themeRecommendations.availableThemeIDs.contains(resolvedBrandThemeID) else {
       return fallback(context, brandThemeID, validGlobalID, .disallowedBrandTheme)
     }
     return ThemeResolution(
       context: context,
       requestedThemeID: brandThemeID,
-      resolvedThemeID: brandThemeID,
-      fallbackReason: .none
+      resolvedThemeID: resolvedBrandThemeID,
+      fallbackReason: brandThemeID == resolvedBrandThemeID ? .none : .retiredBrandTheme
     )
   }
 
@@ -202,7 +308,8 @@ extension EnvironmentValues {
 private struct SippedThemeScopeModifier: ViewModifier {
   @Environment(\.brandThemePreferencesProjection) private var preferencesProjection
   @AppStorage(SippedThemeMode.storageKey) private var modeRaw = SippedThemeMode.constant.rawValue
-  @AppStorage(SippedAppTheme.storageKey) private var globalThemeRaw = SippedAppTheme.classic.rawValue
+  @AppStorage(SippedAppTheme.storageKey) private var globalThemeRaw = SippedAppTheme.classic
+    .rawValue
 
   let context: ThemePresentationContext
 
@@ -224,8 +331,9 @@ private struct SippedThemeScopeModifier: ViewModifier {
         ThemeResolution(
           context: context,
           requestedThemeID: ThemeID(rawValue: globalThemeRaw),
-          resolvedThemeID: ThemeID.known.contains(ThemeID(rawValue: globalThemeRaw))
-            ? ThemeID(rawValue: globalThemeRaw) : .classic,
+          resolvedThemeID: SippedThemeCatalogue.resolvedSupportedID(
+            for: ThemeID(rawValue: globalThemeRaw)
+          ) ?? .classic,
           fallbackReason: .missingBrandPreference
         )
       )
@@ -267,10 +375,12 @@ struct SippedThemeColor: ShapeStyle, View {
   // global Color before SwiftUI knows which brand-scoped environment will present the result.
   nonisolated enum Role: Hashable, Sendable {
     case accent
+    case secondaryAccent
     case primaryText
     case inverseText
     case onAccent
     case favourite
+    case wishlist
     case onFavourite
     case rating
     case warning
@@ -281,10 +391,24 @@ struct SippedThemeColor: ShapeStyle, View {
     case editionTag
     case calendarHeatmap
     case background
+    case groupedBackground
     case card
     case elevatedCard
     case secondaryText
     case divider
+    case border
+    case selected
+    case selectedForeground
+    case disabled
+    case disabledBackground
+    case focusIndicator
+    case fridgeFrame
+    case fridgeInterior
+    case fridgeGlass
+    case fridgeShelf
+    case fridgeReflection
+    case buttonBackground
+    case buttonForeground
     case surfaceStroke
     case strongSurfaceStroke
     case overlaySurface
@@ -318,6 +442,11 @@ struct SippedThemeColor: ShapeStyle, View {
     let theme = environment.sippedThemeResolution.theme
     let scheme = environment.colorScheme
     let palette = theme.palette(for: scheme)
+    if environment.colorSchemeContrast == .increased,
+      let override = increasedContrastColor(palette: palette, scheme: scheme)
+    {
+      return override.opacity(opacityValue)
+    }
     return resolvedColor(theme: theme, palette: palette, scheme: scheme)
       .opacity(opacityValue)
   }
@@ -339,18 +468,13 @@ struct SippedThemeColor: ShapeStyle, View {
     scheme: ColorScheme
   ) -> Color {
     switch role {
-    case .accent: theme.accent
-    case .primaryText:
-      scheme == .dark
-        ? Color(red: 0.97, green: 0.98, blue: 0.99)
-        : Color(red: 0.09, green: 0.11, blue: 0.10)
+    case .accent: palette.accent
+    case .secondaryAccent: palette.secondaryAccent
+    case .primaryText: palette.primaryText
     case .inverseText: Color(red: 0.98, green: 0.99, blue: 1.00)
-    case .onAccent:
-      switch theme {
-      case .classic, .citrus, .midnight: Color(red: 0.05, green: 0.07, blue: 0.08)
-      case .berry, .ocean, .grape: .white
-      }
+    case .onAccent: palette.accentForeground
     case .favourite: palette.favourite
+    case .wishlist: palette.wishlist
     case .onFavourite: Color(red: 0.12, green: 0.09, blue: 0.04)
     case .rating: palette.rating
     case .warning: palette.warning
@@ -361,10 +485,24 @@ struct SippedThemeColor: ShapeStyle, View {
     case .editionTag: palette.editionTag
     case .calendarHeatmap: theme.calendarHeatmapColor
     case .background: palette.background
+    case .groupedBackground: palette.groupedBackground
     case .card: palette.card
     case .elevatedCard: palette.elevatedCard
     case .secondaryText: palette.secondaryText
     case .divider: palette.divider
+    case .border: palette.border
+    case .selected: palette.selected
+    case .selectedForeground: palette.buttonForeground
+    case .disabled: palette.disabled
+    case .disabledBackground: palette.elevatedCard.opacity(0.62)
+    case .focusIndicator: palette.accent
+    case .fridgeFrame: palette.fridgeFrame
+    case .fridgeInterior: palette.fridgeInterior
+    case .fridgeGlass: palette.fridgeGlass
+    case .fridgeShelf: palette.fridgeShelf
+    case .fridgeReflection: Color.white.opacity(scheme == .dark ? 0.13 : 0.24)
+    case .buttonBackground: palette.buttonBackground
+    case .buttonForeground: palette.buttonForeground
     case .surfaceStroke:
       resolvedColor(theme: theme, palette: palette, scheme: scheme, role: .primaryText)
         .opacity(0.10)
@@ -381,6 +519,26 @@ struct SippedThemeColor: ShapeStyle, View {
     }
   }
 
+  private func increasedContrastColor(
+    palette: SippedThemePalette,
+    scheme: ColorScheme
+  ) -> Color? {
+    // Increased Contrast strengthens boundaries and muted controls while leaving intentional
+    // status hues intact. High Contrast itself already provides the maximum separation.
+    switch role {
+    case .divider, .border, .surfaceStroke, .strongSurfaceStroke, .fridgeShelf, .focusIndicator:
+      palette.primaryText.opacity(0.88)
+    case .secondaryText, .disabled:
+      palette.primaryText.opacity(0.82)
+    case .disabledBackground:
+      palette.elevatedCard
+    case .fridgeGlass:
+      palette.primaryText.opacity(scheme == .dark ? 0.18 : 0.10)
+    default:
+      nil
+    }
+  }
+
   private func resolvedColor(
     theme: SippedAppTheme,
     palette: SippedThemePalette,
@@ -391,10 +549,12 @@ struct SippedThemeColor: ShapeStyle, View {
   }
 
   static let accent = SippedThemeColor(.accent)
+  static let secondaryAccent = SippedThemeColor(.secondaryAccent)
   static let primaryText = SippedThemeColor(.primaryText)
   static let inverseText = SippedThemeColor(.inverseText)
   static let onAccent = SippedThemeColor(.onAccent)
   static let favourite = SippedThemeColor(.favourite)
+  static let wishlist = SippedThemeColor(.wishlist)
   static let onFavourite = SippedThemeColor(.onFavourite)
   static let rating = SippedThemeColor(.rating)
   static let warning = SippedThemeColor(.warning)
@@ -405,10 +565,24 @@ struct SippedThemeColor: ShapeStyle, View {
   static let editionTag = SippedThemeColor(.editionTag)
   static let calendarHeatmap = SippedThemeColor(.calendarHeatmap)
   static let background = SippedThemeColor(.background)
+  static let groupedBackground = SippedThemeColor(.groupedBackground)
   static let card = SippedThemeColor(.card)
   static let elevatedCard = SippedThemeColor(.elevatedCard)
   static let secondaryText = SippedThemeColor(.secondaryText)
   static let divider = SippedThemeColor(.divider)
+  static let border = SippedThemeColor(.border)
+  static let selected = SippedThemeColor(.selected)
+  static let selectedForeground = SippedThemeColor(.selectedForeground)
+  static let disabled = SippedThemeColor(.disabled)
+  static let disabledBackground = SippedThemeColor(.disabledBackground)
+  static let focusIndicator = SippedThemeColor(.focusIndicator)
+  static let fridgeFrame = SippedThemeColor(.fridgeFrame)
+  static let fridgeInterior = SippedThemeColor(.fridgeInterior)
+  static let fridgeGlass = SippedThemeColor(.fridgeGlass)
+  static let fridgeShelf = SippedThemeColor(.fridgeShelf)
+  static let fridgeReflection = SippedThemeColor(.fridgeReflection)
+  static let buttonBackground = SippedThemeColor(.buttonBackground)
+  static let buttonForeground = SippedThemeColor(.buttonForeground)
   static let surfaceStroke = SippedThemeColor(.surfaceStroke)
   static let strongSurfaceStroke = SippedThemeColor(.strongSurfaceStroke)
   static let overlaySurface = SippedThemeColor(.overlaySurface)

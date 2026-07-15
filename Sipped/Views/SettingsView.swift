@@ -7,6 +7,24 @@ import UIKit
 import AppKit
 #endif
 
+private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
+    case collection
+    case brandsAndFridge
+    case appearance
+    case missingData
+    case editionDefaults
+    case overallDefaults
+    case expeditions
+    case tags
+    case achievementNotifications
+    case notificationDebug
+    case backup
+    case exportError
+    case dangerZone
+
+    var id: Int { rawValue }
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
@@ -461,267 +479,12 @@ struct SettingsView: View {
     private var settingsScreenContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
-                    HStack(alignment: .top, spacing: 14) {
-                        SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
-                        SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
-                    }
+                // Each row is constructed through its own AnyView boundary. Keeping this root
+                // type shallow prevents the physical-device Swift metadata decoder from walking
+                // the entire Settings screen's deeply nested generic view tree during launch.
+                ForEach(visibleSettingsSections) { section in
+                    settingsScreenSection(section)
                 }
-
-                settingsCard(title: "Brands & Fridge", systemImage: "refrigerator.fill") {
-                    Text("Choose which brands you track, which appear in your fridge and their saved order.")
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-
-                    HStack(spacing: 10) {
-                        Label("\(enabledKnownBrandCount) enabled", systemImage: "checkmark.circle.fill")
-                        Label("\(visibleKnownBrandCount) visible", systemImage: "eye.fill")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-
-                    Button {
-                        SippedHaptics.selection()
-                        showingBrandsAndFridge = true
-                    } label: {
-                        HStack {
-                            Label("Manage Brands & Fridge", systemImage: "slider.horizontal.3")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
-
-                    Button {
-                        SippedHaptics.selection()
-                        showingFridgeEditor = true
-                    } label: {
-                        HStack {
-                            Label("Edit Fridge Layout", systemImage: "square.grid.2x2")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityHint("Opens staged shelf placement, move, hide and restore controls.")
-                }
-
-                collapsibleSettingsCard(
-                    title: "Appearance",
-                    systemImage: "paintpalette.fill",
-                    isExpanded: $appearanceExpanded
-                ) {
-                    appearanceSettings
-                }
-
-                collapsibleSettingsCard(
-                    title: "Missing Data",
-                    systemImage: "checklist",
-                    isExpanded: $missingDataExpanded
-                ) {
-                    HStack {
-                        Text("Brand")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        BrandScopeSwitcher(
-                            scope: .brand(selectedBrandID),
-                            includesAllEnabled: false,
-                            select: { scope in
-                                guard case .brand(let brandID) = scope else { return }
-                                selectBrand(brandID)
-                            },
-                            manageBrands: { showingBrandsAndFridge = true }
-                        )
-                    }
-
-                    MissingDataSettingsSection(brandID: selectedBrandID) { category in
-                        SippedHaptics.selection()
-                        navigationPath.append(
-                            .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
-                        )
-                    }
-                }
-
-                collapsibleSettingsCard(
-                    // This section now covers edition-level nutrition and completion presets, so the label reflects broader defaults.
-                    title: "Edition Defaults",
-                    systemImage: "bolt.fill",
-                    isExpanded: $nutritionExpanded
-                ) {
-                    editionNutritionSettings
-                }
-
-                collapsibleSettingsCard(
-                    // These controls apply app-wide starter values for new cans, so the title distinguishes them from edition-specific defaults.
-                    title: "Overall Defaults",
-                    systemImage: "slider.horizontal.3",
-                    isExpanded: $defaultsExpanded
-                ) {
-                    VStack(spacing: 14) {
-                            Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "sterlingsign.circle.fill")
-                                        .font(.headline.weight(.semibold))
-                                        .foregroundStyle(SippedThemeColor.accent)
-                                        .frame(width: 34, height: 34)
-                                        .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Default cost")
-                                            .font(.caption)
-                                            .foregroundStyle(SippedThemeColor.secondaryText)
-                                        Text(String(format: "£%.2f", defaultEstimatedPrice))
-                                            .font(.title3.weight(.bold))
-                                    }
-                                }
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity)
-                            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
-
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "cylinder.fill")
-                                        .font(.headline.weight(.semibold))
-                                        .foregroundStyle(SippedThemeColor.flavourTag)
-                                        .frame(width: 34, height: 34)
-                                        .background(SippedThemeColor.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Default size")
-                                            .font(.caption)
-                                            .foregroundStyle(SippedThemeColor.secondaryText)
-                                        Text(defaultSize.wrappedValue.rawValue)
-                                            .font(.title3.weight(.bold))
-                                    }
-                                }
-                                Picker("Default Size", selection: defaultSize) {
-                                    ForEach(CanSize.allCases) { size in
-                                        Text(size.rawValue).tag(size)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity)
-                            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-
-                    collapsibleSettingsCard(
-                        title: "Expeditions",
-                        systemImage: "map.fill",
-                        isExpanded: $expeditionsExpanded
-                    ) {
-                        HomeBaseSettingsView(packs: expeditionPacks)
-                    }
-
-                    VStack(alignment: .leading, spacing: tagsExpanded ? 14 : 0) {
-                        Button {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                tagsExpanded.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Label("Tags", systemImage: "tag.fill")
-                                    .font(.headline)
-                                    .foregroundStyle(SippedThemeColor.accent)
-                                Spacer()
-                                Text("\(tags.count)")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
-                                Image(systemName: "chevron.down")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
-                                    .rotationEffect(.degrees(tagsExpanded ? 0 : -90))
-                                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if tagsExpanded {
-                            tagsManagementSection
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(18)
-                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-                    )
-                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
-
-                    // Notification controls sit beside the other user-managed settings, immediately before backup tools.
-                    achievementNotificationSettings
-
-                    #if DEBUG
-                    notificationDebugSettings
-                    #endif
-
-                    collapsibleSettingsCard(
-                        title: "Backup & Restore",
-                        systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
-                        isExpanded: $backupExpanded
-                    ) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Create a portable zip backup or import one back into Sipped.")
-                                .font(.subheadline)
-                                .foregroundStyle(SippedThemeColor.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            Button {
-                                SippedHaptics.selection()
-                                generateExport()
-                            } label: {
-                                SettingsActionLabel(
-                                    title: isGeneratingExport ? "Generating ZIP Export" : "Generate ZIP Export",
-                                    subtitle: isGeneratingExport ? "Building your backup in the background." : "Build a fresh backup from the current collection.",
-                                    systemImage: isGeneratingExport ? "hourglass" : "doc.zipper"
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isGeneratingExport)
-
-                            if let exportURL, let exportCreatedAt {
-                                exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
-                            }
-
-                            Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
-                                .font(.subheadline)
-                                .foregroundStyle(SippedThemeColor.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            Button {
-                                SippedHaptics.selection()
-                                showingImporter = true
-                            } label: {
-                                SettingsActionLabel(
-                                    title: "Import from ZIP",
-                                    subtitle: "Select a backup file from Files.",
-                                    systemImage: "square.and.arrow.down"
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    if let exportError {
-                        settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
-                            Text(exportError)
-                                .foregroundStyle(SippedThemeColor.danger)
-                                .font(.footnote)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
-                    dangerZoneCard
             }
             .padding(28)
             .frame(maxWidth: 680)
@@ -729,6 +492,363 @@ struct SettingsView: View {
         }
         .sippedScrollableBottomInset()
         .sippedScreenBackground()
+    }
+
+    private var visibleSettingsSections: [SettingsScreenSection] {
+        SettingsScreenSection.allCases.filter { section in
+            // Omitting absent conditional rows avoids leaving empty vertical spacing behind.
+            if section == .exportError, exportError == nil {
+                return false
+            }
+            #if !DEBUG
+            if section == .notificationDebug {
+                return false
+            }
+            #endif
+            return true
+        }
+    }
+
+    private func settingsScreenSection(_ section: SettingsScreenSection) -> AnyView {
+        // The dispatcher only calls separately compiled helpers; placing large card builders
+        // directly in this switch would recreate the same deeply nested metadata problem here.
+        switch section {
+        case .collection:
+            return collectionSettingsCard
+        case .brandsAndFridge:
+            return brandsAndFridgeSettingsCard
+        case .appearance:
+            return appearanceSettingsCard
+        case .missingData:
+            return missingDataSettingsCard
+        case .editionDefaults:
+            return editionDefaultsSettingsCard
+        case .overallDefaults:
+            return overallDefaultsSettingsCard
+        case .expeditions:
+            return expeditionsSettingsCard
+        case .tags:
+            return tagsSettingsCard
+        case .achievementNotifications:
+            return AnyView(achievementNotificationSettings)
+        case .notificationDebug:
+            #if DEBUG
+            return AnyView(notificationDebugSettings)
+            #else
+            return AnyView(EmptyView())
+            #endif
+        case .backup:
+            return backupSettingsCard
+        case .exportError:
+            return exportErrorSettingsCard
+        case .dangerZone:
+            return AnyView(dangerZoneCard)
+        }
+    }
+
+    private var collectionSettingsCard: AnyView {
+        AnyView(
+            settingsCard(title: "Collection", systemImage: "square.grid.2x2.fill") {
+                HStack(alignment: .top, spacing: 14) {
+                    SettingsMetricTile(label: "Cans", value: cans.count, systemImage: "bolt.fill")
+                    SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
+                }
+            }
+        )
+    }
+
+    private var brandsAndFridgeSettingsCard: AnyView {
+        AnyView(
+            settingsCard(title: "Brands & Fridge", systemImage: "refrigerator.fill") {
+                Text("Choose which brands you track, which appear in your fridge and their saved order.")
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+
+                HStack(spacing: 10) {
+                    Label("\(enabledKnownBrandCount) enabled", systemImage: "checkmark.circle.fill")
+                    Label("\(visibleKnownBrandCount) visible", systemImage: "eye.fill")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+
+                Button {
+                    SippedHaptics.selection()
+                    showingBrandsAndFridge = true
+                } label: {
+                    HStack {
+                        Label("Manage Brands & Fridge", systemImage: "slider.horizontal.3")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
+
+                Button {
+                    SippedHaptics.selection()
+                    showingFridgeEditor = true
+                } label: {
+                    HStack {
+                        Label("Edit Fridge Layout", systemImage: "square.grid.2x2")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Opens staged shelf placement, move, hide and restore controls.")
+            }
+        )
+    }
+
+    private var appearanceSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                title: "Appearance",
+                systemImage: "paintpalette.fill",
+                isExpanded: $appearanceExpanded
+            ) {
+                appearanceSettings
+            }
+        )
+    }
+
+    private var missingDataSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                title: "Missing Data",
+                systemImage: "checklist",
+                isExpanded: $missingDataExpanded
+            ) {
+                HStack {
+                    Text("Brand")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    BrandScopeSwitcher(
+                        scope: .brand(selectedBrandID),
+                        includesAllEnabled: false,
+                        select: { scope in
+                            guard case .brand(let brandID) = scope else { return }
+                            selectBrand(brandID)
+                        },
+                        manageBrands: { showingBrandsAndFridge = true }
+                    )
+                }
+
+                MissingDataSettingsSection(brandID: selectedBrandID) { category in
+                    SippedHaptics.selection()
+                    navigationPath.append(
+                        .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
+                    )
+                }
+            }
+        )
+    }
+
+    private var editionDefaultsSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                // The label reflects edition-level nutrition and completion presets.
+                title: "Edition Defaults",
+                systemImage: "bolt.fill",
+                isExpanded: $nutritionExpanded
+            ) {
+                editionNutritionSettings
+            }
+        )
+    }
+
+    private var overallDefaultsSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                // These controls provide app-wide starter values for new cans.
+                title: "Overall Defaults",
+                systemImage: "slider.horizontal.3",
+                isExpanded: $defaultsExpanded
+            ) {
+                VStack(spacing: 14) {
+                    Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sterlingsign.circle.fill")
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(SippedThemeColor.accent)
+                                .frame(width: 34, height: 34)
+                                .background(
+                                    SippedThemeColor.accent.opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 8)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Default cost")
+                                    .font(.caption)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                                Text(String(format: "£%.2f", defaultEstimatedPrice))
+                                    .font(.title3.weight(.bold))
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "cylinder.fill")
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(SippedThemeColor.flavourTag)
+                                .frame(width: 34, height: 34)
+                                .background(
+                                    SippedThemeColor.flavourTag.opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 8)
+                                )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Default size")
+                                    .font(.caption)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                                Text(defaultSize.wrappedValue.rawValue)
+                                    .font(.title3.weight(.bold))
+                            }
+                        }
+                        Picker("Default Size", selection: defaultSize) {
+                            ForEach(CanSize.allCases) { size in
+                                Text(size.rawValue).tag(size)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        )
+    }
+
+    private var expeditionsSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                title: "Expeditions",
+                systemImage: "map.fill",
+                isExpanded: $expeditionsExpanded
+            ) {
+                HomeBaseSettingsView(packs: expeditionPacks)
+            }
+        )
+    }
+
+    private var tagsSettingsCard: AnyView {
+        AnyView(
+            VStack(alignment: .leading, spacing: tagsExpanded ? 14 : 0) {
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        tagsExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Label("Tags", systemImage: "tag.fill")
+                            .font(.headline)
+                            .foregroundStyle(SippedThemeColor.accent)
+                        Spacer()
+                        Text("\(tags.count)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                            .rotationEffect(.degrees(tagsExpanded ? 0 : -90))
+                            .animation(
+                                .spring(response: 0.3, dampingFraction: 0.8),
+                                value: tagsExpanded
+                            )
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if tagsExpanded {
+                    tagsManagementSection
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
+            )
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
+        )
+    }
+
+    private var backupSettingsCard: AnyView {
+        AnyView(
+            collapsibleSettingsCard(
+                title: "Backup & Restore",
+                systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
+                isExpanded: $backupExpanded
+            ) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Create a portable zip backup or import one back into Sipped.")
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        SippedHaptics.selection()
+                        generateExport()
+                    } label: {
+                        SettingsActionLabel(
+                            title: isGeneratingExport ? "Generating ZIP Export" : "Generate ZIP Export",
+                            subtitle: isGeneratingExport
+                                ? "Building your backup in the background."
+                                : "Build a fresh backup from the current collection.",
+                            systemImage: isGeneratingExport ? "hourglass" : "doc.zipper"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isGeneratingExport)
+
+                    if let exportURL, let exportCreatedAt {
+                        exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
+                    }
+
+                    Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        SippedHaptics.selection()
+                        showingImporter = true
+                    } label: {
+                        SettingsActionLabel(
+                            title: "Import from ZIP",
+                            subtitle: "Select a backup file from Files.",
+                            systemImage: "square.and.arrow.down"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        )
+    }
+
+    private var exportErrorSettingsCard: AnyView {
+        guard let exportError else {
+            return AnyView(EmptyView())
+        }
+        return AnyView(
+            settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
+                Text(exportError)
+                    .foregroundStyle(SippedThemeColor.danger)
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        )
     }
 
     private var achievementNotificationSettings: some View {
