@@ -76,7 +76,13 @@ See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache
 completion and disabled-brand rules.
 
 ### Achievements
-Unlockable badges based on collection milestones — counts, ratings, nutritional totals, and more.
+- Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour
+- Independently unlockable collection and tag milestones for each supported brand
+- Monster-specific edition achievements where only legacy Monster semantics are proven
+- Exact brand-scoped notification identities, with disable/re-enable and import suppression safety
+
+See [Brand-scoped Achievements](docs/BRAND_ACHIEVEMENTS.md) for definition scopes, identity,
+migration, notification and disabled-brand rules.
 
 ### Import / Export
 - Export full collection as a ZIP backup (images included)

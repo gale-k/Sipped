@@ -236,8 +236,8 @@ struct StatsView: View {
                     }
                 case .sillyStats:
                     sillyStatsPage
-                case .achievements:
-                    AchievementsView()
+                case .achievements(let scope):
+                    AchievementsView(scope: scope)
                 default:
                     UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Stats.")
                 }

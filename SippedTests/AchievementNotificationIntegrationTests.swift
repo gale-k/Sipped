@@ -4,7 +4,7 @@ import XCTest
 actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
     var status: AchievementNotificationAuthorisationStatus
     var requestCount = 0
-    var scheduledIDs: [AchievementID] = []
+    var scheduledIDs: [AchievementInstanceID] = []
     var requestIdentifiers: [String?] = []
     var schedulingError: Error?
 
@@ -23,8 +23,8 @@ actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         if let schedulingError { throw schedulingError }
         // Achievement metadata is MainActor-isolated by the app target, so cross that boundary explicitly.
-        let achievementID = await MainActor.run { achievement.id }
-        scheduledIDs.append(achievementID)
+        let instanceID = await MainActor.run { achievement.id }
+        scheduledIDs.append(instanceID)
         requestIdentifiers.append(requestIdentifier)
     }
 }
@@ -84,12 +84,97 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         let requestIdentifiers = await centre.requestIdentifiers
         XCTAssertTrue(sent)
         XCTAssertEqual(requestCount, 1)
-        XCTAssertEqual(scheduledIDs, [.chaosResearcher])
+        XCTAssertEqual(
+            scheduledIDs,
+            [AchievementInstanceID(achievementID: .chaosResearcher, scope: .global)]
+        )
         XCTAssertTrue(requestIdentifiers.compactMap { $0 }.first?.hasPrefix("achievement.test.") == true)
     }
 
-    private func achievement(_ id: AchievementID) -> Achievement {
-        Achievement(id: id, name: "Test", description: "Test description", systemImage: "star", unlockedAt: .now)
+    func testProductionRequestsUseDistinctStableBrandIdentities() async {
+        let centre = MockAchievementNotificationCentre(status: .authorised)
+        let service = AchievementNotificationService(client: centre)
+        let monster = achievement(.collector, scope: .brand(.monsterEnergy))
+        let redBull = achievement(.collector, scope: .brand(.redBull))
+
+        await service.deliver(monster, categoryEnabled: true)
+        await service.deliver(redBull, categoryEnabled: true)
+        await service.deliver(monster, categoryEnabled: true)
+
+        let identifiers = await centre.requestIdentifiers.compactMap { $0 }
+        XCTAssertEqual(identifiers[0], "achievement.brand.monster-energy.collector")
+        XCTAssertEqual(identifiers[1], "achievement.brand.red-bull.collector")
+        XCTAssertEqual(identifiers[2], identifiers[0])
+    }
+
+    func testVersionedPayloadPreservesScopeAndRejectsMalformedRoutes() {
+        let redBull = achievement(.collector, scope: .brand(.redBull))
+        let payload = AchievementNotificationPayload(achievement: redBull)
+
+        XCTAssertEqual(AchievementNotificationPayload(userInfo: payload.userInfo), payload)
+        XCTAssertEqual(payload.routeScope, .brand(.redBull))
+        XCTAssertEqual(
+            payload.instanceID,
+            AchievementInstanceID(achievementID: .collector, scope: .brand(.redBull))
+        )
+
+        var malformed = payload.userInfo
+        malformed["routeVersion"] = 99
+        XCTAssertNil(AchievementNotificationPayload(userInfo: malformed))
+        malformed = payload.userInfo
+        malformed.removeValue(forKey: "brandID")
+        XCTAssertNil(AchievementNotificationPayload(userInfo: malformed))
+    }
+
+    func testPayloadValidationRejectsUnknownAndImpossibleScopePairs() {
+        let base: [AnyHashable: Any] = [
+            "routeVersion": 1,
+            "destination": "achievements",
+            "scope": "brand",
+            "brandID": BrandID.redBull.rawValue,
+            "achievementID": AchievementID.collector.rawValue,
+            "isTest": false,
+        ]
+        XCTAssertNotNil(AchievementNotificationPayload(userInfo: base))
+
+        var invalid = base
+        invalid["achievementID"] = "future-achievement"
+        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
+        invalid = base
+        invalid["achievementID"] = AchievementID.firstSip.rawValue
+        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
+        invalid = base
+        invalid["achievementID"] = AchievementID.editionHunter.rawValue
+        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
+
+        invalid = base
+        invalid["scope"] = "all-enabled"
+        invalid.removeValue(forKey: "brandID")
+        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
+    }
+
+    func testLegacyNotificationPayloadStillOpensAllEnabledAchievements() throws {
+        let payload = try XCTUnwrap(AchievementNotificationPayload(userInfo: [
+            "achievementID": AchievementID.collector.rawValue
+        ]))
+
+        XCTAssertEqual(payload.routeVersion, 0)
+        XCTAssertEqual(payload.routeScope, .allEnabled)
+        XCTAssertNil(payload.instanceID)
+    }
+
+    private func achievement(
+        _ id: AchievementID,
+        scope: AchievementInstanceScope = .global
+    ) -> Achievement {
+        Achievement(
+            id: id,
+            name: "Test",
+            description: "Test description",
+            systemImage: "star",
+            unlockedAt: .now,
+            scope: scope
+        )
     }
 
     private enum TestError: Error { case failed }
