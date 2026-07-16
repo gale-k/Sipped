@@ -25,6 +25,56 @@ enum AchievementID: String, CaseIterable, Codable, Sendable {
             return .normal
         }
     }
+
+    nonisolated var definitionScope: AchievementDefinitionScope {
+        // Collection and tag milestones can be earned independently for every supported brand.
+        // Edition-count rules remain Monster-specific because only Monster has proven legacy
+        // edition semantics; behavioural, nutrition, habit and story rules are lifetime-global.
+        switch self {
+        case .brandNew, .collector, .hoarder, .flavourExplorer, .flavourMaster,
+             .theLibrarian, .tagTeam, .oneOfEach, .cabinetGremlin, .importGoblin,
+             .limitedLittleTreat, .ancientRelic, .overclassified:
+            return .reusablePerBrand
+        case .editionHunter, .varietyPack:
+            return .brandSpecific(.monsterEnergy)
+        default:
+            return .global
+        }
+    }
+}
+
+// Definitions describe where a rule may be instantiated. They are static application metadata,
+// not user enablement, so disabling a brand cannot alter achievement truth.
+nonisolated enum AchievementDefinitionScope: Hashable, Sendable {
+    case global
+    case reusablePerBrand
+    case brandSpecific(BrandID)
+}
+
+nonisolated enum AchievementInstanceScope: Hashable, Codable, Sendable {
+    case global
+    case brand(BrandID)
+
+    var brandID: BrandID? {
+        guard case .brand(let brandID) = self else { return nil }
+        return brandID
+    }
+}
+
+// Identifiable views, transition tracking and notifications all use this composite value. The
+// same reusable definition can therefore unlock for two brands without colliding.
+nonisolated struct AchievementInstanceID: Hashable, Codable, Sendable {
+    let achievementID: AchievementID
+    let scope: AchievementInstanceScope
+
+    var stableRawValue: String {
+        switch scope {
+        case .global:
+            return "global.\(achievementID.rawValue)"
+        case .brand(let brandID):
+            return "brand.\(brandID.rawValue).\(achievementID.rawValue)"
+        }
+    }
 }
 
 // Notification categories are deliberately separate from the existing display groupings.
@@ -93,15 +143,19 @@ enum AchievementCategory: String, CaseIterable, Identifiable {
 }
 
 struct Achievement: Identifiable, Sendable {
-    let id: AchievementID
+    let definitionID: AchievementID
+    let scope: AchievementInstanceScope
     let name: String
     let description: String
     let systemImage: String
     let unlockedAt: Date?
     let progress: AchievementProgress?
 
+    var id: AchievementInstanceID {
+        AchievementInstanceID(achievementID: definitionID, scope: scope)
+    }
     var isUnlocked: Bool { unlockedAt != nil }
-    var category: AchievementCategory { AchievementCategory.category(for: id) }
+    var category: AchievementCategory { AchievementCategory.category(for: definitionID) }
     let notificationCategory: AchievementNotificationCategory
 
     init(
@@ -110,15 +164,29 @@ struct Achievement: Identifiable, Sendable {
         description: String,
         systemImage: String,
         unlockedAt: Date?,
-        progress: AchievementProgress? = nil
+        progress: AchievementProgress? = nil,
+        scope: AchievementInstanceScope = .global
     ) {
-        self.id = id
+        self.definitionID = id
+        self.scope = scope
         self.name = name
         self.description = description
         self.systemImage = systemImage
         self.unlockedAt = unlockedAt
         self.progress = progress
         self.notificationCategory = id.notificationCategory
+    }
+
+    func scoped(to scope: AchievementInstanceScope) -> Achievement {
+        Achievement(
+            id: definitionID,
+            name: name,
+            description: description,
+            systemImage: systemImage,
+            unlockedAt: unlockedAt,
+            progress: progress,
+            scope: scope
+        )
     }
 }
 
@@ -150,11 +218,98 @@ struct AchievementSnapshot {
 @MainActor
 enum AchievementEngine {
     static func makeSnapshot(cans: [Can], allTags: [Tag], calendar: Calendar = .current) -> AchievementSnapshot {
-        let context = AchievementContext(cans: cans, allTags: allTags, calendar: calendar)
-        let achievements = context.makeAchievementsWithProgress()
+        // The compatibility overload reproduces the historical Monster achievement screen: all
+        // lifetime-global rules plus every reusable and Monster-specific rule, totalling 61.
+        makeSnapshot(
+            cans: cans,
+            allTags: allTags,
+            scope: .brand(.monsterEnergy),
+            preferences: .defaultDocument(),
+            calendar: calendar
+        )
+    }
+
+    static func makeSnapshot(
+        cans: [Can],
+        allTags: [Tag],
+        scope: BrandScope,
+        preferences: BrandPreferencesDocument,
+        calendar: Calendar = .current,
+        registry: BrandRegistry = .supported
+    ) -> AchievementSnapshot {
+        let brandIDs = presentedBrandIDs(
+            for: scope,
+            preferences: preferences,
+            registry: registry
+        )
+        return makeSnapshot(
+            cans: cans,
+            allTags: allTags,
+            brandIDs: brandIDs,
+            calendar: calendar,
+            registry: registry
+        )
+    }
+
+    static func makeAllInstancesSnapshot(
+        cans: [Can],
+        allTags: [Tag],
+        calendar: Calendar = .current,
+        registry: BrandRegistry = .supported
+    ) -> AchievementSnapshot {
+        // Transition truth intentionally ignores enablement. Presentation may hide a disabled
+        // brand, but its unlocked state remains lifetime truth and cannot replay when re-enabled.
+        let brandIDs = registry.allBrands
+            .filter { $0.supports(.achievements) }
+            .map(\.id)
+        return makeSnapshot(
+            cans: cans,
+            allTags: allTags,
+            brandIDs: brandIDs,
+            calendar: calendar,
+            registry: registry
+        )
+    }
+
+    private static func makeSnapshot(
+        cans: [Can],
+        allTags: [Tag],
+        brandIDs: [BrandID],
+        calendar: Calendar,
+        registry: BrandRegistry
+    ) -> AchievementSnapshot {
+        let globalContext = AchievementContext(cans: cans, allTags: allTags, calendar: calendar)
+        var achievements = globalContext.makeAchievementsWithProgress()
+            .filter { $0.definitionID.definitionScope == .global }
+            .map { $0.scoped(to: .global) }
+
+        for brandID in brandIDs where registry.supports(.achievements, for: brandID) {
+            let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+            let context = AchievementContext(
+                cans: brandCans,
+                allTags: tags(for: brandID, cans: brandCans, allTags: allTags),
+                calendar: calendar
+            )
+            let brandAchievements = context.makeAchievementsWithProgress().filter { achievement in
+                switch achievement.definitionID.definitionScope {
+                case .global:
+                    return false
+                case .reusablePerBrand:
+                    return true
+                case .brandSpecific(let requiredBrandID):
+                    return requiredBrandID == brandID
+                }
+            }.map { $0.scoped(to: .brand(brandID)) }
+            achievements.append(contentsOf: brandAchievements)
+        }
+
+        achievements = achievements
             .sorted { lhs, rhs in
                 switch (lhs.unlockedAt, rhs.unlockedAt) {
                 case let (lhsDate?, rhsDate?):
+                    if lhsDate == rhsDate, lhs.name == rhs.name {
+                        return lhs.id.stableRawValue < rhs.id.stableRawValue
+                    }
                     if lhsDate == rhsDate { return lhs.name < rhs.name }
                     return lhsDate > rhsDate
                 case (_?, nil):
@@ -162,11 +317,39 @@ enum AchievementEngine {
                 case (nil, _?):
                     return false
                 case (nil, nil):
+                    if lhs.name == rhs.name { return lhs.id.stableRawValue < rhs.id.stableRawValue }
                     return lhs.name < rhs.name
                 }
             }
 
         return AchievementSnapshot(achievements: achievements)
+    }
+
+    private static func presentedBrandIDs(
+        for scope: BrandScope,
+        preferences: BrandPreferencesDocument,
+        registry: BrandRegistry
+    ) -> [BrandID] {
+        switch scope {
+        case .brand(let brandID):
+            return [brandID]
+        case .allEnabled:
+            return preferences.orderedBrands.filter(\.isEnabled).map(\.id)
+        case .allIncludingDisabled:
+            return registry.allBrands.map(\.id)
+        }
+    }
+
+    private static func tags(for brandID: BrandID, cans: [Can], allTags: [Tag]) -> [Tag] {
+        let attachedSpecialTagIDs = Set(cans.flatMap(\.specialTags).map(\.persistentModelID))
+        return allTags.filter { tag in
+            if tag.kind == .special {
+                // Monster retains the exact legacy unused-special-tag evidence. New brands count
+                // only global special tags actually attached to one of their own records.
+                return brandID == .monsterEnergy || attachedSpecialTagIDs.contains(tag.persistentModelID)
+            }
+            return tag.resolvedBrandID == brandID
+        }
     }
 }
 
@@ -188,13 +371,19 @@ private struct AchievementContext {
     let totalSpend: Double
     let collectionEvidenceDate: Date?
     let drankEvidenceDate: Date?
+    let recordSnapshotsByID: [PersistentIdentifier: BrandStatisticsRecordSnapshot]
 
     init(cans: [Can], allTags: [Tag], calendar: Calendar) {
         self.cans = cans
         self.allTags = allTags
         self.calendar = calendar
 
+        let recordSnapshotsByID = Dictionary(uniqueKeysWithValues: cans.map {
+            ($0.persistentModelID, BrandStatisticsRecordSnapshot(can: $0))
+        })
+        self.recordSnapshotsByID = recordSnapshotsByID
         let drankCans = cans.filter { $0.status == .drank }
+        let drankSnapshots = drankCans.compactMap { recordSnapshotsByID[$0.persistentModelID] }
         self.drankCans = drankCans
         self.ratedCans = drankCans.filter { $0.rating > 0 }
         self.uniqueDrankDates = Array(
@@ -202,11 +391,16 @@ private struct AchievementContext {
         ).sorted()
         self.uniqueTagCount = Set(allTags.map(\.persistentModelID)).count
         self.boughtCount = cans.filter { $0.status == .bought }.count
-        self.totalCaffeine = drankCans.reduce(0) { $0 + $1.caffeineMilligrams }
-        self.totalSugar = drankCans.reduce(0) { $0 + $1.sugarGrams }
-        self.zeroSugarCans = cans.filter { $0.sugarGrams == 0 }
+        // Lifetime-global nutrition rules use the same brand-safe value resolution as Stats.
+        // Red Bull and unknown records therefore never inherit Monster's legacy defaults.
+        self.totalCaffeine = drankSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +)
+        self.totalSugar = drankSnapshots.compactMap(\.sugarGrams).reduce(0, +)
+        self.zeroSugarCans = cans.filter { recordSnapshotsByID[$0.persistentModelID]?.sugarGrams == 0 }
         self.purchasedCans = cans.filter { $0.status != .wishlist }
-        self.totalSpend = purchasedCans.reduce(0) { $0 + $1.estimatedPrice }
+        self.totalSpend = purchasedCans
+            .compactMap { recordSnapshotsByID[$0.persistentModelID] }
+            .compactMap(\.price)
+            .reduce(0, +)
         self.collectionEvidenceDate = cans.map(Self.relevantDate).max()
         self.drankEvidenceDate = drankCans.map(Self.relevantDate).max()
     }
@@ -679,12 +873,12 @@ private struct AchievementContext {
         // Progress is layered after unlock-date calculation so achievement rules stay easy to audit.
         makeAchievements().map { achievement in
             Achievement(
-                id: achievement.id,
+                id: achievement.definitionID,
                 name: achievement.name,
                 description: achievement.description,
                 systemImage: achievement.systemImage,
                 unlockedAt: achievement.unlockedAt,
-                progress: progress(for: achievement.id)
+                progress: progress(for: achievement.definitionID)
             )
         }
     }
@@ -800,14 +994,22 @@ private struct AchievementContext {
     }
 
     private func cumulativeCaffeineDate(_ cans: [Can], threshold: Int) -> Date? {
-        cumulativeNutritionDate(cans, threshold: threshold, value: \.caffeineMilligrams)
+        cumulativeNutritionDate(cans, threshold: threshold) {
+            recordSnapshotsByID[$0.persistentModelID]?.caffeineMilligrams
+        }
     }
 
     private func cumulativeSugarDate(_ cans: [Can], threshold: Int) -> Date? {
-        cumulativeNutritionDate(cans, threshold: threshold, value: \.sugarGrams)
+        cumulativeNutritionDate(cans, threshold: threshold) {
+            recordSnapshotsByID[$0.persistentModelID]?.sugarGrams
+        }
     }
 
-    private func cumulativeNutritionDate(_ cans: [Can], threshold: Int, value: KeyPath<Can, Int>) -> Date? {
+    private func cumulativeNutritionDate(
+        _ cans: [Can],
+        threshold: Int,
+        value: (Can) -> Int?
+    ) -> Date? {
         var total = 0
         let sorted = cans.compactMap { can -> (Can, Date)? in
             guard let date = can.dateDrank else { return nil }
@@ -815,7 +1017,7 @@ private struct AchievementContext {
         }.sorted { $0.1 < $1.1 }
 
         for (can, drankDate) in sorted {
-            total += can[keyPath: value]
+            total += value(can) ?? 0
             if total >= threshold { return drankDate }
         }
 
@@ -887,7 +1089,7 @@ private struct AchievementContext {
     private func cumulativeSpendDate(_ cans: [Can], threshold: Double) -> Date? {
         var total = 0.0
         for can in cans.sorted(by: { Self.relevantDate($0) < Self.relevantDate($1) }) {
-            total += can.estimatedPrice
+            total += recordSnapshotsByID[can.persistentModelID]?.price ?? 0
             if total >= threshold { return Self.relevantDate(can) }
         }
         return nil
@@ -902,7 +1104,9 @@ private struct AchievementContext {
 
         for (can, drankDate) in sorted {
             // Custom millilitre values are real can sizes, not merely the nearest preset enum.
-            seenSizes.insert(can.displaySizeMilliliters)
+            if let size = recordSnapshotsByID[can.persistentModelID]?.sizeMillilitres {
+                seenSizes.insert(size)
+            }
             if seenSizes.count >= 2 {
                 return drankDate
             }

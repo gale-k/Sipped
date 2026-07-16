@@ -25,8 +25,14 @@ final class AchievementNotificationDelegate: NSObject, UNUserNotificationCenterD
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        guard let payload = AchievementNotificationPayload(
+            userInfo: response.notification.request.content.userInfo
+        ) else { return }
         await MainActor.run {
-            NotificationCenter.default.post(name: .achievementNotificationTapped, object: nil)
+            NotificationCenter.default.post(
+                name: .achievementNotificationTapped,
+                object: payload
+            )
         }
     }
 }

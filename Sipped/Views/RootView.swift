@@ -10,6 +10,7 @@ struct RootView: View {
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
+    @StateObject private var achievementSnapshotCache = AchievementSnapshotCache()
     @State private var achievementUnlockTracker = AchievementUnlockTracker()
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
@@ -37,9 +38,21 @@ struct RootView: View {
     var body: some View {
         // Build one achievement snapshot per root update and share it with the task identifier and
         // notification work. Rebuilding it inside the task doubled every collection-wide pass.
-        let achievementSnapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+        let achievementCalendar = Calendar.current
+        let achievementRevision = AchievementSnapshotCache.revision(
+            cans: cans,
+            tags: allTags,
+            calendar: achievementCalendar
+        )
+        let achievementSnapshot = achievementSnapshotCache.snapshot(revision: achievementRevision) {
+            AchievementEngine.makeAllInstancesSnapshot(
+                cans: cans,
+                allTags: allTags,
+                calendar: achievementCalendar
+            )
+        }
         let achievementSignature = achievementSnapshot.achievements
-            .map { "\($0.id.rawValue):\($0.isUnlocked)" }
+            .map { "\($0.id.stableRawValue):\($0.isUnlocked)" }
             .joined(separator: "|")
 
         rootContent
@@ -58,12 +71,14 @@ struct RootView: View {
                 await achievementNotificationService.deliver(achievement, categoryEnabled: enabled)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .achievementNotificationTapped)) { _ in
-            // #51 will attach a versioned payload. Until then, even the legacy event enters the
-            // same typed route seam rather than toggling a competing presentation Boolean.
+        .onReceive(NotificationCenter.default.publisher(for: .achievementNotificationTapped)) { notification in
+            guard let payload = notification.object as? AchievementNotificationPayload else { return }
+            // #49 preserves the exact scope and brand now. #51 will move this validated payload
+            // into the cold-launch consume-once route queue and use `instanceID` for focus without
+            // changing this contract; today's route model intentionally carries feature scope only.
             selectedTab = .stats
-            statsRouter.scope = .allEnabled
-            statsRouter.path = [.achievements(.allEnabled)]
+            statsRouter.scope = payload.routeScope
+            statsRouter.path = [.achievements(payload.routeScope)]
         }
         .task {
             await restoreStartupIfNeeded()

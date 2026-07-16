@@ -6,6 +6,7 @@ import UIKit
 
 struct AchievementsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
 
@@ -13,9 +14,15 @@ struct AchievementsView: View {
     @State private var selectedCategory: AchievementCategory? = nil
     @State private var visibilityFilter: AchievementVisibilityFilter = .all
     @State private var selectedAchievement: Achievement?
-    @State private var celebratingAchievementIDs: Set<AchievementID> = []
-    @State private var previousUnlockedIDs: Set<AchievementID> = []
+    @State private var celebratingAchievementIDs: Set<AchievementInstanceID> = []
+    @State private var previousUnlockedIDs: Set<AchievementInstanceID> = []
     @State private var didSeedUnlockTracking = false
+    @StateObject private var snapshotCache = AchievementSnapshotCache()
+    let scope: BrandScope
+
+    init(scope: BrandScope = .allEnabled) {
+        self.scope = scope
+    }
 
     private var achievementColumns: [GridItem] {
         if horizontalSizeClass == .compact {
@@ -31,7 +38,17 @@ struct AchievementsView: View {
     }
 
     var body: some View {
-        let snapshot = AchievementEngine.makeSnapshot(cans: cans, allTags: allTags)
+        let calendar = Calendar.current
+        let revision = achievementSnapshotRevision(calendar: calendar)
+        let snapshot = snapshotCache.snapshot(revision: revision) {
+            AchievementEngine.makeSnapshot(
+                cans: cans,
+                allTags: allTags,
+                scope: scope,
+                preferences: brandPreferencesController.document,
+                calendar: calendar
+            )
+        }
         let visibleAchievements = filteredAchievements(from: snapshot)
         let groupedAchievements = groupedAchievements(from: visibleAchievements)
         let nearCompletionAchievements = nearCompletionAchievements(from: visibleAchievements)
@@ -40,11 +57,12 @@ struct AchievementsView: View {
         ZStack {
             SippedThemeBackground()
 
-            if cans.isEmpty {
+            if snapshot.achievements.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
+                        scopeHeader
                         overviewCard(snapshot: snapshot, visibleAchievements: visibleAchievements)
 
                         categoryPicker(snapshot: snapshot)
@@ -86,6 +104,32 @@ struct AchievementsView: View {
         .task(id: filterSignature) {
             trackUnlockTransitions(snapshot)
         }
+    }
+
+    private func achievementSnapshotRevision(calendar: Calendar) -> Int {
+        var hasher = Hasher()
+        hasher.combine(AchievementSnapshotCache.revision(
+            cans: cans,
+            tags: allTags,
+            calendar: calendar
+        ))
+        hasher.combine(scope)
+        // Only enablement and logical order determine which reusable instances appear. Fridge
+        // visibility and theme choices are appearance inputs and must not recalculate truth.
+        for preference in brandPreferencesController.document.orderedBrands {
+            hasher.combine(preference.brandIDRaw)
+            hasher.combine(preference.isEnabled)
+            hasher.combine(preference.logicalOrder)
+        }
+        return hasher.finalize()
+    }
+
+    private var scopeHeader: some View {
+        let name = BrandScopePresentation.displayName(for: scope)
+        return Label(name, systemImage: scope.brandID == nil ? "square.stack.3d.up.fill" : "tag.fill")
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(SippedThemeColor.accent)
+            .accessibilityLabel("Achievement scope: \(name)")
     }
 
     private func overviewCard(snapshot: AchievementSnapshot, visibleAchievements: [Achievement]) -> some View {
@@ -424,6 +468,7 @@ struct AchievementsView: View {
         return achievement.name.lowercased().contains(query)
             || achievement.description.lowercased().contains(query)
             || achievement.category.title.lowercased().contains(query)
+            || achievementScopeName(achievement).lowercased().contains(query)
     }
 
     private func matchesCategory(_ achievement: Achievement) -> Bool {
@@ -447,7 +492,7 @@ struct AchievementsView: View {
         snapshot.achievements
             .map { achievement in
                 let timestamp = achievement.unlockedAt?.timeIntervalSince1970 ?? -1
-                return "\(achievement.id)-\(timestamp)"
+                return "\(achievement.id.stableRawValue)-\(timestamp)"
             }
             .joined(separator: "|")
     }
@@ -483,6 +528,15 @@ struct AchievementsView: View {
         let notificationGenerator = UINotificationFeedbackGenerator()
         notificationGenerator.notificationOccurred(.success)
 #endif
+    }
+}
+
+private func achievementScopeName(_ achievement: Achievement) -> String {
+    switch achievement.scope {
+    case .global:
+        return "Lifetime global"
+    case .brand(let brandID):
+        return BrandScopePresentation.displayName(for: .brand(brandID))
     }
 }
 
@@ -540,6 +594,9 @@ private struct AchievementTile: View {
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .lineLimit(2)
+                    Text(achievementScopeName(achievement))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.accent)
                     if let unlockedAt = achievement.unlockedAt {
                         Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption2.weight(.semibold))
@@ -684,6 +741,9 @@ private struct AchievementDetailSheet: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(SippedThemeColor.accent)
                         .textCase(.uppercase)
+                    Text(achievementScopeName(achievement))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
 
                 Spacer()
@@ -769,6 +829,7 @@ private enum AchievementVisibilityFilter: String, CaseIterable, Identifiable {
 }
 
 #Preview {
-    AchievementsView()
+    AchievementsView(scope: .brand(.monsterEnergy))
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

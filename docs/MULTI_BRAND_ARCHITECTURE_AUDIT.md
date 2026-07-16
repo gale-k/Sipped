@@ -416,7 +416,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | 13 | #46 | Ten accessible semantic themes | #45 |
 | 14 | #47 | Eight per-device alternate icons | #38, #46 |
 | 15 | #48 | Scope-partitioned stats and completion presentation | #43, #44 |
-| 16 | #49 | Global/reusable-per-brand/brand-specific achievements | #43, #44, #48 |
+| 16 | #49 | Global/reusable-per-brand/brand-specific achievements with composite notification identity | #43, #44, #48 |
 | 17 | #50 | Expedition schema v2, branded matching and Red Bull UK pack | #36, #39, #43 |
 | 18 | #51 | Central URL/notification route parsing and exact destinations | #42, #49, #50 |
 | 19 | #52 | Versioned per-brand record search index and barcode conflicts | #39, #43, #51 |
