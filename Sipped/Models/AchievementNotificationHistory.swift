@@ -121,6 +121,25 @@ final class AchievementNotificationHistory {
             .union(defaults.stringArray(forKey: legacyHandledKey) ?? [])
     }
 
+    var backupDocument: AchievementNotificationHistoryDocument {
+        AchievementNotificationHistoryDocument(
+            version: AchievementNotificationHistoryDocument.currentVersion,
+            handledIdentities: handledIdentities.sorted(by: Self.precedes)
+        )
+    }
+
+    func mergeBackupDocument(_ imported: AchievementNotificationHistoryDocument) throws {
+        let validated = try Self.validatedBackupDocument(imported)
+        try persistBackupDocument(
+            identities: handledIdentities.union(validated.handledIdentities)
+        )
+    }
+
+    func replaceWithBackupDocument(_ imported: AchievementNotificationHistoryDocument) throws {
+        let validated = try Self.validatedBackupDocument(imported)
+        try persistBackupDocument(identities: Set(validated.handledIdentities))
+    }
+
     func contains(_ instanceID: AchievementInstanceID) -> Bool {
         let identities = handledIdentities
         return identities.contains(AchievementNotificationIdentity(instanceID: instanceID))
@@ -215,13 +234,7 @@ final class AchievementNotificationHistory {
     }
 
     private func persistDocument(identities: Set<AchievementNotificationIdentity>) {
-        let sorted = identities.sorted { lhs, rhs in
-            if lhs.achievementIDRaw != rhs.achievementIDRaw {
-                return lhs.achievementIDRaw < rhs.achievementIDRaw
-            }
-            if lhs.scopeRaw != rhs.scopeRaw { return lhs.scopeRaw < rhs.scopeRaw }
-            return (lhs.brandIDRaw ?? "") < (rhs.brandIDRaw ?? "")
-        }
+        let sorted = identities.sorted(by: Self.precedes)
         let document = AchievementNotificationHistoryDocument(
             version: AchievementNotificationHistoryDocument.currentVersion,
             handledIdentities: sorted
@@ -236,9 +249,82 @@ final class AchievementNotificationHistory {
         defaults.set(AchievementNotificationHistoryDocument.currentVersion, forKey: versionKey)
     }
 
+    private func persistBackupDocument(
+        identities: Set<AchievementNotificationIdentity>
+    ) throws {
+        let document = AchievementNotificationHistoryDocument(
+            version: AchievementNotificationHistoryDocument.currentVersion,
+            handledIdentities: identities.sorted(by: Self.precedes)
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(document)
+        defaults.set(data, forKey: documentKey)
+        defaults.set(AchievementNotificationHistoryDocument.currentVersion, forKey: versionKey)
+        guard loadDocument() == document,
+              defaults.integer(forKey: versionKey) == document.version else {
+            throw AchievementNotificationHistoryBackupError.verificationFailed
+        }
+    }
+
     private func loadDocument() -> AchievementNotificationHistoryDocument? {
         guard let data = defaults.data(forKey: documentKey) else { return nil }
         return try? JSONDecoder().decode(AchievementNotificationHistoryDocument.self, from: data)
+    }
+
+    nonisolated private static func precedes(
+        _ lhs: AchievementNotificationIdentity,
+        _ rhs: AchievementNotificationIdentity
+    ) -> Bool {
+        if lhs.achievementIDRaw != rhs.achievementIDRaw {
+            return lhs.achievementIDRaw < rhs.achievementIDRaw
+        }
+        if lhs.scopeRaw != rhs.scopeRaw { return lhs.scopeRaw < rhs.scopeRaw }
+        return (lhs.brandIDRaw ?? "") < (rhs.brandIDRaw ?? "")
+    }
+
+    static func validatedBackupDocument(
+        _ document: AchievementNotificationHistoryDocument
+    ) throws -> AchievementNotificationHistoryDocument {
+        guard document.version == AchievementNotificationHistoryDocument.currentVersion else {
+            throw AchievementNotificationHistoryBackupError.unsupportedVersion(document.version)
+        }
+        for identity in document.handledIdentities {
+            guard !identity.achievementIDRaw.isEmpty else {
+                throw AchievementNotificationHistoryBackupError.invalidIdentity
+            }
+            switch identity.scopeRaw {
+            case AchievementNotificationIdentity.globalScopeRawValue,
+                 AchievementNotificationIdentity.legacyUnscopedRawValue:
+                guard identity.brandIDRaw == nil else {
+                    throw AchievementNotificationHistoryBackupError.invalidIdentity
+                }
+            case AchievementNotificationIdentity.brandScopeRawValue:
+                guard let brandIDRaw = identity.brandIDRaw, !brandIDRaw.isEmpty else {
+                    throw AchievementNotificationHistoryBackupError.invalidIdentity
+                }
+            default:
+                throw AchievementNotificationHistoryBackupError.invalidIdentity
+            }
+        }
+        return document
+    }
+}
+
+nonisolated enum AchievementNotificationHistoryBackupError: LocalizedError, Equatable {
+    case unsupportedVersion(Int)
+    case invalidIdentity
+    case verificationFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedVersion(let version):
+            "This backup uses unsupported achievement history version \(version)."
+        case .invalidIdentity:
+            "This backup contains an invalid achievement notification identity."
+        case .verificationFailed:
+            "Sipped could not verify the restored achievement notification history."
+        }
     }
 }
 

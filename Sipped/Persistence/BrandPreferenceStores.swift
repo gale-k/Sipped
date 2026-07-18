@@ -391,6 +391,18 @@ final class BrandPreferencesController: ObservableObject {
     }
   }
 
+  func enterTransactionRecoveryState(
+    restoring document: BrandPreferencesDocument,
+    detail: String
+  ) {
+    // A failed compensating write means the on-disk bytes are uncertain. Keep the known pre-import
+    // projection visible and block further writes until reload/relaunch reconciles the file.
+    objectWillChange.send()
+    self.document = document
+    themeProjection.update(from: document)
+    loadErrorMessage = detail
+  }
+
   func recordNavigationSnapshot(_ snapshot: AppNavigationSnapshot) throws {
     var updated = document
     updated.recordNavigationSnapshot(snapshot)

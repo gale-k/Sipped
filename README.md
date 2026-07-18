@@ -100,11 +100,15 @@ See [Brand-scoped Achievements](docs/BRAND_ACHIEVEMENTS.md) for definition scope
 migration, notification and disabled-brand rules.
 
 ### Import / Export
-- Export full collection as a ZIP backup (images included)
-- Import from ZIP with duplicate detection — skip or replace existing cans
+- Export a complete app, one brand, or preferences-only ZIP backup
+- Preview every import; exact matches skip automatically and changed stable IDs can be skipped or replaced
 - Import summary shows added / replaced / skipped counts
-- Expedition packs, active selection, and global drink links are included in ZIP backups
-- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata while remaining compatible with v1-v12 files
+- Preserve images, expeditions, themes, fridge preferences and scoped notification history while leaving local-only records untouched
+- Keep disabled and unknown-brand data stored without silently enabling it
+- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata while remaining compatible with structurally proven v1-v12 files
+- Per-device app icons, system permissions and recent activity are intentionally excluded
+
+See [Multi-brand backups](docs/MULTI_BRAND_BACKUPS.md) for scope, privacy, conflict and compatibility details.
 
 Sipped protects the original local collection with a verified v12 safety archive before its
 versioned multi-brand schema migration. See [Multi-brand data migration](docs/MULTI_BRAND_MIGRATION.md)

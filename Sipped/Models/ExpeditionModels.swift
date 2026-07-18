@@ -607,7 +607,7 @@ nonisolated enum ExpeditionMatchingEngine {
 }
 
 // The backup payload is optional in collection archives so version 9 and older files remain readable.
-nonisolated struct ExpeditionBackupPayload: Codable, Sendable {
+nonisolated struct ExpeditionBackupPayload: Codable, Equatable, Sendable {
     var packs: [ExpeditionPackBackup]
     // Version 13+ stores one active selection for each proven brand. The scalar remains readable
     // for older backups and represents Monster only in newly written archives.
@@ -616,7 +616,7 @@ nonisolated struct ExpeditionBackupPayload: Codable, Sendable {
     var associations: [ExpeditionAssociationBackup]
 }
 
-nonisolated struct ExpeditionPackBackup: Codable, Sendable {
+nonisolated struct ExpeditionPackBackup: Codable, Equatable, Sendable {
     var instanceID: UUID
     var packID: String
     var packType: ExpeditionPackType
@@ -631,7 +631,7 @@ nonisolated struct ExpeditionPackBackup: Codable, Sendable {
     var brandIDRaw: String? = nil
 }
 
-nonisolated struct ExpeditionItemBackup: Codable, Sendable {
+nonisolated struct ExpeditionItemBackup: Codable, Equatable, Sendable {
     var itemID: String
     var globalDrinkKey: String
     var canonicalName: String
@@ -647,7 +647,7 @@ nonisolated struct ExpeditionItemBackup: Codable, Sendable {
     var brandIDRaw: String? = nil
 }
 
-nonisolated struct ExpeditionAssociationBackup: Codable, Sendable {
+nonisolated struct ExpeditionAssociationBackup: Codable, Equatable, Sendable {
     var globalDrinkKey: String
     var targetDrinkBackupID: UUID?
     var lastKnownDrinkName: String
