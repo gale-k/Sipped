@@ -539,8 +539,10 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 
     fileprivate static var current: SippedAppTheme {
-        // UserDefaults keeps theme selection global so static semantic colors can resolve it anywhere.
-        let rawValue = SippedProcessDefaults.current.string(forKey: storageKey)
+        // Static semantic roles cannot read SwiftUI environment values, so they consult the same
+        // persisted effective daily theme before falling back to the untouched manual key.
+        let rawValue = DailyAppearanceController.effectiveThemeRaw()
+            ?? SippedProcessDefaults.current.string(forKey: storageKey)
         return rawValue.flatMap(SippedAppTheme.init(rawValue:)) ?? .classic
     }
 }

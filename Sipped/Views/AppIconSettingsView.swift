@@ -44,6 +44,17 @@ struct AppIconSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("app-icon-error")
             }
+
+            if controller.selectedIconID != .defaultIcon,
+               let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
+                Button("Reset App Icon") {
+                    Task { await controller.select(defaultIcon) }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.borderless)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .disabled(controller.isApplying || !controller.supportsSelection)
+            }
         }
         .padding(12)
         .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))

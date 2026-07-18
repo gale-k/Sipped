@@ -77,6 +77,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case sillyStats(BrandScope)
   case achievements(BrandScope)
   case achievement(AchievementInstanceID)
+  case appearanceSettings
   case notificationSettings
 
   var brandID: BrandID? {
@@ -90,7 +91,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .brandManagement, .notificationSettings:
+    case .allEnabledCollection, .brandManagement, .appearanceSettings, .notificationSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -154,6 +155,7 @@ extension AppRoute: Codable {
     case sillyStats = "silly-stats"
     case achievements
     case achievement
+    case appearanceSettings = "appearance-settings"
     case notificationSettings = "notification-settings"
   }
 
@@ -209,6 +211,8 @@ extension AppRoute: Codable {
           scope: try container.decode(AchievementInstanceScope.self, forKey: .achievementScope)
         )
       )
+    case .appearanceSettings:
+      self = .appearanceSettings
     case .notificationSettings:
       self = .notificationSettings
     }
@@ -265,6 +269,8 @@ extension AppRoute: Codable {
       try container.encode(Kind.achievement, forKey: .kind)
       try container.encode(instanceID.achievementID, forKey: .achievementID)
       try container.encode(instanceID.scope, forKey: .achievementScope)
+    case .appearanceSettings:
+      try container.encode(Kind.appearanceSettings, forKey: .kind)
     case .notificationSettings:
       try container.encode(Kind.notificationSettings, forKey: .kind)
     }

@@ -59,6 +59,20 @@ separation.
 See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, completion,
 filtering and route behaviour.
 
+### Appearance
+- Open a dedicated Appearance page from Settings for theme, app appearance, can-header, collection,
+  image-tint and app-icon controls
+- Reset individual appearance groups without disturbing unrelated preferences, or confirm one full
+  appearance reset
+- Optionally choose **Random Appearance Each Day** for one compatible daily theme, can-header and
+  Collection layout bundle
+- Shuffle the current day on demand while retaining every manual choice underneath for instant
+  restoration when daily mode is disabled
+- Reuse the same bundle throughout a local calendar day and safely regenerate retired saved options
+
+See [Daily Random Appearance](docs/DAILY_RANDOM_APPEARANCE.md) for lifecycle, accessibility,
+persistence, backup and manual-preference guarantees.
+
 ### Search
 - Search within Monster Energy, Red Bull, or **All Enabled Brands** without merging equal names
 - Match names, aliases, local notes/stories, tags, sizes and verified/manual barcodes on device

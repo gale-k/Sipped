@@ -70,6 +70,7 @@ private struct BrandCollectionAddRequest: Identifiable {
 
 private struct CatalogueBrandCollectionView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @Environment(\.dailyAppearance) private var dailyAppearance
   @Query private var allCans: [Can]
   @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
   @Binding var navigationPath: [AppRoute]
@@ -100,6 +101,10 @@ private struct CatalogueBrandCollectionView: View {
   private let registry = BrandRegistry.supported
   private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
   private let shelfColumns = [GridItem(.adaptive(minimum: 138, maximum: 190), spacing: 12)]
+
+  private var usesCollectionShelf: Bool {
+    dailyAppearance.effectiveShelfEnabled(manual: collectionShelfViewEnabled)
+  }
 
   init(
     navigationPath: Binding<[AppRoute]>,
@@ -225,12 +230,12 @@ private struct CatalogueBrandCollectionView: View {
             emptyState
           } else {
             LazyVGrid(
-              columns: collectionShelfViewEnabled ? shelfColumns : gridColumns,
-              spacing: collectionShelfViewEnabled ? 14 : 16
+              columns: usesCollectionShelf ? shelfColumns : gridColumns,
+              spacing: usesCollectionShelf ? 14 : 16
             ) {
               ForEach(visibleEntries) { entry in
                 Button { open(entry) } label: {
-                  if collectionShelfViewEnabled {
+                  if usesCollectionShelf {
                     BrandCollectionShelfCard(
                       entry: entry,
                       brandName: brandName(entry.brandID),
@@ -252,7 +257,7 @@ private struct CatalogueBrandCollectionView: View {
             .padding(.horizontal)
             .padding(.top, 8)
             .padding(.bottom, 24)
-            .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
+            .animation(.easeInOut(duration: 0.2), value: usesCollectionShelf)
           }
         }
         .padding(.top, 10)
@@ -732,6 +737,7 @@ private struct BrandCollectionCard: View {
 // established Pokédex shelf while retaining factual catalogue identity.
 private struct BrandCollectionShelfCard: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.dailyAppearance) private var dailyAppearance
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
   private var favouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
   let entry: BrandCollectionEntry
@@ -743,7 +749,9 @@ private struct BrandCollectionShelfCard: View {
   }
   private var isTried: Bool { entry.status == .drank }
   private var favouriteStyle: CollectionShelfFavouriteStyle {
-    CollectionShelfFavouriteColour.resolve(favouriteColourRaw).style(for: colorScheme)
+    CollectionShelfFavouriteColour.resolve(
+      dailyAppearance.effectiveFavouriteColourRaw(manual: favouriteColourRaw)
+    ).style(for: colorScheme)
   }
   private var badges: [ShelfBadge] {
     var result: [ShelfBadge] = []

@@ -5,7 +5,9 @@ struct RootView: View {
     let routeConsumerID: UUID
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @EnvironmentObject private var dailyAppearanceController: DailyAppearanceController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
@@ -52,16 +54,26 @@ struct RootView: View {
         .task {
             await restoreStartupIfNeeded()
         }
+        .task {
+            dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
+        }
         .task(id: routeInbox.revision) {
             // This task is owned by the RootView lifetime. Revisions cancel stale awaits, whose
             // opaque claim is released before a reconstructed root can acknowledge it.
             await consumePendingInboundRoutesIfReady()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .inactive || phase == .background {
+            if phase == .active {
+                // Foreground activation is the only lifecycle point needed for a new local day;
+                // no midnight background task or per-view regeneration is required.
+                dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
+            } else {
                 navigationSnapshotDebouncer.cancel()
                 recordNavigationSnapshot()
             }
+        }
+        .onChange(of: colorSchemeContrast) { _, _ in
+            dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
         }
         .onChange(of: selectedTab) { _, _ in scheduleNavigationSnapshot() }
         .onChange(of: homeRouter.path) { _, _ in scheduleNavigationSnapshot() }
@@ -86,6 +98,12 @@ struct RootView: View {
         .sippedThemeScope(.global)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+    }
+
+    private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {
+        DailyAppearanceAccessibilityProfile(
+            increasedContrast: colorSchemeContrast == .increased
+        )
     }
 
     private func presentingRouteRecovery<Content: View>(_ content: Content) -> some View {
@@ -691,6 +709,7 @@ private struct PersistedNavigationIdentities {
             document: .defaultDocument(preferences: .defaultDocument())
         ))
         .environmentObject(AppIconSelectionController())
+        .environmentObject(DailyAppearanceController())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

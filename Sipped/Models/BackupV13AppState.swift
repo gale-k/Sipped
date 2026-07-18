@@ -67,7 +67,7 @@ nonisolated enum BackupExportSelection: Equatable, Hashable, Sendable {
 // These values are portable preferences, not platform permissions. In particular, notification
 // authorisation and the per-device alternate app icon are deliberately absent from this document.
 nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
-  static let currentFormatVersion = 1
+  static let currentFormatVersion = 2
 
   var formatVersion: Int = currentFormatVersion
   var defaultEstimatedPrice: Double
@@ -85,6 +85,113 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   var normalAchievementNotificationsEnabled: Bool
   var sillyAchievementNotificationsEnabled: Bool
   var homeBaseLocationID: String
+  var dailyAppearanceEnabled: Bool
+  var dailyAppearanceStateData: Data?
+
+  // Keep construction explicit so tests and migrations can build a complete portable settings
+  // value while the two daily-appearance fields remain optional for older call sites.
+  init(
+    formatVersion: Int = currentFormatVersion,
+    defaultEstimatedPrice: Double,
+    defaultSizeRaw: String,
+    globalThemeRaw: String,
+    themeModeRaw: String,
+    appearanceModeRaw: String,
+    detailHeaderLayoutRaw: String,
+    reduceBackgroundMotion: Bool,
+    imageTintEnabled: Bool,
+    imageTintIntensity: Double,
+    collectionShelfViewEnabled: Bool,
+    collectionShelfFavouriteColourRaw: String,
+    showFlavourTagCloud: Bool,
+    normalAchievementNotificationsEnabled: Bool,
+    sillyAchievementNotificationsEnabled: Bool,
+    homeBaseLocationID: String,
+    dailyAppearanceEnabled: Bool = false,
+    dailyAppearanceStateData: Data? = nil
+  ) {
+    self.formatVersion = formatVersion
+    self.defaultEstimatedPrice = defaultEstimatedPrice
+    self.defaultSizeRaw = defaultSizeRaw
+    self.globalThemeRaw = globalThemeRaw
+    self.themeModeRaw = themeModeRaw
+    self.appearanceModeRaw = appearanceModeRaw
+    self.detailHeaderLayoutRaw = detailHeaderLayoutRaw
+    self.reduceBackgroundMotion = reduceBackgroundMotion
+    self.imageTintEnabled = imageTintEnabled
+    self.imageTintIntensity = imageTintIntensity
+    self.collectionShelfViewEnabled = collectionShelfViewEnabled
+    self.collectionShelfFavouriteColourRaw = collectionShelfFavouriteColourRaw
+    self.showFlavourTagCloud = showFlavourTagCloud
+    self.normalAchievementNotificationsEnabled = normalAchievementNotificationsEnabled
+    self.sillyAchievementNotificationsEnabled = sillyAchievementNotificationsEnabled
+    self.homeBaseLocationID = homeBaseLocationID
+    self.dailyAppearanceEnabled = dailyAppearanceEnabled
+    self.dailyAppearanceStateData = dailyAppearanceStateData
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case formatVersion
+    case defaultEstimatedPrice
+    case defaultSizeRaw
+    case globalThemeRaw
+    case themeModeRaw
+    case appearanceModeRaw
+    case detailHeaderLayoutRaw
+    case reduceBackgroundMotion
+    case imageTintEnabled
+    case imageTintIntensity
+    case collectionShelfViewEnabled
+    case collectionShelfFavouriteColourRaw
+    case showFlavourTagCloud
+    case normalAchievementNotificationsEnabled
+    case sillyAchievementNotificationsEnabled
+    case homeBaseLocationID
+    case dailyAppearanceEnabled
+    case dailyAppearanceStateData
+  }
+
+  // Version-one backups predate daily randomisation. Decode their missing fields as disabled so
+  // existing archives remain importable without changing any of their manual appearance choices.
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    formatVersion = try container.decode(Int.self, forKey: .formatVersion)
+    defaultEstimatedPrice = try container.decode(Double.self, forKey: .defaultEstimatedPrice)
+    defaultSizeRaw = try container.decode(String.self, forKey: .defaultSizeRaw)
+    globalThemeRaw = try container.decode(String.self, forKey: .globalThemeRaw)
+    themeModeRaw = try container.decode(String.self, forKey: .themeModeRaw)
+    appearanceModeRaw = try container.decode(String.self, forKey: .appearanceModeRaw)
+    detailHeaderLayoutRaw = try container.decode(String.self, forKey: .detailHeaderLayoutRaw)
+    reduceBackgroundMotion = try container.decode(Bool.self, forKey: .reduceBackgroundMotion)
+    imageTintEnabled = try container.decode(Bool.self, forKey: .imageTintEnabled)
+    imageTintIntensity = try container.decode(Double.self, forKey: .imageTintIntensity)
+    collectionShelfViewEnabled = try container.decode(
+      Bool.self,
+      forKey: .collectionShelfViewEnabled
+    )
+    collectionShelfFavouriteColourRaw = try container.decode(
+      String.self,
+      forKey: .collectionShelfFavouriteColourRaw
+    )
+    showFlavourTagCloud = try container.decode(Bool.self, forKey: .showFlavourTagCloud)
+    normalAchievementNotificationsEnabled = try container.decode(
+      Bool.self,
+      forKey: .normalAchievementNotificationsEnabled
+    )
+    sillyAchievementNotificationsEnabled = try container.decode(
+      Bool.self,
+      forKey: .sillyAchievementNotificationsEnabled
+    )
+    homeBaseLocationID = try container.decode(String.self, forKey: .homeBaseLocationID)
+    dailyAppearanceEnabled = try container.decodeIfPresent(
+      Bool.self,
+      forKey: .dailyAppearanceEnabled
+    ) ?? false
+    dailyAppearanceStateData = try container.decodeIfPresent(
+      Data.self,
+      forKey: .dailyAppearanceStateData
+    )
+  }
 
   @MainActor
   static func snapshot(defaults: UserDefaults = .standard) -> BackupAppSettings {
@@ -115,12 +222,16 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       sillyAchievementNotificationsEnabled: defaults.bool(
         forKey: AchievementNotificationPreference.sillyEnabledKey
       ),
-      homeBaseLocationID: defaults.string(forKey: ExpeditionHomeBasePreference.storageKey) ?? ""
+      homeBaseLocationID: defaults.string(forKey: ExpeditionHomeBasePreference.storageKey) ?? "",
+      dailyAppearanceEnabled: defaults.bool(forKey: DailyAppearanceController.enabledStorageKey),
+      dailyAppearanceStateData: defaults.data(forKey: DailyAppearanceController.stateStorageKey)
     )
   }
 
   func validated() throws -> BackupAppSettings {
-    guard formatVersion == Self.currentFormatVersion else {
+    // Version one contains every earlier setting and is upgraded in memory by supplying the new
+    // daily fields' safe disabled defaults during decoding.
+    guard formatVersion == 1 || formatVersion == Self.currentFormatVersion else {
       throw BackupV13AppStateError.unsupportedSettingsVersion(formatVersion)
     }
     guard defaultEstimatedPrice.isFinite, defaultEstimatedPrice >= 0 else {
@@ -146,7 +257,9 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     {
       throw BackupV13AppStateError.invalidSetting("Home Base")
     }
-    return self
+    var upgraded = self
+    upgraded.formatVersion = Self.currentFormatVersion
+    return upgraded
   }
 
   @MainActor
@@ -176,6 +289,12 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       forKey: AchievementNotificationPreference.sillyEnabledKey
     )
     defaults.set(value.homeBaseLocationID, forKey: ExpeditionHomeBasePreference.storageKey)
+    defaults.set(value.dailyAppearanceEnabled, forKey: DailyAppearanceController.enabledStorageKey)
+    if let dailyAppearanceStateData = value.dailyAppearanceStateData {
+      defaults.set(dailyAppearanceStateData, forKey: DailyAppearanceController.stateStorageKey)
+    } else {
+      defaults.removeObject(forKey: DailyAppearanceController.stateStorageKey)
+    }
     guard Self.snapshot(defaults: defaults) == value else {
       throw BackupV13AppStateError.invalidSetting("portable settings verification")
     }

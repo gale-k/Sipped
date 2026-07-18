@@ -10,6 +10,7 @@ struct CollectionView: View {
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dailyAppearance) private var dailyAppearance
     @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
     @AppStorage(CollectionShelfFavouriteColour.storageKey) private var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
 
@@ -61,7 +62,13 @@ struct CollectionView: View {
 
     private var collectionShelfFavouriteStyle: CollectionShelfFavouriteStyle {
         // Resolve the preference once at collection level so every visible shelf card reuses the same style.
-        CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw).style(for: colorScheme)
+        CollectionShelfFavouriteColour.resolve(
+            dailyAppearance.effectiveFavouriteColourRaw(manual: collectionShelfFavouriteColourRaw)
+        ).style(for: colorScheme)
+    }
+
+    private var usesCollectionShelf: Bool {
+        dailyAppearance.effectiveShelfEnabled(manual: collectionShelfViewEnabled)
     }
 
     private var cardHeroNamespace: Namespace.ID? {
@@ -316,7 +323,7 @@ struct CollectionView: View {
                             // Keying the layout animation to visible IDs lets sorting/filtering animate
                             // position changes instead of redrawing the grid as a hard swap.
                             .animation(filterAnimation, value: visibleCanIDs)
-                            .animation(.easeInOut(duration: 0.2), value: collectionShelfViewEnabled)
+                            .animation(.easeInOut(duration: 0.2), value: usesCollectionShelf)
                             .onPreferenceChange(CanCardFramePreferenceKey.self) { frames in
                                 cardFrames = frames
                             }
@@ -385,7 +392,7 @@ struct CollectionView: View {
 
     @ViewBuilder
     private func collectionGrid(for visibleCans: [Can]) -> some View {
-        if collectionShelfViewEnabled {
+        if usesCollectionShelf {
             CollectionShelfView(cans: visibleCans) { can in
                 canShelfButton(for: can)
                     .background {
