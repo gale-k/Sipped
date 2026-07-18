@@ -4,6 +4,75 @@ import XCTest
 
 @MainActor
 final class MultiBrandBackupContractTests: XCTestCase {
+    func testCurrentBackupScopesRoundTripPreservedDuplicateIDsAndPhotos() throws {
+        let duplicateID = UUID()
+        let firstPhoto = Data([0xff, 0xd8, 0xff, 0xe0, 0x53, 0x49, 0x50, 0x50, 0x45, 0x44])
+        let secondPhoto = Data([0xff, 0xd8, 0xff, 0xe1, 0x42, 0x41, 0x43, 0x4b, 0x55, 0x50])
+        let first = Can(
+            name: "Preserved duplicate one",
+            backupID: duplicateID,
+            brandIDRaw: BrandID.redBull.rawValue,
+            status: .bought,
+            photoData: firstPhoto
+        )
+        let second = Can(
+            name: "Preserved duplicate two",
+            backupID: duplicateID,
+            brandIDRaw: BrandID.redBull.rawValue,
+            status: .wishlist,
+            photoData: secondPhoto
+        )
+
+        for selection in [
+            BackupExportSelection.completeApp,
+            .selectedBrand(.redBull),
+        ] {
+            let snapshot = CollectionExporter.makeSnapshot(
+                from: [first, second],
+                tags: [],
+                selection: selection
+            )
+            let zipData = try CollectionExporter.makeZipData(snapshot: snapshot)
+            let entries = try StoredZipArchive.readEntries(from: zipData)
+            let imageEntries = entries.filter { $0.key.hasPrefix("images/") }
+
+            // Both images survive even though the lossless migration intentionally kept the same
+            // durable ID on both records. Their archive paths must never collide.
+            XCTAssertEqual(imageEntries.count, 2)
+            XCTAssertEqual(Set(imageEntries.values), Set([firstPhoto, secondPhoto]))
+
+            let url = try writeZip(zipData)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let sameStoreAnalysis = try CollectionImporter.analyze(
+                at: url,
+                existingCans: [first, second]
+            )
+            XCTAssertEqual(sameStoreAnalysis.exactDuplicateCount, 2)
+            XCTAssertTrue(sameStoreAnalysis.newCans.isEmpty)
+            XCTAssertTrue(sameStoreAnalysis.duplicates.isEmpty)
+
+            let emptyStoreAnalysis = try CollectionImporter.analyze(at: url, existingCans: [])
+            XCTAssertEqual(emptyStoreAnalysis.newCans.count, 2)
+        }
+
+        let preferencesSnapshot = CollectionExporter.makeSnapshot(
+            from: [first, second],
+            tags: [],
+            selection: .preferencesOnly,
+            brandPreferences: .defaultDocument(registry: .supported),
+            fridgeLayout: FridgeLayoutDocument.defaultDocument(
+                preferences: .defaultDocument(registry: .supported)
+            ),
+            appSettings: makeAppSettings()
+        )
+        let preferencesAnalysis = try analyse(
+            snapshot: preferencesSnapshot,
+            existingCans: [first, second]
+        )
+        XCTAssertEqual(preferencesAnalysis.scope.kind, .preferencesOnly)
+        XCTAssertTrue(preferencesAnalysis.export.cans.isEmpty)
+    }
+
     func testSelectedBrandExportFiltersRecordsTagsExpeditionsPreferencesAndHistory() throws {
         let fixture = makeTwoBrandFixture()
 
@@ -570,6 +639,13 @@ final class MultiBrandBackupContractTests: XCTestCase {
         try encoder.encode(export).write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
         return try CollectionImporter.analyze(at: url, existingCans: [])
+    }
+
+    private func writeZip(_ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("multi-brand-duplicate-\(UUID().uuidString).zip")
+        try data.write(to: url, options: .atomic)
+        return url
     }
 
     private func makeContainer() throws -> ModelContainer {

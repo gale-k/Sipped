@@ -101,7 +101,9 @@ final class CollectionImportValidationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
 
         XCTAssertThrowsError(try CollectionImporter.analyze(at: url, existingCans: existing)) { error in
-            XCTAssertTrue(error.localizedDescription.contains("more than one local record"))
+            // Exact duplicate sets can now be matched safely one-to-one, but a changed incoming
+            // record still cannot choose between malformed local duplicates.
+            XCTAssertTrue(error.localizedDescription.contains("require recovery"))
         }
     }
 
