@@ -4,15 +4,15 @@ Sipped keeps drink taxonomy, context presets, and defaults as three deliberately
 
 ## Tags
 
-`Settings → Tags → Drink Tags` manages Edition, Flavour, and Special tags. Edition and Flavour tags are scoped to the selected brand; Special tags are global. SwiftData identity and `brandIDRaw` remain authoritative, so matching display names across brands never merge.
+`Settings → Tags` shows Drink Tags and Context Tags directly beneath their own headings, without intermediate destination cards. The Drink Tags area manages Edition, Flavour, and Special tags. Edition and Flavour tags are scoped to the selected brand; Special tags are global. SwiftData identity and `brandIDRaw` remain authoritative, so matching display names across brands never merge.
 
-`Settings → Tags → Context Tags` manages reusable Moods and Occasions. The catalogue is stored as a versioned preference document. Drink records continue storing `moodTags` and `occasionTags` string arrays, including legacy singular values imported from older backups.
+The Context Tags area manages reusable Moods and Occasions. The catalogue is stored as a versioned preference document. Drink records continue storing `moodTags` and `occasionTags` string arrays, including legacy singular values imported from older backups.
 
 Renaming or deleting a context preset does not rewrite historical drinks. Add/edit drink forms can select or remove catalogue values, and continue showing an assigned historical value even when its preset no longer exists.
 
 ## Defaults
 
-`Settings → Defaults` contains the existing Overall Defaults and Edition Defaults controls. The move changes navigation only; it does not add fields or change storage.
+`Settings → Defaults` shows the existing Overall Defaults and Edition Defaults controls directly beneath their own headings. There are no intermediate destination cards, and the layout change does not add fields or change storage.
 
 Nutrition resolution remains deterministic:
 

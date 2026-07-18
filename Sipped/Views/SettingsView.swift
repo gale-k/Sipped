@@ -495,19 +495,13 @@ struct SettingsView: View {
                 Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
         case .tagsSettings:
-            TagsSettingsView(
-                openDrinkTags: { navigationPath.append(.drinkTagsSettings) },
-                openContextTags: { navigationPath.append(.contextTagsSettings) }
-            )
+            TagsSettingsView(selectedBrandID: selectedBrandID)
         case .drinkTagsSettings:
             DrinkTagsSettingsView(selectedBrandID: selectedBrandID)
         case .contextTagsSettings:
             ContextTagsSettingsView()
         case .defaultsSettings:
-            DefaultsSettingsView(
-                openOverallDefaults: { navigationPath.append(.overallDefaultsSettings) },
-                openEditionDefaults: { navigationPath.append(.editionDefaultsSettings) }
-            )
+            defaultsSettingsPage
         case .overallDefaultsSettings:
             ScrollView {
                 overallDefaultsControls
@@ -772,6 +766,56 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.defaults.open")
             .accessibilityHint("Opens overall and edition defaults.")
         )
+    }
+
+    // Both default groups stay on one page so their controls sit directly beneath their titles.
+    // The controls remain owned here to preserve their existing AppStorage and SwiftData bindings.
+    private var defaultsSettingsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                defaultsPageSection(
+                    title: "Overall Defaults",
+                    subtitle: "Starter price and can size"
+                ) {
+                    overallDefaultsControls
+                }
+
+                Divider()
+
+                defaultsPageSection(
+                    title: "Edition Defaults",
+                    subtitle: "Nutrition and completion totals"
+                ) {
+                    editionNutritionSettings
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground()
+        .navigationTitle("Defaults")
+        .sippedInlineNavigationTitle()
+    }
+
+    private func defaultsPageSection<Content: View>(
+        title: String,
+        subtitle: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.title3.bold())
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+
+            content()
+        }
     }
 
     private var overallDefaultsControls: some View {

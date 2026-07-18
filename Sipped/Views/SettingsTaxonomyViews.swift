@@ -84,38 +84,55 @@ struct ContextTagsSettingsView: View {
   @State private var pendingDeletion: ContextTagPreset?
   @State private var message: String?
 
+  // Embedded mode lets the Tags page reuse the complete management UI without adding another
+  // scroll view, background, or navigation title around it.
+  let isEmbedded: Bool
+
+  init(isEmbedded: Bool = false) {
+    self.isEmbedded = isEmbedded
+  }
+
+  @ViewBuilder
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        Text("Manage reusable moods and occasions here. Renaming or deleting a preset never changes context already saved on a drink.")
+    if isEmbedded {
+      managementContent
+    } else {
+      ScrollView {
+        managementContent
+          .padding(24)
+          .frame(maxWidth: 680)
+          .frame(maxWidth: .infinity)
+      }
+      .sippedScrollableBottomInset()
+      .sippedScreenBackground()
+      .navigationTitle("Context Tags")
+      .sippedInlineNavigationTitle()
+    }
+  }
+
+  private var managementContent: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      Text("Manage reusable moods and occasions here. Renaming or deleting a preset never changes context already saved on a drink.")
+        .font(.subheadline)
+        .foregroundStyle(SippedThemeColor.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+
+      if document.presets.isEmpty {
+        Text("No context tags have been created yet. Add context tags in Settings.")
           .font(.subheadline)
           .foregroundStyle(SippedThemeColor.secondaryText)
-          .fixedSize(horizontal: false, vertical: true)
-
-        if document.presets.isEmpty {
-          Text("No context tags have been created yet. Add context tags in Settings.")
-            .font(.subheadline)
-            .foregroundStyle(SippedThemeColor.secondaryText)
-        }
-
-        contextSection(kind: .mood, newName: $newMoodName)
-        contextSection(kind: .occasion, newName: $newOccasionName)
-
-        if let message {
-          Label(message, systemImage: "exclamationmark.triangle.fill")
-            .font(.footnote)
-            .foregroundStyle(SippedThemeColor.danger)
-            .fixedSize(horizontal: false, vertical: true)
-        }
       }
-      .padding(24)
-      .frame(maxWidth: 680)
-      .frame(maxWidth: .infinity)
+
+      contextSection(kind: .mood, newName: $newMoodName)
+      contextSection(kind: .occasion, newName: $newOccasionName)
+
+      if let message {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+          .font(.footnote)
+          .foregroundStyle(SippedThemeColor.danger)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
-    .sippedScrollableBottomInset()
-    .sippedScreenBackground()
-    .navigationTitle("Context Tags")
-    .sippedInlineNavigationTitle()
     .onAppear { document = ContextTagCatalogueStore.document(from: catalogueData) }
     .confirmationDialog(
       "Delete \(pendingDeletion?.name ?? "this context tag")?",
@@ -270,36 +287,49 @@ struct DrinkTagsSettingsView: View {
   @State private var pendingDeletion: Tag?
   @State private var message: String?
 
-  init(selectedBrandID: BrandID?) {
+  // Embedded mode keeps one parent scroll view when tag management appears directly on Tags.
+  let isEmbedded: Bool
+
+  init(selectedBrandID: BrandID?, isEmbedded: Bool = false) {
     _selectedBrandID = State(initialValue: selectedBrandID ?? .monsterEnergy)
+    self.isEmbedded = isEmbedded
   }
 
+  @ViewBuilder
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        Picker("Brand", selection: $selectedBrandID) {
-          ForEach(brandOptions) { brandID in
-            Text(brandDisplayName(brandID)).tag(brandID)
-          }
-        }
-        .pickerStyle(.menu)
+    if isEmbedded {
+      managementContent
+    } else {
+      ScrollView {
+        managementContent
+          .padding(24)
+          .frame(maxWidth: 680)
+          .frame(maxWidth: .infinity)
+      }
+      .sippedScrollableBottomInset()
+      .sippedScreenBackground()
+      .navigationTitle("Drink Tags")
+      .sippedInlineNavigationTitle()
+    }
+  }
 
-        drinkTagSection(kind: .edition, newName: $newEditionName)
-        drinkTagSection(kind: .flavour, newName: $newFlavourName)
-        drinkTagSection(kind: .special, newName: $newSpecialName)
-
-        if let message {
-          Text(message).font(.footnote).foregroundStyle(SippedThemeColor.danger)
+  private var managementContent: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      Picker("Brand", selection: $selectedBrandID) {
+        ForEach(brandOptions) { brandID in
+          Text(brandDisplayName(brandID)).tag(brandID)
         }
       }
-      .padding(24)
-      .frame(maxWidth: 680)
-      .frame(maxWidth: .infinity)
+      .pickerStyle(.menu)
+
+      drinkTagSection(kind: .edition, newName: $newEditionName)
+      drinkTagSection(kind: .flavour, newName: $newFlavourName)
+      drinkTagSection(kind: .special, newName: $newSpecialName)
+
+      if let message {
+        Text(message).font(.footnote).foregroundStyle(SippedThemeColor.danger)
+      }
     }
-    .sippedScrollableBottomInset()
-    .sippedScreenBackground()
-    .navigationTitle("Drink Tags")
-    .sippedInlineNavigationTitle()
     .confirmationDialog(
       "Delete \(pendingDeletion?.name ?? "this tag")?",
       isPresented: Binding(
@@ -475,118 +505,55 @@ struct DrinkTagsSettingsView: View {
 }
 
 struct TagsSettingsView: View {
-  let openDrinkTags: () -> Void
-  let openContextTags: () -> Void
+  let selectedBrandID: BrandID?
 
   var body: some View {
     ScrollView {
-      VStack(spacing: 14) {
-        destinationButton(
+      VStack(alignment: .leading, spacing: 24) {
+        titledSection(
           title: "Drink Tags",
-          subtitle: "Edition, flavour and special tags",
-          systemImage: "tag.fill",
-          action: openDrinkTags
-        )
-        destinationButton(
+          subtitle: "Edition, flavour and special tags"
+        ) {
+          DrinkTagsSettingsView(selectedBrandID: selectedBrandID, isEmbedded: true)
+        }
+
+        Divider()
+
+        titledSection(
           title: "Context Tags",
-          subtitle: "Moods and occasions",
-          systemImage: "face.smiling",
-          action: openContextTags
-        )
+          subtitle: "Moods and occasions"
+        ) {
+          ContextTagsSettingsView(isEmbedded: true)
+        }
       }
       .padding(24)
       .frame(maxWidth: 680)
       .frame(maxWidth: .infinity)
     }
+    .sippedScrollableBottomInset()
     .sippedScreenBackground()
     .navigationTitle("Tags")
     .sippedInlineNavigationTitle()
   }
 
-  private func destinationButton(
+  // The heading is intentionally outside the management content so each category is a direct
+  // part of Tags instead of appearing as another tappable settings section.
+  private func titledSection<Content: View>(
     title: String,
     subtitle: String,
-    systemImage: String,
-    action: @escaping () -> Void
+    @ViewBuilder content: () -> Content
   ) -> some View {
-    Button(action: action) {
-      HStack(spacing: 14) {
-        Image(systemName: systemImage)
-          .font(.title3.weight(.bold))
-          .foregroundStyle(SippedThemeColor.accent)
-          .frame(width: 42, height: 42)
-          .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-        VStack(alignment: .leading, spacing: 3) {
-          Text(title).font(.headline).foregroundStyle(SippedThemeColor.primaryText)
-          Text(subtitle).font(.subheadline).foregroundStyle(SippedThemeColor.secondaryText)
-        }
-        Spacer()
-        Image(systemName: "chevron.right").foregroundStyle(SippedThemeColor.secondaryText)
+    VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+          .font(.title3.bold())
+          .foregroundStyle(SippedThemeColor.primaryText)
+        Text(subtitle)
+          .font(.subheadline)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
-      .padding(16)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-    }
-    .buttonStyle(.plain)
-  }
-}
 
-// Defaults are grouped by scope while the controls themselves remain owned by SettingsView. This
-// preserves the existing AppStorage and SwiftData bindings instead of introducing a second source
-// of truth during the navigation reorganisation.
-struct DefaultsSettingsView: View {
-  let openOverallDefaults: () -> Void
-  let openEditionDefaults: () -> Void
-
-  var body: some View {
-    ScrollView {
-      VStack(spacing: 14) {
-        defaultsButton(
-          title: "Overall Defaults",
-          subtitle: "Starter price and can size",
-          systemImage: "slider.horizontal.3",
-          action: openOverallDefaults
-        )
-        defaultsButton(
-          title: "Edition Defaults",
-          subtitle: "Nutrition and completion totals",
-          systemImage: "bolt.fill",
-          action: openEditionDefaults
-        )
-      }
-      .padding(24)
-      .frame(maxWidth: 680)
-      .frame(maxWidth: .infinity)
+      content()
     }
-    .sippedScreenBackground()
-    .navigationTitle("Defaults")
-    .sippedInlineNavigationTitle()
-  }
-
-  private func defaultsButton(
-    title: String,
-    subtitle: String,
-    systemImage: String,
-    action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      HStack(spacing: 14) {
-        Image(systemName: systemImage)
-          .font(.title3.weight(.bold))
-          .foregroundStyle(SippedThemeColor.accent)
-          .frame(width: 42, height: 42)
-          .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-        VStack(alignment: .leading, spacing: 3) {
-          Text(title).font(.headline).foregroundStyle(SippedThemeColor.primaryText)
-          Text(subtitle).font(.subheadline).foregroundStyle(SippedThemeColor.secondaryText)
-        }
-        Spacer()
-        Image(systemName: "chevron.right").foregroundStyle(SippedThemeColor.secondaryText)
-      }
-      .padding(16)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-    }
-    .buttonStyle(.plain)
   }
 }
