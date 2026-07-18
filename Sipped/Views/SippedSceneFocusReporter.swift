@@ -38,7 +38,14 @@ struct SippedSceneFocusReporter: UIViewRepresentable {
     private func installObserver() {
       if let observer { NotificationCenter.default.removeObserver(observer) }
       guard let window else { return }
-      if window.isKeyWindow { didBecomeFocused() }
+      if window.isKeyWindow {
+        // `didMoveToWindow` can run inside SwiftUI's representable update. Report initial focus on
+        // the next run-loop turn so the inbox publication never rebuilds NavigationStack mid-pass.
+        DispatchQueue.main.async { [weak self, weak window] in
+          guard let self, let window, self.window === window, window.isKeyWindow else { return }
+          self.didBecomeFocused()
+        }
+      }
       observer = NotificationCenter.default.addObserver(
         forName: UIWindow.didBecomeKeyNotification,
         object: window,
@@ -91,7 +98,14 @@ struct SippedSceneFocusReporter: NSViewRepresentable {
     private func installObserver() {
       if let observer { NotificationCenter.default.removeObserver(observer) }
       guard let window else { return }
-      if window.isKeyWindow { didBecomeFocused() }
+      if window.isKeyWindow {
+        // AppKit may attach this representable during SwiftUI's update pass as well. Deferring the
+        // first focus signal avoids publishing observable route state during that pass.
+        DispatchQueue.main.async { [weak self, weak window] in
+          guard let self, let window, self.window === window, window.isKeyWindow else { return }
+          self.didBecomeFocused()
+        }
+      }
       observer = NotificationCenter.default.addObserver(
         forName: NSWindow.didBecomeKeyNotification,
         object: window,

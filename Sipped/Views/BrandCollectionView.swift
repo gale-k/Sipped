@@ -86,6 +86,7 @@ private struct CatalogueBrandCollectionView: View {
     catalogueErrorsByBrand: [:]
   )
   @State private var visibleEntries: [BrandCollectionEntry] = []
+  @State private var searchResponse = BrandSearchResponse.empty
   @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
   @State private var recordsRevision = 0
   @State private var observationGeneration = UUID()
@@ -147,6 +148,16 @@ private struct CatalogueBrandCollectionView: View {
 
   private var availableBrandIDs: Set<BrandID> { Set(overlay.progress.map(\.id)) }
 
+  private var availableAvailabilities: Set<DrinkAvailability> {
+    Set(overlay.entries.compactMap(\.availability))
+  }
+
+  private var hasCatalogueEntries: Bool { overlay.entries.contains { $0.definition != nil } }
+
+  private var hasNoEnabledBrands: Bool {
+    scope == .allEnabled && !preferences.orderedBrands.contains(where: \.isEnabled)
+  }
+
   private var recordMembershipIdentity: Int {
     // Membership is the only per-render scan. Full strings, photos and relationships are copied
     // only when Observation reports an actual record change.
@@ -187,6 +198,17 @@ private struct CatalogueBrandCollectionView: View {
     }
   }
 
+  private var searchPrompt: String {
+    switch scope {
+    case .brand(let brandID):
+      return "Search \(brandName(brandID)) names, notes or barcodes"
+    case .allEnabled:
+      return "Search all enabled brands"
+    case .allIncludingDisabled:
+      return "Search all preserved brands"
+    }
+  }
+
   var body: some View {
     ZStack {
       SippedThemeBackground()
@@ -194,6 +216,7 @@ private struct CatalogueBrandCollectionView: View {
         VStack(spacing: 14) {
           progressSummary
           catalogueNotices
+          barcodeConflictNotice
 
           if isLoadingCatalogue && overlay.entries.isEmpty {
             ProgressView("Loading collection…")
@@ -259,9 +282,11 @@ private struct CatalogueBrandCollectionView: View {
             ? "line.3.horizontal.decrease.circle.fill"
             : "line.3.horizontal.decrease.circle")
         }
+        .accessibilityLabel("Filter and sort")
+        .accessibilityValue("\(filter.activeFilterCount) active filters")
       }
     }
-    .searchable(text: $searchText, prompt: "Search names, tags or barcodes")
+    .searchable(text: $searchText, prompt: searchPrompt)
     .task(id: searchText) {
       // Search remains responsive while rapid keystrokes cancel this structured delay before any
       // catalogue overlay/filter work begins.
@@ -276,7 +301,9 @@ private struct CatalogueBrandCollectionView: View {
         brandIDs: availableBrandIDs,
         flavourOptions: collectionTagOptions(\.flavourNames),
         editionOptions: collectionTagOptions(\.editionNames),
-        specialTagOptions: collectionOptions(\.specialTagNames)
+        specialTagOptions: collectionOptions(\.specialTagNames),
+        availableAvailabilities: availableAvailabilities,
+        hasCatalogueEntries: hasCatalogueEntries
       )
     }
     .sheet(item: $addRequest) { request in
@@ -297,6 +324,14 @@ private struct CatalogueBrandCollectionView: View {
     }
     .onChange(of: recordMembershipIdentity, initial: true) { _, _ in
       installRecordObservation()
+    }
+    .onChange(of: scope) { oldScope, newScope in
+      guard oldScope != newScope else { return }
+      // A brand-specific phrase should not silently constrain an unrelated brand after switching.
+      // Compatible filters remain staged and the repository reconciles only unsupported values.
+      searchText = ""
+      debouncedSearchText = ""
+      searchResponse = .empty
     }
     .sippedNavBarStyle()
   }
@@ -351,11 +386,69 @@ private struct CatalogueBrandCollectionView: View {
     }
   }
 
+  @ViewBuilder
+  private var barcodeConflictNotice: some View {
+    if let conflict = searchResponse.barcodeConflict {
+      VStack(alignment: .leading, spacing: 8) {
+        Label(
+          "Barcode matches \(conflict.results.count) drinks — choose one",
+          systemImage: "barcode.viewfinder"
+        )
+        .font(.headline)
+        ForEach(conflict.results) { result in
+          Button {
+            openSearchConflict(result)
+          } label: {
+            HStack {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(result.document.canonicalName)
+                  .font(.subheadline.weight(.semibold))
+                Text(brandName(result.brandID))
+                  .font(.caption)
+                  .foregroundStyle(SippedThemeColor.secondaryText)
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+                .font(.caption.bold())
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          // Ambiguous duplicate IDs remain visible for recovery, but cannot be opened safely.
+          .disabled(result.route == nil)
+          .accessibilityLabel(
+            "Open \(result.document.canonicalName), \(brandName(result.brandID))"
+          )
+        }
+        Text("Sipped will never guess which brand or drink this barcode belongs to.")
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(14)
+      .sippedGlassCardStyle(cornerRadius: 18)
+      .padding(.horizontal)
+      .accessibilityElement(children: .contain)
+    }
+  }
+
+  private func openSearchConflict(_ result: BrandSearchResult) {
+    guard let route = result.route else { return }
+    SippedHaptics.selection()
+    navigationPath.append(route)
+  }
+
   private var emptyStateDescription: String {
+    if hasNoEnabledBrands {
+      return "Enable a brand in Brands & Fridge before searching all collections."
+    }
     if filter.hasInvalidDateRange {
       return "The After date must be on or before the Before date. Correct the range in Filter & Sort."
     }
-    if filter.isActive || !searchText.isEmpty {
+    if filter.isActive && searchText.isEmpty {
+      return "The current filters exclude every drink. Clear them or adjust Filter & Sort."
+    }
+    if !searchText.isEmpty {
       return "Try clearing a filter or broadening the search."
     }
     if userManagedBrandID != nil {
@@ -366,11 +459,22 @@ private struct CatalogueBrandCollectionView: View {
 
   private var emptyState: some View {
     ContentUnavailableView {
-      Label(filter.isActive || !searchText.isEmpty ? "No matching drinks" : "No collection entries", systemImage: "refrigerator")
+      Label(
+        hasNoEnabledBrands
+          ? "No enabled brands"
+          : (filter.isActive || !searchText.isEmpty ? "No matching drinks" : "No collection entries"),
+        systemImage: "refrigerator"
+      )
     } description: {
       Text(emptyStateDescription)
     } actions: {
-      if let brandID = userManagedBrandID, !filter.isActive, searchText.isEmpty {
+      if hasNoEnabledBrands {
+        Button("Open Brands & Fridge", action: manageBrands)
+          .buttonStyle(.borderedProminent)
+      } else if filter.isActive {
+        Button("Clear filters") { filter = BrandCollectionFilter() }
+          .buttonStyle(.borderedProminent)
+      } else if let brandID = userManagedBrandID, searchText.isEmpty {
         Button("Add \(drinkSingular(for: brandID))") {
           addRequest = BrandCollectionAddRequest(brandID: brandID)
         }
@@ -415,6 +519,7 @@ private struct CatalogueBrandCollectionView: View {
     guard !Task.isCancelled else { return }
     overlay = result.overlay
     visibleEntries = result.visibleEntries
+    searchResponse = result.searchResponse
     if filter != result.reconciledFilter { filter = result.reconciledFilter }
   }
 
@@ -442,6 +547,9 @@ private struct CatalogueBrandCollectionView: View {
         _ = can.photoData
         _ = can.story
         _ = can.notes
+        _ = can.contextTags
+        _ = can.occasionTags
+        _ = can.moodTags
         _ = can.customSizeMilliliters
         _ = can.size
         _ = can.dateAdded
@@ -1279,11 +1387,13 @@ private struct BrandCollectionFilterSheet: View {
   let flavourOptions: [BrandCollectionTagToken]
   let editionOptions: [BrandCollectionTagToken]
   let specialTagOptions: [String]
+  let availableAvailabilities: Set<DrinkAvailability>
+  let hasCatalogueEntries: Bool
 
   var body: some View {
     NavigationStack {
       Form {
-        if scope == .allEnabled {
+        if scope == .allEnabled || scope == .allIncludingDisabled {
           Section("Brands") {
             ForEach(brandIDs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
               Toggle(
@@ -1294,7 +1404,9 @@ private struct BrandCollectionFilterSheet: View {
           }
         }
         Section("Tracking status") {
-          Toggle("Include untracked catalogue drinks", isOn: $filter.includesUntracked)
+          if hasCatalogueEntries {
+            Toggle("Include untracked catalogue drinks", isOn: $filter.includesUntracked)
+          }
           ForEach(CanStatus.allCases) { status in
             Toggle(status.rawValue, isOn: setBinding(status, in: \BrandCollectionFilter.statuses))
           }
@@ -1346,12 +1458,14 @@ private struct BrandCollectionFilterSheet: View {
             .foregroundStyle(SippedThemeColor.danger)
           }
         }
-        Section("Catalogue availability") {
-          ForEach(DrinkAvailability.allCases, id: \.self) { availability in
-            Toggle(
-              availability.collectionLabel,
-              isOn: setBinding(availability, in: \BrandCollectionFilter.availabilities)
-            )
+        if !availableAvailabilities.isEmpty {
+          Section("Catalogue availability") {
+            ForEach(DrinkAvailability.allCases.filter(availableAvailabilities.contains), id: \.self) { availability in
+              Toggle(
+                availability.collectionLabel,
+                isOn: setBinding(availability, in: \BrandCollectionFilter.availabilities)
+              )
+            }
           }
         }
         Section("Sort") {
@@ -1365,6 +1479,9 @@ private struct BrandCollectionFilterSheet: View {
         }
         Section {
           Button("Clear filters") { filter = BrandCollectionFilter() }
+          Text("\(filter.activeFilterCount) active filters")
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
       }
       .navigationTitle("Filter & Sort")

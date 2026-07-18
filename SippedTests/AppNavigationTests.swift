@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 
 @testable import Sipped
@@ -258,6 +259,20 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(stats.path.count, 1)
   }
 
+  @MainActor
+  func testRouterPublishesCombinedScopeAndPathAsOneStateChange() {
+    let router = AppRouter(tab: .home)
+    var publicationCount = 0
+    let observation = router.objectWillChange.sink { publicationCount += 1 }
+
+    router.apply(scope: .allEnabled, path: [.allEnabledCollection])
+
+    XCTAssertEqual(router.scope, .allEnabled)
+    XCTAssertEqual(router.path, [.allEnabledCollection])
+    XCTAssertEqual(publicationCount, 1)
+    withExtendedLifetime(observation) {}
+  }
+
   func testLegacyPreferencesDecodeWithAlwaysFridgeDefaults() throws {
     let legacyJSON = """
       {
@@ -476,6 +491,27 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(try store.load().lastNavigationSnapshot, snapshot)
     // Re-recording the exact snapshot is a no-op and therefore cannot create a stale-write race.
     try controller.recordNavigationSnapshot(snapshot)
+  }
+
+  @MainActor
+  func testNavigationSnapshotPersistenceDoesNotRepublishVisiblePreferences() throws {
+    let controller = BrandPreferencesController(document: .defaultDocument())
+    var publicationCount = 0
+    let observation = controller.objectWillChange.sink { publicationCount += 1 }
+
+    try controller.recordNavigationSnapshot(AppNavigationSnapshot(
+      selectedTab: .home,
+      scope: .allEnabled,
+      path: [.allEnabledCollection]
+    ))
+    XCTAssertEqual(publicationCount, 0)
+
+    // A real settings edit must still notify every view observing the controller.
+    var visibleEdit = controller.document
+    visibleEdit.setEnabled(true, for: .redBull)
+    try controller.commit(visibleEdit)
+    XCTAssertEqual(publicationCount, 1)
+    withExtendedLifetime(observation) {}
   }
 
   private func enabledTwoBrandPreferences() -> BrandPreferencesDocument {

@@ -48,6 +48,18 @@ notifications, consume-once delivery and recovery states.
 See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, completion,
 filtering and route behaviour.
 
+### Search
+- Search within Monster Energy, Red Bull, or **All Enabled Brands** without merging equal names
+- Match names, aliases, local notes/stories, tags, sizes and verified/manual barcodes on device
+- Rank exact barcodes, canonical names and aliases above conservative prefix or text matches
+- Keep hidden enabled brands searchable while excluding disabled brands from ordinary results
+- Show every branded owner of a conflicting barcode and never guess a destination
+- Reuse the existing Collection/Shelf layouts and stable typed drink routes for every result
+
+Search indexes are versioned, cancellable, partitioned by brand and memory-only so private text is
+not persisted to a second cache. See [Brand-aware Search](docs/BRAND_SEARCH.md) for ranking,
+normalisation, privacy, filter reconciliation and performance guarantees.
+
 ### Logging
 Per-can fields include:
 - Overall star rating + four vibe ratings: **Taste**, **Can Design**, **Chaos Level**, **Emotional Attachment**

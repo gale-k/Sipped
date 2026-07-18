@@ -283,7 +283,9 @@ final class FridgeLayoutController: ObservableObject {
 
 @MainActor
 final class BrandPreferencesController: ObservableObject {
-  @Published private(set) var document: BrandPreferencesDocument
+  // Visible preference edits publish explicitly. Last-destination metadata is persisted silently
+  // so NavigationStack is not rebuilt while it is in the middle of applying the same route.
+  private(set) var document: BrandPreferencesDocument
   @Published private(set) var loadErrorMessage: String?
 
   // Theme scopes observe this deliberately narrow projection instead of the whole preferences
@@ -347,8 +349,10 @@ final class BrandPreferencesController: ObservableObject {
     guard let store else { return }
     do {
       persistedFileData = try store.currentData()
-      document = try store.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
-      themeProjection.update(from: document)
+      let loaded = try store.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+      objectWillChange.send()
+      document = loaded
+      themeProjection.update(from: loaded)
       loadErrorMessage = nil
     } catch {
       loadErrorMessage = error.localizedDescription
@@ -370,6 +374,7 @@ final class BrandPreferencesController: ObservableObject {
       persistedFileData = try store.save(repaired, replacing: persistedFileData)
     }
     // Publish only after the complete atomic write and read-back verification succeeds.
+    objectWillChange.send()
     document = repaired
     themeProjection.update(from: repaired)
   }
@@ -390,9 +395,16 @@ final class BrandPreferencesController: ObservableObject {
     var updated = document
     updated.recordNavigationSnapshot(snapshot)
     guard updated != document else { return }
-    // Navigation records use the same verified CAS path as visible settings. A stale external
-    // edit wins rather than being overwritten by low-priority last-opened state.
-    try commit(updated, expectedSource: document)
+    guard loadErrorMessage == nil else {
+      throw BrandPreferencesDocumentError.unresolvedLoadFailure
+    }
+    // Navigation records use the same verified CAS write as visible settings. They update the
+    // controller's complete source document without emitting objectWillChange: no visible setting
+    // changed, and publishing here would ask NavigationStack to rebuild during its own path update.
+    if let store {
+      persistedFileData = try store.save(updated, replacing: persistedFileData)
+    }
+    document = updated
   }
 }
 

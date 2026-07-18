@@ -35,13 +35,16 @@ than one blended completion percentage.
 
 ## Search and filters
 
-Collections can search user-entered names, aliases, local tags and manually stored barcodes. Filters
-cover brand (combined scope only), tracking status, buy-again choice, minimum rating, drank dates,
-flavour, edition, special tags, favourites and missing personal data. Flavour and edition selections
-are qualified by brand, while special tags remain global. Filters reconcile against the current
-scope so a disabled brand or removed tag cannot remain as an invisible condition. A Before date
-includes that whole calendar day. Sorting is deterministic, using brand and stable record identity
-to break duplicate-name ties.
+Collections use the versioned per-brand index for names, aliases, brand terms, local notes/stories,
+context and taxonomy tags, sizes, availability and verified/manual barcodes. Exact names, aliases
+and barcodes rank above loose text; an exact barcode with several owners shows every branded result
+and never guesses. Filters cover brand (combined scope only), tracking status, buy-again choice,
+minimum rating, drank dates, flavour, edition, special tags, favourites and missing personal data.
+Catalogue-only controls are hidden when no loaded definition supports them. Flavour and edition
+selections are qualified by brand, while special tags remain global. Filters reconcile against the
+current scope so a disabled brand, removed tag or unavailable capability cannot remain as an
+invisible condition. A Before date includes that whole calendar day. See
+[Brand-aware Search](BRAND_SEARCH.md) for index, privacy, ranking and conflict rules.
 
 ## Routes and failures
 
@@ -71,6 +74,6 @@ Selection and mass editing apply only to real user records.
 
 Collection components are cached by brand and record revision, so one brand changing in All Enabled
 does not rebuild other brands. SwiftData is copied into lightweight snapshots on the main actor;
-grouping, filtering and sorting run through a cancellable actor pipeline. Search is debounced by
-220 ms. Automated coverage measures 20 runs of a synthetic 1,000-record search and enforces the
-250 ms p95 gate.
+grouping, filtering, indexing and ranking run through cancellable actor/value pipelines. Search is
+debounced by 220 ms. Automated coverage measures a synthetic 1,000-record/two-brand warm search and
+enforces the 250 ms p95 gate.

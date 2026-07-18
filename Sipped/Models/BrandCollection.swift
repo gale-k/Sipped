@@ -26,6 +26,12 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   let hasPhoto: Bool
   let hasStory: Bool
   let hasNotes: Bool
+  // Private text remains only in transient snapshots/search indexes; it is never persisted to a
+  // second file or copied into notification payloads.
+  let notes: String
+  let story: String
+  let occasionNames: [String]
+  let moodNames: [String]
   let sizeMillilitres: Int
   let flavourNames: [String]
   let editionNames: [String]
@@ -53,6 +59,10 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     hasPhoto: Bool = false,
     hasStory: Bool = false,
     hasNotes: Bool = false,
+    notes: String = "",
+    story: String = "",
+    occasionNames: [String] = [],
+    moodNames: [String] = [],
     sizeMillilitres: Int = 0,
     flavourNames: [String] = [],
     editionNames: [String] = [],
@@ -74,6 +84,10 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     self.hasPhoto = hasPhoto
     self.hasStory = hasStory
     self.hasNotes = hasNotes
+    self.notes = notes
+    self.story = story
+    self.occasionNames = occasionNames
+    self.moodNames = moodNames
     self.sizeMillilitres = sizeMillilitres
     self.flavourNames = flavourNames
     self.editionNames = editionNames
@@ -101,6 +115,10 @@ extension BrandCollectionRecordSnapshot {
       hasPhoto: can.photoData != nil,
       hasStory: !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       hasNotes: !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      notes: can.notes,
+      story: can.story,
+      occasionNames: can.displayOccasionTags,
+      moodNames: can.displayMoodTags,
       sizeMillilitres: can.displaySizeMilliliters,
       flavourNames: can.flavourTags.map(\.name),
       editionNames: can.editionTags.map(\.name),
@@ -156,18 +174,6 @@ nonisolated struct BrandCollectionEntry: Identifiable, Hashable, Sendable {
       || (record.status == .drank && record.rating <= 0)
       || !record.hasNotes
       || !record.hasStory
-  }
-
-  var searchableText: String {
-    ([displayName]
-      + aliases
-      + flavourNames
-      + editionNames
-      + specialTagNames
-      + (record?.manuallyStoredBarcodes ?? []))
-      .joined(separator: " ")
-      .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-      .lowercased()
   }
 
   private static func unique(_ values: [String]) -> [String] {
@@ -375,6 +381,7 @@ nonisolated struct BrandCollectionComputedResults: Sendable {
   let overlay: BrandCollectionOverlay
   let visibleEntries: [BrandCollectionEntry]
   let reconciledFilter: BrandCollectionFilter
+  let searchResponse: BrandSearchResponse
 }
 
 // Results are partitioned per brand and immutable pack/record revision. In All Enabled scope a Red
@@ -402,7 +409,7 @@ actor BrandCollectionResultsRepository {
     catalogueErrorsByBrand: [BrandID: String],
     filter: BrandCollectionFilter,
     searchText: String
-  ) -> BrandCollectionComputedResults {
+  ) async -> BrandCollectionComputedResults {
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
     var entries: [BrandCollectionEntry] = []
     var progress: [BrandCollectionProgress] = []
@@ -413,7 +420,8 @@ actor BrandCollectionResultsRepository {
         return BrandCollectionComputedResults(
           overlay: BrandCollectionOverlay(entries: [], progress: [], catalogueErrorsByBrand: [:]),
           visibleEntries: [],
-          reconciledFilter: filter
+          reconciledFilter: filter,
+          searchResponse: .empty
         )
       }
       let brandRecords = records.filter { $0.brandID == brandID }
@@ -460,18 +468,44 @@ actor BrandCollectionResultsRepository {
     let availableEditions = Set(entries.flatMap { entry in
       entry.editionNames.map { BrandCollectionTagToken(brandID: entry.brandID, name: $0) }
     })
+    let availableAvailabilities = Set(entries.compactMap(\.availability))
     let reconciled = filter.reconciled(
       scope: scope,
       availableBrandIDs: availableIDs,
       availableFlavourTokens: availableFlavours,
-      availableEditionTokens: availableEditions
+      availableEditionTokens: availableEditions,
+      availableAvailabilities: availableAvailabilities,
+      hasCatalogueEntries: entries.contains { $0.definition != nil }
     )
-    let visible = reconciled
-      .apply(to: entries, searchText: searchText)
+    // Filters run independently from relevance. With no query the existing explicit sort remains
+    // authoritative; with a query the search index ranks the already-eligible stable identities.
+    let filtered = reconciled.apply(to: entries)
+    let activeBrandID: BrandID? = if case .brand(let brandID) = scope { brandID } else { nil }
+    let searchResponse: BrandSearchResponse
+    let visible: [BrandCollectionEntry]
+    if BrandSearchNormaliser.text(searchText).isEmpty {
+      searchResponse = .empty
+      visible = filtered
+    } else {
+      let documents = entries.map { BrandSearchDocument(entry: $0) }
+      searchResponse = await BrandSearchIndexRepository.shared.search(
+        query: searchText,
+        documents: documents,
+        activeBrandID: activeBrandID
+      )
+      let filteredByIdentity = Dictionary(
+        uniqueKeysWithValues: filtered.map { entry in
+          let document = BrandSearchDocument(entry: entry)
+          return (document.identity, entry)
+        }
+      )
+      visible = searchResponse.results.compactMap { filteredByIdentity[$0.id] }
+    }
     return BrandCollectionComputedResults(
       overlay: overlay,
       visibleEntries: visible,
-      reconciledFilter: reconciled
+      reconciledFilter: reconciled,
+      searchResponse: searchResponse
     )
   }
 
@@ -527,6 +561,24 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
       || missingDataOnly || !includesUntracked
   }
 
+  var activeFilterCount: Int {
+    var count = 0
+    if !brandIDs.isEmpty { count += 1 }
+    if !statuses.isEmpty { count += 1 }
+    if !availabilities.isEmpty { count += 1 }
+    if buyAgainRaw != nil { count += 1 }
+    if !flavourTokens.isEmpty { count += 1 }
+    if !editionTokens.isEmpty { count += 1 }
+    if !specialTagNames.isEmpty { count += 1 }
+    if minimumRating > 0 { count += 1 }
+    if dateDrankAfter != nil { count += 1 }
+    if dateDrankBefore != nil { count += 1 }
+    if favouritesOnly { count += 1 }
+    if missingDataOnly { count += 1 }
+    if !includesUntracked { count += 1 }
+    return count
+  }
+
   var hasInvalidDateRange: Bool {
     guard let dateDrankAfter, let dateDrankBefore else { return false }
     return Calendar.current.startOfDay(for: dateDrankAfter)
@@ -537,7 +589,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     scope: BrandScope,
     availableBrandIDs: Set<BrandID>,
     availableFlavourTokens: Set<BrandCollectionTagToken>? = nil,
-    availableEditionTokens: Set<BrandCollectionTagToken>? = nil
+    availableEditionTokens: Set<BrandCollectionTagToken>? = nil,
+    availableAvailabilities: Set<DrinkAvailability>? = nil,
+    hasCatalogueEntries: Bool? = nil
   ) -> BrandCollectionFilter {
     var copy = self
     switch scope {
@@ -550,15 +604,13 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     copy.editionTokens = copy.editionTokens.filter { availableBrandIDs.contains($0.brandID) }
     if let availableFlavourTokens { copy.flavourTokens.formIntersection(availableFlavourTokens) }
     if let availableEditionTokens { copy.editionTokens.formIntersection(availableEditionTokens) }
+    if let availableAvailabilities { copy.availabilities.formIntersection(availableAvailabilities) }
+    if hasCatalogueEntries == false { copy.includesUntracked = true }
     return copy
   }
 
-  func apply(to entries: [BrandCollectionEntry], searchText: String) -> [BrandCollectionEntry] {
-    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-      .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-      .lowercased()
+  func apply(to entries: [BrandCollectionEntry]) -> [BrandCollectionEntry] {
     let filtered = entries.filter { entry in
-      if !query.isEmpty, !entry.searchableText.contains(query) { return false }
       if !brandIDs.isEmpty, !brandIDs.contains(entry.brandID) { return false }
       if !includesUntracked, entry.record == nil { return false }
       if !statuses.isEmpty {

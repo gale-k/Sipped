@@ -7,6 +7,7 @@ final class CollectionDerivedResults: ObservableObject {
     @Published private(set) var visibleCans: [Can] = []
     @Published private(set) var statusCounts: [CanStatus: Int] = [:]
     @Published private(set) var totalCount: Int = 0
+    @Published private(set) var barcodeConflict: BrandBarcodeConflict?
 
     private var lastSignature: CollectionSignature?
     private var pendingUpdateTask: Task<Void, Never>?
@@ -19,13 +20,30 @@ final class CollectionDerivedResults: ObservableObject {
         pendingUpdateTask?.cancel()
         // SwiftData models remain main-actor-owned. The detached worker receives only immutable,
         // Sendable values and returns indices that are mapped back to this exact model array.
-        let snapshot = cans.enumerated().map(CollectionSnapshot.init)
+        let backupIDCounts = Dictionary(grouping: cans, by: \.backupID).mapValues(\.count)
+        let snapshot = cans.enumerated().map { indexedCan in
+            CollectionSnapshot(
+                indexedCan,
+                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0]
+            )
+        }
         let filterSnapshot = CollectionFilterSnapshot(filter)
 
         pendingUpdateTask = Task(priority: .userInitiated) { [signature, snapshot, filterSnapshot, searchText, cans] in
             let startedAt = CFAbsoluteTimeGetCurrent()
+            let searchResponse = await BrandSearchIndexRepository.shared.search(
+                query: searchText,
+                documents: snapshot.map(\.searchDocument),
+                activeBrandID: snapshot.first?.brandID
+            )
+            guard !Task.isCancelled else { return }
             let worker = Task.detached(priority: .userInitiated) {
-                Self.compute(snapshot: snapshot, searchText: searchText, filter: filterSnapshot)
+                Self.compute(
+                    snapshot: snapshot,
+                    searchText: searchText,
+                    rankedIdentities: searchResponse.results.map(\.id),
+                    filter: filterSnapshot
+                )
             }
             let computed = await withTaskCancellationHandler {
                 await worker.value
@@ -43,6 +61,7 @@ final class CollectionDerivedResults: ObservableObject {
             visibleCans = computed.visibleIndices.compactMap { index in
                 cans.indices.contains(index) ? cans[index] : nil
             }
+            barcodeConflict = searchResponse.barcodeConflict
 
             #if DEBUG
             let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
@@ -56,6 +75,7 @@ final class CollectionDerivedResults: ObservableObject {
     nonisolated private static func compute(
         snapshot: [CollectionSnapshot],
         searchText: String,
+        rankedIdentities: [BrandSearchIdentity],
         filter: CollectionFilterSnapshot
     ) -> CollectionComputation {
         guard !Task.isCancelled else {
@@ -63,14 +83,28 @@ final class CollectionDerivedResults: ObservableObject {
         }
         let totalCount = snapshot.count
         let statusCounts = Dictionary(grouping: snapshot, by: \.statusRawValue).mapValues(\.count)
-        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searched = trimmedSearch.isEmpty
-            ? snapshot
-            : snapshot.filter { $0.searchableText.contains(trimmedSearch.localizedLowercase) }
+        let hasQuery = !BrandSearchNormaliser.text(searchText).isEmpty
+        let searched: [CollectionSnapshot]
+        if hasQuery {
+            let snapshotsByIdentity = Dictionary(uniqueKeysWithValues: snapshot.map {
+                ($0.searchIdentity, $0)
+            })
+            searched = rankedIdentities.compactMap { snapshotsByIdentity[$0] }
+        } else {
+            searched = snapshot
+        }
         guard !Task.isCancelled else {
             return CollectionComputation(totalCount: totalCount, statusCounts: statusCounts, visibleIndices: [])
         }
-        let visibleIndices = filter.apply(to: searched).map(\.sourceIndex)
+        let visibleIndices: [Int]
+        if hasQuery {
+            // Search relevance remains primary. The legacy Monster filter decides eligibility but
+            // cannot reorder exact-name and barcode matches behind looser text hits.
+            let eligible = Set(filter.filterWithoutSorting(searched).map(\.sourceIndex))
+            visibleIndices = searched.map(\.sourceIndex).filter(eligible.contains)
+        } else {
+            visibleIndices = filter.apply(to: searched).map(\.sourceIndex)
+        }
         return CollectionComputation(totalCount: totalCount, statusCounts: statusCounts, visibleIndices: visibleIndices)
     }
 }
@@ -83,7 +117,12 @@ private struct CollectionSignature: Equatable {
 
 struct CollectionSnapshot: Sendable {
     let sourceIndex: Int
+    let brandID: BrandID
+    let backupID: UUID
+    let searchIdentity: BrandSearchIdentity
     let name: String
+    let aliases: [String]
+    let manuallyStoredBarcodes: [String]
     let statusRawValue: String
     let buyAgainRawValue: String?
     let isFavourite: Bool
@@ -95,12 +134,32 @@ struct CollectionSnapshot: Sendable {
     let flavourTagIDs: Set<String>
     let editionTagIDs: Set<String>
     let specialTagIDs: Set<String>
-    let searchableText: String
+    let flavourNames: [String]
+    let editionNames: [String]
+    let specialTagNames: [String]
+    let notes: String
+    let story: String
+    let contextNames: [String]
+    let occasionNames: [String]
+    let moodNames: [String]
+    let sizeMillilitres: Int
 
-    init(_ indexedCan: EnumeratedSequence<[Can]>.Element) {
+    @MainActor
+    init(_ indexedCan: EnumeratedSequence<[Can]>.Element, backupIDCount: Int) {
         let (sourceIndex, can) = indexedCan
         self.sourceIndex = sourceIndex
+        self.brandID = can.resolvedBrandID
+        self.backupID = can.backupID
+        self.searchIdentity = backupIDCount == 1
+            ? .record(brandID: can.resolvedBrandID, backupID: can.backupID)
+            : .ambiguousRecord(
+                brandID: can.resolvedBrandID,
+                backupID: can.backupID,
+                occurrence: sourceIndex
+            )
         self.name = can.name
+        self.aliases = can.aliases ?? []
+        self.manuallyStoredBarcodes = can.manuallyStoredBarcodes ?? []
         self.statusRawValue = can.status.rawValue
         self.buyAgainRawValue = can.buyAgain?.rawValue
         self.isFavourite = can.isFavourite
@@ -109,20 +168,41 @@ struct CollectionSnapshot: Sendable {
         self.dateAdded = can.dateAdded
         self.displayDateBought = can.displayDateBought
         self.dateDrank = can.dateDrank
+        self.flavourNames = can.flavourTags.map(\.name)
+        self.editionNames = can.editionTags.map(\.name)
+        self.specialTagNames = can.specialTags.map(\.name)
         self.flavourTagIDs = Set(can.flavourTags.map { String(describing: $0.persistentModelID) })
         self.editionTagIDs = Set(can.editionTags.map { String(describing: $0.persistentModelID) })
         self.specialTagIDs = Set(can.specialTags.map { String(describing: $0.persistentModelID) })
-        // Prebuilding the search string once keeps the live grid from re-walking all the related tags
-        // every time the derived collection state refreshes.
-        self.searchableText = ([can.name, can.notes]
-            + can.flavourTags.map(\.name)
-            + can.editionTags.map(\.name)
-            + can.specialTags.map(\.name)
-            + can.displayOccasionTags
-            + can.displayMoodTags
+        self.notes = can.notes
+        self.story = can.story
+        self.contextNames = can.displayContextTags
+        self.occasionNames = can.displayOccasionTags
+        self.moodNames = can.displayMoodTags
+        self.sizeMillilitres = can.displaySizeMilliliters
+    }
+
+    var searchDocument: BrandSearchDocument {
+        let brand = BrandRegistry.supported.definition(for: brandID)
+        return BrandSearchDocument(
+            identity: searchIdentity,
+            kind: .trackedDrink,
+            canonicalName: name,
+            aliases: aliases,
+            brandTerms: [brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
+                .compactMap { $0 } + (brand?.aliases ?? []),
+            detailTerms: flavourNames
+                + editionNames
+                + specialTagNames
+                + contextNames
+                + occasionNames
+                + moodNames
+                + [statusRawValue, "\(sizeMillilitres) ml", "\(sizeMillilitres)ml"],
+            privateTerms: [notes, story],
+            barcodes: manuallyStoredBarcodes,
+            isCollected: true,
+            isFavourite: isFavourite
         )
-        .joined(separator: " ")
-        .localizedLowercase
     }
 }
 
@@ -156,7 +236,13 @@ struct CollectionFilterSnapshot: Sendable {
     }
 
     nonisolated func apply(to snapshots: [CollectionSnapshot]) -> [CollectionSnapshot] {
-        let filtered = snapshots.filter { snapshot in
+        sort(filterWithoutSorting(snapshots))
+    }
+
+    nonisolated func filterWithoutSorting(
+        _ snapshots: [CollectionSnapshot]
+    ) -> [CollectionSnapshot] {
+        snapshots.filter { snapshot in
             if favouritesOnly, !snapshot.isFavourite { return false }
             if !statuses.isEmpty, !statuses.contains(snapshot.statusRawValue) { return false }
             if let buyAgainRawValue, snapshot.buyAgainRawValue != buyAgainRawValue { return false }
@@ -175,7 +261,6 @@ struct CollectionFilterSnapshot: Sendable {
             }
             return true
         }
-        return sort(filtered)
     }
 
     nonisolated private func matches(selected: Set<String>, available: Set<String>) -> Bool {
