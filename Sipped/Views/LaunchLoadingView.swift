@@ -58,6 +58,7 @@ struct LaunchLoadingView: View {
                 }
             }
         }
+        .accessibilityIdentifier(launchState.isReady ? "sipped.ready" : "sipped.loading")
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
         .background {
@@ -119,7 +120,14 @@ struct LaunchLoadingView: View {
 
             // The coordinator does not return its V2 container until counts, identities, photos,
             // relationships, brand metadata and the external ledger all verify successfully.
-            let migration = try await SippedMigrationCoordinator().prepareContainer()
+            #if DEBUG
+            let migrationCoordinator = SippedUITestConfiguration.isActive
+                ? try SippedUITestConfiguration.migrationCoordinator()
+                : SippedMigrationCoordinator()
+            #else
+            let migrationCoordinator = SippedMigrationCoordinator()
+            #endif
+            let migration = try await migrationCoordinator.prepareContainer()
             let container = migration.container
             try Task.checkCancellation()
 
@@ -258,6 +266,13 @@ private enum LaunchState {
         case .running(_, let overlayProgress): overlayProgress
         case .failed: nil
         }
+    }
+
+    var isReady: Bool {
+        // UI automation waits for the verified store, mounted RootView and removed overlay rather
+        // than tapping controls that are visible underneath the final loading frame.
+        if case .running(_, overlayProgress: nil) = self { return true }
+        return false
     }
 }
 

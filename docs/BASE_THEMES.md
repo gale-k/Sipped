@@ -53,3 +53,6 @@ semantic role coverage, and WCAG 2.1 normal-text contrast for primary text and p
 both appearances. Release QA additionally covers light/dark, Increased Contrast, Differentiate
 Without Colour, Reduce Motion, Reduce Transparency, Dynamic Type, VoiceOver and macOS keyboard
 focus. The fridge and preview are checked on compact iPhone and adaptive macOS layouts.
+
+The executed release result for each manual setting and platform is recorded in
+[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md). A pending matrix entry is not a pass.

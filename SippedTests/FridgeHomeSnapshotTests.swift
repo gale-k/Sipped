@@ -82,7 +82,7 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     XCTAssertFalse(preferences.preference(for: .monsterEnergy)?.isVisibleInFridge == true)
   }
 
-  func testThousandRecordFixtureKeepsCountsBrandIsolated() {
+  func testThousandRecordFixtureKeepsCountsBrandIsolated() throws {
     let preferences = BrandPreferencesDocument(brands: [
       BrandPreference(brandIDRaw: BrandID.monsterEnergy.rawValue, isEnabled: true, isVisibleInFridge: true, logicalOrder: 0),
       BrandPreference(brandIDRaw: BrandID.redBull.rawValue, isEnabled: true, isVisibleInFridge: true, logicalOrder: 1),
@@ -97,14 +97,27 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       )
     }
 
-    let snapshot = FridgeHomeSnapshot.make(
-      preferences: preferences,
-      layout: .defaultDocument(preferences: preferences),
-      drinks: drinks
-    )
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    var samples: [TimeInterval] = []
+    var snapshot: FridgeHomeSnapshot?
+    // Rebuild from the same immutable 1,000-record fixture so this measures Home aggregation,
+    // not fixture allocation. UI rendering remains covered by the simulator journey tests.
+    for _ in 0..<20 {
+      let start = CFAbsoluteTimeGetCurrent()
+      snapshot = FridgeHomeSnapshot.make(
+        preferences: preferences,
+        layout: layout,
+        drinks: drinks
+      )
+      samples.append(CFAbsoluteTimeGetCurrent() - start)
+    }
+    let resolvedSnapshot = try XCTUnwrap(snapshot)
+    let p95 = samples.sorted()[18]
+    print("PERF FridgeHome 1,000-record aggregation p95=\(p95)s")
+    XCTAssertLessThan(p95, 0.100, "Fridge aggregation p95 exceeded the 100 ms hitch gate")
 
-    XCTAssertEqual(snapshot.brands.first { $0.id == .monsterEnergy }?.trackedCount, 500)
-    XCTAssertEqual(snapshot.brands.first { $0.id == .redBull }?.trackedCount, 500)
-    XCTAssertEqual(snapshot.brands.reduce(0) { $0 + $1.trackedCount }, 1_000)
+    XCTAssertEqual(resolvedSnapshot.brands.first { $0.id == .monsterEnergy }?.trackedCount, 500)
+    XCTAssertEqual(resolvedSnapshot.brands.first { $0.id == .redBull }?.trackedCount, 500)
+    XCTAssertEqual(resolvedSnapshot.brands.reduce(0) { $0 + $1.trackedCount }, 1_000)
   }
 }

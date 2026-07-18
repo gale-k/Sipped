@@ -13,21 +13,55 @@ struct SippedApp: App {
     @StateObject private var appIconController: AppIconSelectionController
 
     init() {
-        let brandController = SippedTestHostIsolation.isActive
+        let brandController: BrandPreferencesController
+        #if DEBUG
+        if SippedTestHostIsolation.isActive {
+            brandController = BrandPreferencesController(document: .defaultDocument())
+        } else if SippedUITestConfiguration.isActive {
+            brandController = SippedUITestConfiguration.makeBrandPreferencesController()
+        } else {
+            brandController = BrandPreferencesController()
+        }
+        #else
+        // Release builds never contain XCTest fixture-file hooks. The hosted-test guard remains
+        // valid in every configuration so a Release test host still cannot open personal data.
+        brandController = SippedTestHostIsolation.isActive
             ? BrandPreferencesController(document: .defaultDocument())
             : BrandPreferencesController()
+        #endif
         _brandPreferencesController = StateObject(wrappedValue: brandController)
         let defaultLayout = FridgeLayoutDocument.defaultDocument(
             preferences: brandController.document
         )
-        _fridgeLayoutController = StateObject(
-            wrappedValue: SippedTestHostIsolation.isActive
-                ? FridgeLayoutController(document: defaultLayout)
-                : FridgeLayoutController(defaultDocument: defaultLayout)
-        )
+        let fridgeController: FridgeLayoutController
+        #if DEBUG
+        if SippedTestHostIsolation.isActive {
+            fridgeController = FridgeLayoutController(document: defaultLayout)
+        } else if SippedUITestConfiguration.isActive {
+            fridgeController = SippedUITestConfiguration.makeFridgeLayoutController(
+                defaultDocument: defaultLayout
+            )
+        } else {
+            fridgeController = FridgeLayoutController(defaultDocument: defaultLayout)
+        }
+        #else
+        fridgeController = SippedTestHostIsolation.isActive
+            ? FridgeLayoutController(document: defaultLayout)
+            : FridgeLayoutController(defaultDocument: defaultLayout)
+        #endif
+        _fridgeLayoutController = StateObject(wrappedValue: fridgeController)
         // App icons are a per-device process concern, so their controller lives beside (rather
         // than inside) portable brand and fridge preference documents.
+        #if DEBUG
+        let iconDefaults = SippedUITestConfiguration.isActive
+            ? SippedUITestConfiguration.userDefaults
+            : .standard
+        _appIconController = StateObject(
+            wrappedValue: AppIconSelectionController(defaults: iconDefaults)
+        )
+        #else
         _appIconController = StateObject(wrappedValue: AppIconSelectionController())
+        #endif
         if !SippedTestHostIsolation.isActive {
             // Hosted unit tests need only a process to load the test bundle. Avoid installing app
             // services that could read notifications or preferences from the developer's account.
@@ -48,29 +82,43 @@ struct SippedApp: App {
                 Color.clear
                     .accessibilityIdentifier("sipped-unit-test-host")
             } else {
-                LaunchLoadingView()
-                    .environmentObject(brandPreferencesController)
-                    .environmentObject(fridgeLayoutController)
-                    .environmentObject(appIconController)
-                    // Theme scopes observe only enablement and theme choices, avoiding repaint work
-                    // when the broader preferences document records navigation or fridge edits.
-                    .environment(
-                        \.brandThemePreferencesProjection,
-                        brandPreferencesController.themeProjection
-                    )
-                    .task {
-                        // Restoration is best-effort and never delays persistence migration or
-                        // turns a temporary macOS Dock-image problem into a launch failure.
-                        #if DEBUG
-                        enqueueRouteUITestOverrideIfRequested()
-                        #endif
-                        await appIconController.restoreAtLaunch()
-                        #if DEBUG
-                        await applyAppIconUITestOverrideIfRequested()
-                        #endif
-                    }
+                #if DEBUG
+                if SippedUITestConfiguration.isActive {
+                    // SwiftUI's default store redirects every descendant @AppStorage property,
+                    // including launch estimates and Settings drafts, into this test session.
+                    launchRoot.defaultAppStorage(SippedProcessDefaults.current)
+                } else {
+                    launchRoot
+                }
+                #else
+                launchRoot
+                #endif
             }
         }
+    }
+
+    private var launchRoot: some View {
+        LaunchLoadingView()
+            .environmentObject(brandPreferencesController)
+            .environmentObject(fridgeLayoutController)
+            .environmentObject(appIconController)
+            // Theme scopes observe only enablement and theme choices, avoiding repaint work when
+            // the broader preferences document records navigation or fridge edits.
+            .environment(
+                \.brandThemePreferencesProjection,
+                brandPreferencesController.themeProjection
+            )
+            .task {
+                // Restoration is best-effort and never delays persistence migration or turns a
+                // temporary macOS Dock-image problem into a launch failure.
+                #if DEBUG
+                enqueueRouteUITestOverrideIfRequested()
+                #endif
+                await appIconController.restoreAtLaunch()
+                #if DEBUG
+                await applyAppIconUITestOverrideIfRequested()
+                #endif
+            }
     }
 
     #if os(iOS)
@@ -134,3 +182,120 @@ nonisolated enum SippedTestHostIsolation {
             || environment["DYLD_INSERT_LIBRARIES"]?.contains("XCTestBundleInject") == true
     }
 }
+
+// Centralising the process defaults dependency prevents UI automation from reading or mutating the
+// normal app domain. Production and hosted unit-test behaviour remains exactly UserDefaults.standard.
+nonisolated enum SippedProcessDefaults {
+    static var current: UserDefaults {
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if environment["SIPPED_UI_TESTING"] == "1" {
+            return UserDefaults(suiteName: "Kai.Sipped.UITests.\(uiTestSessionID)") ?? .standard
+        }
+        #endif
+        return .standard
+    }
+
+    #if DEBUG
+    static var uiTestSessionID: String {
+        uiTestSessionID(environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func uiTestSessionID(environment: [String: String]) -> String {
+        let raw = environment["SIPPED_TEST_SESSION_ID"] ?? "default"
+        // A bounded filesystem-safe ID lets XCTest select a reusable fixture without allowing a
+        // launch argument to escape the dedicated temporary root or create unbounded path names.
+        let safe = raw.unicodeScalars.map { scalar in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "-" ? Character(scalar) : "-"
+        }
+        return String(safe.prefix(80))
+    }
+    #endif
+}
+
+#if DEBUG
+// UI automation runs as a separate process, so XCTest's injected-host markers are deliberately
+// absent. This explicit launch contract redirects every durable multi-brand test document and the
+// SwiftData store into a named fixture directory without touching a normal simulator collection.
+@MainActor
+enum SippedUITestConfiguration {
+    static var isActive: Bool {
+        ProcessInfo.processInfo.environment["SIPPED_UI_TESTING"] == "1"
+    }
+
+    static var userDefaults: UserDefaults {
+        SippedProcessDefaults.current
+    }
+
+    static func makeBrandPreferencesController() -> BrandPreferencesController {
+        do {
+            let directory = try preferencesDirectoryURL()
+            let store = BrandPreferencesFileStore(directoryURL: directory)
+            return BrandPreferencesController(
+                document: try store.load(),
+                store: store
+            )
+        } catch {
+            // A visible load error is preferable to falling through to the developer's live file.
+            return BrandPreferencesController(document: .defaultDocument())
+        }
+    }
+
+    static func makeFridgeLayoutController(
+        defaultDocument: FridgeLayoutDocument
+    ) -> FridgeLayoutController {
+        do {
+            let store = FridgeLayoutFileStore(directoryURL: try preferencesDirectoryURL())
+            return FridgeLayoutController(
+                document: try store.load(defaultDocument: defaultDocument),
+                store: store
+            )
+        } catch {
+            return FridgeLayoutController(document: defaultDocument)
+        }
+    }
+
+    static func migrationCoordinator() throws -> SippedMigrationCoordinator {
+        let root = try rootDirectoryURL()
+        let storeDirectory = root.appendingPathComponent("Store", isDirectory: true)
+        let recoveryDirectory = root.appendingPathComponent("Recovery", isDirectory: true)
+        let migrationDirectory = root.appendingPathComponent("Migration", isDirectory: true)
+        for directory in [storeDirectory, recoveryDirectory, migrationDirectory] {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+        }
+        return SippedMigrationCoordinator(
+            storeURL: storeDirectory.appendingPathComponent("sipped-ui-test.store"),
+            recoveryDirectoryURL: recoveryDirectory,
+            migrationDirectoryURL: migrationDirectory,
+            userDefaults: userDefaults
+        )
+    }
+
+    private static func preferencesDirectoryURL() throws -> URL {
+        let directory = try rootDirectoryURL().appendingPathComponent(
+            "Preferences",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        return directory
+    }
+
+    private static func rootDirectoryURL() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Sipped-UI-Tests", isDirectory: true)
+            .appendingPathComponent(SippedProcessDefaults.uiTestSessionID, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        return directory
+    }
+
+}
+#endif

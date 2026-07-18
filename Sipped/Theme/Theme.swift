@@ -540,7 +540,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
 
     fileprivate static var current: SippedAppTheme {
         // UserDefaults keeps theme selection global so static semantic colors can resolve it anywhere.
-        let rawValue = UserDefaults.standard.string(forKey: storageKey)
+        let rawValue = SippedProcessDefaults.current.string(forKey: storageKey)
         return rawValue.flatMap(SippedAppTheme.init(rawValue:)) ?? .classic
     }
 }
@@ -620,8 +620,8 @@ struct SippedShareCardStyle: Equatable {
 
     static var current: SippedShareCardStyle {
         // Share cards have their own saved style so exports can use any theme without changing the app chrome.
-        let themeRawValue = UserDefaults.standard.string(forKey: themeStorageKey)
-        let modeRawValue = UserDefaults.standard.string(
+        let themeRawValue = SippedProcessDefaults.current.string(forKey: themeStorageKey)
+        let modeRawValue = SippedProcessDefaults.current.string(
             forKey: SippedShareCardAppearanceMode.storageKey)
         return SippedShareCardStyle(
             theme: themeRawValue.flatMap(SippedAppTheme.init(rawValue:)) ?? SippedAppTheme.current,

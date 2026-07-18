@@ -54,4 +54,5 @@ Reduce Transparency removes blurred decoration and uses opaque fridge surfaces; 
 suppresses decorative animation.
 
 See [Accessible Base Themes](BASE_THEMES.md) for the ten-theme wardrobe, semantic role contract,
-preview behaviour and verification matrix.
+preview behaviour and verification matrix. Final platform and accessibility evidence is recorded in
+[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).

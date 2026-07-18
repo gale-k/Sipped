@@ -97,6 +97,7 @@ extension SettingsView {
                             .frame(maxWidth: .infinity)
                     }
                     .sippedPrimaryAction()
+                    .accessibilityIdentifier("theme.apply")
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             })
@@ -397,6 +398,8 @@ extension SettingsView {
             .scaleEffect(isSelected ? 1.035 : 1)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("theme.\(theme.rawValue)")
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .zIndex(isSelected ? 1 : 0)
     }
 

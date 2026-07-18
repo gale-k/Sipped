@@ -5,8 +5,8 @@
   "packType": "country",
   "title": "Red Bull UK Current Range",
   "countryOrRegion": "United Kingdom",
-  "lastUpdated": "2026-07-12",
-  "sourceNotes": "Sipped-owned checklist derived from the official Red Bull UK product index snapshot dated 2026-07-12. This is not an official Red Bull expedition.",
+  "lastUpdated": "2026-07-18",
+  "sourceNotes": "Sipped-owned checklist of the 25 names shown by the official Red Bull UK product index on 2026-07-18. This is a dated snapshot, not an official Red Bull expedition or a bundled Collection catalogue.",
   "items": [
     {"itemID": "original", "globalDrinkKey": "red-bull:original", "canonicalName": "Original", "brand": "Red Bull", "aliases": ["Red Bull Energy Drink", "The Original Red Bull"], "availability": "Current", "rarity": "Standard", "priority": 3, "bestStores": [], "notes": ""},
     {"itemID": "zero", "globalDrinkKey": "red-bull:zero", "canonicalName": "Zero", "brand": "Red Bull", "aliases": ["Red Bull Zero"], "availability": "Current", "rarity": "Standard", "priority": 3, "bestStores": [], "notes": ""},

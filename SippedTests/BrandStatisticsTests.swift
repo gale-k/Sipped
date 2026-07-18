@@ -322,6 +322,35 @@ final class BrandStatisticsTests: XCTestCase {
     XCTAssertEqual(cachedBrands, 2)
   }
 
+  func testThousandRecordTwoBrandStatisticsP95StaysBelowReleaseGate() async {
+    let preferences = enabledPreferences()
+    let records = (0..<1_000).map { index in
+      record(
+        brandID: index.isMultiple(of: 2) ? .monsterEnergy : .redBull,
+        name: "Synthetic \(index)",
+        status: index.isMultiple(of: 3) ? .wishlist : .drank
+      )
+    }
+    var samples: [TimeInterval] = []
+    for revision in 1...20 {
+      // A unique revision forces a real two-brand calculation instead of timing a cache hit.
+      let repository = BrandStatisticsRepository()
+      let start = CFAbsoluteTimeGetCurrent()
+      _ = await repository.statistics(
+        scope: .allEnabled,
+        preferences: preferences,
+        records: records,
+        timeRange: .allTime,
+        filter: .all,
+        revision: .init(records: revision, preferences: 1)
+      )
+      samples.append(CFAbsoluteTimeGetCurrent() - start)
+    }
+    let p95 = samples.sorted()[18]
+    print("PERF BrandStatistics two-brand 1,000-record calculation p95=\(p95)s")
+    XCTAssertLessThan(p95, 0.250, "Two-brand statistics p95 was \(p95)s")
+  }
+
   private func enabledPreferences() -> BrandPreferencesDocument {
     BrandPreferencesDocument(brands: [
       BrandPreference(

@@ -300,7 +300,7 @@ final class BrandPreferencesController: ObservableObject {
 
   init(
     registry: BrandRegistry = .supported,
-    legacyThemeRawID: String? = UserDefaults.standard.string(
+    legacyThemeRawID: String? = SippedProcessDefaults.current.string(
       forKey: SippedAppTheme.storageKey
     )
   ) {

@@ -201,6 +201,7 @@ struct RootView: View {
                 statsTab
                 settingsTab
             }
+            .accessibilityIdentifier("sipped.main-tabs")
             .environmentObject(sipLogAnimator)
             .environmentObject(achievementNotificationService)
 

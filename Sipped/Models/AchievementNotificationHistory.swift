@@ -93,7 +93,12 @@ final class AchievementNotificationHistory {
     private let legacyHandledKey: String
     private let documentKey: String
 
-    init(defaults: UserDefaults = .standard, keyPrefix: String = "achievementNotifications.history") {
+    init(
+        defaults: UserDefaults = SippedProcessDefaults.current,
+        keyPrefix: String = "achievementNotifications.history"
+    ) {
+        // Production still resolves to .standard, while Debug UI automation receives its named
+        // session suite before migration can persist any notification-history metadata.
         self.defaults = defaults
         versionKey = "\(keyPrefix).version"
         legacyHandledKey = "\(keyPrefix).handledIDs"
@@ -102,7 +107,7 @@ final class AchievementNotificationHistory {
     }
 
     static func migrateLegacyDocumentIfNeeded(
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = SippedProcessDefaults.current,
         keyPrefix: String = "achievementNotifications.history"
     ) {
         _ = AchievementNotificationHistory(defaults: defaults, keyPrefix: keyPrefix)

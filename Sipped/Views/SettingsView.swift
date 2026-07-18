@@ -49,6 +49,9 @@ struct SettingsView: View {
     @State private var showingExportOptions: Bool = false
     @State private var lastExportSelection: BackupExportSelection = .completeApp
     @State private var pendingImport: ImportAnalysis?
+    // Debug UI automation uses this one-shot guard to exercise the real preview without opening
+    // the system document picker or touching a normal simulator collection.
+    @State private var hasPreparedUITestImportPreview = false
     @State private var importMessage: ImportMessage?
     @State var selectedEditionID: PersistentIdentifier?
     @State private var editingTagID: PersistentIdentifier?
@@ -101,7 +104,9 @@ struct SettingsView: View {
         brandsAndFridgePresentationChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
-        _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
+        // UI-test launches use the named session suite, while production continues to read the
+        // ordinary app domain. This keeps even the initial theme draft isolated from personal data.
+        _draftThemeRaw = State(initialValue: SippedProcessDefaults.current.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
         _achievementNotificationService = ObservedObject(wrappedValue: notificationService)
         _navigationPath = navigationPath
         self.selectedBrandID = selectedBrandID
@@ -274,6 +279,9 @@ struct SettingsView: View {
         .task {
             await achievementNotificationService.refreshAuthorisationStatus()
             consumeBrandManagementRoute()
+            #if DEBUG
+            prepareUITestImportPreviewIfRequested()
+            #endif
         }
         .onChange(of: navigationPath) { _, _ in consumeBrandManagementRoute() }
         .onChange(of: scenePhase) { _, phase in
@@ -616,6 +624,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("settings.brands-fridge.manage")
                 .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
 
                 Button {
@@ -631,6 +640,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier("settings.fridge.edit")
                 .accessibilityHint("Opens staged shelf placement, move, hide and restore controls.")
             }
         )
@@ -877,6 +887,7 @@ struct SettingsView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("backup.import.open-picker")
                 }
             }
         )
@@ -1466,6 +1477,34 @@ struct SettingsView: View {
             importMessage = .failure(error.localizedDescription)
         }
     }
+
+    #if DEBUG
+    private func prepareUITestImportPreviewIfRequested() {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["SIPPED_UI_TESTING"] == "1",
+              environment["SIPPED_TEST_IMPORT_PREVIEW"] == "1",
+              !hasPreparedUITestImportPreview else { return }
+        hasPreparedUITestImportPreview = true
+
+        do {
+            // A structurally proven, empty v12 document is enough to exercise parsing and every
+            // preview surface while guaranteeing that confirmation could not add a user record.
+            let json = """
+            {"version":12,"exportDate":"2026-07-18T00:00:00Z","cans":[],"tagNutrition":[]}
+            """
+            let fixtureURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sipped-ui-test-import.json")
+            try Data(json.utf8).write(to: fixtureURL, options: .atomic)
+            pendingImport = try CollectionImporter.analyze(
+                at: fixtureURL,
+                existingCans: cans,
+                existingExpeditionPacks: expeditionPacks
+            )
+        } catch {
+            importMessage = .failure(error.localizedDescription)
+        }
+    }
+    #endif
 
     private func completeImport(
         _ analysis: ImportAnalysis,

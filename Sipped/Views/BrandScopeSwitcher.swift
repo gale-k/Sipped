@@ -43,6 +43,7 @@ struct BrandScopeSwitcher: View {
       .frame(minHeight: 44)
     }
     .buttonStyle(.plain)
+    .accessibilityIdentifier("brand-scope.switcher")
     .accessibilityLabel("Active brand: \(displayName(for: scope))")
     .accessibilityHint("Opens the searchable brand switcher.")
     .sheet(isPresented: $showsSelector) {

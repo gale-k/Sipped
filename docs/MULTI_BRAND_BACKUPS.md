@@ -23,9 +23,10 @@ recent-activity event.
 ## Import preview and merge rules
 
 Every supported backup shows a preview before anything changes. The preview identifies its type,
-creation date, included brands, records, exact matches, conflicts, expeditions and optional
-personalisation. Disabled and unknown brands remain stored without being silently enabled; unknown
-brands are also kept hidden until a future build supports them.
+creation date, included brands, records, exact matches, changed-record conflicts, exact and changed
+expedition packs, expeditions and optional personalisation. Disabled and unknown brands remain
+stored without being silently enabled; unknown brands are also kept hidden until a future build
+supports them.
 
 Import is always additive:
 
@@ -37,9 +38,23 @@ Import is always additive:
 5. Personalisation is opt-in for collection backups. A preferences-only backup necessarily imports
    its settings.
 
+Replacing a changed `Can` is explicitly complete-record replacement: the preview lists every changed
+field category and shows the before/after records so a person does not mistake it for a partial merge.
+
 Tags reuse the stable `(kind, brand, normalised name)` identity. Expedition packs and associations
-restore through their existing stable identities. One active pack remains independent for each
-brand.
+restore through their existing stable identities:
+
+1. An equivalent pack body with the same stable instance ID skips automatically.
+2. A changed pack in the same brand is a separate conflict with its own Skip or Replace choice; Skip
+   is the default.
+3. A stable pack ID already owned by another brand fails closed. A duplicated or ambiguous local
+   pack identity also requires recovery rather than an arbitrary choice.
+4. Active-pack metadata for a skipped conflict is filtered out, so declining a pack replacement
+   cannot silently activate that incoming pack.
+5. Every valid imported active selection applies only to a pack with the same exact brand. Brands
+   absent from the archive preserve their healthy local selections.
+
+One active pack therefore remains independent for each brand throughout preview and restore.
 
 ## Compatibility and identity
 
@@ -54,10 +69,13 @@ backups.
 ## Failure safety
 
 ZIP size, entry count, CRC values, duplicate paths and image attachment paths are validated before
-model mutation. All model changes save together; an error rolls back the model context. Portable
-preference files use their existing verified compare-and-swap writes and exact pre-import documents
-are restored if a later stage fails. Achievement-notification history merges exact scoped identities
-and the successful import is rebaselined without replaying notifications.
+model mutation. Cans, images, tags and expedition payloads are written in deterministic order. All
+model changes save together; an error rolls back the model context. Portable preference files use
+verified compare-and-swap writes, and exact pre-import settings and notification-history documents
+are restored and read back if a later stage fails. If compensation cannot be proven, the affected
+controller enters an explicit recovery state and blocks further writes rather than publishing an
+uncertain document. Achievement-notification history merges exact scoped identities and the
+successful import is rebaselined without replaying notifications.
 
 ## Verification contract
 
@@ -66,3 +84,7 @@ images, tags, expeditions and history; disabled/unknown brands; exact-match and 
 classification; app-icon exclusion; malformed/newer archives; and v1–v13 compatibility. Release QA
 also round-trips archives between iOS and macOS and verifies the import preview at accessibility text
 sizes.
+
+Final executed results and platform evidence are recorded in
+[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md). A contract listed here is not considered
+release-verified while its matching report entry remains pending.

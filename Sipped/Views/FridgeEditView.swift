@@ -229,6 +229,7 @@ struct FridgeEditView: View {
         .frame(maxWidth: .infinity)
       }
       .buttonStyle(.bordered)
+      .accessibilityIdentifier("fridge.hide.\(brandID.rawValue)")
       .accessibilityHint("Keeps the brand enabled and preserves all saved data.")
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -249,6 +250,7 @@ struct FridgeEditView: View {
       return true
     } isTargeted: { _ in }
     .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("fridge.brand.\(brandID.rawValue)")
     .accessibilityLabel(displayName)
     .accessibilityValue(positionText)
     .accessibilityAction(named: "Move left") { move(brandID, .left) }
@@ -276,6 +278,7 @@ struct FridgeEditView: View {
         .frame(minHeight: 44)
     }
     .buttonStyle(.bordered)
+    .accessibilityIdentifier("fridge.move.\(brandID.rawValue).\(direction.rawValue)")
     .accessibilityLabel("Move \(displayName) \(direction.rawValue)")
   }
 

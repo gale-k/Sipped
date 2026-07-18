@@ -358,6 +358,7 @@ final class BrandSearchTests: XCTestCase {
       samples.append(CFAbsoluteTimeGetCurrent() - start)
     }
     let p95 = samples.sorted()[18]
+    print("PERF BrandSearch two-brand 1,000-record warm-query p95=\(p95)s")
     XCTAssertLessThan(p95, 0.250, "Two-brand warm search p95 was \(p95)s")
   }
 
