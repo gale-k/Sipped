@@ -276,8 +276,25 @@ extension AppRoute: Codable {
 @MainActor
 final class AppRouter: ObservableObject {
   let tab: AppTab
-  @Published var path: [AppRoute]
-  @Published var scope: BrandScope
+
+  // Scope and path form one navigation state. Publishing them together prevents SwiftUI's
+  // NavigationStack observer from receiving two incompatible intermediate updates in one frame.
+  private struct State: Equatable {
+    var path: [AppRoute]
+    var scope: BrandScope
+  }
+
+  @Published private var state: State
+
+  var path: [AppRoute] {
+    get { state.path }
+    set { apply(scope: state.scope, path: newValue) }
+  }
+
+  var scope: BrandScope {
+    get { state.scope }
+    set { apply(scope: newValue, path: state.path) }
+  }
 
   init(
     tab: AppTab,
@@ -285,8 +302,13 @@ final class AppRouter: ObservableObject {
     scope: BrandScope = .brand(.monsterEnergy)
   ) {
     self.tab = tab
-    self.path = path
-    self.scope = scope
+    state = State(path: path, scope: scope)
+  }
+
+  func apply(scope: BrandScope, path: [AppRoute]) {
+    let updated = State(path: path, scope: scope)
+    guard updated != state else { return }
+    state = updated
   }
 
   func reset() {
@@ -301,13 +323,11 @@ final class AppRouter: ObservableObject {
     case .brand(let brandID):
       openBrand(brandID, registry: registry)
     case .allEnabled, .allIncludingDisabled:
-      scope = .allEnabled
-      path = [.allEnabledCollection]
+      apply(scope: .allEnabled, path: [.allEnabledCollection])
     }
   }
 
   func openBrand(_ brandID: BrandID, registry: BrandRegistry = .supported) {
-    scope = .brand(brandID)
     guard tab == .home else {
       retargetCurrentFeature(to: .brand(brandID), registry: registry)
       return
@@ -315,47 +335,53 @@ final class AppRouter: ObservableObject {
 
     let fallback: [AppRoute] = [.brandCollection(brandID)]
     guard let leaf = path.last else {
-      path = fallback
+      apply(scope: .brand(brandID), path: fallback)
       return
     }
+    let updatedPath: [AppRoute]
     switch leaf {
     case .wishlist:
-      path = [.wishlist(brandID)]
+      updatedPath = [.wishlist(brandID)]
     case .expeditions:
-      path = registry.supports(.expeditions, for: brandID)
+      updatedPath = registry.supports(.expeditions, for: brandID)
         ? fallback + [.expeditions(brandID)] : fallback
     case .globalDrinkLinks:
-      path = registry.supports(.expeditions, for: brandID)
+      updatedPath = registry.supports(.expeditions, for: brandID)
         ? fallback + [.globalDrinkLinks(brandID)] : fallback
     default:
       // Drink and pack identity is brand-local. Never guess an equivalent from a matching name.
-      path = fallback
+      updatedPath = fallback
     }
+    apply(scope: .brand(brandID), path: updatedPath)
   }
 
   func retargetCurrentFeature(
     to scope: BrandScope,
     registry: BrandRegistry = .supported
   ) {
-    self.scope = scope
     guard tab != .home else {
       openCollection(scope, registry: registry)
       return
     }
-    guard let leaf = path.last else { return }
+    guard let leaf = path.last else {
+      apply(scope: scope, path: path)
+      return
+    }
+    var updatedPath = path
     switch leaf {
     case .monthlyReport:
-      path[path.index(before: path.endIndex)] = .monthlyReport(scope)
+      updatedPath[updatedPath.index(before: updatedPath.endIndex)] = .monthlyReport(scope)
     case .yearInReview:
-      path[path.index(before: path.endIndex)] = .yearInReview(scope)
+      updatedPath[updatedPath.index(before: updatedPath.endIndex)] = .yearInReview(scope)
     case .sillyStats:
-      path[path.index(before: path.endIndex)] = .sillyStats(scope)
+      updatedPath[updatedPath.index(before: updatedPath.endIndex)] = .sillyStats(scope)
     case .achievements, .achievement:
-      path[path.index(before: path.endIndex)] = .achievements(scope)
+      updatedPath[updatedPath.index(before: updatedPath.endIndex)] = .achievements(scope)
     default:
       // A drink cannot be translated across brands and a root has no route to rewrite.
-      path = []
+      updatedPath = []
     }
+    apply(scope: scope, path: updatedPath)
   }
 }
 
@@ -385,8 +411,7 @@ enum AppRouteApplicationCoordinator {
     case .stats: statsRouter
     case .settings: settingsRouter
     }
-    targetRouter.scope = request.scope
-    if targetRouter.path != request.path { targetRouter.path = request.path }
+    targetRouter.apply(scope: request.scope, path: request.path)
 
     return AppRouteApplicationResult(
       selectedTab: request.selectedTab,

@@ -95,7 +95,11 @@ struct CollectionView: View {
             hasher.combine(can.dateAdded)
             hasher.combine(can.dateBought)
             hasher.combine(can.dateDrank)
+            hasher.combine(can.aliases)
+            hasher.combine(can.manuallyStoredBarcodes)
             hasher.combine(can.notes)
+            hasher.combine(can.story)
+            hasher.combine(can.displayContextTags)
             hasher.combine(can.displayOccasionTags)
             hasher.combine(can.displayMoodTags)
             // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
@@ -269,7 +273,7 @@ struct CollectionView: View {
                     collectionTrailingToolbarActions(visibleCans: visibleCans)
                 }
             }
-            .searchable(text: $searchText, prompt: "Search by name")
+            .searchable(text: $searchText, prompt: "Search names, notes, tags or barcodes")
             .sheet(isPresented: $showingAdd) {
                 CanFormView(trackingContext: .monsterUserManaged, onSave: { toast in
                     // The parent screen owns the toast so the confirmation remains visible after
@@ -323,6 +327,12 @@ struct CollectionView: View {
                     collectionTopChrome
                         .padding(.bottom, 6)
 
+                    if let conflict = derivedResults.barcodeConflict {
+                        monsterBarcodeConflictNotice(conflict)
+                            .padding(.horizontal)
+                            .padding(.bottom, 10)
+                    }
+
                     if visibleCans.isEmpty {
                         emptyState
                             .frame(minHeight: 430)
@@ -349,6 +359,53 @@ struct CollectionView: View {
             // from `path.isEmpty` broke embedded collections because their root brand route makes
             // the path permanently non-empty, leaving every card blurred before it was tapped.
         }
+    }
+
+    private func monsterBarcodeConflictNotice(_ conflict: BrandBarcodeConflict) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                "Barcode matches \(conflict.results.count) Monsters — choose one",
+                systemImage: "barcode.viewfinder"
+            )
+            .font(.headline)
+            ForEach(conflict.results) { result in
+                Button {
+                    openMonsterSearchConflict(result)
+                } label: {
+                    HStack {
+                        Text(result.document.canonicalName)
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // A duplicate backup ID has no safe route. Keeping the candidate visible but
+                // disabled explains the conflict without guessing which stored object to open.
+                .disabled(result.route == nil)
+                .accessibilityLabel("Open \(result.document.canonicalName), Monster Energy")
+            }
+            Text("Sipped will not choose a drink when barcode records conflict.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .sippedGlassCardStyle(cornerRadius: 18)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func openMonsterSearchConflict(_ result: BrandSearchResult) {
+        guard case .record(let brandID, let backupID) = result.id else { return }
+        let matchingCans = cans.filter {
+            $0.resolvedBrandID == brandID && $0.backupID == backupID
+        }
+        // The search identity is routable only when exactly one record owns the durable ID.
+        guard matchingCans.count == 1, let can = matchingCans.first else { return }
+        SippedHaptics.selection()
+        navigateToDetail(can)
     }
 
     @ViewBuilder

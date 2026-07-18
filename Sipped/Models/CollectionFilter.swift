@@ -98,7 +98,13 @@ struct CollectionFilter: Equatable {
     func apply(to cans: [Can]) -> [Can] {
         // Every collection consumer now uses the same value-only evaluator as the detached grid
         // pipeline, preventing Random, match counts, and visible results from drifting apart.
-        let snapshots = cans.enumerated().map(CollectionSnapshot.init)
+        let backupIDCounts = Dictionary(grouping: cans, by: \.backupID).mapValues(\.count)
+        let snapshots = cans.enumerated().map { indexedCan in
+            CollectionSnapshot(
+                indexedCan,
+                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0]
+            )
+        }
         return CollectionFilterSnapshot(self).apply(to: snapshots).compactMap { snapshot in
             cans.indices.contains(snapshot.sourceIndex) ? cans[snapshot.sourceIndex] : nil
         }

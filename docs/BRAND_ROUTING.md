@@ -38,9 +38,9 @@ the codec retains a strictly proven `/brand/<brandID>` prefix so recovery can st
 brand's collection. It does not recover brand context from malformed, encoded or older-version
 paths.
 
-In issue #51, `sipped://v1/global/search` opens the searchable all-enabled collection surface. Issue
-#52 replaces its local filtering implementation with the cancellable multi-brand search index while
-preserving this public route.
+`sipped://v1/global/search` opens the searchable all-enabled collection surface. Issue #52 preserves
+that public route while its cancellable, versioned per-brand index returns exact stable drink routes;
+equal names and conflicting barcodes never change destination identity.
 
 ## Central validation and recovery
 

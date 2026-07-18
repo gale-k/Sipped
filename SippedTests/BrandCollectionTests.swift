@@ -290,7 +290,7 @@ final class BrandCollectionTests: XCTestCase {
     filter.availabilities = [.seasonal]
     filter.favouritesOnly = true
 
-    XCTAssertEqual(filter.apply(to: [untracked, tracked], searchText: "summer").map(\.id), [tracked.id])
+    XCTAssertEqual(filter.apply(to: [untracked, tracked]).map(\.id), [tracked.id])
     XCTAssertTrue(filter.reconciled(scope: .brand(.redBull), availableBrandIDs: [.redBull]).brandIDs.isEmpty)
   }
 
@@ -324,9 +324,9 @@ final class BrandCollectionTests: XCTestCase {
     filter.dateDrankAfter = drankDate.addingTimeInterval(-60)
     filter.dateDrankBefore = drankDate.addingTimeInterval(60)
 
-    XCTAssertEqual(filter.apply(to: [entry], searchText: "").map(\.id), [entry.id])
+    XCTAssertEqual(filter.apply(to: [entry]).map(\.id), [entry.id])
     filter.minimumRating = 5
-    XCTAssertTrue(filter.apply(to: [entry], searchText: "").isEmpty)
+    XCTAssertTrue(filter.apply(to: [entry]).isEmpty)
   }
 
   func testEqualFlavourNamesRemainBrandQualifiedInCombinedFilters() {
@@ -356,7 +356,7 @@ final class BrandCollectionTests: XCTestCase {
     var filter = BrandCollectionFilter()
     filter.flavourTokens = [BrandCollectionTagToken(brandID: .redBull, name: "Berry")]
 
-    XCTAssertEqual(filter.apply(to: entries, searchText: "").map(\.brandID), [.redBull])
+    XCTAssertEqual(filter.apply(to: entries).map(\.brandID), [.redBull])
   }
 
   func testCombinedResultCacheInvalidatesOnlyChangedBrandComponent() async {
@@ -418,7 +418,7 @@ final class BrandCollectionTests: XCTestCase {
     var filter = BrandCollectionFilter()
     filter.dateDrankBefore = start
 
-    XCTAssertEqual(filter.apply(to: [entry], searchText: "").map(\.id), [entry.id])
+    XCTAssertEqual(filter.apply(to: [entry]).map(\.id), [entry.id])
   }
 
   func testInvalidDateRangeIsExplicitlyDetected() {
@@ -429,7 +429,7 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertTrue(filter.hasInvalidDateRange)
   }
 
-  func testThousandRecordOverlayAndSearchStayBelowPostDebounceGate() throws {
+  func testThousandRecordOverlayAndFilterStayBelowPostDebounceGate() throws {
     let pack = catalogue(
       brandID: .redBull,
       drinks: (0..<25).map { drink(id: "drink-\($0)", name: "Drink \($0)") }
@@ -451,12 +451,12 @@ final class BrandCollectionTests: XCTestCase {
         records: records,
         cataloguePacks: [.redBull: pack]
       )
-      let results = BrandCollectionFilter().apply(to: overlay.entries, searchText: "synthetic")
+      let results = BrandCollectionFilter().apply(to: overlay.entries)
       XCTAssertEqual(results.count, 1_000)
       samples.append(CFAbsoluteTimeGetCurrent() - start)
     }
     let p95 = samples.sorted()[18]
-    XCTAssertLessThan(p95, 0.250, "1,000-record overlay and post-debounce search p95 was \(p95)s")
+    XCTAssertLessThan(p95, 0.250, "1,000-record overlay and filter p95 was \(p95)s")
   }
 
   private func enabledPreferences(

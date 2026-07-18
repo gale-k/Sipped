@@ -39,6 +39,8 @@ struct CanFormView: View {
 
     @State private var name: String
     @State private var notes: String
+    @State private var aliasesText: String
+    @State private var manualBarcodesText: String
     @State private var customPriceText: String
     @State private var customCaffeineText: String
     @State private var customTaurineText: String
@@ -73,6 +75,8 @@ struct CanFormView: View {
     @State private var activePhotoLoadID: UUID?
     @State private var saveError: String?
     @FocusState private var focusedField: Field?
+    private let originalAliasesText: String
+    private let originalManualBarcodesText: String
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -99,8 +103,8 @@ struct CanFormView: View {
         return remaining
     }
     private var saveReadinessCopy: String {
-        if let numericValidationMessage {
-            return numericValidationMessage
+        if let formValidationMessage {
+            return formValidationMessage
         }
         if requiredFieldsRemaining == 0 {
             return "Ready to save"
@@ -130,7 +134,11 @@ struct CanFormView: View {
         return "Personal nutrition values are optional. Leave any value blank when it is unknown."
     }
     private var isSaveDisabled: Bool {
-        requiredFieldsRemaining > 0 || numericValidationMessage != nil
+        requiredFieldsRemaining > 0 || formValidationMessage != nil
+    }
+
+    private var formValidationMessage: String? {
+        numericValidationMessage ?? barcodeValidationMessage
     }
 
     // Blank advanced values intentionally mean "use the default". Non-empty invalid values must
@@ -160,6 +168,18 @@ struct CanFormView: View {
         hasNonEmptyInput(customSizeText) && (parsedSizeMilliliters == nil || (parsedSizeMilliliters ?? 0) <= 0)
     }
 
+    private var barcodeValidationMessage: String? {
+        // Legacy/imported strings remain lossless when untouched. Validation applies only after the
+        // person edits this staged field, so unrelated form changes never rewrite old evidence.
+        guard manualBarcodesText != originalManualBarcodesText else { return nil }
+        let invalid = listLines(manualBarcodesText).first { line in
+            let compact = BrandSearchNormaliser.compact(line)
+            return compact.isEmpty
+                || !compact.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains)
+        }
+        return invalid == nil ? nil : "Enter barcodes using digits only, one per line."
+    }
+
     private enum Field: Hashable {
         case name
         case customPrice
@@ -168,6 +188,8 @@ struct CanFormView: View {
         case customSugar
         case customSize
         case notes
+        case aliases
+        case manualBarcodes
     }
 
     init(
@@ -192,6 +214,13 @@ struct CanFormView: View {
         // a stable text-input session while the sheet updates around the field.
         _name = State(initialValue: can?.name ?? draft?.name ?? resolvedTrackingContext.factualName ?? "")
         _notes = State(initialValue: can?.notes ?? "")
+        let aliasesValue = can?.aliases ?? resolvedTrackingContext.aliases
+        let aliasesText = aliasesValue.joined(separator: "\n")
+        let manualBarcodesText = (can?.manuallyStoredBarcodes ?? []).joined(separator: "\n")
+        self.originalAliasesText = aliasesText
+        self.originalManualBarcodesText = manualBarcodesText
+        _aliasesText = State(initialValue: aliasesText)
+        _manualBarcodesText = State(initialValue: manualBarcodesText)
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
@@ -409,6 +438,7 @@ struct CanFormView: View {
                                 priceCard
                                 nutritionCard
                                 sugarCard
+                                searchMetadataCard
                             }
                         )
                     }
@@ -890,6 +920,40 @@ struct CanFormView: View {
         }
     }
 
+    private var searchMetadataCard: some View {
+        formCard(title: "Search Metadata", systemImage: "magnifyingglass") {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Aliases")
+                        .font(.subheadline.weight(.semibold))
+                    TextField("One recognised alias per line", text: $aliasesText, axis: .vertical)
+                        .sippedTextFieldStyle(cornerRadius: 12)
+                        .sippedPlainInputTraits()
+                        .lineLimit(2...6)
+                        .focused($focusedField, equals: .aliases)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Manual barcodes")
+                        .font(.subheadline.weight(.semibold))
+                    TextField("One verified barcode per line", text: $manualBarcodesText, axis: .vertical)
+                        .sippedTextFieldStyle(cornerRadius: 12)
+                        // A normal keyboard keeps Return available for the one-value-per-line form.
+                        // Validation below still accepts digits only before persistence.
+                        .sippedPlainInputTraits()
+                        .lineLimit(2...6)
+                        .focused($focusedField, equals: .manualBarcodes)
+                    Text("Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    if let barcodeValidationMessage {
+                        numericValidationLabel(barcodeValidationMessage)
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private var photoSection: some View {
         if let data = photoData, let image = Image(canPhotoData: data) {
@@ -1027,8 +1091,8 @@ struct CanFormView: View {
         endTextInputSession()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
-        guard numericValidationMessage == nil else {
-            saveError = numericValidationMessage
+        guard formValidationMessage == nil else {
+            saveError = formValidationMessage
             return
         }
         if let can, !BrandTrackingPolicy.validatesMutation(
@@ -1046,6 +1110,12 @@ struct CanFormView: View {
 
         if let can {
             can.name = trimmedName
+            // Untouched nil arrays remain nil for lossless backup round trips. An explicit edit or
+            // clear stores the person's staged list, including an intentionally empty array.
+            if aliasesText != originalAliasesText { can.aliases = parsedAliases }
+            if manualBarcodesText != originalManualBarcodesText {
+                can.manuallyStoredBarcodes = parsedManualBarcodes
+            }
             can.status = status
             // Hidden historical fields remain untouched when an existing record changes shelf.
             // This makes a status edit reversible instead of silently deleting prior log data.
@@ -1087,7 +1157,8 @@ struct CanFormView: View {
                 name: trimmedName,
                 brandIDRaw: trackingContext.brandID.rawValue,
                 catalogueDrinkIDRaw: trackingContext.catalogueDrinkID,
-                aliases: trackingContext.aliases.isEmpty ? nil : trackingContext.aliases,
+                aliases: parsedAliases.isEmpty ? nil : parsedAliases,
+                manuallyStoredBarcodes: parsedManualBarcodes.isEmpty ? nil : parsedManualBarcodes,
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
@@ -1172,6 +1243,34 @@ struct CanFormView: View {
 
     private var parsedSizeMilliliters: Int? {
         parsedInteger(from: customSizeText)
+    }
+
+    private var parsedAliases: [String] {
+        uniqueListValues(listLines(aliasesText), key: BrandSearchNormaliser.text)
+    }
+
+    private var parsedManualBarcodes: [String] {
+        uniqueListValues(
+            listLines(manualBarcodesText).map(BrandSearchNormaliser.compact),
+            key: { $0 }
+        )
+    }
+
+    private func listLines(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func uniqueListValues(
+        _ values: [String],
+        key: (String) -> String
+    ) -> [String] {
+        var seen: Set<String> = []
+        return values.filter { value in
+            let normalised = key(value)
+            return !normalised.isEmpty && seen.insert(normalised).inserted
+        }
     }
 
     private func parsedInteger(from text: String) -> Int? {

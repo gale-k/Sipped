@@ -266,7 +266,7 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | --- | --- | --- |
 | `ThumbnailCache` | Store-local model ID, photo revision and visual variant | Safe for one store session, but every visual variant must include theme/tint where relevant; no main-thread large-image decoding. |
 | `LaunchWarmup` | All cans; warms Collection, Random and Log | Warm only the initial visible scope. |
-| `CollectionDerivedResults` | Global cans/tags, filter and search signatures | Add `BrandScope`, record revision and preference revision. |
+| `CollectionDerivedResults` | Monster's mature grid/shelf derives scoped value snapshots | #52 projects versioned ranked stable identities back into the existing UI; private fields remain memory-only. |
 | `CanDetailCache` | Selected record, visible cans and all cans | Both visible context and comparison population require explicit scope/brand. |
 | `StatsDerivedResults` | Global arrays and UI filters | Partition by scope, time, filter and data revision; never reuse one brand's result for another. |
 | `AchievementEngine` | All cans/tags on every root signature change | Partition rules by achievement scope while retaining lifetime truth. |
@@ -428,7 +428,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | 16 | #49 | Global/reusable-per-brand/brand-specific achievements with composite notification identity | #43, #44, #48 |
 | 17 | #50 | Expedition schema v2, branded matching and Red Bull UK pack | #36, #39, #43 |
 | 18 | #51 | Central URL/notification route parsing and exact destinations | #42, #49, #50 |
-| 19 | #52 | Versioned per-brand record search index and barcode conflicts | #39, #43, #51 |
+| 19 | #52 | Versioned per-brand record search index and explicit barcode conflicts delivered | #39, #43, #51 |
 | 20 | #53 | Backup v13 scopes, conflicts, preferences and complete brand identity | All persisted/preference work |
 | 21 | #54 | Release matrix, related fixes and final documentation | #34–#53 |
 

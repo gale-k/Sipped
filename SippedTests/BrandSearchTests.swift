@@ -1,0 +1,404 @@
+import Foundation
+import XCTest
+
+@testable import Sipped
+
+final class BrandSearchTests: XCTestCase {
+  func testNormalisationHandlesCaseWidthDiacriticsApostrophesHyphensAndSpacing() {
+    XCTAssertEqual(
+      BrandSearchNormaliser.text("  ＰÊACH—Nectar’s   Edition  "),
+      "peach nectars edition"
+    )
+    XCTAssertEqual(BrandSearchNormaliser.text("Peach-Nectar's"), "peach nectars")
+  }
+
+  func testRankingPrefersBarcodeCanonicalAliasPrefixThenLooseText() async {
+    let repository = BrandSearchIndexRepository()
+    let documents = [
+      document(id: 1, name: "5012345678900", privateTerms: ["peach note"]),
+      document(id: 2, name: "Peach", aliases: ["Stone Fruit"]),
+      document(id: 3, name: "Peachy Summer"),
+      document(id: 4, name: "Original", aliases: ["Peach"]),
+      document(id: 5, name: "Original", aliases: ["Peach Edition"]),
+      document(id: 6, name: "Original", barcodes: ["5012345678900"]),
+    ]
+
+    let barcode = await repository.search(query: "5012 345678900", documents: documents)
+    XCTAssertEqual(barcode.indexVersion, BrandSearchIndexVersion.current)
+    XCTAssertEqual(barcode.results.map(\.id), [documents[5].id])
+    XCTAssertEqual(barcode.results.first?.matchKind, .exactBarcode)
+
+    let peach = await repository.search(query: "peach", documents: documents)
+    XCTAssertEqual(peach.results.map(\.matchKind), [
+      .exactCanonicalName, .exactAlias, .canonicalPrefix, .aliasPrefix, .text,
+    ])
+  }
+
+  func testCollectionProjectionIncludesPrivateAndVerifiedCatalogueFields() async {
+    let repository = BrandSearchIndexRepository()
+    let definition = DrinkDefinition(
+      id: "ruby",
+      factualName: "Ruby",
+      aliases: ["Grapefruit"],
+      edition: "Ruby Edition",
+      flavour: "Pink Grapefruit",
+      availability: .seasonal,
+      supportedSizesMillilitres: [250],
+      verifiedBarcodes: [
+        VerifiedBarcode(
+          value: "9000000000052",
+          symbology: "EAN-13",
+          market: "GB",
+          verifiedOn: "2026-07-18"
+        )
+      ],
+      visualTokens: DrinkVisualTokens(
+        silhouette: "slim-can",
+        primaryAccentHex: "#AA5577"
+      )
+    )
+    let backupID = UUID(uuidString: "00000000-0000-0000-0000-000000000052")!
+    let record = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: backupID,
+      catalogueDrinkID: definition.id,
+      name: "Ruby",
+      aliases: ["Local Ruby"],
+      manuallyStoredBarcodes: ["9000000000053"],
+      status: .wishlist,
+      hasStory: true,
+      hasNotes: true,
+      notes: "Found at the station",
+      story: "A silver launch can",
+      occasionNames: ["Night Drive"],
+      moodNames: ["Focused"],
+      sizeMillilitres: 250
+    )
+    let entry = BrandCollectionEntry(
+      id: .record(brandID: .redBull, backupID: backupID),
+      brandID: .redBull,
+      definition: definition,
+      record: record,
+      isAdditionalRecordForCatalogueDrink: false
+    )
+    let document = BrandSearchDocument(entry: entry)
+
+    for query in [
+      "grapefruit", "local ruby", "station", "silver launch", "night drive", "250ml",
+      "9000000000052", "9000000000053",
+    ] {
+      let result = await repository.search(query: query, documents: [document])
+      XCTAssertEqual(result.results.map(\.route), [
+        .drink(brandID: .redBull, backupID: backupID)
+      ], "Projection should match \(query)")
+    }
+  }
+
+  func testMonsterSnapshotFeedsAliasesNotesStoriesAndManualBarcodesIntoSharedIndex() async {
+    let repository = BrandSearchIndexRepository()
+    let can = Can(
+      name: "Monster Original",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      aliases: ["Legacy OG"],
+      manuallyStoredBarcodes: ["5000000000052"],
+      status: .drank,
+      notes: "Found in Brighton",
+      story: "Black launch can"
+    )
+    let snapshot = CollectionSnapshot((offset: 0, element: can), backupIDCount: 1)
+
+    for query in ["legacy og", "brighton", "black launch", "5000000000052"] {
+      let response = await repository.search(
+        query: query,
+        documents: [snapshot.searchDocument],
+        activeBrandID: .monsterEnergy
+      )
+      XCTAssertEqual(response.results.map(\.route), [
+        .drink(brandID: .monsterEnergy, backupID: can.backupID)
+      ], "Monster search should match \(query)")
+    }
+  }
+
+  func testSearchCoversAliasesNotesStoriesTagsContextAndManualBarcodes() async {
+    let repository = BrandSearchIndexRepository()
+    let source = document(
+      id: 1,
+      name: "Original",
+      aliases: ["OG"],
+      detailTerms: ["Cherry", "Summer Edition", "UK", "Night Drive", "Focused"],
+      privateTerms: ["Found beside the station", "Silver can story"],
+      barcodes: ["5012345678900"]
+    )
+
+    for query in [
+      "og", "cherry", "summer", "UK", "night drive", "focused", "station", "silver can",
+      "5012345678900",
+    ] {
+      let response = await repository.search(query: query, documents: [source])
+      XCTAssertEqual(response.results.map(\.id), [source.id], "Expected a match for \(query)")
+    }
+  }
+
+  func testSameNameAcrossBrandsRemainsDistinctAndBrandSearchIsExplicit() async {
+    let repository = BrandSearchIndexRepository()
+    let monster = document(id: 1, brandID: .monsterEnergy, name: "Original")
+    let redBull = document(id: 2, brandID: .redBull, name: "Original")
+    let response = await repository.search(query: "Original", documents: [redBull, monster])
+
+    XCTAssertEqual(response.results.count, 2)
+    XCTAssertEqual(Set(response.results.map(\.brandID)), [.monsterEnergy, .redBull])
+    XCTAssertNotEqual(response.results[0].id, response.results[1].id)
+
+    let brandResponse = await repository.search(query: "RedBull", documents: [redBull, monster])
+    XCTAssertEqual(brandResponse.results.map(\.brandID), [.redBull])
+    XCTAssertEqual(brandResponse.results.first?.matchKind, .brand)
+  }
+
+  func testExactBarcodeConflictReturnsEveryOwnerWithoutGuessing() async {
+    let repository = BrandSearchIndexRepository()
+    let monster = document(
+      id: 1,
+      brandID: .monsterEnergy,
+      name: "Monster Original",
+      barcodes: ["5012345678900"]
+    )
+    let redBull = document(
+      id: 2,
+      brandID: .redBull,
+      name: "Red Bull Original",
+      barcodes: ["5012345678900"]
+    )
+
+    let response = await repository.search(
+      query: "5012345678900",
+      documents: [monster, redBull]
+    )
+
+    XCTAssertEqual(response.results.count, 2)
+    XCTAssertEqual(response.barcodeConflict?.normalisedBarcode, "5012345678900")
+    XCTAssertEqual(response.barcodeConflict?.results.map(\.id), response.results.map(\.id))
+  }
+
+  func testPartialBarcodeAndMisspellingDoNotFuzzyMatch() async {
+    let repository = BrandSearchIndexRepository()
+    let source = document(
+      id: 1,
+      name: "Peach",
+      barcodes: ["5012345678900"]
+    )
+
+    let partialBarcode = await repository.search(query: "501234", documents: [source])
+    let misspelling = await repository.search(query: "pech", documents: [source])
+    XCTAssertTrue(partialBarcode.results.isEmpty)
+    XCTAssertTrue(misspelling.results.isEmpty)
+  }
+
+  func testDuplicateDurableRecordIdentityCanRemainVisibleButNonRoutable() async {
+    let repository = BrandSearchIndexRepository()
+    let backupID = UUID(uuidString: "00000000-0000-0000-0000-000000000052")!
+    let first = BrandSearchDocument(
+      identity: .ambiguousRecord(brandID: .monsterEnergy, backupID: backupID, occurrence: 0),
+      kind: .trackedDrink,
+      canonicalName: "Duplicate",
+      aliases: [],
+      brandTerms: ["Monster Energy"],
+      detailTerms: [],
+      privateTerms: [],
+      barcodes: [],
+      isCollected: true,
+      isFavourite: false
+    )
+    let second = BrandSearchDocument(
+      identity: .ambiguousRecord(brandID: .monsterEnergy, backupID: backupID, occurrence: 1),
+      kind: .trackedDrink,
+      canonicalName: "Duplicate",
+      aliases: [],
+      brandTerms: ["Monster Energy"],
+      detailTerms: [],
+      privateTerms: [],
+      barcodes: [],
+      isCollected: true,
+      isFavourite: false
+    )
+
+    let response = await repository.search(query: "Duplicate", documents: [first, second])
+    XCTAssertEqual(response.results.count, 2)
+    XCTAssertTrue(response.results.allSatisfy { $0.route == nil })
+  }
+
+  func testIndexCacheInvalidatesOnlyTheChangedBrandPartition() async {
+    let repository = BrandSearchIndexRepository()
+    let monster = document(id: 1, brandID: .monsterEnergy, name: "Monster")
+    let redBull = document(id: 2, brandID: .redBull, name: "Red Bull")
+    _ = await repository.search(query: "drink", documents: [monster, redBull])
+
+    let changedRedBull = document(
+      id: 2,
+      brandID: .redBull,
+      name: "Red Bull",
+      privateTerms: ["Changed private note"]
+    )
+    _ = await repository.search(query: "changed", documents: [monster, changedRedBull])
+    let firstMonsterCount = await repository.buildCount(for: .monsterEnergy)
+    let firstRedBullCount = await repository.buildCount(for: .redBull)
+    XCTAssertEqual(firstMonsterCount, 1)
+    XCTAssertEqual(firstRedBullCount, 2)
+
+    // Reusing the same immutable values proves a warm query does not rebuild either partition.
+    _ = await repository.search(query: "red", documents: [monster, changedRedBull])
+    let warmMonsterCount = await repository.buildCount(for: .monsterEnergy)
+    let warmRedBullCount = await repository.buildCount(for: .redBull)
+    XCTAssertEqual(warmMonsterCount, 1)
+    XCTAssertEqual(warmRedBullCount, 2)
+  }
+
+  func testExplicitInvalidationRebuildsMemoryOnlyIndex() async {
+    let repository = BrandSearchIndexRepository()
+    let source = document(id: 1, name: "Original")
+    _ = await repository.search(query: "Original", documents: [source])
+    await repository.invalidate(brandID: .monsterEnergy)
+    _ = await repository.search(query: "Original", documents: [source])
+    let buildCount = await repository.buildCount(for: .monsterEnergy)
+    XCTAssertEqual(buildCount, 2)
+  }
+
+  func testUnknownBrandIdentityIsPreservedWhenExplicitlySearched() async {
+    let repository = BrandSearchIndexRepository()
+    let unknown = BrandID(rawValue: "future-energy")
+    let source = document(id: 1, brandID: unknown, name: "Future Drink")
+
+    let response = await repository.search(query: "Future", documents: [source])
+    XCTAssertEqual(response.results.map(\.brandID), [unknown])
+    guard let route = response.results.first?.route,
+      case .drink(let brandID, _) = route
+    else {
+      return XCTFail("Expected a stable tracked-drink route.")
+    }
+    XCTAssertEqual(brandID, unknown)
+  }
+
+  func testAllEnabledSearchIncludesHiddenBrandAndExcludesDisabledBrand() async {
+    let repository = BrandCollectionResultsRepository()
+    let monster = record(brandID: .monsterEnergy, name: "Monster", notes: "ordinary")
+    let redBull = record(brandID: .redBull, name: "Red Bull", notes: "hidden private note")
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setVisibleInFridge(false, for: .redBull)
+
+    let hiddenResult = await repository.results(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: [monster, redBull],
+      cataloguePacks: [:],
+      catalogueErrorsByBrand: [:],
+      filter: BrandCollectionFilter(),
+      searchText: "hidden private"
+    )
+    XCTAssertEqual(hiddenResult.visibleEntries.map(\.brandID), [.redBull])
+
+    preferences.setEnabled(false, for: .redBull)
+    let disabledResult = await repository.results(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: [monster, redBull],
+      cataloguePacks: [:],
+      catalogueErrorsByBrand: [:],
+      filter: BrandCollectionFilter(),
+      searchText: "hidden private"
+    )
+    XCTAssertTrue(disabledResult.visibleEntries.isEmpty)
+  }
+
+  func testCapabilityReconciliationRemovesUnavailableCatalogueFilters() {
+    var filter = BrandCollectionFilter()
+    filter.availabilities = [.seasonal]
+    filter.includesUntracked = false
+
+    let reconciled = filter.reconciled(
+      scope: .brand(.redBull),
+      availableBrandIDs: [.redBull],
+      availableAvailabilities: [],
+      hasCatalogueEntries: false
+    )
+    XCTAssertTrue(reconciled.availabilities.isEmpty)
+    XCTAssertTrue(reconciled.includesUntracked)
+    XCTAssertEqual(reconciled.activeFilterCount, 0)
+  }
+
+  func testCancelledSearchPublishesNoStaleResults() async {
+    let repository = BrandSearchIndexRepository()
+    let documents = (0..<2_000).map { index in
+      document(id: index, name: "Synthetic \(index)")
+    }
+    let task = Task {
+      await repository.search(query: "synthetic", documents: documents)
+    }
+    task.cancel()
+    let response = await task.value
+    XCTAssertTrue(response.results.isEmpty)
+  }
+
+  func testTwoBrandWarmSearchP95StaysBelowReleaseGate() async {
+    let repository = BrandSearchIndexRepository()
+    let documents = (0..<1_000).map { index in
+      document(
+        id: index,
+        brandID: index.isMultiple(of: 2) ? .monsterEnergy : .redBull,
+        name: "Synthetic drink \(index)",
+        aliases: ["Alias \(index)"],
+        privateTerms: ["Private note \(index)"]
+      )
+    }
+    _ = await repository.search(query: "synthetic", documents: documents)
+
+    var samples: [TimeInterval] = []
+    for index in 0..<20 {
+      let start = CFAbsoluteTimeGetCurrent()
+      _ = await repository.search(query: "synthetic \(index)", documents: documents)
+      samples.append(CFAbsoluteTimeGetCurrent() - start)
+    }
+    let p95 = samples.sorted()[18]
+    XCTAssertLessThan(p95, 0.250, "Two-brand warm search p95 was \(p95)s")
+  }
+
+  private func document(
+    id: Int,
+    brandID: BrandID = .monsterEnergy,
+    name: String,
+    aliases: [String] = [],
+    detailTerms: [String] = [],
+    privateTerms: [String] = [],
+    barcodes: [String] = []
+  ) -> BrandSearchDocument {
+    let backupID = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", id + 1))!
+    let brand = BrandRegistry.supported.definition(for: brandID)
+    return BrandSearchDocument(
+      identity: .record(brandID: brandID, backupID: backupID),
+      kind: .trackedDrink,
+      canonicalName: name,
+      aliases: aliases,
+      brandTerms: [brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
+        .compactMap { $0 } + (brand?.aliases ?? []),
+      detailTerms: detailTerms,
+      privateTerms: privateTerms,
+      barcodes: barcodes,
+      isCollected: true,
+      isFavourite: false
+    )
+  }
+
+  private func record(
+    brandID: BrandID,
+    name: String,
+    notes: String
+  ) -> BrandCollectionRecordSnapshot {
+    BrandCollectionRecordSnapshot(
+      brandID: brandID,
+      backupID: UUID(),
+      name: name,
+      status: .drank,
+      hasNotes: !notes.isEmpty,
+      notes: notes
+    )
+  }
+}

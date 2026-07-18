@@ -96,17 +96,17 @@ struct RootView: View {
                 recordNavigationSnapshot()
             }
         }
-        .onChange(of: selectedTab) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: homeRouter.path) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: logRouter.path) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: randomRouter.path) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: statsRouter.path) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: settingsRouter.path) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: homeRouter.scope) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: logRouter.scope) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: randomRouter.scope) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: statsRouter.scope) { _, _ in recordNavigationSnapshot() }
-        .onChange(of: settingsRouter.scope) { _, _ in recordNavigationSnapshot() }
+        .onChange(of: selectedTab) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: homeRouter.path) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: logRouter.path) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: randomRouter.path) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: statsRouter.path) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: settingsRouter.path) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: homeRouter.scope) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: logRouter.scope) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: randomRouter.scope) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: statsRouter.scope) { _, _ in scheduleNavigationSnapshot() }
+        .onChange(of: settingsRouter.scope) { _, _ in scheduleNavigationSnapshot() }
         .onChange(of: brandPreferencesController.document) { _, preferences in
             reconcileNavigation(with: preferences)
         }
@@ -296,7 +296,7 @@ struct RootView: View {
         case .settings:
             break
         }
-        recordNavigationSnapshot()
+        scheduleNavigationSnapshot()
     }
 
     private func themeContext(for router: AppRouter) -> ThemePresentationContext {
@@ -330,10 +330,9 @@ struct RootView: View {
 
     private func openBrandManagement() {
         selectedTab = .settings
-        settingsRouter.scope = .allEnabled
         // Using the Settings router makes this action deterministic from every selector while
         // Settings itself owns the staged sheet and consumes the request exactly once.
-        settingsRouter.path = [.brandManagement]
+        settingsRouter.apply(scope: .allEnabled, path: [.brandManagement])
     }
 
     private var selectedSettingsBrandID: BrandID? {
@@ -390,8 +389,10 @@ struct RootView: View {
             }
         )
         selectedTab = resolution.selectedTab
-        router(for: resolution.selectedTab).scope = resolution.scope
-        setPath(resolution.path, for: resolution.selectedTab)
+        router(for: resolution.selectedTab).apply(
+            scope: resolution.scope,
+            path: resolution.path
+        )
         // Mark restoration complete only after every awaited catalogue check and router mutation.
         // This prevents change handlers from overwriting the saved destination midway through I/O.
         hasRestoredStartup = true
@@ -533,7 +534,21 @@ struct RootView: View {
         // Direct assignment avoids treating a deep link to the current tab as a user reselect,
         // which would otherwise erase the path that was just validated.
         selectedTab = result.selectedTab
-        recordNavigationSnapshot()
+        scheduleNavigationSnapshot()
+    }
+
+    private func scheduleNavigationSnapshot() {
+        // NavigationStack publishes its path during SwiftUI's update pass. Deferring the local
+        // preferences write by one main-actor turn prevents that write from rebuilding the stack
+        // inside the same frame. Multiple scope/path callbacks naturally collapse because every
+        // task reads the final router state and the controller skips an unchanged document.
+        Task { @MainActor in
+            // A short asynchronous boundary is stronger than `Task.yield()`: it crosses the
+            // current display update even when the main actor has no other queued work.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            recordNavigationSnapshot()
+        }
     }
 
     private func recordNavigationSnapshot() {
@@ -558,16 +573,6 @@ struct RootView: View {
         }
     }
 
-    private func setPath(_ path: [AppRoute], for tab: AppTab) {
-        switch tab {
-        case .home: homeRouter.path = path
-        case .log: logRouter.path = path
-        case .random: randomRouter.path = path
-        case .stats: statsRouter.path = path
-        case .settings: settingsRouter.path = path
-        }
-    }
-
     private func router(for tab: AppTab) -> AppRouter {
         switch tab {
         case .home: homeRouter
@@ -589,8 +594,7 @@ struct RootView: View {
             // Disabling a live brand preserves its data but removes it from ordinary navigation.
             // A real enabled brand becomes the new context; with none enabled, roots show their
             // existing empty recovery without inventing or enabling an identity.
-            router.scope = reconciled
-            router.reset()
+            router.apply(scope: reconciled, path: [])
         }
     }
 }

@@ -1,0 +1,77 @@
+# Brand-aware Search
+
+Issue #52 gives Monster Energy, Red Bull and **All Enabled Brands** one deterministic search
+contract while preserving their existing Collection and Shelf layouts. The first implementation
+returns drink results only; `BrandSearchResultKind` leaves stable room for separately grouped brand,
+expedition, achievement and settings results later.
+
+## Scope and identity
+
+- A selected-brand query searches only that stable `BrandID` and keeps the brand theme.
+- **All Enabled Brands** combines independently indexed enabled brands, including brands hidden
+  from the fridge. Disabled and unknown brands are excluded unless an explicit recovery tool asks
+  for preserved data.
+- Results retain catalogue `DrinkKey` or `(BrandID, backupID)` record identity. Equal names never
+  merge. Duplicate backup IDs remain separately visible and non-routable rather than being guessed.
+- `sipped://v1/global/search` continues to open the all-enabled collection, and results use the
+  existing `.drink` or `.catalogueDrink` typed route.
+
+## Index and privacy
+
+`BrandSearchIndexVersion.current` is version 1. `BrandSearchIndexRepository` is an actor with one
+immutable component per brand and source revision. A change to one brand rebuilds only that
+component; combined search queries components without copying documents into a second global
+index. Every query is structured and cancellable, and the 220 ms view debounce prevents obsolete
+typing work from reaching the index.
+
+The index is deliberately memory-only. Names, aliases, tags, manually stored barcodes, notes and
+stories are copied from SwiftData into lightweight `Sendable` values at the model boundary, searched
+outside the main actor, and discarded with the process. Private text is never written to another
+cache, notification, analytics system or log. A new schema version or source revision replaces the
+cached component, so there is no corrupt disk index to migrate or recover.
+
+## Fields and normalisation
+
+Search covers canonical names, recognised aliases, textual brand names and aliases, flavour,
+edition and special tags, context/occasion/mood values, status, size, catalogue availability, local
+notes, stories, verified catalogue barcodes and manually stored barcodes where present. The drink
+form stages aliases and numeric manual barcodes one per line; cancelling changes nothing. Untouched
+legacy nil arrays remain nil, while an explicit clear remains an intentionally empty array for
+lossless backup round trips.
+
+Text uses a fixed British-English normaliser. Case, width, diacritics, repeated spacing,
+apostrophes, hyphens and other punctuation are handled consistently. Matching is conservative:
+exact barcode, exact canonical name, exact alias, canonical prefix, alias prefix, brand term, phrase
+or all-token prefix. Sipped does not use edit-distance or phonetic guessing.
+
+## Ranking and barcode conflicts
+
+For a non-empty query, deterministic relevance is primary: exact barcode, canonical name, alias,
+prefix and then factual/private text. Collected, active-brand and favourite state provide small
+documented boosts. Ties use normalised name, raw brand ID and stable entity identity. With an empty
+query, the existing selected collection sort remains unchanged.
+
+An exact numeric barcode owned by more than one stable destination produces an explicit textual
+conflict banner and keeps every candidate visible. Combined candidates include their brand names.
+No result opens automatically, and partial barcodes are not treated as exact lookup.
+
+## Filters and state
+
+Search relevance and filters are separate. Existing status, buy-again, tag matching, minimum
+rating, inclusive drank-before date, favourites, missing-data and sort semantics are preserved.
+Brand filters appear only in combined scope. Catalogue-only controls appear only when the current
+scope actually contains catalogue definitions/availability, and unsupported stale values are
+removed during reconciliation. The sheet exposes an active-filter count and a clear-all action.
+
+Query and filter state remains local while a result opens and the user navigates back. Switching
+between unrelated brand scopes clears the query; compatible filters remain and unsupported values
+are reconciled. No enabled brands, no records/catalogue, filter-excluded results and ordinary no
+matches have separate recovery copy and actions.
+
+## Verification
+
+Automated coverage checks normalisation, field precedence, stable ranking, aliases/private fields,
+same-name cross-brand identity, exact and conflicting barcodes, duplicate durable IDs, hidden and
+disabled brands, capability reconciliation, per-brand invalidation, cancellation and a warm
+1,000-record/two-brand p95 below 250 ms. Issue #54 owns the isolated UI-test target and the complete
+VoiceOver, Dynamic Type, keyboard and platform release matrix.
