@@ -56,6 +56,48 @@ final class ExpeditionParserTests: XCTestCase {
         XCTAssertTrue(analysis.warnings.contains { $0.contains("futureField") })
     }
 
+    func testVersionTwoRequiresExplicitBrandAndMatchingStructuredKeys() throws {
+        let redBullJSON = Self.validJSONString(type: "custom", geography: "")
+            .replacingOccurrences(of: #""schemaVersion": 1"#, with: #""schemaVersion": 2, "brandID": "red-bull""#)
+            .replacingOccurrences(of: "monster-energy:", with: "red-bull:")
+        let analysis = try ExpeditionPackParser.analyze(data: Data(redBullJSON.utf8))
+
+        XCTAssertEqual(analysis.document.brandID, .redBull)
+        XCTAssertEqual(analysis.resolvedBrandID, .redBull)
+
+        let futureBrandJSON = redBullJSON
+            .replacingOccurrences(of: "red-bull", with: "future-brand")
+        XCTAssertEqual(
+            try ExpeditionPackParser.analyze(data: Data(futureBrandJSON.utf8)).resolvedBrandID,
+            BrandID(rawValue: "future-brand")
+        )
+
+        let missingBrand = redBullJSON.replacingOccurrences(of: #", "brandID": "red-bull""#, with: "")
+        XCTAssertThrowsError(try ExpeditionPackParser.analyze(data: Data(missingBrand.utf8))) {
+            XCTAssertTrue($0.localizedDescription.contains("brandID is required"))
+        }
+
+        let mismatchedKey = redBullJSON.replacingOccurrences(of: "red-bull:", with: "monster-energy:")
+        XCTAssertThrowsError(try ExpeditionPackParser.analyze(data: Data(mismatchedKey.utf8))) {
+            XCTAssertTrue($0.localizedDescription.contains("belongs to a different brand"))
+        }
+    }
+
+    func testVersionOneOnlyResolvesStructurallyProvenMonsterIdentity() throws {
+        let monster = try ExpeditionPackParser.analyze(
+            data: validJSON(type: "custom", geography: "")
+        )
+        XCTAssertEqual(monster.resolvedBrandID, .monsterEnergy)
+
+        // Changing both the structured key and display label proves that v1 compatibility does
+        // not infer a new brand from either user-facing text or a non-Monster key prefix.
+        let redBull = Self.validJSONString(type: "custom", geography: "")
+            .replacingOccurrences(of: "monster-energy:", with: "red-bull:")
+            .replacingOccurrences(of: "Monster Energy", with: "Red Bull")
+        let unresolved = try ExpeditionPackParser.analyze(data: Data(redBull.utf8))
+        XCTAssertNil(unresolved.resolvedBrandID)
+    }
+
     private func validJSON(type: String, geography: String) -> Data {
         Data(Self.validJSONString(type: type, geography: geography).utf8)
     }
@@ -255,6 +297,165 @@ final class ExpeditionHomeBaseTests: XCTestCase {
 
 @MainActor
 final class ExpeditionPersistenceTests: XCTestCase {
+    func testActivePackSelectionIsIndependentForEachBrand() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let monsterFirst = makePack(brandID: .monsterEnergy, packID: "monster-first")
+        let monsterSecond = makePack(brandID: .monsterEnergy, packID: "monster-second")
+        let redBull = makePack(brandID: .redBull, packID: "red-bull-first")
+        monsterFirst.isActive = true
+        redBull.isActive = true
+        [monsterFirst, monsterSecond, redBull].forEach(context.insert)
+        try context.save()
+
+        try ExpeditionStore.setActive(
+            monsterSecond,
+            for: .monsterEnergy,
+            among: [monsterFirst, monsterSecond, redBull],
+            context: context
+        )
+
+        XCTAssertFalse(monsterFirst.isActive)
+        XCTAssertTrue(monsterSecond.isActive)
+        XCTAssertTrue(redBull.isActive)
+
+        try ExpeditionStore.setActive(
+            nil,
+            for: .redBull,
+            among: [monsterFirst, monsterSecond, redBull],
+            context: context
+        )
+        XCTAssertTrue(monsterSecond.isActive)
+        XCTAssertFalse(redBull.isActive)
+    }
+
+    func testActivePackResolutionFiltersByBrandAndRepairsDisplayDeterministically() {
+        let olderMonster = makePack(brandID: .monsterEnergy, packID: "older")
+        let newerMonster = makePack(brandID: .monsterEnergy, packID: "newer")
+        let redBull = makePack(brandID: .redBull, packID: "red-bull")
+        olderMonster.importedAt = Date(timeIntervalSince1970: 100)
+        newerMonster.importedAt = Date(timeIntervalSince1970: 200)
+        olderMonster.isActive = true
+        newerMonster.isActive = true
+        redBull.isActive = true
+
+        let packs = [olderMonster, newerMonster, redBull]
+        XCTAssertEqual(
+            ExpeditionStore.packs(for: .monsterEnergy, among: packs).map(\.packID),
+            ["older", "newer"]
+        )
+        XCTAssertTrue(ExpeditionStore.activePack(for: .monsterEnergy, among: packs) === newerMonster)
+        XCTAssertTrue(ExpeditionStore.activePack(for: .redBull, among: packs) === redBull)
+    }
+
+    func testCrossBrandActiveSelectionIsRejectedWithoutChangingEitherBrand() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let monster = makePack(brandID: .monsterEnergy, packID: "monster")
+        let redBull = makePack(brandID: .redBull, packID: "red-bull")
+        monster.isActive = true
+        [monster, redBull].forEach(context.insert)
+        try context.save()
+
+        XCTAssertThrowsError(try ExpeditionStore.setActive(
+            redBull,
+            for: .monsterEnergy,
+            among: [monster, redBull],
+            context: context
+        )) {
+            XCTAssertEqual(
+                $0 as? ExpeditionStoreError,
+                .packBrandMismatch(expected: .monsterEnergy, actual: .redBull)
+            )
+        }
+        XCTAssertTrue(monster.isActive)
+        XCTAssertFalse(redBull.isActive)
+    }
+
+    func testCrossBrandReplacementFailsBeforeExistingPackIsMutated() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let existing = makePack(brandID: .monsterEnergy, packID: "shared-pack-id")
+        context.insert(existing)
+        try context.save()
+        let originalItemIDs = existing.items.map(\.itemID)
+        let incoming = ExpeditionImportAnalysis(
+            document: ExpeditionPackDocument(
+                schemaVersion: 2,
+                brandID: .redBull,
+                packID: "shared-pack-id",
+                packType: .custom,
+                title: "Red Bull replacement",
+                countryOrRegion: nil,
+                lastUpdated: "2026-07-15",
+                sourceNotes: "Test",
+                items: [ExpeditionItemDocument(
+                    itemID: "original",
+                    globalDrinkKey: "red-bull:original",
+                    canonicalName: "Original",
+                    brand: "Red Bull",
+                    aliases: [],
+                    availability: "Current",
+                    rarity: "Standard",
+                    priority: 3,
+                    bestStores: [],
+                    notes: ""
+                )]
+            ),
+            lastUpdated: .now,
+            warnings: []
+        )
+
+        XCTAssertThrowsError(try ExpeditionStore.importPack(
+            incoming,
+            replacing: existing,
+            expectedBrandID: .monsterEnergy,
+            context: context
+        ))
+        XCTAssertEqual(existing.title, "Fixture")
+        XCTAssertEqual(existing.items.map(\.itemID), originalItemIDs)
+        XCTAssertEqual(existing.brandIDRaw, BrandID.monsterEnergy.rawValue)
+    }
+
+    func testBackupRoundTripPreservesOneActivePackPerBrand() throws {
+        let source = try makeContainer()
+        let monster = makePack(brandID: .monsterEnergy, packID: "monster-active")
+        let redBull = makePack(brandID: .redBull, packID: "red-bull-active")
+        monster.isActive = true
+        redBull.isActive = true
+        [monster, redBull].forEach(source.mainContext.insert)
+        try source.mainContext.save()
+
+        let payload = ExpeditionStore.makeBackup(packs: [monster, redBull], associations: [])
+        XCTAssertEqual(payload.activePackInstanceIDsByBrand?[BrandID.monsterEnergy.rawValue], monster.instanceID)
+        XCTAssertEqual(payload.activePackInstanceIDsByBrand?[BrandID.redBull.rawValue], redBull.instanceID)
+        XCTAssertEqual(payload.activePackInstanceID, monster.instanceID)
+
+        let destination = try makeContainer()
+        try ExpeditionStore.restore(payload, context: destination.mainContext)
+        let restored = try destination.mainContext.fetch(FetchDescriptor<ExpeditionPack>())
+        XCTAssertTrue(try XCTUnwrap(restored.first { $0.brandIDRaw == BrandID.monsterEnergy.rawValue }).isActive)
+        XCTAssertTrue(try XCTUnwrap(restored.first { $0.brandIDRaw == BrandID.redBull.rawValue }).isActive)
+    }
+
+    func testLegacyActiveScalarChangesOnlyItsProvenBrandOnMergeRestore() throws {
+        let incomingMonster = makePack(brandID: .monsterEnergy, packID: "legacy-monster")
+        incomingMonster.isActive = true
+        var payload = ExpeditionStore.makeBackup(packs: [incomingMonster], associations: [])
+        // Removing the map models a v12/v13 payload written before per-brand active selections.
+        payload.activePackInstanceIDsByBrand = nil
+
+        let destination = try makeContainer()
+        let localRedBull = makePack(brandID: .redBull, packID: "local-red-bull")
+        localRedBull.isActive = true
+        destination.mainContext.insert(localRedBull)
+        try destination.mainContext.save()
+
+        try ExpeditionStore.restore(payload, context: destination.mainContext)
+        let restored = try destination.mainContext.fetch(FetchDescriptor<ExpeditionPack>())
+        XCTAssertTrue(try XCTUnwrap(restored.first { $0.packID == "legacy-monster" }).isActive)
+        XCTAssertTrue(try XCTUnwrap(restored.first { $0.packID == "local-red-bull" }).isActive)
+    }
     func testBackupRestoreIsIdempotentAndDoesNotCreateDrinks() throws {
         let container = try makeContainer()
         let context = container.mainContext
@@ -425,9 +626,13 @@ final class ExpeditionPersistenceTests: XCTestCase {
         return try ModelContainer(for: schema, configurations: [.init(schema: schema, isStoredInMemoryOnly: true)])
     }
 
-    private func makePack() -> ExpeditionPack {
+    private func makePack(
+        brandID: BrandID = .monsterEnergy,
+        packID: String = "fixture-pack"
+    ) -> ExpeditionPack {
         ExpeditionPack(
-            packID: "fixture-pack",
+            packID: packID,
+            brandIDRaw: brandID.rawValue,
             packType: .custom,
             title: "Fixture",
             countryOrRegion: nil,
@@ -435,7 +640,8 @@ final class ExpeditionPersistenceTests: XCTestCase {
             sourceNotes: "",
             items: [ExpeditionItem(
                 itemID: "white",
-                globalDrinkKey: "monster-energy:ultra-white",
+                globalDrinkKey: "\(brandID.rawValue):ultra-white",
+                brandIDRaw: brandID.rawValue,
                 canonicalName: "Ultra White",
                 brand: "Monster Energy",
                 aliases: [],

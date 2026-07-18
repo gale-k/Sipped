@@ -1,0 +1,173 @@
+import XCTest
+
+final class MultiBrandUserJourneysUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testFiveTabShellAndAllEnabledBrandSwitching() {
+        let app = launchApp()
+
+        // The release shell must keep five independently navigable tabs after Collection became
+        // Home. Text labels are asserted so the test also protects VoiceOver identification.
+        for tab in ["Home", "Log", "Random", "Stats", "Settings"] {
+            XCTAssertTrue(mainTabButton(tab, in: app).waitForExistence(timeout: 15), "Missing \(tab) tab")
+        }
+
+        openTab("Log", in: app)
+        let switcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 5))
+        switcher.tap()
+
+        XCTAssertTrue(app.navigationBars["Switch Brand"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Monster Energy"].exists)
+        XCTAssertTrue(app.buttons["All Enabled Brands"].exists)
+    }
+
+    func testRedBullOnboardingPublishesOnceAndFridgeEditingIsStaged() {
+        let app = launchApp()
+        openTab("Settings", in: app)
+        app.buttons["settings.brands-fridge.manage"].tap()
+
+        let redBullToggle = app.switches["brand-settings.track.red-bull"]
+        // At accessibility text sizes the second brand is intentionally below the first viewport;
+        // use the same scroll path a person uses instead of assuming a compact List row height.
+        scrollToElement(redBullToggle, in: app)
+        // The toggle shares a List row with a NavigationLink. Tapping its accessibility centre can
+        // resolve to that link on iOS, so target the native switch thumb at the trailing edge.
+        redBullToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.navigationBars["Add Red Bull"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Track Red Bull in Sipped"].exists)
+
+        // Welcome, Collection, Fridge, Theme and Expedition each advance to the final review.
+        let next = app.buttons["red-bull.onboarding.next"]
+        for _ in 0..<5 {
+            XCTAssertTrue(next.waitForExistence(timeout: 5))
+            next.tap()
+        }
+        let finish = app.buttons["red-bull.onboarding.done"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        finish.tap()
+        XCTAssertTrue(app.staticTexts["Red Bull is enabled"].waitForExistence(timeout: 10))
+        app.buttons["Close"].firstMatch.tap()
+
+        // Onboarding commits its validated transaction, while the parent Done closes the staged
+        // editor without creating any default drink rows.
+        XCTAssertTrue(app.navigationBars["Brands & Fridge"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["settings.fridge.edit"].waitForExistence(timeout: 5))
+        app.buttons["settings.fridge.edit"].tap()
+
+        XCTAssertTrue(app.navigationBars["Edit Fridge"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["fridge.brand.monster-energy"].exists)
+        let move = app.buttons["fridge.move.red-bull.left"]
+        // A one-column accessibility layout materialises the second lazy card only after it enters
+        // the viewport. Reaching its explicit move control also proves the non-drag alternative.
+        scrollToElement(move, in: app)
+        let redBullCard = app.otherElements["fridge.brand.red-bull"]
+        XCTAssertTrue(redBullCard.exists)
+        let savedPosition = redBullCard.value as? String
+        XCTAssertNotNil(savedPosition)
+        move.tap()
+        XCTAssertNotEqual(redBullCard.value as? String, savedPosition)
+        app.buttons["Cancel"].tap()
+
+        // Reopening proves Cancel discarded the changed logical placement rather than merely
+        // dismissing a view whose draft happened to look correct.
+        XCTAssertTrue(app.buttons["settings.fridge.edit"].waitForExistence(timeout: 5))
+        app.buttons["settings.fridge.edit"].tap()
+        let reopenedRedBullCard = app.otherElements["fridge.brand.red-bull"]
+        scrollToElement(reopenedRedBullCard, in: app)
+        XCTAssertEqual(reopenedRedBullCard.value as? String, savedPosition)
+    }
+
+    func testDisabledBrandRouteShowsExplicitRecovery() {
+        let app = launchApp(routeURL: "sipped://v1/brand/red-bull/collection")
+        XCTAssertTrue(app.staticTexts["Brand is disabled"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Enable and Open"].exists)
+        XCTAssertTrue(app.buttons["Manage Brands"].exists)
+    }
+
+    func testThemeIconAndImportPreviewSurfacesUseProductionState() {
+        let sessionID = UUID().uuidString
+        var app = launchApp(
+            importPreview: true,
+            appIconID: "classic-green",
+            sessionID: sessionID
+        )
+        openTab("Settings", in: app)
+
+        // The Debug-only fixture hook feeds a harmless, empty legacy archive through the same
+        // parser and preview sheet as Files, so no mutation or document-picker automation occurs.
+        XCTAssertTrue(app.navigationBars["Import Preview"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Legacy collection backup"].exists)
+        XCTAssertTrue(app.buttons["Import"].exists)
+        app.buttons["Cancel"].tap()
+
+        let highContrastTheme = app.buttons["theme.high-contrast"]
+        scrollToElement(highContrastTheme, in: app)
+        highContrastTheme.tap()
+        XCTAssertEqual(highContrastTheme.value as? String, "Selected")
+        let applyTheme = app.buttons["theme.apply"]
+        scrollToElement(applyTheme, in: app)
+        applyTheme.tap()
+
+        // The icon launch hook awaits the real platform callback before publishing selection.
+        let icon = app.buttons["app-icon-classic-green"]
+        scrollToElement(icon, in: app)
+        XCTAssertEqual(icon.value as? String, "Selected")
+
+        // Relaunch the same isolated session and prove Apply Theme, not just the draft card,
+        // persisted the selection through the production AppStorage path.
+        app.terminate()
+        app = launchApp(sessionID: sessionID)
+        openTab("Settings", in: app)
+        let persistedTheme = app.buttons["theme.high-contrast"]
+        scrollToElement(persistedTheme, in: app)
+        XCTAssertEqual(persistedTheme.value as? String, "Selected")
+    }
+
+    private func launchApp(
+        routeURL: String? = nil,
+        importPreview: Bool = false,
+        appIconID: String? = nil,
+        sessionID: String = UUID().uuidString
+    ) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        // One UUID owns one fixture store. Tests never reuse or open the simulator's normal store.
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = sessionID
+        if let routeURL { app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] = routeURL }
+        if importPreview { app.launchEnvironment["SIPPED_TEST_IMPORT_PREVIEW"] = "1" }
+        if let appIconID { app.launchEnvironment["SIPPED_TEST_APP_ICON_ID"] = appIconID }
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !element.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        XCTAssertTrue(element.isHittable)
+    }
+
+    private func openTab(_ title: String, in app: XCUIApplication) {
+        let tab = mainTabButton(title, in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        // The fixture's first tab switch may mount a sheet immediately (for example the import
+        // preview), so callers wait for their destination rather than depending on a transient
+        // selected trait while that presentation is animating.
+        _ = app.navigationBars[title].waitForExistence(timeout: 5)
+    }
+
+    private func mainTabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        let compactTab = app.tabBars.buttons[title]
+        if compactTab.exists { return compactTab }
+        // iPad's adaptive SwiftUI TabView renders the same five labelled destinations in a top
+        // bar that XCTest exposes as ordinary buttons rather than a UITabBar.
+        return app.buttons[title].firstMatch
+    }
+}

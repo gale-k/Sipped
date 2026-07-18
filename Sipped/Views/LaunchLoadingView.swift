@@ -1,7 +1,9 @@
 import SwiftUI
 import SwiftData
+import Observation
 
 struct LaunchLoadingView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Reuse an exponentially smoothed real launch duration so future launches have an evidence-based prediction.
     @AppStorage("launchLoading.estimatedDuration") private var estimatedLaunchDuration: Double = 2.5
@@ -12,8 +14,9 @@ struct LaunchLoadingView: View {
     @State private var fact: MonsterEnergyFact = .random()
     // Prevent SwiftUI task restarts from running launch preparation more than once.
     @State private var hasStartedPreparing = false
-    // Store the visible loading value outside the loading view so it never snaps back during state swaps.
-    @State private var displayedFraction: Double = 0
+    // Observation scopes the 30 fps fraction to the loading leaf. Root preparation and the mounted
+    // app tree are no longer rebuilt for each cosmetic progress tick.
+    @State private var progressDisplay = LaunchProgressDisplay()
     // The final checkpoint waits for the real app tree to mount instead of guessing when it is ready.
     @State private var interfaceDidAppear = false
     // These values own the prediction loop for exactly one launch and are cancelled once loading finishes.
@@ -21,16 +24,19 @@ struct LaunchLoadingView: View {
     @State private var predictionPhaseStartedAt = Date()
     @State private var predictionPhaseStartFraction: Double = 0
     @State private var progressPredictionTask: Task<Void, Never>?
+    // Each WindowGroup scene owns a stable consumer ID. URLs are targeted to the scene that
+    // received them, while process notifications select the most recently active consumer.
+    @State private var routeConsumerID = UUID()
 
     var body: some View {
         Group {
             switch launchState {
             case .loading(let progress):
-                SippedLoadingScreen(progress: progress, displayedFraction: displayedFraction, fact: fact)
+                LaunchProgressScreen(progress: progress, display: progressDisplay, fact: fact)
             case .running(let container, let overlayProgress):
                 ZStack {
                     // Keep one real app tree alive while the loading overlay verifies its first usable appearance.
-                    RootView()
+                    RootView(routeConsumerID: routeConsumerID)
                         .modelContainer(container)
                         .onAppear {
                             // This is the first concrete signal that SwiftUI has mounted the usable app tree.
@@ -38,22 +44,56 @@ struct LaunchLoadingView: View {
                         }
 
                     if let overlayProgress {
-                        SippedLoadingScreen(progress: overlayProgress, displayedFraction: displayedFraction, fact: fact)
+                        LaunchProgressScreen(
+                            progress: overlayProgress,
+                            display: progressDisplay,
+                            fact: fact
+                        )
                             .transition(.opacity)
                     }
                 }
-            case .failed(let message):
-                SippedLaunchFailureView(message: message)
+            case .failed(let message, let safetyBackupURL):
+                SippedLaunchFailureView(
+                    message: message,
+                    safetyBackupURL: safetyBackupURL
+                ) {
+                    // A transient disk or protection error should not permanently lock this app
+                    // process. Resetting the guard starts the complete verified launch path again.
+                    hasStartedPreparing = false
+                    Task { await prepareApp() }
+                }
             }
         }
+        .accessibilityIdentifier(launchState.isReady ? "sipped.ready" : "sipped.loading")
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
+        .background {
+            SippedSceneFocusReporter {
+                AppRouteInbox.shared.markConsumerFocused(routeConsumerID)
+            }
+            .frame(width: 0, height: 0)
+        }
         .task {
+            AppRouteInbox.shared.registerConsumer(
+                routeConsumerID,
+                isActive: scenePhase == .active
+            )
             await prepareApp()
+        }
+        .onOpenURL { url in
+            // This handler remains mounted during loading and normal app use. Targeting the scene
+            // prevents a background iPad/macOS window from stealing an active window's URL.
+            AppRouteInbox.shared.receive(url, targetConsumerID: routeConsumerID)
         }
         .onDisappear {
             // Do not leave a progress updater alive if SwiftUI removes the launch host unexpectedly.
             progressPredictionTask?.cancel()
+            // This also retargets a URL received during migration if its window closes before
+            // RootView exists, preventing a nonexistent scene ID blocking later routes.
+            AppRouteInbox.shared.unregisterConsumer(routeConsumerID)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            AppRouteInbox.shared.setConsumer(routeConsumerID, isActive: phase == .active)
         }
     }
 
@@ -76,25 +116,25 @@ struct LaunchLoadingView: View {
             showLoading(progress: .preparingSchema)
             await waitForLoadingScreenToPaint()
 
-            // Build the complete schema before reporting that the app has moved on to opening its store.
-            let schema = Schema([
-                Can.self,
-                Tag.self,
-                ExpeditionPack.self,
-                ExpeditionItem.self,
-                GlobalDrinkAssociation.self
-            ])
+            // Materialise V2's explicit schema before migration. The coordinator alone is allowed
+            // to open V1 first, force-refresh its safety archive and release that source container.
+            _ = SippedStoreConfiguration.v2Schema
             try Task.checkCancellation()
 
-            showLoading(progress: .openingStore)
+            showLoading(progress: .protectingCollection)
             await waitForLoadingScreenToPaint()
 
-            // Opening and migrating SwiftData can be the longest launch operation. Running it in a detached
-            // task keeps the loading screen responsive while the store performs synchronous disk work.
-            let container = try await Task.detached(priority: .userInitiated) {
-                let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-                return try ModelContainer(for: schema, configurations: [localConfig])
-            }.value
+            // The coordinator does not return its V2 container until counts, identities, photos,
+            // relationships, brand metadata and the external ledger all verify successfully.
+            #if DEBUG
+            let migrationCoordinator = SippedUITestConfiguration.isActive
+                ? try SippedUITestConfiguration.migrationCoordinator()
+                : SippedMigrationCoordinator()
+            #else
+            let migrationCoordinator = SippedMigrationCoordinator()
+            #endif
+            let migration = try await migrationCoordinator.prepareContainer()
+            let container = migration.container
             try Task.checkCancellation()
 
             interfaceDidAppear = false
@@ -107,11 +147,11 @@ struct LaunchLoadingView: View {
 
             // Let the visible value catch up through the interface phase instead of jumping from the store
             // checkpoint straight to completion when RootView mounts quickly.
-            await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 90)
+            await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 24)
 
             showRunning(container: container, overlayProgress: .complete)
-            await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 30)
-            displayedFraction = 1
+            await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 8)
+            progressDisplay.fraction = 1
             await waitForLoadingScreenToPaint()
 
             // Drop the overlay only after the 100% frame has painted over the already-mounted interface.
@@ -121,16 +161,22 @@ struct LaunchLoadingView: View {
             // A cancelled SwiftUI task should stop quietly rather than replacing a disappearing view with an error.
             progressPredictionTask?.cancel()
             return
+        } catch let migrationError as SippedMigrationLaunchError {
+            progressPredictionTask?.cancel()
+            launchState = .failed(
+                message: migrationError.localizedDescription,
+                safetyBackupURL: migrationError.safetyBackupURL
+            )
         } catch {
             progressPredictionTask?.cancel()
-            launchState = .failed(message: error.localizedDescription)
+            launchState = .failed(message: error.localizedDescription, safetyBackupURL: nil)
         }
     }
 
     private func resetDisplayedProgress() {
         // Reset the loading bar so the first visible frame always starts from the true beginning.
         progressPredictionTask?.cancel()
-        displayedFraction = 0
+        progressDisplay.fraction = 0
         interfaceDidAppear = false
         loadingStartedAt = Date()
         predictionPhaseStartedAt = loadingStartedAt
@@ -151,13 +197,15 @@ struct LaunchLoadingView: View {
 
     private func beginPredictionPhase() {
         // Every phase starts from the exact number already on screen, preventing checkpoint transitions from jumping.
-        predictionPhaseStartFraction = displayedFraction
+        predictionPhaseStartFraction = progressDisplay.fraction
         predictionPhaseStartedAt = Date()
     }
 
     private func waitForLoadingScreenToPaint() async {
-        // A tiny sleep gives SwiftUI a run-loop turn to commit the loading screen before heavier startup work.
-        try? await Task.sleep(for: .milliseconds(120))
+        // One scheduling turn plus a display interval is sufficient for SwiftUI to commit the
+        // checkpoint. The former fixed 120 ms pause delayed every launch regardless of real work.
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(16))
     }
 
     private func startProgressPrediction() {
@@ -181,7 +229,10 @@ struct LaunchLoadingView: View {
             + ((progress.predictionCeiling - predictionPhaseStartFraction) * phaseCompletion)
 
         // Phase-local interpolation starts moving immediately while its ceiling still prevents unverified progress.
-        displayedFraction = max(displayedFraction, min(predictedFraction, progress.predictionCeiling))
+        progressDisplay.fraction = max(
+            progressDisplay.fraction,
+            min(predictedFraction, progress.predictionCeiling)
+        )
     }
 
     private func finishProgressPrediction() {
@@ -207,9 +258,30 @@ struct LaunchLoadingView: View {
     private func waitForDisplayedProgress(toReach target: Double, maximumFrames: Int) async {
         // Keep the overlay present while the 30 fps predictor visibly crosses the requested threshold.
         for _ in 0..<maximumFrames {
-            if Task.isCancelled || displayedFraction >= target { return }
+            if Task.isCancelled || progressDisplay.fraction >= target { return }
             try? await Task.sleep(for: .milliseconds(16))
         }
+    }
+}
+
+// The loading host mutates this reference from its preparation methods, while Observation records
+// fraction reads only in LaunchProgressScreen. This keeps cosmetic timer updates out of the host.
+@Observable
+private final class LaunchProgressDisplay {
+    var fraction: Double = 0
+}
+
+private struct LaunchProgressScreen: View {
+    let progress: LaunchProgress
+    let display: LaunchProgressDisplay
+    let fact: MonsterEnergyFact
+
+    var body: some View {
+        SippedLoadingScreen(
+            progress: progress,
+            displayedFraction: display.fraction,
+            fact: fact
+        )
     }
 }
 
@@ -217,7 +289,7 @@ private enum LaunchState {
     case loading(progress: LaunchProgress)
     // The optional overlay progress lets the same RootView remain mounted while the loading screen fades away.
     case running(container: ModelContainer, overlayProgress: LaunchProgress?)
-    case failed(message: String)
+    case failed(message: String, safetyBackupURL: URL?)
 
     var visibleProgress: LaunchProgress? {
         // Centralising extraction keeps prediction logic independent of the view's loading/running layout swap.
@@ -226,6 +298,13 @@ private enum LaunchState {
         case .running(_, let overlayProgress): overlayProgress
         case .failed: nil
         }
+    }
+
+    var isReady: Bool {
+        // UI automation waits for the verified store, mounted RootView and removed overlay rather
+        // than tapping controls that are visible underneath the final loading frame.
+        if case .running(_, overlayProgress: nil) = self { return true }
+        return false
     }
 }
 
@@ -245,6 +324,7 @@ private enum LaunchProgress {
     case starting
     case preparingSchema
     case openingStore
+    case protectingCollection
     case buildingInterface
     case complete
 
@@ -253,6 +333,7 @@ private enum LaunchProgress {
         case .starting: "Starting up"
         case .preparingSchema: "Preparing collection"
         case .openingStore: "Opening local store"
+        case .protectingCollection: "Protecting collection"
         case .buildingInterface: "Building interface"
         case .complete: "Ready"
         }
@@ -261,9 +342,10 @@ private enum LaunchProgress {
     var predictionCeiling: Double {
         // Each ceiling is the next real checkpoint, so predicted time can smooth a phase without skipping it.
         switch self {
-        case .starting: 0.1
-        case .preparingSchema: 0.25
-        case .openingStore: 0.8
+        case .starting: 0.08
+        case .preparingSchema: 0.18
+        case .openingStore: 0.68
+        case .protectingCollection: 0.88
         case .buildingInterface: 0.99
         case .complete: 1.0
         }
@@ -274,7 +356,8 @@ private enum LaunchProgress {
         switch self {
         case .starting: 0.18
         case .preparingSchema: 0.24
-        case .openingStore: min(max(totalLaunchEstimate * 0.55, 0.45), 1.8)
+        case .openingStore: min(max(totalLaunchEstimate * 0.48, 0.4), 1.6)
+        case .protectingCollection: min(max(totalLaunchEstimate * 0.22, 0.2), 1.2)
         case .buildingInterface: 0.45
         case .complete: 0.12
         }
@@ -300,23 +383,23 @@ private struct SippedLoadingScreen: View {
                 VStack(spacing: 10) {
                     Text("loading")
                         .font(.system(size: 44, weight: .black, design: .rounded))
-                        .foregroundStyle(Color.monsterInverseText)
+                        .foregroundStyle(SippedThemeColor.inverseText)
                         .accessibilityAddTraits(.isHeader)
 
                     Text(progress.label)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.68))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.68))
                 }
 
                 VStack(spacing: 12) {
                     // The progress view and percentage read from the same smoothed value so they never disagree.
                     ProgressView(value: displayedFraction, total: 1)
-                        .tint(.monsterGreen)
+                        .sippedThemeTint()
                         .progressViewStyle(.linear)
 
                     Text("\(Int(displayedFraction * 100))%")
                         .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.7))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.7))
                         .contentTransition(.numericText(value: displayedFraction))
                 }
                 .frame(maxWidth: 320)
@@ -331,12 +414,12 @@ private struct SippedLoadingScreen: View {
                     Text("Monster fact")
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
 
                     Text(fact.text)
                         .font(.callout)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(Color.monsterInverseText.opacity(0.84))
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.84))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: 420)
@@ -348,6 +431,8 @@ private struct SippedLoadingScreen: View {
 
 private struct SippedLaunchFailureView: View {
     let message: String
+    let safetyBackupURL: URL?
+    let retry: () -> Void
 
     var body: some View {
         ZStack {
@@ -356,15 +441,51 @@ private struct SippedLaunchFailureView: View {
             VStack(spacing: 12) {
                 Text("Could not load Sipped")
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(Color.monsterInverseText)
+                    .foregroundStyle(SippedThemeColor.inverseText)
 
                 Text(message)
                     .font(.callout)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.monsterInverseText.opacity(0.72))
+                    .foregroundStyle(SippedThemeColor.inverseText.opacity(0.72))
+
+                Text("Your collection has not been opened in a partially migrated state.")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(SippedThemeColor.inverseText.opacity(0.64))
+
+                if let safetyBackupURL {
+                    // ShareLink exports the already verified frozen v12 ZIP; recovery never runs
+                    // a normalised import or replaces the store automatically.
+                    ShareLink(item: safetyBackupURL) {
+                        Label("Save Safety Backup", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                    .sippedThemeTint()
+                    .accessibilityHint("Shares the verified backup created before migration")
+
+                    Text(safetyBackupDetails(for: safetyBackupURL))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(SippedThemeColor.inverseText.opacity(0.56))
+                }
+
+                Button("Try Again", action: retry)
+                    .buttonStyle(.borderedProminent)
+                    .sippedThemeTint()
+                    .accessibilityHint("Retries opening the local store and verifying its safety backup")
             }
             .padding(32)
         }
+    }
+
+    private func safetyBackupDetails(for url: URL) -> String {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = values?.fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+            ?? "size unavailable"
+        let date = values?.contentModificationDate?.formatted(
+            date: .abbreviated,
+            time: .shortened
+        ) ?? "date unavailable"
+        return "Verified backup: \(date) · \(size)"
     }
 }
 
@@ -373,7 +494,7 @@ private struct SippedLaunchBackground: View {
         ZStack {
             // The shared theme background includes translucent accent layers, so this solid base keeps
             // the warming app tree from showing through the loading screen.
-            Color.monsterBackground
+            SippedThemeColor.background
                 .ignoresSafeArea()
 
             // Reusing the shared background keeps launch visuals in sync with the rest of the themed app.

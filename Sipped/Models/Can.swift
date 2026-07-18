@@ -1,17 +1,20 @@
 import Foundation
 import SwiftData
 
+extension SippedSchemaV1 {
+// Keep every persisted V1 field inside the frozen schema namespace. The global typealias below
+// lets existing feature code continue using Can without changing the entity's stored name.
 @Model
 final class Can {
     static let defaultEstimatedPriceKey = "defaultEstimatedPrice"
     static let defaultSizeKey = "defaultCanSize"
 
     static var defaultEstimatedPrice: Double {
-        UserDefaults.standard.object(forKey: defaultEstimatedPriceKey) as? Double ?? 2.0
+        SippedProcessDefaults.current.object(forKey: defaultEstimatedPriceKey) as? Double ?? 2.0
     }
 
     static var defaultSize: CanSize {
-        let raw = UserDefaults.standard.string(forKey: defaultSizeKey) ?? CanSize.ml500.rawValue
+        let raw = SippedProcessDefaults.current.string(forKey: defaultSizeKey) ?? CanSize.ml500.rawValue
         return CanSize(rawValue: raw) ?? .ml500
     }
 
@@ -54,14 +57,14 @@ final class Can {
 
     var buyAgain: BuyAgain?
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.flavourCans)
-    var flavourTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.flavourCans)
+    var flavourTags: [SippedSchemaV1.Tag] = []
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.editionCans)
-    var editionTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.editionCans)
+    var editionTags: [SippedSchemaV1.Tag] = []
 
-    @Relationship(deleteRule: .nullify, inverse: \Tag.specialCans)
-    var specialTags: [Tag] = []
+    @Relationship(deleteRule: .nullify, inverse: \SippedSchemaV1.Tag.specialCans)
+    var specialTags: [SippedSchemaV1.Tag] = []
 
     init(
         name: String = "",
@@ -94,9 +97,9 @@ final class Can {
         moodTags: [String]? = nil,
         temperature: DrinkTemperature? = nil,
         size: CanSize = .ml500,
-        flavourTags: [Tag] = [],
-        editionTags: [Tag] = [],
-        specialTags: [Tag] = []
+        flavourTags: [SippedSchemaV1.Tag] = [],
+        editionTags: [SippedSchemaV1.Tag] = [],
+        specialTags: [SippedSchemaV1.Tag] = []
     ) {
         self.name = name
         self.backupID = backupID
@@ -169,7 +172,7 @@ final class Can {
         customSugarGrams ?? Self.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
     }
 
-    static func nutritionEdition(from tags: [Tag]) -> Tag? {
+    static func nutritionEdition(from tags: [SippedSchemaV1.Tag]) -> SippedSchemaV1.Tag? {
         // SwiftData relationship order is not durable. A stable name order prevents relaunch or
         // import order from changing effective nutrition when legacy data has several editions.
         tags.min {
@@ -299,3 +302,8 @@ final class Can {
         normalizeForStatus()
     }
 }
+}
+
+// Feature code follows the current schema through this alias; migration and safety code always
+// names SippedSchemaV1.Can explicitly so the source contract remains immutable.
+typealias Can = SippedSchemaV2.Can

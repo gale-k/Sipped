@@ -44,16 +44,16 @@ struct SaveToastView: View {
         HStack(spacing: 12) {
             Image(systemName: payload.systemImage)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.monsterOnAccent)
+                .foregroundStyle(SippedThemeColor.onAccent)
                 .frame(width: 32, height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.monsterGreen)
+                        .fill(SippedThemeColor.accent)
                 )
 
             Text(payload.message)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
 
@@ -63,13 +63,13 @@ struct SaveToastView: View {
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.monsterCard.opacity(0.96))
+                .fill(SippedThemeColor.card.opacity(0.96))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
-        .shadow(color: Color.monsterShadow.opacity(0.18), radius: 18, y: 8)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.18), radius: 18, y: 8)
         .accessibilityElement(children: .combine)
     }
 }

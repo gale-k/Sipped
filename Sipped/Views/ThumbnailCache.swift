@@ -30,8 +30,21 @@ enum ThumbnailCache {
     }
 
     nonisolated static func image(for data: Data, key: String, maxPixelSize: CGFloat) async -> PlatformImage? {
-        if let image = cachedImage(forKey: key) {
-            return image
+        // A memory miss can fall through to disk read and image decoding. Keep that complete cache
+        // lookup off MainActor so the first visible thumbnail cannot stall scrolling or typing.
+        let lookupWorker = Task.detached(priority: .utility) {
+            cachedImage(forKey: key).map {
+                ThumbnailGenerationResult(image: $0, decodeMs: 0, resizeMs: 0)
+            }
+        }
+        let cached = await withTaskCancellationHandler {
+            await lookupWorker.value
+        } onCancel: {
+            lookupWorker.cancel()
+        }
+        guard !Task.isCancelled else { return nil }
+        if let cached {
+            return cached.image
         }
 
         let generated = await generatedThumbnail(for: data, maxPixelSize: maxPixelSize)
@@ -39,25 +52,40 @@ enum ThumbnailCache {
         // A replaced image cancels its view task; do not write that obsolete thumbnail after
         // invalidation has already removed the old cache entry.
         guard !Task.isCancelled, let generated else { return nil }
-        let diskWriteMs = store(generated.image, forKey: key)
+        let storeWorker = Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return nil as ThumbnailStoreResult? }
+            let diskWriteMs = store(generated.image, forKey: key)
+            return ThumbnailStoreResult(image: generated.image, diskWriteMs: diskWriteMs)
+        }
+        let stored = await withTaskCancellationHandler {
+            await storeWorker.value
+        } onCancel: {
+            storeWorker.cancel()
+        }
+        guard !Task.isCancelled, let stored else { return nil }
 
         #if DEBUG
         logGenerationTimings(
             key: key,
             decodeMs: generated.decodeMs,
             resizeMs: generated.resizeMs,
-            diskWriteMs: diskWriteMs,
-            totalMs: generated.decodeMs + generated.resizeMs + diskWriteMs
+            diskWriteMs: stored.diskWriteMs,
+            totalMs: generated.decodeMs + generated.resizeMs + stored.diskWriteMs
         )
         #endif
 
-        return generated.image
+        return stored.image
     }
 
     nonisolated static func generatedThumbnail(for data: Data, maxPixelSize: CGFloat) async -> ThumbnailGenerationResult? {
-        await Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) {
             makeThumbnail(from: data, maxPixelSize: maxPixelSize)
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     @discardableResult
@@ -129,7 +157,14 @@ enum ThumbnailCache {
         #endif
 
         if let data {
+            guard !Task.isCancelled else { return 0 }
             try? data.write(to: url, options: [.atomic])
+            // If cancellation arrived during the atomic encode/write, remove the obsolete file so
+            // it cannot reappear after a replacement invalidated the previous thumbnail key.
+            if Task.isCancelled {
+                try? fileManager.removeItem(at: url)
+                return 0
+            }
         }
 
         return (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
@@ -149,7 +184,15 @@ enum ThumbnailCache {
         let resizeMs: Double
     }
 
+    // Platform image classes are reference types without Sendable declarations. This private
+    // wrapper documents the controlled hand-off from the utility task back to the requesting view.
+    private struct ThumbnailStoreResult: @unchecked Sendable {
+        let image: PlatformImage
+        let diskWriteMs: Double
+    }
+
     nonisolated private static func makeThumbnail(from data: Data, maxPixelSize: CGFloat) -> ThumbnailGenerationResult? {
+        guard !Task.isCancelled else { return nil }
         #if canImport(UIKit)
         let decodeStartedAt = CFAbsoluteTimeGetCurrent()
         guard let source = UIImage(data: data) else { return nil }
@@ -161,6 +204,7 @@ enum ThumbnailCache {
         }
         let scale = min(maxPixelSize / longestSide, 1)
         let size = CGSize(width: source.size.width * scale, height: source.size.height * scale)
+        guard !Task.isCancelled else { return nil }
         let resizeStartedAt = CFAbsoluteTimeGetCurrent()
         let renderer = UIGraphicsImageRenderer(size: size)
         let image = renderer.image { _ in
@@ -176,6 +220,7 @@ enum ThumbnailCache {
         let longestSide = max(source.size.width, source.size.height)
         let scale = min(maxPixelSize / longestSide, 1)
         let size = NSSize(width: source.size.width * scale, height: source.size.height * scale)
+        guard !Task.isCancelled else { return nil }
         let resizeStartedAt = CFAbsoluteTimeGetCurrent()
         let thumbnail = NSImage(size: size)
         thumbnail.lockFocus()

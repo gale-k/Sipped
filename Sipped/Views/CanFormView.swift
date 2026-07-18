@@ -12,6 +12,17 @@ import UIKit
 struct CanFormDraft {
     let name: String
     let status: CanStatus
+    let trackingContext: TrackingRecordContext
+
+    init(
+        name: String,
+        status: CanStatus,
+        trackingContext: TrackingRecordContext = .monsterUserManaged
+    ) {
+        self.name = name
+        self.status = status
+        self.trackingContext = trackingContext
+    }
 }
 
 struct CanFormView: View {
@@ -19,12 +30,17 @@ struct CanFormView: View {
     @Environment(\.dismiss) private var dismiss
 
     let can: Can?
+    // Identity is immutable for the lifetime of the form. The value is explicit even for Monster
+    // so a future entry point cannot accidentally create a record under the storage default.
+    let trackingContext: TrackingRecordContext
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
 
     @State private var name: String
     @State private var notes: String
+    @State private var aliasesText: String
+    @State private var manualBarcodesText: String
     @State private var customPriceText: String
     @State private var customCaffeineText: String
     @State private var customTaurineText: String
@@ -38,6 +54,9 @@ struct CanFormView: View {
     @State private var chaosRating: Double = 0
     @State private var emotionalAttachmentRating: Double = 0
     @State private var photoData: Data? = nil
+    // This in-memory revision changes only when the staged photo changes. It lets the preview
+    // decode once instead of rebuilding a full-resolution image whenever another form field moves.
+    @State private var photoPreviewRevision = UUID()
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
@@ -59,6 +78,8 @@ struct CanFormView: View {
     @State private var activePhotoLoadID: UUID?
     @State private var saveError: String?
     @FocusState private var focusedField: Field?
+    private let originalAliasesText: String
+    private let originalManualBarcodesText: String
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -69,7 +90,9 @@ struct CanFormView: View {
     private var isNameMissing: Bool {
         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    private var isEditionMissing: Bool { editionTags.isEmpty }
+    private var isEditionMissing: Bool {
+        BrandTrackingPolicy.requiresEditionTag(context: trackingContext) && editionTags.isEmpty
+    }
     // The completion hint mirrors the actual save gate, so it stays honest as the user
     // fills in the required name and edition tag.
     private var requiredFieldsRemaining: Int {
@@ -83,8 +106,8 @@ struct CanFormView: View {
         return remaining
     }
     private var saveReadinessCopy: String {
-        if let numericValidationMessage {
-            return numericValidationMessage
+        if let formValidationMessage {
+            return formValidationMessage
         }
         if requiredFieldsRemaining == 0 {
             return "Ready to save"
@@ -101,8 +124,24 @@ struct CanFormView: View {
     private var defaultSugarGramsForCurrentSelection: Int {
         Can.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
     }
+    private var usesLegacyMonsterDefaults: Bool {
+        trackingContext.brandID == .monsterEnergy && trackingContext.catalogueDrinkID == nil
+    }
+    private var nutritionHelpText: String {
+        if usesLegacyMonsterDefaults {
+            return "Leave these blank to use the edition default for this can."
+        }
+        if trackingContext.catalogueDrinkID != nil {
+            return "Personal values are optional. Saved catalogue facts are shown only when this build can resolve the exact drink and size."
+        }
+        return "Personal nutrition values are optional. Leave any value blank when it is unknown."
+    }
     private var isSaveDisabled: Bool {
-        requiredFieldsRemaining > 0 || numericValidationMessage != nil
+        requiredFieldsRemaining > 0 || formValidationMessage != nil
+    }
+
+    private var formValidationMessage: String? {
+        numericValidationMessage ?? barcodeValidationMessage
     }
 
     // Blank advanced values intentionally mean "use the default". Non-empty invalid values must
@@ -132,6 +171,18 @@ struct CanFormView: View {
         hasNonEmptyInput(customSizeText) && (parsedSizeMilliliters == nil || (parsedSizeMilliliters ?? 0) <= 0)
     }
 
+    private var barcodeValidationMessage: String? {
+        // Legacy/imported strings remain lossless when untouched. Validation applies only after the
+        // person edits this staged field, so unrelated form changes never rewrite old evidence.
+        guard manualBarcodesText != originalManualBarcodesText else { return nil }
+        let invalid = listLines(manualBarcodesText).first { line in
+            let compact = BrandSearchNormaliser.compact(line)
+            return compact.isEmpty
+                || !compact.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains)
+        }
+        return invalid == nil ? nil : "Enter barcodes using digits only, one per line."
+    }
+
     private enum Field: Hashable {
         case name
         case customPrice
@@ -140,29 +191,47 @@ struct CanFormView: View {
         case customSugar
         case customSize
         case notes
+        case aliases
+        case manualBarcodes
     }
 
     init(
         can: Can? = nil,
         draft: CanFormDraft? = nil,
+        trackingContext: TrackingRecordContext? = nil,
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil
     ) {
+        let resolvedTrackingContext = trackingContext
+            ?? can.map(TrackingRecordContext.init(can:))
+            ?? draft?.trackingContext
+            ?? .monsterUserManaged
         self.can = can
+        self.trackingContext = resolvedTrackingContext
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
-        _name = State(initialValue: can?.name ?? draft?.name ?? "")
+        _name = State(initialValue: can?.name ?? draft?.name ?? resolvedTrackingContext.factualName ?? "")
         _notes = State(initialValue: can?.notes ?? "")
+        let aliasesValue = can?.aliases ?? resolvedTrackingContext.aliases
+        let aliasesText = aliasesValue.joined(separator: "\n")
+        let manualBarcodesText = (can?.manuallyStoredBarcodes ?? []).joined(separator: "\n")
+        self.originalAliasesText = aliasesText
+        self.originalManualBarcodesText = manualBarcodesText
+        _aliasesText = State(initialValue: aliasesText)
+        _manualBarcodesText = State(initialValue: manualBarcodesText)
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
         _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
-        _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init) ?? "")
+        let preferredSize = resolvedTrackingContext.preferredSizeMillilitres
+        let preferredPreset = CanSize.allCases.first { $0.volumeMilliliters == preferredSize }
+        _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init)
+            ?? (preferredSize != nil && preferredPreset == nil ? preferredSize.map(String.init) ?? "" : ""))
         _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
@@ -171,13 +240,28 @@ struct CanFormView: View {
         _chaosRating = State(initialValue: can?.chaosRating ?? 0)
         _emotionalAttachmentRating = State(initialValue: can?.emotionalAttachmentRating ?? 0)
         _photoData = State(initialValue: can?.photoData)
-        _flavourTags = State(initialValue: can?.flavourTags ?? [])
-        _editionTags = State(initialValue: can?.editionTags ?? [])
-        _specialTags = State(initialValue: can?.specialTags ?? [])
+        _photoPreviewRevision = State(initialValue: can?.photoRevision ?? UUID())
+        let expectedFlavourBrand = BrandTrackingPolicy.tagBrandIDRaw(
+            kind: .flavour,
+            context: resolvedTrackingContext
+        )
+        let expectedEditionBrand = BrandTrackingPolicy.tagBrandIDRaw(
+            kind: .edition,
+            context: resolvedTrackingContext
+        )
+        // Malformed imports may contain cross-brand relationships. Do not carry those hidden
+        // links through an edit; only the current brand's taxonomy and global special tags remain.
+        _flavourTags = State(initialValue: (can?.flavourTags ?? []).filter {
+            $0.brandIDRaw == expectedFlavourBrand
+        })
+        _editionTags = State(initialValue: (can?.editionTags ?? []).filter {
+            $0.brandIDRaw == expectedEditionBrand
+        })
+        _specialTags = State(initialValue: (can?.specialTags ?? []).filter { $0.brandIDRaw == nil })
         _occasionTags = State(initialValue: Set(can?.displayOccasionTags ?? []))
         _moodTags = State(initialValue: Set(can?.displayMoodTags ?? []))
         _temperature = State(initialValue: can?.temperature ?? .cold)
-        _size = State(initialValue: can?.displaySize ?? Can.defaultSize)
+        _size = State(initialValue: can?.displaySize ?? preferredPreset ?? Can.defaultSize)
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
         _dateBought = State(initialValue: can?.displayDateBought ?? can?.dateAdded ?? .now)
         // New drank cans should appear in the Drink Log by default, while existing
@@ -190,6 +274,25 @@ struct CanFormView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    formCard(title: "Brand", systemImage: "building.2.fill") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(brandDisplayName)
+                                .font(.headline)
+                            if trackingContext.catalogueDrinkID != nil {
+                                // Imported and older records retain catalogue identity even when
+                                // this build does not ship the original definition.
+                                Label("Keeps its saved catalogue identity", systemImage: "externaldrive.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                            } else {
+                                Text("This record stays inside this brand's tracking history.")
+                                    .font(.caption)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+
                     formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
                         photoSection
                     }
@@ -200,22 +303,22 @@ struct CanFormView: View {
                                 HStack(spacing: 8) {
                                     Text("Name")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                                     Text("Required")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(isNameMissing ? Color.statRed : Color.successGreen)
+                                        .foregroundStyle(isNameMissing ? SippedThemeColor.danger : SippedThemeColor.success)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
                                         .background(
-                                            Capsule().fill((isNameMissing ? Color.statRed : Color.successGreen).opacity(0.14))
+                                            Capsule().fill((isNameMissing ? SippedThemeColor.danger : SippedThemeColor.success).opacity(0.14))
                                         )
 
                                     Spacer()
 
                                     Text(saveReadinessCopy)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(isSaveDisabled ? Color.statRed : Color.successGreen)
+                                        .foregroundStyle(isSaveDisabled ? SippedThemeColor.danger : SippedThemeColor.success)
                                 }
 
                                 TextField("Can name", text: $name)
@@ -228,14 +331,14 @@ struct CanFormView: View {
                                 if isNameMissing {
                                     Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.statRed)
+                                        .foregroundStyle(SippedThemeColor.danger)
                                 }
                             }
 
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Status")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                                 Picker("Status", selection: $status) {
                                     ForEach(CanStatus.allCases) { status in
                                         Text(status.rawValue).tag(status)
@@ -248,7 +351,7 @@ struct CanFormView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Buy Again?")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.monsterSecondaryText)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                     Picker("Buy Again", selection: $buyAgain) {
                                         ForEach(BuyAgain.allCases) { option in
                                             Label(option.shortLabel, systemImage: option.systemImage)
@@ -272,31 +375,35 @@ struct CanFormView: View {
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 8) {
-                                requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                if BrandTrackingPolicy.requiresEditionTag(context: trackingContext) {
+                                    requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                }
 
-                                TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .edition, selectedTags: $editionTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                         }
                         formCard(title: "Special Tags", systemImage: "seal.fill") {
-                            TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
+                            TagPickerView(kind: .special, selectedTags: $specialTags, trackingContext: trackingContext, onCreateTag: stageTag)
                         }
                         formCard(title: "Flavour Tags", systemImage: "tag") {
-                            TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
+                            TagPickerView(kind: .flavour, selectedTags: $flavourTags, trackingContext: trackingContext, onCreateTag: stageTag)
                         }
                     } else {
                         HStack(alignment: .top, spacing: 18) {
                             formCard(title: "Edition Tags", systemImage: "sparkles") {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                    if BrandTrackingPolicy.requiresEditionTag(context: trackingContext) {
+                                        requiredBadge(text: "Required", isSatisfied: !editionTags.isEmpty)
+                                    }
 
-                                    TagPickerView(kind: .edition, selectedTags: $editionTags, onCreateTag: stageTag)
+                                    TagPickerView(kind: .edition, selectedTags: $editionTags, trackingContext: trackingContext, onCreateTag: stageTag)
                                 }
                             }
                             formCard(title: "Special Tags", systemImage: "seal.fill") {
-                                TagPickerView(kind: .special, selectedTags: $specialTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .special, selectedTags: $specialTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                             formCard(title: "Flavour Tags", systemImage: "tag") {
-                                TagPickerView(kind: .flavour, selectedTags: $flavourTags, onCreateTag: stageTag)
+                                TagPickerView(kind: .flavour, selectedTags: $flavourTags, trackingContext: trackingContext, onCreateTag: stageTag)
                             }
                         }
                     }
@@ -335,6 +442,7 @@ struct CanFormView: View {
                                 priceCard
                                 nutritionCard
                                 sugarCard
+                                searchMetadataCard
                             }
                         )
                     }
@@ -373,11 +481,11 @@ struct CanFormView: View {
                     Button("Cancel") {
                         cancelForm()
                     }
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .fontWeight(.bold)
                         .disabled(isSaveDisabled)
                         .opacity(isSaveDisabled ? 0.45 : 1)
@@ -429,6 +537,7 @@ struct CanFormView: View {
                     photoLoadTask = nil
                     activePhotoLoadID = nil
                     photoData = nil
+                    photoPreviewRevision = UUID()
                     selectedItem = nil
                 }
                 Button("Cancel", role: .cancel) {}
@@ -444,7 +553,7 @@ struct CanFormView: View {
                 Text(saveError ?? "Please try again.")
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .sippedFormSheetSize()
     }
@@ -457,16 +566,16 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
 
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -486,14 +595,14 @@ struct CanFormView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                     Spacer()
                     Text(isExpanded.wrappedValue ? "Hide" : "Show")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
                 }
                 .contentShape(Rectangle())
@@ -507,28 +616,28 @@ struct CanFormView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 
     private func requiredBadge(text: String, isSatisfied: Bool) -> some View {
         Text(text)
             .font(.caption.weight(.bold))
-            .foregroundStyle(isSatisfied ? Color.successGreen : Color.statRed)
+            .foregroundStyle(isSatisfied ? SippedThemeColor.success : SippedThemeColor.danger)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
-                Capsule().fill((isSatisfied ? Color.successGreen : Color.statRed).opacity(0.14))
+                Capsule().fill((isSatisfied ? SippedThemeColor.success : SippedThemeColor.danger).opacity(0.14))
             )
     }
 
     private func numericValidationLabel(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.statRed)
+            .foregroundStyle(SippedThemeColor.danger)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -540,7 +649,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             Picker(title, selection: selection) {
                 content()
             }
@@ -557,7 +666,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             // "Skip" keeps the field optional so the form still feels like a quick log screen.
             Picker(title, selection: selection) {
                 Text("Skip").tag(nil as Selection?)
@@ -576,7 +685,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
 
             // Wrapping chips keep every preset reachable at compact widths and expose each choice
             // as an independent selected-state button to VoiceOver.
@@ -592,7 +701,11 @@ struct CanFormView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .foregroundStyle(isSelected ? Color.monsterOnAccent : preset.tint)
+                            .foregroundStyle(
+                                isSelected
+                                    ? AnyShapeStyle(SippedThemeColor.onAccent)
+                                    : AnyShapeStyle(preset.tint)
+                            )
                             .background(isSelected ? preset.tint : preset.tint.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -614,7 +727,7 @@ struct CanFormView: View {
             } else {
                 Text("Date unknown")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -624,7 +737,7 @@ struct CanFormView: View {
         HStack(spacing: 10) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .frame(width: isCompact ? 140 : 160, alignment: .leading)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -636,7 +749,7 @@ struct CanFormView: View {
             if rating.wrappedValue > 0 {
                 Button("Clear") { rating.wrappedValue = 0 }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
         }
         .frame(minHeight: 34)
@@ -651,7 +764,7 @@ struct CanFormView: View {
 
                 Text("Optional vibe ratings")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
                 ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
@@ -667,7 +780,7 @@ struct CanFormView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Date Added")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     DatePicker("Date Added", selection: $dateAdded, displayedComponents: .date)
                         .labelsHidden()
                 }
@@ -677,7 +790,7 @@ struct CanFormView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Date Bought")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                         DatePicker("Date Bought", selection: $dateBought, displayedComponents: .date)
                             .labelsHidden()
                     }
@@ -699,7 +812,9 @@ struct CanFormView: View {
         formCard(title: "Price", systemImage: "sterlingsign.circle") {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(
-                    "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))",
+                    usesLegacyMonsterDefaults
+                        ? "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))"
+                        : "Optional personal price",
                     text: $customPriceText
                 )
                 .sippedTextFieldStyle()
@@ -734,9 +849,9 @@ struct CanFormView: View {
                     numericValidationLabel("Use a whole number greater than 0, for example 500ml.")
                 }
 
-                Text("Use one of the defaults above, or type a custom milliliter amount.")
+                Text("Use one of the defaults above, or type a custom millilitre amount.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
     }
@@ -744,12 +859,14 @@ struct CanFormView: View {
     private var nutritionCard: some View {
         formCard(title: "Nutrition", systemImage: "bolt.fill") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Leave these blank to use the edition default for this can.")
+                Text(nutritionHelpText)
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 TextField(
-                    "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg",
+                    usesLegacyMonsterDefaults
+                        ? "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg"
+                        : "Optional personal caffeine mg",
                     text: $customCaffeineText
                 )
                 .sippedTextFieldStyle()
@@ -762,7 +879,9 @@ struct CanFormView: View {
                 }
 
                 TextField(
-                    "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg",
+                    usesLegacyMonsterDefaults
+                        ? "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg"
+                        : "Optional personal taurine mg",
                     text: $customTaurineText
                 )
                 .sippedTextFieldStyle()
@@ -780,7 +899,9 @@ struct CanFormView: View {
     private var sugarCard: some View {
         formCard(title: "Sugar", systemImage: "cube.fill") {
             TextField(
-                "Edition default \(defaultSugarGramsForCurrentSelection)g",
+                usesLegacyMonsterDefaults
+                    ? "Edition default \(defaultSugarGramsForCurrentSelection)g"
+                    : "Optional personal sugar g",
                 text: $customSugarText
             )
             .sippedTextFieldStyle()
@@ -804,16 +925,52 @@ struct CanFormView: View {
         }
     }
 
+    private var searchMetadataCard: some View {
+        formCard(title: "Search Metadata", systemImage: "magnifyingglass") {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Aliases")
+                        .font(.subheadline.weight(.semibold))
+                    TextField("One recognised alias per line", text: $aliasesText, axis: .vertical)
+                        .sippedTextFieldStyle(cornerRadius: 12)
+                        .sippedPlainInputTraits()
+                        .lineLimit(2...6)
+                        .focused($focusedField, equals: .aliases)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Manual barcodes")
+                        .font(.subheadline.weight(.semibold))
+                    TextField("One verified barcode per line", text: $manualBarcodesText, axis: .vertical)
+                        .sippedTextFieldStyle(cornerRadius: 12)
+                        // A normal keyboard keeps Return available for the one-value-per-line form.
+                        // Validation below still accepts digits only before persistence.
+                        .sippedPlainInputTraits()
+                        .lineLimit(2...6)
+                        .focused($focusedField, equals: .manualBarcodes)
+                    Text("Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    if let barcodeValidationMessage {
+                        numericValidationLabel(barcodeValidationMessage)
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private var photoSection: some View {
-        if let data = photoData, let image = Image(canPhotoData: data) {
-            image
-                .resizable()
-                .scaledToFit()
-                .themedImageTint()
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: 150)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+        if let photoData {
+            CanFormPhotoPreview(
+                photoData: photoData,
+                revision: photoPreviewRevision
+            )
+            .frame(maxWidth: .infinity)
+            // Reserve the established preview height while decoding so the form does not collapse
+            // and jump open when the off-main image becomes available.
+            .frame(height: 150)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
 
         PhotosPicker(selection: $selectedItem, matching: .images, photoLibrary: .shared()) {
@@ -901,6 +1058,7 @@ struct CanFormView: View {
                 // must not reappear after the user replaces or removes it.
                 guard activePhotoLoadID == loadID else { return }
                 photoData = preparedData
+                photoPreviewRevision = UUID()
                 selectedItem = nil
                 photoLoadTask = nil
                 activePhotoLoadID = nil
@@ -941,8 +1099,15 @@ struct CanFormView: View {
         endTextInputSession()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
-        guard numericValidationMessage == nil else {
-            saveError = numericValidationMessage
+        guard formValidationMessage == nil else {
+            saveError = formValidationMessage
+            return
+        }
+        if let can, !BrandTrackingPolicy.validatesMutation(
+            recordBrandID: can.resolvedBrandID,
+            context: trackingContext
+        ) {
+            saveError = "This tracking form no longer matches the record's brand. Close it and try again."
             return
         }
         SippedHaptics.notification(.success)
@@ -953,6 +1118,12 @@ struct CanFormView: View {
 
         if let can {
             can.name = trimmedName
+            // Untouched nil arrays remain nil for lossless backup round trips. An explicit edit or
+            // clear stores the person's staged list, including an intentionally empty array.
+            if aliasesText != originalAliasesText { can.aliases = parsedAliases }
+            if manualBarcodesText != originalManualBarcodesText {
+                can.manuallyStoredBarcodes = parsedManualBarcodes
+            }
             can.status = status
             // Hidden historical fields remain untouched when an existing record changes shelf.
             // This makes a status edit reversible instead of silently deleting prior log data.
@@ -992,6 +1163,10 @@ struct CanFormView: View {
         } else {
             let newCan = Can(
                 name: trimmedName,
+                brandIDRaw: trackingContext.brandID.rawValue,
+                catalogueDrinkIDRaw: trackingContext.catalogueDrinkID,
+                aliases: parsedAliases.isEmpty ? nil : parsedAliases,
+                manuallyStoredBarcodes: parsedManualBarcodes.isEmpty ? nil : parsedManualBarcodes,
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
@@ -1033,6 +1208,16 @@ struct CanFormView: View {
             return
         }
         if let savedCan {
+            let activity = TrackingActivityEvent(
+                brandID: savedCan.resolvedBrandID,
+                backupID: savedCan.backupID,
+                kind: isEditing ? .edited : .created,
+                drinkNameSnapshot: savedCan.name,
+                statusRaw: savedCan.status.rawValue
+            )
+            // Activity is appended only after SwiftData has committed successfully. A failed save
+            // rolls back the model and produces no misleading audit event.
+            Task { try? await TrackingActivityStore.shared.record(activity) }
             // The collection uses this callback to give newly added cans a short-lived "fresh"
             // highlight after the sheet closes, without writing any extra state into the model.
             onSaveCompletion?(savedCan)
@@ -1068,6 +1253,34 @@ struct CanFormView: View {
         parsedInteger(from: customSizeText)
     }
 
+    private var parsedAliases: [String] {
+        uniqueListValues(listLines(aliasesText), key: BrandSearchNormaliser.text)
+    }
+
+    private var parsedManualBarcodes: [String] {
+        uniqueListValues(
+            listLines(manualBarcodesText).map(BrandSearchNormaliser.compact),
+            key: { $0 }
+        )
+    }
+
+    private func listLines(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func uniqueListValues(
+        _ values: [String],
+        key: (String) -> String
+    ) -> [String] {
+        var seen: Set<String> = []
+        return values.filter { value in
+            let normalised = key(value)
+            return !normalised.isEmpty && seen.insert(normalised).inserted
+        }
+    }
+
     private func parsedInteger(from text: String) -> Int? {
         let trimmed = text
             .replacingOccurrences(of: "mg", with: "", options: .caseInsensitive)
@@ -1082,12 +1295,26 @@ struct CanFormView: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var brandDisplayName: String {
+        BrandRegistry.supported.definition(for: trackingContext.brandID)?.displayName
+            ?? "Unknown brand (\(trackingContext.brandID.rawValue))"
+    }
+
     private func storedRating(_ rating: Double) -> Double? {
         rating > 0 ? rating : nil
     }
 
     private func deleteCan() {
         endTextInputSession()
+        let deletedActivity = can.map {
+            TrackingActivityEvent(
+                brandID: $0.resolvedBrandID,
+                backupID: $0.backupID,
+                kind: .deleted,
+                drinkNameSnapshot: $0.name,
+                statusRaw: $0.status.rawValue
+            )
+        }
         do {
             if let can {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
@@ -1098,6 +1325,9 @@ struct CanFormView: View {
         } catch {
             saveError = error.localizedDescription
             return
+        }
+        if let deletedActivity {
+            Task { try? await TrackingActivityStore.shared.record(deletedActivity) }
         }
         dismissAfterTextInputSettles {
             onDelete?()
@@ -1122,6 +1352,40 @@ struct CanFormView: View {
         }
     }
 
+}
+
+// The form keeps this preview in memory only. Persisted collection thumbnails use their own cache,
+// while an unsaved photo must disappear cleanly when the user cancels the sheet.
+private struct CanFormPhotoPreview: View {
+    let photoData: Data
+    let revision: UUID
+
+    @State private var image: PlatformImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(platformImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .themedImageTint()
+            } else {
+                // Preserve the existing layout while decoding without introducing new visible UI.
+                Color.clear
+            }
+        }
+        .task(id: revision) {
+            image = nil
+            let generated = await ThumbnailCache.generatedThumbnail(
+                for: photoData,
+                maxPixelSize: 900
+            )
+            // A replacement cancels this task. Never let its older pixels overwrite the latest
+            // photo even if platform image decoding finishes after cancellation.
+            guard !Task.isCancelled else { return }
+            image = generated?.image
+        }
+    }
 }
 
 private extension View {

@@ -85,12 +85,12 @@ extension View {
 }
 
 private struct SippedImageTintModifier: ViewModifier {
-    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
+    @Environment(\.sippedThemeResolution) private var themeResolution
     @AppStorage(SippedImageTintPreference.enabledStorageKey) private var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) private var imageTintIntensity: Double = 0.25
 
     private var theme: SippedAppTheme {
-        SippedAppTheme(rawValue: appThemeRaw) ?? .classic
+        themeResolution.theme
     }
 
     private var normalizedIntensity: Double {

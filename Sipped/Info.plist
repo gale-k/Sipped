@@ -2,6 +2,31 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Kai.Sipped.internal-route</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sipped</string>
+			</array>
+		</dict>
+	</array>
+	<!-- SwiftUI drag/drop advertises this app-owned payload so the system can validate transfers. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Sipped Fridge Brand</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.gale-k.sipped.fridge-brand</string>
+		</dict>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Zemke-Hand-ITC-Std-Regular.otf</string>

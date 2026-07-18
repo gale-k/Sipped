@@ -1,0 +1,566 @@
+import SwiftData
+import SwiftUI
+
+private enum FridgeHomePresentation: String {
+  case fridge
+  case list
+
+  static let storageKey = "fridgeHomePresentation"
+}
+
+struct FridgeHomeView: View {
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Query private var cans: [Can]
+  @Query private var expeditionPacks: [ExpeditionPack]
+  @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
+    FridgeHomePresentation.fridge.rawValue
+  @Binding var navigationPath: [AppRoute]
+  @State private var showingFridgeEditor = false
+  @State private var monsterVisibleRecordOrder: [PersistentIdentifier] = []
+  @State private var trackingSelectionHint: TrackingRouteSelectionHint?
+
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
+  let openLog: () -> Void
+  let openRandom: () -> Void
+
+  private var snapshot: FridgeHomeSnapshot {
+    // Mapping the already-fetched records copies only three scalar fields and never touches photos,
+    // relationships or bundled catalogues during ordinary Home rendering.
+    FridgeHomeSnapshot.make(
+      preferences: brandPreferencesController.document,
+      layout: fridgeLayoutController.document,
+      drinks: cans.map {
+        FridgeDrinkSnapshot(brandID: $0.resolvedBrandID, status: $0.status, rating: $0.rating)
+      }
+    )
+  }
+
+  private var usesAccessibleList: Bool {
+    presentationRaw == FridgeHomePresentation.list.rawValue || dynamicTypeSize.isAccessibilitySize
+  }
+
+  var body: some View {
+    NavigationStack(path: $navigationPath) {
+      ZStack {
+        SippedThemeBackground()
+        ScrollView {
+          VStack(spacing: 18) {
+            homeHeader
+            quickActions
+
+            if snapshot.brands.isEmpty {
+              noVisibleBrands
+            } else if usesAccessibleList {
+              accessibleBrandList
+            } else {
+              fridge
+            }
+          }
+          .frame(maxWidth: 980)
+          .padding(.horizontal)
+          .padding(.top, 8)
+          .padding(.bottom, 28)
+          .frame(maxWidth: .infinity)
+        }
+      }
+      .navigationTitle("Sipped")
+      .sippedInlineNavigationTitle()
+      .toolbar {
+        #if os(macOS)
+          ToolbarItem(placement: .principal) {
+            SippedNavigationTitle(title: "Sipped")
+          }
+        #endif
+      }
+      .navigationDestination(for: AppRoute.self) { route in
+        switch route {
+        case .brandCollection(let brandID):
+          BrandCollectionHostView(
+            scope: .brand(brandID),
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
+          )
+        case .allEnabledCollection:
+          BrandCollectionHostView(
+            scope: .allEnabled,
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
+          )
+        case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
+          BrandCollectionHostView(
+            scope: .brand(brandID),
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 },
+            initialStatus: .wishlist
+          )
+        case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
+          if let can = uniqueTrackingRecord(
+            brandID: brandID,
+            backupID: backupID,
+            selectionHint: trackingSelectionHint,
+            in: cans
+          ) {
+            if brandID == .monsterEnergy {
+              CanDetailView(
+                can: can,
+                cans: monsterDetailCans,
+                allCans: cans.filter { $0.resolvedBrandID == brandID },
+                navigationPath: canNavigationPath,
+                // The collection is already nested inside Home's typed stack. A second cross-route
+                // zoom transition can leave an orphaned source and crash on physical navigation.
+                heroNamespace: nil
+              )
+            } else {
+              // Non-Monster records must not inherit Monster's 500 ml, price or nutrition defaults.
+              TrackedBrandDrinkDetailView(can: can)
+            }
+          } else {
+            UnsupportedAppRouteView(
+              fallbackMessage: "This tracked drink is unavailable in its brand.")
+          }
+        case .catalogueDrink(let key) where routeBrandIsAvailable(key.brandID):
+          CatalogueRouteDestinationView(key: key)
+        case .expeditions(let brandID) where routeBrandIsAvailable(brandID):
+          ExpeditionPacksView(
+            brandID: brandID,
+            openPack: {
+              navigationPath.append(
+                .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
+              )
+            },
+            openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+          )
+        case .expeditionPack(let brandID, let instanceID) where routeBrandIsAvailable(brandID):
+          if let pack = expeditionPacks.first(where: {
+            $0.instanceID == instanceID && $0.resolvedBrandID == brandID
+          }) {
+            ExpeditionPackDetailView(
+              pack: pack,
+              openCan: {
+                navigationPath.append(
+                  .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                )
+              },
+              openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+            )
+          } else {
+            UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
+          }
+        case .globalDrinkLinks(let brandID) where routeBrandIsAvailable(brandID):
+          GlobalDrinkLinksView(brandID: brandID)
+        default:
+          UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
+        }
+      }
+      .sippedNavBarStyle()
+    }
+    .sheet(isPresented: $showingFridgeEditor) {
+      FridgeEditView(
+        preferencesController: brandPreferencesController,
+        layoutController: fridgeLayoutController
+      )
+    }
+    .sippedThemeTint()
+    .sippedThemeResponsive()
+  }
+
+  private func openBrand(_ brandID: BrandID) {
+    SippedHaptics.selection()
+    selectScope(.brand(brandID))
+  }
+
+  private var canNavigationPath: Binding<[Can]> {
+    Binding(
+      get: {
+        navigationPath.compactMap { route in
+          guard case .drink(let brandID, let backupID) = route else { return nil }
+          return uniqueTrackingRecord(
+            brandID: brandID,
+            backupID: backupID,
+            selectionHint: trackingSelectionHint,
+            in: cans
+          )
+        }
+      },
+      set: { newPath in
+        trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
+        navigationPath.removeAll(where: \.isDrink)
+        navigationPath.append(
+          contentsOf: newPath.map {
+            .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+          })
+      }
+    )
+  }
+
+  private var monsterDetailCans: [Can] {
+    // Store-local ordering keeps every visible legacy duplicate individually navigable without
+    // changing the durable backup IDs used by imports, expeditions and saved routes.
+    return uniqueTrackingRecords(
+      brandID: .monsterEnergy,
+      preferredPersistentIDOrder: activeScope == .brand(.monsterEnergy)
+        ? monsterVisibleRecordOrder
+        : [],
+      in: cans
+    )
+  }
+
+  private func openTrackedDrink(_ can: Can) {
+    // The hint distinguishes duplicate legacy IDs only for this live stack. Persisted navigation
+    // remains value-only and therefore continues to fail closed if identity is ambiguous.
+    trackingSelectionHint = TrackingRouteSelectionHint(can: can)
+    navigationPath.append(
+      .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+    )
+  }
+
+  private func routeBrandIsAvailable(_ brandID: BrandID) -> Bool {
+    activeScope.includes(
+      brandID: brandID,
+      preferences: brandPreferencesController.document
+    )
+  }
+
+  private var homeHeader: some View {
+    HStack(alignment: .firstTextBaseline) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text("Your fridge")
+          .font(.largeTitle.bold())
+          .foregroundStyle(SippedThemeColor.primaryText)
+        Text("Pick a brand to open its collection.")
+          .font(.subheadline)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+      }
+      Spacer()
+      if !dynamicTypeSize.isAccessibilitySize {
+        // Accessibility text sizes intentionally lock to the semantically equivalent list, so a
+        // control that could not visibly switch back to the fridge is not exposed to the user.
+        Button {
+          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            presentationRaw =
+              usesAccessibleList
+              ? FridgeHomePresentation.fridge.rawValue
+              : FridgeHomePresentation.list.rawValue
+          }
+        } label: {
+          Label(
+            usesAccessibleList ? "Show fridge" : "Show list",
+            systemImage: usesAccessibleList ? "refrigerator.fill" : "list.bullet"
+          )
+          .labelStyle(.iconOnly)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(
+          usesAccessibleList ? "Show visual fridge" : "Show accessible brand list"
+        )
+        .accessibilityHint("Both layouts provide the same brand actions and summaries.")
+      }
+    }
+  }
+
+  private var quickActions: some View {
+    Group {
+      if dynamicTypeSize.isAccessibilitySize {
+        // Accessibility sizes reflow instead of shrinking labels, preserving the same logical order
+        // and full text exposed by the ordinary horizontal magnet row.
+        VStack(spacing: 8) {
+          quickActionButtons
+        }
+      } else {
+        HStack(spacing: 10) {
+          quickActionButtons
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+  }
+
+  @ViewBuilder private var quickActionButtons: some View {
+    FridgeQuickAction(title: "Log", systemImage: "plus.circle.fill", action: openLog)
+    FridgeQuickAction(title: "Random", systemImage: "shuffle", action: openRandom)
+    FridgeQuickAction(title: "Edit Fridge", systemImage: "slider.horizontal.3") {
+      showingFridgeEditor = true
+    }
+  }
+
+  private var fridge: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Circle().fill(SippedThemeColor.danger).frame(width: 9, height: 9)
+        Capsule().fill(SippedThemeColor.primaryText.opacity(0.20)).frame(width: 54, height: 7)
+        Spacer()
+        Text("SIPPED COOLER")
+          .font(.caption2.weight(.black))
+          .tracking(1.2)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+      }
+      .padding(.horizontal, 18)
+      .padding(.vertical, 13)
+
+      GlassEffectContainer(spacing: 14) {
+        LazyVGrid(columns: fridgeColumns, spacing: 14) {
+          ForEach(snapshot.brands) { summary in
+            fridgeBrandButton(summary)
+          }
+        }
+      }
+      .padding(14)
+      .background {
+        // A static gradient suggests chilled glass without a continuously recomputed blur or
+        // reflection, keeping scroll and theme updates inexpensive.
+        SippedLinearGradient(
+          colors: fridgeGlassGradientColors,
+          startPoint: .topLeading,
+          endPoint: .bottomTrailing
+        )
+      }
+      .overlay(alignment: .topLeading) {
+        if !reduceTransparency {
+          SippedLinearGradient(
+            colors: [.fridgeReflection, .fridgeReflection.opacity(0)],
+            startPoint: .topLeading,
+            endPoint: .bottom
+          )
+          .frame(width: 76)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+        }
+      }
+    }
+    .background(
+      SippedThemeColor.fridgeFrame, in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+    )
+    // The glass bay is a rectangular child of the rounded cooler. Clipping the complete stack to
+    // the frame shape keeps its gradient and reflection inside the lower continuous corners.
+    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 28, style: .continuous)
+        .stroke(SippedThemeColor.fridgeShelf, lineWidth: 2)
+    }
+    .shadow(color: SippedThemeColor.shadow.opacity(0.20), radius: 16, y: 8)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Brand fridge")
+  }
+
+  private var fridgeGlassGradientColors: [SippedThemeColor] {
+    // Keeping the conditional outside the view-builder expression avoids rebuilding a deeply
+    // nested generic type when Reduce Transparency changes.
+    if reduceTransparency {
+      return [.fridgeInterior, .fridgeInterior]
+    }
+    return [.fridgeGlass, .fridgeInterior.opacity(0.88)]
+  }
+
+  private func fridgeBrandButton(_ summary: FridgeBrandSummary) -> some View {
+    // This small boundary keeps the fridge grid type-checkable as theme and accessibility
+    // modifiers grow, while preserving the existing direct brand route.
+    Button {
+      openBrand(summary.id)
+    } label: {
+      FridgeBrandCard(summary: summary, isSingleBrand: snapshot.brands.count == 1)
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(summary.displayName)
+    .accessibilityValue(summary.accessibilityValue)
+    .accessibilityHint("Opens the \(summary.displayName) collection.")
+  }
+
+  private var fridgeColumns: [GridItem] {
+    if snapshot.brands.count == 1 {
+      // A single brand receives a complete full-width bay instead of leaving an empty-looking slot.
+      return [GridItem(.flexible())]
+    }
+    return [GridItem(.adaptive(minimum: 152, maximum: 310), spacing: 14)]
+  }
+
+  private var accessibleBrandList: some View {
+    LazyVStack(spacing: 10) {
+      ForEach(snapshot.brands) { summary in
+        Button {
+          openBrand(summary.id)
+        } label: {
+          HStack(spacing: 14) {
+            FridgeBrandMonogram(summary: summary, size: 46)
+            VStack(alignment: .leading, spacing: 4) {
+              Text(summary.displayName).font(.headline)
+              Text(summary.accessibilityValue)
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+          .padding(14)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sippedCardStyle(cornerRadius: 16)
+        .accessibilityHint("Opens the \(summary.displayName) collection.")
+      }
+    }
+  }
+
+  private var noVisibleBrands: some View {
+    ContentUnavailableView {
+      Label("Your fridge is empty", systemImage: "refrigerator")
+    } description: {
+      Text("No enabled brands are currently shown. Your saved drinks are still safe.")
+    } actions: {
+      Button("Show or Add Brands") {
+        showingFridgeEditor = true
+      }
+      .buttonStyle(.borderedProminent)
+    }
+    .frame(maxWidth: .infinity, minHeight: 340)
+    .sippedGlassCardStyle(cornerRadius: 24)
+  }
+}
+
+private struct FridgeQuickAction: View {
+  let title: String
+  let systemImage: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Label(title, systemImage: systemImage)
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+    }
+    .buttonStyle(.bordered)
+    .accessibilityHint("Opens \(title).")
+  }
+}
+
+private struct FridgeBrandCard: View {
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  let summary: FridgeBrandSummary
+  let isSingleBrand: Bool
+
+  private var accent: Color {
+    Color(sippedHex: summary.accentHex) ?? .gray
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .top) {
+        FridgeBrandMonogram(summary: summary, size: isSingleBrand ? 68 : 54)
+        Spacer()
+        Image(systemName: "chevron.right.circle.fill")
+          .font(.title3)
+          .foregroundStyle(accent)
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        Text(summary.displayName)
+          .font(isSingleBrand ? .title2.bold() : .headline)
+          .foregroundStyle(SippedThemeColor.primaryText)
+          .lineLimit(2)
+        Text(summary.primaryCountText)
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(accent)
+      }
+      HStack(spacing: 10) {
+        Label("\(summary.drankCount)", systemImage: "checkmark.seal.fill")
+        Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        if summary.unratedCount > 0 {
+          Label("\(summary.unratedCount)", systemImage: "star.slash")
+        }
+      }
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(SippedThemeColor.secondaryText)
+    }
+    .frame(maxWidth: .infinity, minHeight: isSingleBrand ? 210 : 170, alignment: .leading)
+    .padding(16)
+    // Reduced Transparency receives an opaque themed card; otherwise native interactive glass
+    // supplies the tactile fridge-door response on every supported platform.
+    .background {
+      if reduceTransparency {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+          .fill(SippedThemeColor.elevatedCard)
+      }
+    }
+    .glassEffect(
+      reduceTransparency ? .identity : .regular.tint(accent.opacity(0.12)).interactive(),
+      in: .rect(cornerRadius: 20)
+    )
+    .overlay {
+      RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .stroke(accent.opacity(0.34), lineWidth: 1)
+    }
+    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+  }
+}
+
+private struct FridgeBrandMonogram: View {
+  let summary: FridgeBrandSummary
+  let size: CGFloat
+
+  private var accent: Color {
+    Color(sippedHex: summary.accentHex) ?? .gray
+  }
+
+  var body: some View {
+    ZStack {
+      // Original Sipped-owned geometry provides a recognisable can silhouette without copying a
+      // manufacturer's logo, product artwork or trade dress.
+      RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+        .fill(accent.gradient)
+      Capsule()
+        .fill(.white.opacity(0.42))
+        .frame(width: size * 0.34, height: 3)
+        .offset(y: -size * 0.34)
+      Text(summary.monogram)
+        .font(.system(size: size * 0.40, weight: .black, design: .rounded))
+        .foregroundStyle(.white)
+    }
+    .frame(width: size * 0.68, height: size)
+    .shadow(color: accent.opacity(0.24), radius: 6, y: 3)
+    .accessibilityHidden(true)
+  }
+}
+
+#Preview("One brand") {
+  @Previewable @State var navigationPath: [AppRoute] = []
+  FridgeHomeView(
+    navigationPath: $navigationPath,
+    activeScope: .brand(.monsterEnergy),
+    selectScope: { _ in },
+    manageBrands: {},
+    openLog: {},
+    openRandom: {}
+  )
+  .environmentObject(BrandPreferencesController(document: .defaultDocument()))
+  .environmentObject(
+    FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))
+  )
+  .modelContainer(
+    for: [
+      Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self,
+    ],
+    inMemory: true
+  )
+}

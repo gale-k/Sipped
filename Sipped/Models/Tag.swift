@@ -51,6 +51,8 @@ nonisolated enum TagKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+extension SippedSchemaV1 {
+// Tag remains part of the immutable V1 schema while the typealias preserves all current call sites.
 @Model
 final class Tag {
     static let defaultCaffeineMilligrams = 160
@@ -63,9 +65,9 @@ final class Tag {
     var taurineMilligrams: Int?
     var sugarGrams: Int?
     var completionTotal: Int?
-    var flavourCans: [Can] = []
-    var editionCans: [Can] = []
-    var specialCans: [Can] = []
+    var flavourCans: [SippedSchemaV1.Can] = []
+    var editionCans: [SippedSchemaV1.Can] = []
+    var specialCans: [SippedSchemaV1.Can] = []
 
     init(
         name: String,
@@ -83,3 +85,7 @@ final class Tag {
         self.completionTotal = completionTotal
     }
 }
+}
+
+// All live feature code uses V2. Frozen V1 code names its nested type explicitly.
+typealias Tag = SippedSchemaV2.Tag

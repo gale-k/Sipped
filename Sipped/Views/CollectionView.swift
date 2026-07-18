@@ -1,13 +1,6 @@
 import SwiftUI
 import SwiftData
 
-enum CollectionDestination: Hashable {
-    case can(Can)
-    case expeditions
-    case pack(ExpeditionPack)
-    case links
-}
-
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cans: [Can]
@@ -25,7 +18,7 @@ struct CollectionView: View {
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingAdd: Bool = false
     @State private var showingFilters: Bool = false
-    @Binding var navigationPath: [CollectionDestination]
+    @Binding var navigationPath: [AppRoute]
     @State private var isSelecting: Bool = false
     @State private var selectedCanIDs: Set<PersistentIdentifier> = []
     @State private var showingMassEdit: Bool = false
@@ -41,8 +34,20 @@ struct CollectionView: View {
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
     @State private var searchDebounceTask: Task<Void, Never>?
     @StateObject private var derivedResults = CollectionDerivedResults()
+    @State private var recordsRevision = 0
+    @State private var membershipRevision = 0
+    @State private var observationGeneration = UUID()
+    @State private var isCollectionObservationActive = false
     @Namespace private var collectionHeroNamespace
+    let brandID: BrandID
+    let activeScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
+    let embedsNavigationStack: Bool
+    let externalHeroNamespace: Namespace.ID?
+    let openTrackedDrink: ((Can) -> Void)?
+    let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
 
     private let columns: [GridItem] = [
         GridItem(.adaptive(minimum: 150), spacing: 14)
@@ -59,51 +64,17 @@ struct CollectionView: View {
         CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw).style(for: colorScheme)
     }
 
+    private var cardHeroNamespace: Namespace.ID? {
+        // A collection that owns its NavigationStack can safely pair each card with the matching
+        // detail transition. Home-embedded collections are already a pushed AppRoute, so keeping a
+        // transition source there can orphan SwiftUI's zoom coordinator and crash when a can opens.
+        guard embedsNavigationStack else { return nil }
+        return externalHeroNamespace ?? collectionHeroNamespace
+    }
+
     private var visibleCanIDs: [PersistentIdentifier] {
         // The ID array gives SwiftUI a stable animation value when filtering, searching, or sorting changes the grid.
         derivedResults.visibleCans.map(\.persistentModelID)
-    }
-
-    private var collectionDataSignature: Int {
-        var hasher = Hasher()
-        for can in cans {
-            hasher.combine(can.persistentModelID)
-            hasher.combine(can.name)
-            hasher.combine(can.status.rawValue)
-            hasher.combine(can.rating)
-            hasher.combine(can.tasteRating)
-            hasher.combine(can.canDesignRating)
-            hasher.combine(can.chaosRating)
-            hasher.combine(can.emotionalAttachmentRating)
-            hasher.combine(can.buyAgain?.rawValue)
-            hasher.combine(can.isFavourite)
-            hasher.combine(can.dateAdded)
-            hasher.combine(can.dateBought)
-            hasher.combine(can.dateDrank)
-            hasher.combine(can.notes)
-            hasher.combine(can.displayOccasionTags)
-            hasher.combine(can.displayMoodTags)
-            // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
-            // three temporary arrays whenever SwiftUI reevaluates this observation expression.
-            hasher.combine(unorderedTagSignature(can.flavourTags))
-            hasher.combine(unorderedTagSignature(can.editionTags))
-            hasher.combine(unorderedTagSignature(can.specialTags))
-        }
-        // Search snapshots contain tag names, so tag maintenance must invalidate collection results
-        // even when no can relationship itself has changed.
-        for tag in tags {
-            hasher.combine(tag.persistentModelID)
-            hasher.combine(tag.name)
-            hasher.combine(tag.kind.rawValue)
-        }
-        return hasher.finalize()
-    }
-
-    private func unorderedTagSignature(_ tags: [Tag]) -> Int {
-        // XOR is intentionally order-independent; the count distinguishes duplicate/cancellation cases.
-        tags.reduce(tags.count) { signature, tag in
-            signature ^ tag.persistentModelID.hashValue
-        }
     }
 
     private var animatedFilterBinding: Binding<CollectionFilter> {
@@ -119,27 +90,40 @@ struct CollectionView: View {
         )
     }
 
-    init(navigationPath: Binding<[CollectionDestination]>, showsNavigationChrome: Bool = true) {
+    init(
+        navigationPath: Binding<[AppRoute]>,
+        brandID: BrandID = .monsterEnergy,
+        activeScope: BrandScope = .brand(.monsterEnergy),
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
+        showsNavigationChrome: Bool = true,
+        embedsNavigationStack: Bool = true,
+        externalHeroNamespace: Namespace.ID? = nil,
+        openTrackedDrink: ((Can) -> Void)? = nil,
+        reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void = { _ in },
+        initialStatus: CanStatus? = nil
+    ) {
         self._navigationPath = navigationPath
+        self.brandID = brandID
+        self.activeScope = activeScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
-    }
-
-    private var canNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                navigationPath.compactMap { destination in
-                    if case .can(let can) = destination { return can }
-                    return nil
-                }
-            },
-            set: { newPath in
-                navigationPath.removeAll { destination in
-                    if case .can = destination { return true }
-                    return false
-                }
-                navigationPath.append(contentsOf: newPath.map(CollectionDestination.can))
-            }
-        )
+        self.embedsNavigationStack = embedsNavigationStack
+        self.externalHeroNamespace = externalHeroNamespace
+        self.openTrackedDrink = openTrackedDrink
+        self.reportVisibleRecordOrder = reportVisibleRecordOrder
+        let brandIDRaw = brandID.rawValue
+        // The mature Monster collection should not observe records belonging to another brand.
+        // V2 migration and every creation flow persist this stable, non-optional identifier.
+        _cans = Query(filter: #Predicate<Can> { can in
+            can.brandIDRaw == brandIDRaw
+        })
+        // Wishlist routes initialise the existing filter rather than creating another collection
+        // implementation, so Shelf/search/sort behaviour stays identical to normal Monster use.
+        _filter = State(initialValue: CollectionFilter(
+            statuses: initialStatus.map { [$0] } ?? []
+        ))
     }
 
     var body: some View {
@@ -150,104 +134,48 @@ struct CollectionView: View {
                 collectionScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
+        .background {
+            // Query membership is watched in a stable zero-size leaf. Drag-frame and animation
+            // updates in this parent no longer walk every record merely to detect insertion.
+            CollectionMembershipObserver(
+                brandID: brandID,
+                revision: $membershipRevision
+            )
+            .equatable()
+        }
+        .onChange(of: membershipRevision) { _, _ in
+            // The parent owns the current Query values. Responding here avoids retaining a stale
+            // view closure inside the equatable membership leaf after SwiftUI rebuilds this view.
+            guard isCollectionObservationActive else { return }
+            installCollectionObservation()
+        }
     }
 
     private var navigableCollectionScreen: some View {
         let visibleCans = derivedResults.visibleCans
 
-        return NavigationStack(path: $navigationPath) {
-            collectionScreenContent
-                .navigationTitle("Sipped")
-                .sippedInlineNavigationTitle()
-                .toolbar {
-                    ToolbarItemGroup(placement: sippedCollectionLeadingToolbarPlacement) {
-                        collectionAddToolbarButton
-                        expeditionToolbarButton
-                    }
-
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
-                    ToolbarItem(placement: .principal) {
-                        SippedNavigationTitle(title: "Sipped")
-                    }
-                    #endif
-
-            ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
-                collectionTrailingToolbarActions(visibleCans: visibleCans)
+        return Group {
+            if embedsNavigationStack {
+                NavigationStack(path: $navigationPath) {
+                    collectionNavigationContent(visibleCans: visibleCans)
+                }
+            } else {
+                // Home already owns the tab's stack. Reusing its stack preserves native back,
+                // swipe and keyboard navigation while the collection keeps its own typed path.
+                collectionNavigationContent(visibleCans: visibleCans)
             }
-                }
-                .searchable(text: $searchText, prompt: "Search by name")
-                .navigationDestination(for: CollectionDestination.self) { destination in
-                    switch destination {
-                    case .can(let can):
-                        CanDetailView(
-                            can: can,
-                            cans: visibleCans,
-                            allCans: cans,
-                            navigationPath: canNavigationPath,
-                            heroNamespace: collectionHeroNamespace
-                        )
-                    case .expeditions:
-                        ExpeditionPacksView(
-                            openPack: { navigationPath.append(.pack($0)) },
-                            openLinks: { navigationPath.append(.links) }
-                        )
-                    case .pack(let pack):
-                        ExpeditionPackDetailView(
-                            pack: pack,
-                            openCan: { navigationPath.append(.can($0)) },
-                            openLinks: { navigationPath.append(.links) }
-                        )
-                    case .links:
-                        GlobalDrinkLinksView()
-                    }
-                }
-                .sheet(isPresented: $showingAdd) {
-                    CanFormView(onSave: { toast in
-                        // The parent screen owns the toast so the confirmation remains
-                        // visible after the modal sheet itself has disappeared.
-                        saveToast = toast
-                    }, onSaveCompletion: { can in
-                        markRecentlyAddedCan(can)
-                    })
-                }
-                .sheet(isPresented: $showingFilters) {
-                    FilterSortSheet(filter: animatedFilterBinding)
-                }
-                .sheet(isPresented: $showingMassEdit) {
-                    let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
-                    MassEditSheet(selectedCans: selected) {
-                        endSelection()
-                    }
-                }
-                .sheet(item: $editingCan) { can in
-                    CanFormView(can: can, onSave: { toast in
-                        // Quick actions edit from the collection, so the collection owns the confirmation toast.
-                        saveToast = toast
-                    })
-                }
-                .sheet(item: $noteCan) { can in
-                    QuickNoteSheet(can: can) {
-                        saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
-                    }
-                }
-                .safeAreaInset(edge: .bottom) {
-                    if isSelecting && selectedCount > 0 {
-                        selectionBottomBar
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .sippedNavBarStyle()
+        }
+        .onAppear {
+            isCollectionObservationActive = true
+            installCollectionObservation()
         }
         .task {
-            // Let the collection UI appear first, then do the one-time cleanup and derived refresh
-            // so the first frame is not stalled by bookkeeping work.
+            // Let the collection UI appear first, then do the one-time default cleanup. The
+            // observation installer owns the initial and subsequent derived-result refreshes.
             await Task.yield()
             normalizeDateBoughtDefaults()
-            updateDerivedResults()
         }
         .onChange(of: searchText) { _, newValue in
             searchDebounceTask?.cancel()
@@ -261,12 +189,16 @@ struct CollectionView: View {
         .onChange(of: filter) { _, _ in
             updateDerivedResults()
         }
-        .onChange(of: collectionDataSignature) { _, newSignature in
-            // Reuse the value SwiftUI already calculated for `onChange` instead of immediately
-            // walking the full collection a second time inside `updateDerivedResults`.
-            updateDerivedResults(dataSignature: newSignature)
+        .onChange(of: visibleCanIDs, initial: true) { _, _ in
+            // Home owns the only AppRoute destination resolver, so it receives the current filtered
+            // order to preserve Monster's previous/next detail navigation semantics.
+            reportVisibleRecordOrder(derivedResults.visibleCans.map(\.persistentModelID))
         }
         .onDisappear {
+            // Invalidate the one-shot Observation callback before this screen leaves. A later model
+            // mutation must not rearm an orphaned collection worker retained by an old view visit.
+            isCollectionObservationActive = false
+            observationGeneration = UUID()
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
             recentlyAddedCanRevealTasks.values.forEach { $0.cancel() }
@@ -282,12 +214,80 @@ struct CollectionView: View {
         } message: {
             Text(saveError ?? "Please try again.")
         }
-        .onChange(of: navigationPath.isEmpty) { _, isEmpty in
-            if isEmpty {
+        .onChange(of: navigationPath.last) { _, destination in
+            if destination?.isDrink != true {
+                // Embedded collections retain their brand-collection route after Back, so path
+                // emptiness is not a valid detail-state signal. Clear the hero state when the
+                // drink leaf disappears or the selected card remains hidden indefinitely.
                 selectedHeroCanID = nil
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: selectedCount)
+    }
+
+    private func collectionNavigationContent(visibleCans: [Can]) -> some View {
+        collectionScreenContent
+            .navigationTitle("Sipped")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItemGroup(placement: sippedCollectionLeadingToolbarPlacement) {
+                    collectionAddToolbarButton
+                    expeditionToolbarButton
+                }
+
+                ToolbarItem(placement: .principal) {
+                    BrandScopeSwitcher(
+                        scope: activeScope,
+                        includesAllEnabled: true,
+                        select: selectScope,
+                        manageBrands: manageBrands
+                    )
+                }
+
+                ToolbarItemGroup(placement: sippedCollectionTrailingToolbarPlacement) {
+                    collectionTrailingToolbarActions(visibleCans: visibleCans)
+                }
+            }
+            .searchable(text: $searchText, prompt: "Search names, notes, tags or barcodes")
+            .sheet(isPresented: $showingAdd) {
+                CanFormView(trackingContext: .monsterUserManaged, onSave: { toast in
+                    // The parent screen owns the toast so the confirmation remains visible after
+                    // the modal sheet itself has disappeared.
+                    saveToast = toast
+                }, onSaveCompletion: { can in
+                    markRecentlyAddedCan(can)
+                })
+            }
+            .sheet(isPresented: $showingFilters) {
+                FilterSortSheet(
+                    filter: animatedFilterBinding,
+                    brandScope: .brand(brandID)
+                )
+            }
+            .sheet(isPresented: $showingMassEdit) {
+                let selected = cans.filter { selectedCanIDs.contains($0.persistentModelID) }
+                MassEditSheet(selectedCans: selected) {
+                    endSelection()
+                }
+            }
+            .sheet(item: $editingCan) { can in
+                CanFormView(can: can, trackingContext: TrackingRecordContext(can: can), onSave: { toast in
+                    // Quick actions edit from the collection, so the collection owns the confirmation toast.
+                    saveToast = toast
+                })
+            }
+            .sheet(item: $noteCan) { can in
+                QuickNoteSheet(can: can) {
+                    saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting && selectedCount > 0 {
+                    selectionBottomBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .sippedNavBarStyle()
     }
 
     private var collectionScreenContent: some View {
@@ -301,6 +301,12 @@ struct CollectionView: View {
                     // Top chrome remains visible for an active expedition even when no cans match the collection filter.
                     collectionTopChrome
                         .padding(.bottom, 6)
+
+                    if let conflict = derivedResults.barcodeConflict {
+                        monsterBarcodeConflictNotice(conflict)
+                            .padding(.horizontal)
+                            .padding(.bottom, 10)
+                    }
 
                     if visibleCans.isEmpty {
                         emptyState
@@ -324,9 +330,57 @@ struct CollectionView: View {
             .simultaneousGesture(dragSelectionGesture)
             .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .blur(radius: navigationPath.isEmpty ? 0 : 2.5)
-            .animation(.easeOut(duration: 0.18), value: navigationPath.isEmpty)
+            // NavigationStack already covers this content while detail is visible. Applying blur
+            // from `path.isEmpty` broke embedded collections because their root brand route makes
+            // the path permanently non-empty, leaving every card blurred before it was tapped.
         }
+    }
+
+    private func monsterBarcodeConflictNotice(_ conflict: BrandBarcodeConflict) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                "Barcode matches \(conflict.results.count) Monsters — choose one",
+                systemImage: "barcode.viewfinder"
+            )
+            .font(.headline)
+            ForEach(conflict.results) { result in
+                Button {
+                    openMonsterSearchConflict(result)
+                } label: {
+                    HStack {
+                        Text(result.document.canonicalName)
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // A duplicate backup ID has no safe route. Keeping the candidate visible but
+                // disabled explains the conflict without guessing which stored object to open.
+                .disabled(result.route == nil)
+                .accessibilityLabel("Open \(result.document.canonicalName), Monster Energy")
+            }
+            Text("Sipped will not choose a drink when barcode records conflict.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .sippedGlassCardStyle(cornerRadius: 18)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func openMonsterSearchConflict(_ result: BrandSearchResult) {
+        guard case .record(let brandID, let backupID) = result.id else { return }
+        let matchingCans = cans.filter {
+            $0.resolvedBrandID == brandID && $0.backupID == backupID
+        }
+        // The search identity is routable only when exactly one record owns the durable ID.
+        guard matchingCans.count == 1, let can = matchingCans.first else { return }
+        SippedHaptics.selection()
+        navigateToDetail(can)
     }
 
     @ViewBuilder
@@ -378,10 +432,15 @@ struct CollectionView: View {
         // The top chips stay in the scroll flow so they move with the grid and feel like part of the
         // same continuous surface.
         VStack(spacing: 0) {
-            if let activePack = expeditionPacks.first(where: \ExpeditionPack.isActive) {
+            if let activePack = ExpeditionStore.activePack(
+                for: brandID,
+                among: expeditionPacks
+            ) {
                 Button {
                     SippedHaptics.selection()
-                    navigationPath.append(.pack(activePack))
+                    navigationPath.append(
+                        .expeditionPack(brandID: brandID, instanceID: activePack.instanceID)
+                    )
                 } label: {
                     ActiveExpeditionCard(
                         pack: activePack,
@@ -435,7 +494,7 @@ struct CollectionView: View {
                     // Match the compact visual scale of the native Filter and Select toolbar glyphs.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Add Can")
         }
@@ -443,16 +502,16 @@ struct CollectionView: View {
 
     @ViewBuilder
     private var expeditionToolbarButton: some View {
-        if !isSelecting {
+        if !isSelecting && BrandRegistry.supported.supports(.expeditions, for: brandID) {
             Button {
                 SippedHaptics.selection()
-                navigationPath.append(.expeditions)
+                navigationPath.append(.expeditions(brandID))
             } label: {
                 Image(systemName: "person.text.rectangle.fill")
                     // Keep both leading icons matched at the same compact toolbar scale.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Expedition Packs")
         }
@@ -492,7 +551,7 @@ struct CollectionView: View {
                 Label("Filter & Sort", systemImage: filter.hasAppliedCriteria ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .labelStyle(.iconOnly)
                     // Keep the toolbar icon inside the app's accent colour instead of falling back to the default black system tint.
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
             .accessibilityLabel("Filter and Sort")
 
@@ -501,7 +560,7 @@ struct CollectionView: View {
                     Label("Select", systemImage: "checkmark.circle")
                         .labelStyle(.iconOnly)
                         // The selection button uses the same themed foreground so the top-right actions read as part of the app chrome.
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 }
                 .accessibilityLabel("Select Cans")
             }
@@ -518,12 +577,12 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(.can(can))
+                navigateToDetail(can)
             }
         } label: {
             CanGridItem(
                 can: can,
-                heroNamespace: collectionHeroNamespace,
+                heroNamespace: cardHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
@@ -538,9 +597,9 @@ struct CollectionView: View {
                 .overlay {
                     if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.successGreen.opacity(0.12))
+                            .fill(SippedThemeColor.success.opacity(0.12))
                         RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.successGreen, lineWidth: 3)
+                            .stroke(SippedThemeColor.success, lineWidth: 3)
                     }
                 }
         }
@@ -562,13 +621,13 @@ struct CollectionView: View {
                 SippedHaptics.selection()
                 clearRecentlyAddedHighlight(for: can)
                 selectedHeroCanID = can.persistentModelID
-                navigationPath.append(.can(can))
+                navigateToDetail(can)
             }
         } label: {
             CollectionShelfCard(
                 can: can,
                 favouriteStyle: collectionShelfFavouriteStyle,
-                heroNamespace: collectionHeroNamespace,
+                heroNamespace: cardHeroNamespace,
                 hidesMetadata: selectedHeroCanID == can.persistentModelID,
                 isRecentlyAdded: isRecentlyAdded
             )
@@ -583,9 +642,9 @@ struct CollectionView: View {
             .overlay {
                 if isSelecting && selectedCanIDs.contains(can.persistentModelID) {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.successGreen.opacity(0.12))
+                        .fill(SippedThemeColor.success.opacity(0.12))
                     RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.successGreen, lineWidth: 3)
+                        .stroke(SippedThemeColor.success, lineWidth: 3)
                 }
             }
         }
@@ -596,7 +655,7 @@ struct CollectionView: View {
             CollectionShelfCard(can: can, favouriteStyle: collectionShelfFavouriteStyle)
                 .frame(width: 210)
                 .padding(18)
-                .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
+                .background(SippedThemeColor.card.opacity(0.98), in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -637,24 +696,24 @@ struct CollectionView: View {
     private func selectionIndicator(isSelected: Bool) -> some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.fill")
             .font(.title2.weight(.bold))
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText.opacity(0.5))
+            .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText.opacity(0.5))
             .frame(width: 34, height: 34)
-            .background(isSelected ? Color.successGreen : Color.monsterCardElevated.opacity(0.92), in: Circle())
-            .overlay(Circle().stroke(isSelected ? Color.successGreen : Color.monsterSurfaceStrokeStrong, lineWidth: 1.5))
-            .shadow(color: Color.monsterShadow.opacity(0.28), radius: 5, y: 2)
+            .background(isSelected ? SippedThemeColor.success : SippedThemeColor.elevatedCard.opacity(0.92), in: Circle())
+            .overlay(Circle().stroke(isSelected ? SippedThemeColor.success : SippedThemeColor.strongSurfaceStroke, lineWidth: 1.5))
+            .shadow(color: SippedThemeColor.shadow.opacity(0.28), radius: 5, y: 2)
     }
 
     private var selectionBanner: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.successGreen)
+                .foregroundStyle(SippedThemeColor.success)
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectedCount == 0 ? "Select cans to edit together" : "\(selectedCount) selected")
                     .font(.subheadline.weight(.bold))
                 Text("Tap cards to build a batch, then use the action bar below.")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
             Spacer()
             Button("Clear") {
@@ -662,12 +721,12 @@ struct CollectionView: View {
                 selectedCanIDs.removeAll()
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .disabled(selectedCanIDs.isEmpty)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(Color.monsterCard.opacity(0.96))
+        .background(SippedThemeColor.card.opacity(0.96))
     }
 
     private var selectionBottomBar: some View {
@@ -699,7 +758,7 @@ struct CollectionView: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(.regularMaterial)
-        .overlay(Rectangle().fill(Color.monsterSurfaceStroke).frame(height: 1), alignment: .top)
+        .overlay(Rectangle().fill(SippedThemeColor.surfaceStroke).frame(height: 1), alignment: .top)
     }
 
     private func beginSelection() {
@@ -771,6 +830,7 @@ struct CollectionView: View {
             can.transition(to: status, recordsDrankNow: status == .drank)
         }
         guard saveChanges() else { return }
+        for can in selectedCans { recordTrackingActivity(for: can, kind: .statusChanged) }
         endSelection()
     }
 
@@ -800,6 +860,7 @@ struct CollectionView: View {
 
         can.transition(to: .drank, recordsDrankNow: true)
         guard saveChanges() else { return }
+        recordTrackingActivity(for: can, kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
     }
 
@@ -809,6 +870,7 @@ struct CollectionView: View {
             can.isFavourite.toggle()
         }
         guard saveChanges() else { return }
+        recordTrackingActivity(for: can, kind: .favouriteChanged)
         saveToast = SaveToastPayload(
             message: can.isFavourite ? "favourite canned" : "favourite cleared",
             systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
@@ -818,7 +880,30 @@ struct CollectionView: View {
     private func openDetail(for can: Can) {
         SippedHaptics.selection()
         selectedHeroCanID = can.persistentModelID
-        navigationPath.append(.can(can))
+        navigateToDetail(can)
+    }
+
+    private func navigateToDetail(_ can: Can) {
+        // Home supplies a selection-aware route for legacy duplicate IDs. Standalone previews and
+        // any older host retain the durable route-only behaviour.
+        if let openTrackedDrink {
+            openTrackedDrink(can)
+        } else {
+            navigationPath.append(
+                .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+            )
+        }
+    }
+
+    private func recordTrackingActivity(for can: Can, kind: TrackingActivityKind) {
+        let event = TrackingActivityEvent(
+            brandID: can.resolvedBrandID,
+            backupID: can.backupID,
+            kind: kind,
+            drinkNameSnapshot: can.name,
+            statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
     }
 
     private func markRecentlyAddedCan(_ can: Can) {
@@ -867,7 +952,7 @@ struct CollectionView: View {
                         systemImage: status.systemImage,
                         count: derivedResults.statusCounts[status, default: 0],
                         isSelected: filter.statuses.contains(status),
-                        accent: status.tint
+                        semanticAccent: status.tint
                     ) {
                         SippedHaptics.selection()
                         updateFilter { draft in
@@ -889,7 +974,7 @@ struct CollectionView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(derivedResults.visibleCans.count) match\(derivedResults.visibleCans.count == 1 ? "" : "es")")
                     .font(.subheadline.weight(.bold))
@@ -898,7 +983,7 @@ struct CollectionView: View {
                     ? "\(filter.activeFilterCount) active filter\(filter.activeFilterCount == 1 ? "" : "s") • \(filter.sortDescription)"
                     : "Sort: \(filter.sortDescription)")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .contentTransition(.numericText())
             }
             Spacer()
@@ -907,11 +992,11 @@ struct CollectionView: View {
                 updateFilter { $0 = CollectionFilter() }
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(Color.monsterCard.opacity(0.96))
+        .background(SippedThemeColor.card.opacity(0.96))
     }
 
     private func updateFilter(_ changes: (inout CollectionFilter) -> Void) {
@@ -927,13 +1012,13 @@ struct CollectionView: View {
             Spacer()
             Image(systemName: filter.isActive ? "magnifyingglass" : "bolt.circle.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text(copy.title)
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
             Text(copy.subtitle)
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
             Spacer()
             Spacer()
@@ -966,8 +1051,72 @@ struct CollectionView: View {
             cans: cans,
             searchText: debouncedSearchText,
             filter: filter,
-            dataSignature: dataSignature ?? collectionDataSignature
+            dataSignature: dataSignature ?? recordsRevision
         )
+    }
+
+    private func installCollectionObservation() {
+        let generation = UUID()
+        observationGeneration = generation
+        recordsRevision &+= 1
+        updateDerivedResults(dataSignature: recordsRevision)
+
+        // Observation tracks exactly the values copied by CollectionSnapshot plus tag kind for
+        // stale-filter pruning. Selection frames, animations and other local UI state can now
+        // update without hashing notes, aliases and every relationship on each rendered frame.
+        withObservationTracking {
+            for can in cans {
+                _ = can.backupID
+                _ = can.brandIDRaw
+                _ = can.name
+                _ = can.aliases
+                _ = can.manuallyStoredBarcodes
+                _ = can.status
+                _ = can.buyAgain
+                _ = can.isFavourite
+                _ = can.rating
+                _ = can.tasteRating
+                _ = can.canDesignRating
+                _ = can.chaosRating
+                _ = can.emotionalAttachmentRating
+                _ = can.dateAdded
+                _ = can.dateBought
+                _ = can.dateDrank
+                _ = can.notes
+                _ = can.story
+                _ = can.contextTags
+                _ = can.occasionTags
+                _ = can.moodTags
+                // Compatibility imports can still contain only the former single-value fields;
+                // the display/search accessors deliberately fall back to them.
+                _ = can.occasionTag
+                _ = can.moodTag
+                _ = can.customSizeMilliliters
+                _ = can.size
+                for tag in can.flavourTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+                for tag in can.editionTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+                for tag in can.specialTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+            }
+            for tag in tags {
+                _ = tag.persistentModelID
+                _ = tag.kind
+            }
+        } onChange: {
+            Task { @MainActor in
+                guard isCollectionObservationActive,
+                      observationGeneration == generation else { return }
+                installCollectionObservation()
+            }
+        }
     }
 
     private func saveChanges() -> Bool {
@@ -996,6 +1145,51 @@ struct CollectionView: View {
     }
 }
 
+// This leaf receives SwiftData query invalidations independently from CollectionView's frequent
+// local frame changes. Its ID fold runs only when query-backed data causes this leaf to reevaluate.
+private struct CollectionMembershipObserver: View, Equatable {
+    let brandID: BrandID
+    @Binding var revision: Int
+
+    @Query private var cans: [Can]
+    @Query private var tags: [Tag]
+
+    init(brandID: BrandID, revision: Binding<Int>) {
+        self.brandID = brandID
+        _revision = revision
+        let brandIDRaw = brandID.rawValue
+        _cans = Query(filter: #Predicate<Can> { can in
+            can.brandIDRaw == brandIDRaw
+        })
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Query changes still invalidate DynamicProperty state. Parent redraws with the same brand
+        // keep this observer stable and avoid recreating its membership calculation.
+        lhs.brandID == rhs.brandID
+    }
+
+    private var membershipIdentity: Int {
+        var hasher = Hasher()
+        for can in cans {
+            hasher.combine(can.persistentModelID)
+        }
+        for tag in tags {
+            hasher.combine(tag.persistentModelID)
+        }
+        return hasher.finalize()
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: membershipIdentity) { _, _ in
+                revision &+= 1
+            }
+    }
+}
+
 private struct CanCardFramePreferenceKey: PreferenceKey {
     static var defaultValue: [PersistentIdentifier: CGRect] = [:]
 
@@ -1018,8 +1212,41 @@ struct FilterChip: View {
     let systemImage: String
     let count: Int
     let isSelected: Bool
-    var accent: Color = .monsterGreen
+    let accent: AnyShapeStyle
     let action: () -> Void
+
+    init(
+        title: String,
+        systemImage: String,
+        count: Int,
+        isSelected: Bool,
+        accent: Color? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.count = count
+        self.isSelected = isSelected
+        self.accent = accent.map(AnyShapeStyle.init) ?? AnyShapeStyle(SippedThemeColor.accent)
+        self.action = action
+    }
+
+    init(
+        title: String,
+        systemImage: String,
+        count: Int,
+        isSelected: Bool,
+        semanticAccent: SippedThemeColor,
+        action: @escaping () -> Void
+    ) {
+        // The status token stays unresolved until the chip is rendered inside its brand theme.
+        self.title = title
+        self.systemImage = systemImage
+        self.count = count
+        self.isSelected = isSelected
+        self.accent = AnyShapeStyle(semanticAccent)
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
@@ -1039,21 +1266,23 @@ struct FilterChip: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        Capsule().fill(isSelected ? Color.monsterShadow.opacity(0.2) : Color.monsterPrimaryText.opacity(0.1))
+                        Capsule().fill(isSelected ? SippedThemeColor.shadow.opacity(0.2) : SippedThemeColor.primaryText.opacity(0.1))
                     )
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .background(
-                Capsule().fill(isSelected ? accent : Color.monsterCard.opacity(0.92))
+                Capsule().fill(
+                    isSelected ? accent : AnyShapeStyle(SippedThemeColor.card.opacity(0.92))
+                )
             )
             .overlay(
-                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.42) : Color.monsterSurfaceStrokeStrong, lineWidth: isSelected ? 1.5 : 1)
+                Capsule().stroke(isSelected ? SippedThemeColor.onAccent.opacity(0.42) : SippedThemeColor.strongSurfaceStroke, lineWidth: isSelected ? 1.5 : 1)
             )
-            .shadow(color: isSelected ? accent.opacity(0.18) : Color.clear, radius: 8, y: 2)
+            .shadow(color: Color.black.opacity(isSelected ? 0.18 : 0), radius: 8, y: 2)
         }
         .buttonStyle(.plain)
     }
@@ -1072,20 +1301,20 @@ private struct CanCardPreview: View {
                 Text(can.name)
                     .font(.headline.weight(.bold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
 
                 Text(can.status.rawValue)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .padding(18)
-        .background(Color.monsterCard.opacity(0.98), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(SippedThemeColor.card.opacity(0.98), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
-        .shadow(color: Color.monsterShadow.opacity(0.22), radius: 22, y: 10)
+        .shadow(color: SippedThemeColor.shadow.opacity(0.22), radius: 22, y: 10)
         .sippedThemeResponsive()
     }
 }
@@ -1112,7 +1341,7 @@ private struct QuickNoteSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(can.name)
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
 
                 TextField("Add a note…", text: $notes, axis: .vertical)
                     .lineLimit(7...12)
@@ -1130,7 +1359,7 @@ private struct QuickNoteSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -1138,7 +1367,7 @@ private struct QuickNoteSheet: View {
                         save()
                     }
                     .fontWeight(.bold)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
             .task {
@@ -1167,6 +1396,14 @@ private struct QuickNoteSheet: View {
             saveError = error.localizedDescription
             return
         }
+        let event = TrackingActivityEvent(
+            brandID: can.resolvedBrandID,
+            backupID: can.backupID,
+            kind: .noteChanged,
+            drinkNameSnapshot: can.name,
+            statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
         dismiss()
         DispatchQueue.main.async {
             onSave()
@@ -1191,8 +1428,9 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
 }
 
 #Preview {
-    @Previewable @State var path: [CollectionDestination] = []
+    @Previewable @State var path: [AppRoute] = []
     CollectionView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self], inMemory: true)
         .environmentObject(SipLoggingAnimationCoordinator())
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

@@ -38,13 +38,13 @@ struct CanGridItem: View {
                 // The new-can treatment stays intentionally quiet: a soft green border with a
                 // tiny lift on devices that allow motion, or a static accent if motion is reduced.
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.monsterGreen.opacity(reduceMotion ? 0.06 : 0.04))
+                    .fill(SippedThemeColor.accent.opacity(reduceMotion ? 0.06 : 0.04))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.monsterGreen.opacity(reduceMotion ? 0.38 : 0.26), lineWidth: reduceMotion ? 1.5 : 1)
+                            .stroke(SippedThemeColor.accent.opacity(reduceMotion ? 0.38 : 0.26), lineWidth: reduceMotion ? 1.5 : 1)
                     )
                     .shadow(
-                        color: reduceMotion ? .clear : Color.monsterGreen.opacity(0.18),
+                        color: SippedThemeColor.accent.opacity(reduceMotion ? 0 : 0.18),
                         radius: reduceMotion ? 0 : 12,
                         x: 0,
                         y: 4
@@ -64,7 +64,7 @@ struct CanGridItem: View {
             photoData: can.photoData,
             variant: "grid"
         )
-        let photo = Color.monsterCard
+        let photo = SippedThemeColor.card
             .aspectRatio(3/4, contentMode: .fit)
             .overlay {
                 CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
@@ -85,7 +85,7 @@ struct CanGridItem: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                    .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
             )
 
         if let heroNamespace {
@@ -99,35 +99,35 @@ struct CanGridItem: View {
 
     private var placeholder: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color.monsterCardElevated, Color.monsterCard],
+            SippedLinearGradient(
+                colors: [SippedThemeColor.elevatedCard, SippedThemeColor.card],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             // Keep the no-photo bolt semantic green so missing artwork stays obvious even when image tinting is enabled.
             Image(systemName: "bolt.fill")
                 .font(.system(size: 44, weight: .bold))
-                .foregroundStyle(Color.monsterGreen.opacity(0.85))
+                .foregroundStyle(SippedThemeColor.accent.opacity(0.85))
         }
     }
 
     private var statusBadge: some View {
         Image(systemName: can.status.systemImage)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
             .background(can.status.tint, in: Circle())
-            .shadow(color: Color.monsterShadow.opacity(0.4), radius: 3, y: 1)
+            .shadow(color: SippedThemeColor.shadow.opacity(0.4), radius: 3, y: 1)
     }
 
     private var favouriteBadge: some View {
         // Normal collection cards keep favourites red; the shelf/Pokedex card uses the separate collectible accent.
         Image(systemName: "heart.fill")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(Color.monsterOnAccent)
+            .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
-            .background(Color.statRed, in: Circle())
-            .shadow(color: Color.monsterShadow.opacity(0.32), radius: 3, y: 1)
+            .background(SippedThemeColor.danger, in: Circle())
+            .shadow(color: SippedThemeColor.shadow.opacity(0.32), radius: 3, y: 1)
     }
 
     private var orderedTags: [Tag] {
@@ -141,7 +141,7 @@ struct CanGridItem: View {
             if orderedTags.isEmpty {
                 Text(can.status.rawValue)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(1)
             } else {
                 // ViewThatFits picks the richest tag row that genuinely fits on the current device.
@@ -174,19 +174,19 @@ struct CanGridItem: View {
                     .minimumScaleFactor(0.85)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .foregroundStyle(tag.kind.tint)
-                    .background(tag.kind.tint.opacity(0.14), in: Capsule())
-                    .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
+                    .foregroundStyle(SippedThemeColor(tag.kind.tint))
+                    .background(SippedThemeColor(tag.kind.tint).opacity(0.14), in: Capsule())
+                    .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.35), lineWidth: 1))
             }
             
             if showOverflowBadge, hiddenCount > 0 {
                 Text("+\(hiddenCount)")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color.monsterCardElevated.opacity(0.9), in: Capsule())
-                    .overlay(Capsule().stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1))
+                    .background(SippedThemeColor.elevatedCard.opacity(0.9), in: Capsule())
+                    .overlay(Capsule().stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1))
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -204,9 +204,9 @@ struct CanGridItem: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .foregroundStyle(tag.kind.tint)
-                .background(tag.kind.tint.opacity(0.14), in: Capsule())
-                .overlay(Capsule().stroke(tag.kind.tint.opacity(0.35), lineWidth: 1))
+                .foregroundStyle(SippedThemeColor(tag.kind.tint))
+                .background(SippedThemeColor(tag.kind.tint).opacity(0.14), in: Capsule())
+                .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.35), lineWidth: 1))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

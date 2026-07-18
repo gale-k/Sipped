@@ -4,6 +4,7 @@ import SwiftData
 struct TagPickerView: View {
     let kind: TagKind
     @Binding var selectedTags: [Tag]
+    let trackingContext: TrackingRecordContext
     // Forms can stage a new tag until their parent record saves, while standalone pickers
     // continue creating a global tag immediately.
     var onCreateTag: ((Tag) -> Void)? = nil
@@ -14,8 +15,12 @@ struct TagPickerView: View {
     @FocusState private var isAddingTagFocused: Bool
     @Namespace private var tagSelectionNamespace
 
+    private var expectedBrandIDRaw: String? {
+        BrandTrackingPolicy.tagBrandIDRaw(kind: kind, context: trackingContext)
+    }
+
     private var availableTags: [Tag] {
-        allTags.filter { $0.kind == kind }
+        allTags.filter { $0.kind == kind && $0.brandIDRaw == expectedBrandIDRaw }
     }
 
     private var unselectedTags: [Tag] {
@@ -38,7 +43,7 @@ struct TagPickerView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Selected")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(selectedTags) { tag in
@@ -74,7 +79,7 @@ struct TagPickerView: View {
             if !unselectedTags.isEmpty || !uncreatedSuggestedTagNames.isEmpty {
                 Text("Tap to add")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(unselectedTags) { tag in
                         TagChip(name: tag.name, tint: kind.tint, isSelected: false, showsRemove: false) {
@@ -121,7 +126,9 @@ struct TagPickerView: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         if let existing = (allTags + selectedTags).first(where: {
-            $0.kind == kind && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
+            $0.kind == kind
+                && $0.brandIDRaw == expectedBrandIDRaw
+                && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
             if !selectedTags.contains(where: { $0.persistentModelID == existing.persistentModelID }) {
                 SippedHaptics.selection()
@@ -129,7 +136,13 @@ struct TagPickerView: View {
             }
         } else {
             SippedHaptics.impact()
-            let tag = Tag(name: trimmed, kind: kind)
+            // Brand-local taxonomy uses the form's immutable identity. Special tags remain global
+            // and can therefore be reused without crossing flavour or edition vocabularies.
+            let tag = Tag(
+                name: trimmed,
+                kind: kind,
+                brandIDRaw: expectedBrandIDRaw
+            )
             if let onCreateTag {
                 // The caller owns persistence when a tag belongs to an unsaved parent form.
                 onCreateTag(tag)
@@ -149,12 +162,13 @@ struct TagPickerView: View {
 
 struct TagChip: View {
     let name: String
-    let tint: Color
+    let tint: SippedThemeColor.Role
     let isSelected: Bool
     let showsRemove: Bool
     let onTap: () -> Void
 
     var body: some View {
+        let semanticTint = SippedThemeColor(tint)
         Button(action: onTap) {
             HStack(spacing: 4) {
                 if isSelected {
@@ -172,24 +186,37 @@ struct TagChip: View {
             .padding(.vertical, 8)
             .frame(minHeight: 38)
             .background(
-                Capsule().fill(isSelected ? tint : Color.monsterCard.opacity(0.92))
+                Capsule().fill(
+                    isSelected
+                        ? AnyShapeStyle(semanticTint)
+                        : AnyShapeStyle(SippedThemeColor.card.opacity(0.92))
+                )
             )
-            .foregroundStyle(isSelected ? Color.monsterOnAccent : Color.monsterPrimaryText)
+            .foregroundStyle(
+                isSelected
+                    ? AnyShapeStyle(SippedThemeColor.onAccent)
+                    : AnyShapeStyle(SippedThemeColor.primaryText)
+            )
             .overlay(
-                Capsule().stroke(isSelected ? Color.monsterOnAccent.opacity(0.4) : tint.opacity(0.45), lineWidth: isSelected ? 1.5 : 1)
+                Capsule().stroke(
+                    isSelected
+                        ? AnyShapeStyle(SippedThemeColor.onAccent.opacity(0.4))
+                        : AnyShapeStyle(semanticTint.opacity(0.45)),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
             )
-            .shadow(color: isSelected ? tint.opacity(0.16) : Color.clear, radius: 6, y: 2)
+            .shadow(color: semanticTint.opacity(isSelected ? 0.16 : 0), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
     }
 }
 
 extension TagKind {
-    var tint: Color {
+    var tint: SippedThemeColor.Role {
         switch self {
         case .flavour: .flavourTag
         case .edition: .editionTag
-        case .special: .statOrange
+        case .special: .warning
         }
     }
 }

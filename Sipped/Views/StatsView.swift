@@ -6,7 +6,10 @@ import AppKit
 #endif
 
 struct StatsView: View {
-    @Query var cans: [Can]
+    // Extensions that own the value-only statistics pipeline need these shared query inputs. They
+    // remain internal to the app target and are not passed further down the view hierarchy.
+    @EnvironmentObject var brandPreferencesController: BrandPreferencesController
+    @Query var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]
 
     @State var selectedStatus: CanStatus?
@@ -37,26 +40,82 @@ struct StatsView: View {
     // walking every can and tag again whenever a lazy card enters the viewport.
     @State var activeStatsSignature: Int?
     @StateObject var derivedStats = StatsDerivedResults()
+    @State var brandStatisticsRangeMode: BrandStatisticsRangeMode = .allTime
+    @State var brandStatisticsCustomStart = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .now
+    @State var brandStatisticsCustomEnd = Date.now
+    @State var brandStatisticsResult: BrandStatisticsResult?
+    @State var isLoadingBrandStatistics = false
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @AppStorage(FlavourTagCloudDisplayStyle.storageKey) var flavourTagCloudDisplayStyleRaw: String = FlavourTagCloudDisplayStyle.wordCloud.rawValue
     let timelineReplayID: UUID
+    let achievementRoutePresentationID: UUID
 
     static let allTagSelection = "All"
 
-    @Binding var navigationPath: [Can]
-    @Binding var showsAchievements: Bool
+    @Binding var navigationPath: [AppRoute]
+    let brandScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
 
     init(
-        navigationPath: Binding<[Can]>,
-        showsAchievements: Binding<Bool> = .constant(false),
+        navigationPath: Binding<[AppRoute]>,
+        brandScope: BrandScope = .brand(.monsterEnergy),
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
-        timelineReplayID: UUID = UUID()
+        timelineReplayID: UUID = UUID(),
+        achievementRoutePresentationID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
-        self._showsAchievements = showsAchievements
+        self.brandScope = brandScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
         self.timelineReplayID = timelineReplayID
+        self.achievementRoutePresentationID = achievementRoutePresentationID
+    }
+
+    // Stats cards continue to consume one shared array, but the array is now derived from the
+    // explicit navigation scope. Hidden enabled brands remain eligible for All Enabled Brands.
+    var cans: [Can] {
+        allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    var tags: [Tag] {
+        allTags.filter { tag in
+            // Special tags are deliberately global. Edition and flavour vocabularies belong to
+            // their proven brand and therefore follow the active brand scope.
+            if tag.kind == .special { return true }
+            guard let brandID = tag.resolvedBrandID else { return false }
+            return brandScope.includes(
+                brandID: brandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: allCans)
+                }
+            },
+            set: { newPath in
+                // Preserve a scoped Stats feature ancestor and replace only drink-detail routes.
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+            }
+        )
     }
 
     var body: some View {
@@ -67,7 +126,7 @@ struct StatsView: View {
                 statsScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .task {
             updateDerivedStats(signature: statsDataSignature)
@@ -79,6 +138,22 @@ struct StatsView: View {
             // Changing the award category should never leave a hidden award selected behind.
             selectedSillyHighlightID = nil
         }
+        .onChange(of: brandScope) { _, _ in
+            // Scope-specific selections cannot leak into another brand's filter vocabulary.
+            resetScopedSelections()
+        }
+        .task(id: brandStatisticsRequestIdentity) {
+            await updateBrandStatistics()
+        }
+    }
+
+    private func resetScopedSelections() {
+        selectedStatus = nil
+        selectedEditionName = Self.allTagSelection
+        selectedSpecialName = Self.allTagSelection
+        selectedFlavourName = Self.allTagSelection
+        comparisonCanAID = nil
+        comparisonCanBID = nil
     }
 
     private var navigableStatsScreen: some View {
@@ -87,41 +162,43 @@ struct StatsView: View {
             .navigationTitle("Stats")
             .sippedInlineNavigationTitle()
             .toolbar {
-                #if os(macOS)
-                // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                // the same inline navigation styling as iOS.
                 ToolbarItem(placement: .principal) {
-                    SippedNavigationTitle(title: "Stats")
+                    BrandScopeSwitcher(
+                        scope: brandScope,
+                        includesAllEnabled: true,
+                        // Stats is the one ordinary surface where preserved disabled-brand
+                        // history is useful. It remains opt-in and never changes brand settings.
+                        includesAllIncludingDisabled: true,
+                        select: selectScope,
+                        manageBrands: manageBrands
+                    )
                 }
-                #endif
 
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        sillyStatsPage
-                    } label: {
+                    NavigationLink(value: AppRoute.sillyStats(brandScope)) {
                         Image(systemName: "party.popper.fill")
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        AchievementsView()
-                    } label: {
+                    NavigationLink(value: AppRoute.achievements(brandScope)) {
                         Image(systemName: "rosette")
                             // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
-                    if showFlavourTagCloud {
+                    if showFlavourTagCloud, brandScope.brandID != nil {
+                        // The legacy cloud groups raw tag names. Brand comparison charts use
+                        // qualified labels, while the interactive cloud stays within one brand.
                         Button {
                             SippedHaptics.selection()
                             showingFlavourTagCloudMenu = true
                         } label: {
                             Image(systemName: "tag.fill")
                                 // Keep the flavour cloud button within the active theme instead of the stock toolbar tint.
-                                .foregroundStyle(Color.monsterGreen)
+                                .foregroundStyle(SippedThemeColor.accent)
                         }
                         .accessibilityLabel("Flavour tag cloud")
                     }
@@ -139,11 +216,44 @@ struct StatsView: View {
                 flavourTagCloudMenu
             }
             #endif
-            .navigationDestination(for: Can.self) { can in
-                CanDetailView(can: can, cans: filteredCans, allCans: cans, navigationPath: $navigationPath)
-            }
-            .navigationDestination(isPresented: $showsAchievements) {
-                AchievementsView()
+            .navigationDestination(for: AppRoute.self) { route in
+                switch route {
+                case .drink(let brandID, let backupID):
+                    if let can = uniqueTrackingRecord(
+                        brandID: brandID,
+                        backupID: backupID,
+                        in: allCans
+                    ) {
+                        if brandID == .monsterEnergy {
+                            CanDetailView(
+                                can: can,
+                                cans: filteredCans.filter { $0.resolvedBrandID == brandID },
+                                allCans: allCans.filter { $0.resolvedBrandID == brandID },
+                                navigationPath: canNavigationPath
+                            )
+                        } else {
+                            TrackedBrandDrinkDetailView(can: can)
+                        }
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
+                    }
+                case .sillyStats:
+                    sillyStatsPage
+                case .achievements(let scope):
+                    AchievementsView(scope: scope)
+                case .achievement(let instanceID):
+                    let focusedScope: BrandScope = switch instanceID.scope {
+                    case .global: .allEnabled
+                    case .brand(let brandID): .brand(brandID)
+                    }
+                    AchievementsView(
+                        scope: focusedScope,
+                        focusedAchievementID: instanceID,
+                        focusPresentationID: achievementRoutePresentationID
+                    )
+                default:
+                    UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Stats.")
+                }
             }
         }
     }
@@ -153,7 +263,16 @@ struct StatsView: View {
             SippedThemeBackground()
 
             if cans.isEmpty {
-                emptyState
+                ScrollView {
+                    VStack(spacing: 18) {
+                        emptyState
+                        // A zero-record brand is still a meaningful comparison row. Keeping the
+                        // scoped overview visible distinguishes numeric zero from unavailable data.
+                        brandStatisticsOverviewCard
+                    }
+                    .padding()
+                }
+                .sippedScrollableBottomInset()
             } else {
                 ScrollView {
                     statsCardStack
@@ -176,36 +295,47 @@ struct StatsView: View {
     @ViewBuilder
     private var statsCardContent: some View {
         statsFilters
-        summaryCard
-        if selectedStatus == nil || selectedStatus == .drank {
-            drinkingCalendarCard
+        brandStatisticsOverviewCard
+        if brandStatisticsRangeMode == .allTime {
+            // Existing deep-dive cards describe lifetime collection state. Hiding them for a
+            // bounded consumption range prevents contradictory all-time totals on the same screen.
+            summaryCard
+            if selectedStatus == nil || selectedStatus == .drank {
+                drinkingCalendarCard
+            }
+            contextInsightsCard
+            collectionBreakdownCard
+            if selectedStatus == nil {
+                statusChartCard
+            }
+            if brandScope == .brand(.monsterEnergy) {
+                // This legacy card uses Monster's saved edition totals. User-managed Red Bull and
+                // combined scope must not invent a finite catalogue denominator.
+                editionCompletionCard
+            }
+            flavourChartCard
+            if selectedStatus == nil || selectedStatus == .drank {
+                flavourRatingChartCard
+                ratingHistogramCard
+                headToHeadCard
+            }
+            timelineChartCard
+        } else {
+            boundedRangeExplanationCard
         }
-        contextInsightsCard
-        collectionBreakdownCard
-        if selectedStatus == nil {
-            statusChartCard
-        }
-        editionCompletionCard
-        flavourChartCard
-        if selectedStatus == nil || selectedStatus == .drank {
-            flavourRatingChartCard
-            ratingHistogramCard
-            headToHeadCard
-        }
-        timelineChartCard
     }
 
     var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 64))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text("No stats yet")
                 .font(.title2.weight(.bold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
             Text("Add some cans to see your collection breakdown.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
         }
@@ -214,9 +344,10 @@ struct StatsView: View {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [AppRoute] = []
     StatsView(navigationPath: $path)
         .modelContainer(for: Can.self, inMemory: true)
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }
 
 private var sippedStatsLeadingToolbarPlacement: ToolbarItemPlacement {

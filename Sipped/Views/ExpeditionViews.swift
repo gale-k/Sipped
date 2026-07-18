@@ -50,28 +50,28 @@ struct ActiveExpeditionCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(previewTitle)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(pack.title)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                 }
                 Spacer()
                 Text("\(summary.found)/\(summary.total)")
                     .font(.subheadline.monospacedDigit().weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
             ProgressView(value: summary.fraction)
-                .tint(.monsterGreen)
+                .sippedThemeTint()
             Text(presentation.progressText)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             if !presentation.contextText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(presentation.contextText)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -89,6 +89,7 @@ struct ExpeditionPacksView: View {
     @Query private var associations: [GlobalDrinkAssociation]
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
+    let brandID: BrandID
     let openPack: (ExpeditionPack) -> Void
     let openLinks: () -> Void
 
@@ -100,10 +101,23 @@ struct ExpeditionPacksView: View {
     @State private var packPendingDeletion: ExpeditionPack?
     @State private var message: String?
 
+    private var brandPacks: [ExpeditionPack] {
+        ExpeditionStore.packs(for: brandID, among: packs)
+    }
+
+    private var brandName: String {
+        BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
+    }
+
     private var orderedPacks: [ExpeditionPack] {
-        // The active expedition remains discoverable even when newer packs are imported later.
-        packs.sorted { left, right in
-            if left.isActive != right.isActive { return left.isActive }
+        // The deterministic per-brand active expedition remains first even if a malformed legacy
+        // store still contains duplicate raw active flags.
+        let activePack = ExpeditionStore.activePack(for: brandID, among: packs)
+        return brandPacks.sorted { left, right in
+            let leftIsActive = left === activePack
+            let rightIsActive = right === activePack
+            if leftIsActive != rightIsActive { return leftIsActive }
             return left.importedAt > right.importedAt
         }
     }
@@ -111,11 +125,11 @@ struct ExpeditionPacksView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if packs.isEmpty {
+                if brandPacks.isEmpty {
                     ContentUnavailableView(
-                        "No Expedition Packs",
+                        "No \(brandName) Expedition Packs",
                         systemImage: "map.fill",
-                        description: Text("Import a local JSON checklist to start exploring.")
+                        description: Text("Import a \(brandName) JSON checklist to start exploring.")
                     )
                     .padding(.top, 70)
                 } else {
@@ -127,7 +141,7 @@ struct ExpeditionPacksView: View {
             .padding()
         }
         .sippedScreenBackground()
-        .navigationTitle("Expedition Packs")
+        .navigationTitle("\(brandName) Expeditions")
         .sippedInlineNavigationTitle()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -153,13 +167,13 @@ struct ExpeditionPacksView: View {
         }
         .sheet(isPresented: $showingPasteImporter) {
             PasteExpeditionJSONView { analysis in
-                pendingAnalysis = analysis
+                acceptAnalysis(analysis)
             }
         }
         .sheet(item: $pendingAnalysis) { analysis in
             ExpeditionImportPreviewView(
                 analysis: analysis,
-                matchingPacks: packs.filter { $0.packID == analysis.document.packID },
+                matchingPacks: brandPacks.filter { $0.packID == analysis.document.packID },
                 forcedReplacement: forcedReplacement,
                 onImport: { replacement in
                     importPack(analysis, replacing: replacement)
@@ -193,6 +207,7 @@ struct ExpeditionPacksView: View {
     }
 
     private func packCard(_ pack: ExpeditionPack) -> some View {
+        let isActive = ExpeditionStore.activePack(for: brandID, among: packs) === pack
         let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
@@ -210,39 +225,39 @@ struct ExpeditionPacksView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ExpeditionPackIcon(pack: pack, font: .title3.weight(.bold))
                         .frame(width: 42, height: 42)
-                        .background(Color.monsterGreen.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
+                        .background(SippedThemeColor.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text(pack.title)
                                 .font(.headline.weight(.bold))
-                                .foregroundStyle(Color.monsterPrimaryText)
-                            if pack.isActive {
+                                .foregroundStyle(SippedThemeColor.primaryText)
+                            if isActive {
                                 Text("Active")
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(Color.monsterOnAccent)
+                                    .foregroundStyle(SippedThemeColor.onAccent)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
-                                    .background(Color.monsterGreen, in: Capsule())
+                                    .background(SippedThemeColor.accent, in: Capsule())
                             }
                         }
                         Text([pack.packType.displayName, pack.countryOrRegion].compactMap { $0 }.joined(separator: " • "))
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
-                ProgressView(value: summary.fraction).tint(.monsterGreen)
+                ProgressView(value: summary.fraction).sippedThemeTint()
                 Text(presentation.availabilityText)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    metric("Found", summary.found, .successGreen)
-                    metric("Wishlisted", summary.wishlisted, .statYellow)
-                    metric("Missing", summary.missing, .statRed)
+                    metric("Found", summary.found, .success)
+                    metric("Wishlisted", summary.wishlisted, .rating)
+                    metric("Missing", summary.missing, .danger)
                 }
             }
             }
@@ -250,23 +265,23 @@ struct ExpeditionPacksView: View {
 
             Button {
                 SippedHaptics.selection()
-                setActive(pack.isActive ? nil : pack)
+                setActive(isActive ? nil : pack)
             } label: {
                 Label(
-                    pack.isActive ? "Active Expedition — Tap to Deactivate" : "Set as Active Expedition",
-                    systemImage: pack.isActive ? "checkmark.circle.fill" : "flag.fill"
+                    isActive ? "Active Expedition — Tap to Deactivate" : "Set as Active Expedition",
+                    systemImage: isActive ? "checkmark.circle.fill" : "flag.fill"
                 )
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(pack.isActive ? Color.monsterOnAccent : Color.monsterGreen)
+                .foregroundStyle(isActive ? SippedThemeColor.onAccent : SippedThemeColor.accent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
                 .background(
-                    pack.isActive ? Color.monsterGreen : Color.monsterGreen.opacity(0.13),
+                    isActive ? SippedThemeColor.accent : SippedThemeColor.accent.opacity(0.13),
                     in: RoundedRectangle(cornerRadius: 11)
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityHint(pack.isActive ? "Stops showing this expedition on the Collection tab." : "Pins this expedition and shows its progress on the Collection tab.")
+            .accessibilityHint(isActive ? "Stops showing this expedition on the Collection tab." : "Pins this expedition and shows its progress on the Collection tab.")
         }
         .padding(16)
         .sippedGlassCardStyle(cornerRadius: 18)
@@ -279,8 +294,8 @@ struct ExpeditionPacksView: View {
                     clearCustomIcon(for: pack)
                 }
             }
-            Button(pack.isActive ? "Deactivate" : "Make Active", systemImage: pack.isActive ? "pause.circle" : "flag.fill") {
-                setActive(pack.isActive ? nil : pack)
+            Button(isActive ? "Deactivate" : "Make Active", systemImage: isActive ? "pause.circle" : "flag.fill") {
+                setActive(isActive ? nil : pack)
             }
             Button("Replace from JSON", systemImage: "arrow.triangle.2.circlepath") {
                 forcedReplacement = pack
@@ -292,10 +307,16 @@ struct ExpeditionPacksView: View {
         }
     }
 
-    private func metric(_ title: String, _ value: Int, _ colour: Color) -> some View {
+    private func metric(
+        _ title: String,
+        _ value: Int,
+        _ colour: SippedThemeColor.Role
+    ) -> some View {
         VStack(spacing: 2) {
-            Text("\(value)").font(.headline.monospacedDigit().weight(.bold)).foregroundStyle(colour)
-            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
+            Text("\(value)")
+                .font(.headline.monospacedDigit().weight(.bold))
+                .foregroundStyle(SippedThemeColor(colour))
+            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
         }
         .frame(maxWidth: .infinity)
     }
@@ -319,7 +340,7 @@ struct ExpeditionPacksView: View {
                 if let forcedReplacement, forcedReplacement.packID != analysis.document.packID {
                     message = "Replacement JSON must use packID '\(forcedReplacement.packID)'."
                 } else {
-                    pendingAnalysis = analysis
+                    acceptAnalysis(analysis)
                 }
             } catch {
                 message = error.localizedDescription
@@ -329,9 +350,23 @@ struct ExpeditionPacksView: View {
         }
     }
 
+    private func acceptAnalysis(_ analysis: ExpeditionImportAnalysis) {
+        guard analysis.resolvedBrandID == brandID else {
+            let actual = analysis.resolvedBrandID?.rawValue ?? "unresolved legacy data"
+            message = "This pack belongs to \(actual), not \(brandName)."
+            return
+        }
+        pendingAnalysis = analysis
+    }
+
     private func importPack(_ analysis: ExpeditionImportAnalysis, replacing pack: ExpeditionPack?) {
         do {
-            let imported = try ExpeditionStore.importPack(analysis, replacing: pack, context: modelContext)
+            let imported = try ExpeditionStore.importPack(
+                analysis,
+                replacing: pack,
+                expectedBrandID: brandID,
+                context: modelContext
+            )
             try ExpeditionStore.saveAutomaticMatches(
                 for: imported.items,
                 cans: cans,
@@ -348,7 +383,12 @@ struct ExpeditionPacksView: View {
 
     private func setActive(_ pack: ExpeditionPack?) {
         do {
-            try ExpeditionStore.setActive(pack, among: packs, context: modelContext)
+            try ExpeditionStore.setActive(
+                pack,
+                for: brandID,
+                among: packs,
+                context: modelContext
+            )
         } catch {
             message = error.localizedDescription
         }
@@ -374,24 +414,30 @@ private struct ExpeditionImportPreviewView: View {
     let onImport: (ExpeditionPack?) -> Void
     @State private var selectedReplacementID: UUID?
 
+    private var brandName: String {
+        guard let brandID = analysis.resolvedBrandID else { return "Unresolved brand" }
+        return BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(analysis.document.title).font(.title2.weight(.bold))
-                        Text("\(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
-                            .foregroundStyle(Color.monsterSecondaryText)
+                        Text("\(brandName) • \(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                         Text("Updated \(analysis.document.lastUpdated)")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .sippedGlassCardStyle(cornerRadius: 16)
 
                     if !analysis.warnings.isEmpty {
-                        validationCard(title: "Warnings", messages: analysis.warnings, colour: .statOrange)
+                        validationCard(title: "Warnings", messages: analysis.warnings, colour: .warning)
                     }
 
                     if !matchingPacks.isEmpty {
@@ -405,7 +451,7 @@ private struct ExpeditionImportPreviewView: View {
                             .pickerStyle(.menu)
                             Text("Replace keeps the selected pack's active state. Keep Both creates another local copy.")
                                 .font(.caption)
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                         .padding(16)
                         .sippedCardStyle(cornerRadius: 16)
@@ -446,13 +492,20 @@ private struct ExpeditionImportPreviewView: View {
         matchingPacks.first { $0.instanceID == selectedReplacementID }
     }
 
-    private func validationCard(title: String, messages: [String], colour: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(colour)
-            ForEach(messages, id: \.self) { Text("• \($0)").font(.footnote).foregroundStyle(Color.monsterSecondaryText) }
+    private func validationCard(
+        title: String,
+        messages: [String],
+        colour: SippedThemeColor.Role
+    ) -> some View {
+        let semanticColour = SippedThemeColor(colour)
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(semanticColour)
+            ForEach(messages, id: \.self) { Text("• \($0)").font(.footnote).foregroundStyle(SippedThemeColor.secondaryText) }
         }
         .padding(16)
-        .background(colour.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+        .background(semanticColour.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -465,16 +518,16 @@ private struct PasteExpeditionJSONView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Paste a complete schemaVersion 1 expedition pack.")
+                Text("Paste a complete schemaVersion 2 pack, or a proven legacy Monster version 1 pack.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                 TextEditor(text: $json)
                     .font(.body.monospaced())
                     .padding(10)
                     .scrollContentBackground(.hidden)
-                    .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
                 if let errorMessage {
-                    Text(errorMessage).font(.footnote).foregroundStyle(Color.statRed)
+                    Text(errorMessage).font(.footnote).foregroundStyle(SippedThemeColor.danger)
                 }
             }
             .padding()
@@ -575,11 +628,11 @@ struct ExpeditionPackDetailView: View {
                         presentedSheet = .customIcon(.init())
                     } label: {
                         Label("Customise Icon", systemImage: "face.smiling")
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                     Button(action: openLinks) { Label("Manage Links", systemImage: "link")
                             // The expedition toolbar action should read as app chrome, not a default black system button.
-                            .foregroundStyle(Color.monsterGreen)
+                            .foregroundStyle(SippedThemeColor.accent)
                     }
                 }
             }
@@ -597,10 +650,24 @@ struct ExpeditionPackDetailView: View {
             case .link(let request):
                 DrinkLinkPicker(request: request)
             case .add(let request):
-                CanFormView(
-                    draft: CanFormDraft(name: request.prefilledName, status: request.status),
-                    onSaveCompletion: { can in setLink(request.item, can) }
-                )
+                if let brandID = request.item.resolvedBrandID ?? pack.resolvedBrandID {
+                    CanFormView(
+                        draft: CanFormDraft(
+                            name: request.prefilledName,
+                            status: request.status,
+                            trackingContext: TrackingRecordContext(
+                                brandID: brandID,
+                                factualName: request.prefilledName,
+                                aliases: request.item.aliases
+                            )
+                        ),
+                        onSaveCompletion: { can in setLink(request.item, can) }
+                    )
+                } else {
+                    UnsupportedAppRouteView(
+                        fallbackMessage: "This legacy expedition item has no proven brand identity, so Sipped will not guess where to create its tracking record."
+                    )
+                }
             case .fuzzyReview(let request):
                 FuzzyMatchConfirmationView(request: request)
             case .customIcon:
@@ -630,24 +697,24 @@ struct ExpeditionPackDetailView: View {
                     ExpeditionPackIcon(pack: pack)
                     Text(pack.packType.displayName)
                 }
-                .font(.headline).foregroundStyle(Color.monsterGreen)
+                .font(.headline).foregroundStyle(SippedThemeColor.accent)
                 Spacer()
                 Text("\(summary.found)/\(summary.total)").font(.title3.monospacedDigit().weight(.bold))
             }
             if let geography = pack.countryOrRegion { Text(geography).font(.subheadline.weight(.semibold)) }
             Text(presentation.availabilityText)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            ProgressView(value: summary.fraction).tint(.monsterGreen)
+            ProgressView(value: summary.fraction).sippedThemeTint()
             Text("\(presentation.progressText) • updated \(pack.lastUpdated.formatted(date: .abbreviated, time: .omitted))")
-                .font(.caption).foregroundStyle(Color.monsterSecondaryText)
+                .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
             Text(presentation.contextText)
                 .font(.footnote)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if !pack.sourceNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(pack.sourceNotes).font(.footnote).foregroundStyle(Color.monsterSecondaryText)
+                Text(pack.sourceNotes).font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .padding(16)
@@ -661,8 +728,8 @@ struct ExpeditionPackDetailView: View {
                     Button(option.rawValue) { filter = option }
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .foregroundStyle(filter == option ? Color.monsterOnAccent : Color.monsterPrimaryText)
-                        .background(filter == option ? Color.monsterGreen : Color.monsterCardElevated, in: Capsule())
+                        .foregroundStyle(filter == option ? SippedThemeColor.onAccent : SippedThemeColor.primaryText)
+                        .background(filter == option ? SippedThemeColor.accent : SippedThemeColor.elevatedCard, in: Capsule())
                 }
             }
         }
@@ -675,16 +742,18 @@ struct ExpeditionPackDetailView: View {
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: stateImage(row.match.state))
-                        .foregroundStyle(stateColour(row.match.state))
+                        .foregroundStyle(SippedThemeColor(stateColour(row.match.state)))
                         .font(.title3.weight(.bold))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(row.item.canonicalName).font(.headline.weight(.bold)).foregroundStyle(Color.monsterPrimaryText)
-                        Text(row.item.brand).font(.caption.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
+                        Text(row.item.canonicalName).font(.headline.weight(.bold)).foregroundStyle(SippedThemeColor.primaryText)
+                        Text(row.item.brand).font(.caption.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text(row.match.state.displayName).font(.caption.weight(.bold)).foregroundStyle(stateColour(row.match.state))
-                        Text("Priority \(row.item.priority)").font(.caption2.weight(.semibold)).foregroundStyle(Color.monsterSecondaryText)
+                        Text(row.match.state.displayName)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(SippedThemeColor(stateColour(row.match.state)))
+                        Text("Priority \(row.item.priority)").font(.caption2.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
                     }
                 }
             }
@@ -695,14 +764,14 @@ struct ExpeditionPackDetailView: View {
                 Label(homeAwareAvailability(for: row.item), systemImage: "calendar")
                 Label(row.item.rarity, systemImage: "sparkles")
             }
-            .font(.caption).foregroundStyle(Color.monsterSecondaryText)
+            .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
 
             if !row.item.bestStores.isEmpty {
                 Label(row.item.bestStores.joined(separator: ", "), systemImage: "storefront")
-                    .font(.caption).foregroundStyle(Color.monsterSecondaryText)
+                    .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
             }
             if !row.item.itemNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(row.item.itemNotes).font(.footnote).foregroundStyle(Color.monsterSecondaryText)
+                Text(row.item.itemNotes).font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             if row.can == nil {
@@ -759,6 +828,7 @@ struct ExpeditionPackDetailView: View {
 
     private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {
         ExpeditionLinkRequest(
+            brandID: item.resolvedBrandID ?? pack.resolvedBrandID,
             globalDrinkKey: item.globalDrinkKey,
             currentDrinkBackupID: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations)?.backupID
         )
@@ -770,11 +840,15 @@ struct ExpeditionPackDetailView: View {
     }
 
     private func rerun(_ item: ExpeditionItem) {
+        guard let brandID = item.resolvedBrandID ?? pack.resolvedBrandID else {
+            message = "This legacy expedition item has no proven brand identity."
+            return
+        }
         guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
             message = "No similar collection drink was found."
             return
         }
-        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate))
+        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate, brandID: brandID))
     }
 
     private func resetPresentedSheet() {
@@ -789,12 +863,12 @@ private struct ExpeditionMenuPillLabel: View {
     var body: some View {
         Text(title)
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(Color.monsterPrimaryText)
+            .foregroundStyle(SippedThemeColor.primaryText)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .frame(minHeight: 44)
-            .background(Color.monsterCardElevated.opacity(0.86), in: Capsule())
-            .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1.25))
+            .background(SippedThemeColor.elevatedCard.opacity(0.86), in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1.25))
             .contentShape(Capsule())
             .sippedThemeResponsive()
             // Apply identity glass once, after every visual modifier, so text and capsule share one scrolling anchor.
@@ -817,6 +891,7 @@ private struct ExpeditionAddRequest: Identifiable {
 
 private struct ExpeditionLinkRequest: Identifiable {
     let id = UUID()
+    let brandID: BrandID?
     let globalDrinkKey: String
     let currentDrinkBackupID: UUID?
 }
@@ -828,8 +903,9 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
     let candidateDrinkBackupID: UUID
     let candidateDrinkName: String
     let similarityScore: Double
+    let brandID: BrandID
 
-    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate) {
+    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate, brandID: BrandID) {
         globalDrinkKey = item.globalDrinkKey
         let canonical = item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -839,9 +915,16 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
         candidateDrinkBackupID = candidate.drinkBackupID
         candidateDrinkName = candidate.drinkName
         similarityScore = candidate.score
+        self.brandID = brandID
     }
 
-    init(globalDrinkKey: String, expeditionDrinkName: String, candidate: ExpeditionFuzzyMatchCandidate) {
+    init(
+        brandID: BrandID,
+        globalDrinkKey: String,
+        expeditionDrinkName: String,
+        candidate: ExpeditionFuzzyMatchCandidate
+    ) {
+        self.brandID = brandID
         self.globalDrinkKey = globalDrinkKey
         self.expeditionDrinkName = expeditionDrinkName
         candidateDrinkBackupID = candidate.drinkBackupID
@@ -887,13 +970,15 @@ private struct DrinkLinkPicker: View {
     }
 
     private var visibleCans: [Can] {
-        guard !searchText.isEmpty else { return cans }
-        return cans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        guard let brandID = request.brandID else { return [] }
+        let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+        guard !searchText.isEmpty else { return brandCans }
+        return brandCans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
     }
 
     private var selectedCan: Can? {
         guard let selectedDrinkBackupID else { return nil }
-        return cans.first { $0.backupID == selectedDrinkBackupID }
+        return visibleCans.first { $0.backupID == selectedDrinkBackupID }
     }
 
     var body: some View {
@@ -905,43 +990,12 @@ private struct DrinkLinkPicker: View {
                         systemImage: "magnifyingglass",
                         description: Text("Try another collection search.")
                     )
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .padding(.top, 56)
                 } else {
                     LazyVStack(spacing: 10) {
                         ForEach(visibleCans) { can in
-                            Button {
-                                SippedHaptics.selection()
-                                selectedDrinkBackupID = can.backupID
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: can.backupID == selectedDrinkBackupID ? "checkmark.circle.fill" : "circle")
-                                        .font(.title3.weight(.semibold))
-                                        .foregroundStyle(can.backupID == selectedDrinkBackupID ? Color.monsterGreen : Color.monsterSecondaryText)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(can.name)
-                                            .font(.headline)
-                                            .foregroundStyle(Color.monsterPrimaryText)
-                                        Text(can.status.rawValue)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(can.status.tint)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(16)
-                                .contentShape(Rectangle())
-                                .sippedGlassCardStyle(cornerRadius: 16)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .stroke(
-                                            can.backupID == selectedDrinkBackupID ? Color.monsterGreen.opacity(0.8) : Color.clear,
-                                            lineWidth: 1.5
-                                        )
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Select \(can.name)")
-                            .accessibilityValue(can.backupID == selectedDrinkBackupID ? "Selected" : "Not selected")
+                            drinkSelectionButton(for: can)
                         }
                     }
                 }
@@ -955,7 +1009,7 @@ private struct DrinkLinkPicker: View {
                     if let selectedCan {
                         Text("Link to \(selectedCan.name)")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                             .lineLimit(1)
                     }
                     Button("Confirm Link", systemImage: "link", action: confirmSelection)
@@ -982,7 +1036,7 @@ private struct DrinkLinkPicker: View {
                 Text(saveError ?? "Please try again.")
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 
@@ -1002,6 +1056,44 @@ private struct DrinkLinkPicker: View {
             saveError = error.localizedDescription
         }
     }
+
+    private func drinkSelectionButton(for can: Can) -> some View {
+        let isSelected = can.backupID == selectedDrinkBackupID
+        return Button {
+            SippedHaptics.selection()
+            selectedDrinkBackupID = can.backupID
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(
+                        isSelected ? SippedThemeColor.accent : SippedThemeColor.secondaryText
+                    )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(can.name)
+                        .font(.headline)
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                    Text(can.status.rawValue)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(can.status.tint)
+                }
+                Spacer()
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+            .sippedGlassCardStyle(cornerRadius: 16)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(
+                        SippedThemeColor.accent.opacity(isSelected ? 0.8 : 0),
+                        lineWidth: 1.5
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Select \(can.name)")
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+    }
 }
 
 private struct FuzzyMatchConfirmationView: View {
@@ -1017,13 +1109,13 @@ private struct FuzzyMatchConfirmationView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Label("Suggested Name Match", systemImage: "sparkles")
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Expedition drink").font(.caption.weight(.bold)).foregroundStyle(Color.monsterSecondaryText)
+                    Text("Expedition drink").font(.caption.weight(.bold)).foregroundStyle(SippedThemeColor.secondaryText)
                     Text(request.expeditionDrinkName).font(.headline)
                     Divider()
-                    Text("Collection drink").font(.caption.weight(.bold)).foregroundStyle(Color.monsterSecondaryText)
+                    Text("Collection drink").font(.caption.weight(.bold)).foregroundStyle(SippedThemeColor.secondaryText)
                     Text(request.candidateDrinkName).font(.headline)
                 }
                 .padding(16)
@@ -1031,7 +1123,7 @@ private struct FuzzyMatchConfirmationView: View {
 
                 Text("\(Int((request.similarityScore * 100).rounded()))% name similarity. Sipped will only save this global link if you confirm it.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 Button("Confirm Match", systemImage: "checkmark.circle.fill", action: confirm)
                     .sippedPrimaryAction()
@@ -1056,7 +1148,10 @@ private struct FuzzyMatchConfirmationView: View {
     }
 
     private func confirm() {
-        guard let can = cans.first(where: { $0.backupID == request.candidateDrinkBackupID }) else {
+        guard let can = cans.first(where: {
+            $0.backupID == request.candidateDrinkBackupID
+                && $0.resolvedBrandID == request.brandID
+        }) else {
             saveError = "That collection drink is no longer available."
             return
         }
@@ -1082,13 +1177,26 @@ struct GlobalDrinkLinksView: View {
     @Query private var items: [ExpeditionItem]
     @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
+    let brandID: BrandID
+
+    private var visibleAssociations: [GlobalDrinkAssociation] {
+        associations.filter { $0.resolvedBrandID == brandID }
+    }
+
+    private var visibleCans: [Can] {
+        cans.filter { $0.resolvedBrandID == brandID }
+    }
+
+    private var visibleItems: [ExpeditionItem] {
+        items.filter { $0.resolvedBrandID == brandID }
+    }
 
     var body: some View {
         List {
-            if associations.isEmpty {
+            if visibleAssociations.isEmpty {
                 ContentUnavailableView("No Global Drink Links", systemImage: "link", description: Text("Unique automatic and manual matches will appear here."))
             } else {
-                ForEach(associations) { association in
+                ForEach(visibleAssociations) { association in
                     linkRow(association)
                 }
             }
@@ -1121,15 +1229,19 @@ struct GlobalDrinkLinksView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(association.globalDrinkKey).font(.subheadline.monospaced().weight(.semibold))
                     Text(can?.name ?? association.lastKnownDrinkName.ifEmpty("Needs a collection drink"))
-                        .font(.caption).foregroundStyle(unresolved ? Color.statOrange : Color.monsterSecondaryText)
+                        .font(.caption).foregroundStyle(unresolved ? SippedThemeColor.warning : SippedThemeColor.secondaryText)
                 }
                 Spacer()
                 Text(unresolved ? "Needs Attention" : association.source.rawValue.capitalized)
-                    .font(.caption2.weight(.bold)).foregroundStyle(unresolved ? Color.statOrange : Color.successGreen)
+                    .font(.caption2.weight(.bold)).foregroundStyle(unresolved ? SippedThemeColor.warning : SippedThemeColor.success)
             }
             Menu("Manage") {
                 Button("Change Linked Drink", systemImage: "link.badge.plus") {
-                    presentedSheet = .link(.init(globalDrinkKey: association.globalDrinkKey, currentDrinkBackupID: can?.backupID))
+                    presentedSheet = .link(.init(
+                        brandID: brandID,
+                        globalDrinkKey: association.globalDrinkKey,
+                        currentDrinkBackupID: can?.backupID
+                    ))
                 }
                 Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { remove(association) }
                 Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(association) }
@@ -1141,7 +1253,7 @@ struct GlobalDrinkLinksView: View {
 
     private func linkedCan(_ association: GlobalDrinkAssociation) -> Can? {
         guard !association.requiresResolution, let id = association.targetDrinkBackupID else { return nil }
-        return cans.first { $0.backupID == id }
+        return visibleCans.first { $0.backupID == id }
     }
 
     private func remove(_ association: GlobalDrinkAssociation) {
@@ -1150,15 +1262,18 @@ struct GlobalDrinkLinksView: View {
     }
 
     private func rerun(_ association: GlobalDrinkAssociation) {
-        guard let item = items.first(where: { $0.globalDrinkKey == association.globalDrinkKey }) else {
+        guard let item = visibleItems.first(where: {
+            $0.globalDrinkKey == association.globalDrinkKey
+        }) else {
             message = "No imported expedition item currently uses this key."
             return
         }
-        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: cans) else {
+        guard let candidate = ExpeditionStore.fuzzyCandidate(for: item, cans: visibleCans) else {
             message = "No similar collection drink was found."
             return
         }
         presentedSheet = .fuzzyReview(.init(
+            brandID: brandID,
             globalDrinkKey: association.globalDrinkKey,
             expeditionDrinkName: "\(item.brand) \(item.canonicalName)",
             candidate: candidate
@@ -1171,11 +1286,11 @@ struct GlobalDrinkLinksView: View {
     }
 }
 
-private func stateColour(_ state: ExpeditionItemState) -> Color {
+private func stateColour(_ state: ExpeditionItemState) -> SippedThemeColor.Role {
     switch state {
-    case .missing: .statRed
-    case .wishlisted: .statYellow
-    case .found: .successGreen
+    case .missing: .danger
+    case .wishlisted: .rating
+    case .found: .success
     }
 }
 
@@ -1205,7 +1320,7 @@ private struct ExpeditionPackIcon: View {
         } else {
             Image(systemName: pack.packType.systemImage)
                 .font(font)
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .accessibilityHidden(true)
         }
     }
@@ -1230,7 +1345,7 @@ private struct ExpeditionPackIconEditor: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Choose one emoji or symbol. It will override the automatic flag or pack-type icon.")
                     .font(.footnote)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
 
                 HStack(spacing: 14) {
                     Text(iconText.isEmpty ? "?" : String(iconText.prefix(1)))
@@ -1286,7 +1401,7 @@ private struct ExpeditionPackIconEditor: View {
                 Text(saveError ?? "Please try again.")
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
     }
 

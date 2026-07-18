@@ -1,0 +1,184 @@
+import XCTest
+
+@testable import Sipped
+
+final class ThemeResolutionTests: XCTestCase {
+  func testThemeIDPreservesUnknownRawValues() throws {
+    let unknown = ThemeID(rawValue: "future-neon")
+    let encoded = try JSONEncoder().encode(unknown)
+
+    XCTAssertEqual(try JSONDecoder().decode(ThemeID.self, from: encoded), unknown)
+    XCTAssertFalse(ThemeID.known.contains(unknown))
+  }
+
+  func testConstantModeUsesGlobalThemeInEveryContext() {
+    let preferences = BrandPreferencesDocument.defaultDocument()
+
+    let resolution = SippedThemeResolver.resolve(
+      mode: .constant,
+      globalThemeID: .berry,
+      context: .brand(.monsterEnergy),
+      preferences: preferences
+    )
+
+    XCTAssertEqual(resolution.resolvedThemeID, .berry)
+    XCTAssertEqual(resolution.fallbackReason, .none)
+  }
+
+  func testUnknownGlobalThemeFallsBackWithoutRewritingRequestedID() {
+    let unknown = ThemeID(rawValue: "future-neon")
+    let resolution = SippedThemeResolver.resolve(
+      mode: .constant,
+      globalThemeID: unknown,
+      context: .global,
+      preferences: .defaultDocument()
+    )
+
+    XCTAssertEqual(resolution.requestedThemeID, unknown)
+    XCTAssertEqual(resolution.resolvedThemeID, .classic)
+    XCTAssertEqual(resolution.fallbackReason, .unknownGlobalTheme)
+  }
+
+  func testPerBrandModeUsesAllowedExplicitTheme() {
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .monsterEnergy)
+
+    let resolution = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .citrus,
+      context: .brand(.monsterEnergy),
+      preferences: preferences
+    )
+
+    XCTAssertEqual(resolution.resolvedThemeID, .grape)
+    XCTAssertEqual(resolution.fallbackReason, .none)
+  }
+
+  func testMissingBrandAssignmentInheritsGlobalTheme() {
+    let resolution = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .berry,
+      context: .brand(.monsterEnergy),
+      preferences: .defaultDocument()
+    )
+
+    XCTAssertEqual(resolution.resolvedThemeID, .berry)
+    XCTAssertEqual(resolution.fallbackReason, .inheritsGlobal)
+  }
+
+  func testUnknownBrandThemeFallsBackButRemainsRequested() {
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setSelectedThemeRawID("future-neon", for: .monsterEnergy)
+    let resolution = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .classic,
+      context: .brand(.monsterEnergy),
+      preferences: preferences
+    )
+    XCTAssertEqual(resolution.requestedThemeID, ThemeID(rawValue: "future-neon"))
+    XCTAssertEqual(resolution.fallbackReason, .unknownBrandTheme)
+
+  }
+
+  func testEveryBaseThemeIsAvailableToBothSupportedBrands() throws {
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .redBull)
+    let resolution = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .citrus,
+      context: .brand(.redBull),
+      preferences: preferences
+    )
+    XCTAssertEqual(resolution.requestedThemeID, .grape)
+    XCTAssertEqual(resolution.resolvedThemeID, .grape)
+    XCTAssertEqual(resolution.fallbackReason, .none)
+
+    for brand in BrandRegistry.supported.allBrands {
+      XCTAssertEqual(
+        try XCTUnwrap(BrandRegistry.supported.definition(for: brand.id))
+          .themeRecommendations.availableThemeIDs,
+        ThemeID.ordered
+      )
+    }
+  }
+
+  func testDisabledAndAllEnabledContextsUseGlobalTheme() {
+    let preferences = BrandPreferencesDocument.defaultDocument()
+    let disabled = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .midnight,
+      context: .brand(.redBull),
+      preferences: preferences
+    )
+    let allEnabled = SippedThemeResolver.resolve(
+      mode: .perBrand,
+      globalThemeID: .midnight,
+      context: .allEnabledBrands,
+      preferences: preferences
+    )
+
+    XCTAssertEqual(disabled.resolvedThemeID, .midnight)
+    XCTAssertEqual(disabled.fallbackReason, .disabledBrand)
+    XCTAssertEqual(allEnabled.resolvedThemeID, .midnight)
+    XCTAssertEqual(allEnabled.fallbackReason, .globalContext)
+  }
+
+  func testRouteAwareContextPrefersRouteBrandAndKeepsGlobalRoots() {
+    XCTAssertEqual(
+      ThemePresentationContext.routeAware(
+        tab: .home,
+        scope: .brand(.monsterEnergy),
+        path: []
+      ),
+      .global
+    )
+    XCTAssertEqual(
+      ThemePresentationContext.routeAware(
+        tab: .home,
+        scope: .brand(.monsterEnergy),
+        path: [.brandCollection(.redBull)]
+      ),
+      .brand(.redBull)
+    )
+    XCTAssertEqual(
+      ThemePresentationContext.routeAware(tab: .stats, scope: .allEnabled, path: []),
+      .allEnabledBrands
+    )
+  }
+
+  func testUnknownThemeModeFallsBackToConstantWithoutChangingRawValue() {
+    let unknownRawValue = "future-contextual-mode"
+
+    XCTAssertNil(SippedThemeMode(rawValue: unknownRawValue))
+    XCTAssertEqual(SippedThemeMode(rawValue: unknownRawValue) ?? .constant, .constant)
+  }
+
+  @MainActor
+  func testThemeProjectionIgnoresNavigationAndPublishesThemeChanges() {
+    let initial = BrandPreferencesDocument.defaultDocument()
+    let projection = BrandThemePreferencesProjection(document: initial)
+
+    var navigationOnly = initial
+    navigationOnly.recordNavigationSnapshot(
+      AppNavigationSnapshot(
+        selectedTab: .stats,
+        scope: .allEnabled,
+        path: [.achievements(.allEnabled)]
+      )
+    )
+    projection.update(from: navigationOnly)
+
+    // Navigation state is deliberately not copied because it cannot affect theme resolution.
+    XCTAssertNil(projection.document.lastNavigationSnapshot)
+
+    var themed = navigationOnly
+    themed.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .monsterEnergy)
+    projection.update(from: themed)
+
+    XCTAssertEqual(
+      projection.document.preference(for: .monsterEnergy)?.selectedThemeRawID,
+      ThemeID.grape.rawValue
+    )
+  }
+}

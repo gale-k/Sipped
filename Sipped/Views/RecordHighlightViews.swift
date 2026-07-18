@@ -8,24 +8,56 @@ enum RecordNumberStyle {
 
 struct RecordBadgePill: View {
     let text: String
-    var accent: Color = .monsterGreen
-    var playsHaptic: Bool = true
+    let semanticAccent: SippedThemeColor.Role
+    let fixedAccent: Color?
+    let playsHaptic: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVisible = false
     @State private var didFireHaptic = false
 
+    init(
+        text: String,
+        accent: SippedThemeColor.Role = .accent,
+        playsHaptic: Bool = true
+    ) {
+        self.text = text
+        semanticAccent = accent
+        fixedAccent = nil
+        self.playsHaptic = playsHaptic
+    }
+
+    init(text: String, fixedAccent: Color, playsHaptic: Bool = true) {
+        // Explicit export/chart colours remain available without silently resolving global theme
+        // state; ordinary live badges use the semantic overload above.
+        self.text = text
+        semanticAccent = .accent
+        self.fixedAccent = fixedAccent
+        self.playsHaptic = playsHaptic
+    }
+
     var body: some View {
         // The badge stays visually compact as an icon-only pill, while the text remains available to accessibility services.
         Image(systemName: "sparkles")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(accent)
+            .foregroundStyle(
+                fixedAccent.map(AnyShapeStyle.init)
+                    ?? AnyShapeStyle(SippedThemeColor(semanticAccent))
+            )
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
-            .background(accent.opacity(0.14), in: Capsule())
+            .background(
+                fixedAccent.map { AnyShapeStyle($0.opacity(0.14)) }
+                    ?? AnyShapeStyle(SippedThemeColor(semanticAccent).opacity(0.14)),
+                in: Capsule()
+            )
             .overlay(
                 Capsule()
-                    .stroke(accent.opacity(0.34), lineWidth: 1)
+                    .stroke(
+                        fixedAccent.map { AnyShapeStyle($0.opacity(0.34)) }
+                            ?? AnyShapeStyle(SippedThemeColor(semanticAccent).opacity(0.34)),
+                        lineWidth: 1
+                    )
             )
             .accessibilityLabel(Text(text))
             .accessibilityAddTraits(.isImage)
@@ -50,7 +82,9 @@ struct RecordBadgePill: View {
 
 struct RecordEmojiBadge: View {
     var systemImage: String = "sparkles"
-    var accent: Color = .monsterGreen
+    // Chart categories pass their semantic role rather than a pre-resolved colour, so the tiny
+    // record marker remains consistent with the nearest brand-aware theme.
+    var accent: SippedThemeColor.Role = .accent
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVisible = false
@@ -62,10 +96,10 @@ struct RecordEmojiBadge: View {
             .symbolRenderingMode(.monochrome)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
-            .background(accent.opacity(0.12), in: Capsule())
+            .background(SippedThemeColor(accent).opacity(0.12), in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(accent.opacity(0.26), lineWidth: 1)
+                    .stroke(SippedThemeColor(accent).opacity(0.26), lineWidth: 1)
             )
             .scaleEffect(isVisible ? 1 : 0.96)
             .opacity(isVisible ? 1 : 0)

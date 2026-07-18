@@ -2,7 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct RandomDrinkView: View {
-    @Query private var cans: [Can]
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var allCans: [Can]
 
     @State private var filter: CollectionFilter = CollectionFilter()
     @State private var showingFilters: Bool = false
@@ -12,12 +13,50 @@ struct RandomDrinkView: View {
     @State private var recommendationEvidence: OccasionRecommendationEvidence?
     @State private var isShuffling = false
     @State private var shuffleTask: Task<Void, Never>?
-    @Binding var navigationPath: [Can]
+    @Binding var navigationPath: [AppRoute]
+    let brandScope: BrandScope
+    let selectScope: (BrandScope) -> Void
+    let manageBrands: () -> Void
     let showsNavigationChrome: Bool
 
-    init(navigationPath: Binding<[Can]>, showsNavigationChrome: Bool = true) {
+    init(
+        navigationPath: Binding<[AppRoute]>,
+        brandScope: BrandScope = .allEnabled,
+        selectScope: @escaping (BrandScope) -> Void = { _ in },
+        manageBrands: @escaping () -> Void = {},
+        showsNavigationChrome: Bool = true
+    ) {
         self._navigationPath = navigationPath
+        self.brandScope = brandScope
+        self.selectScope = selectScope
+        self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
+    }
+
+    private var cans: [Can] {
+        allCans.filter {
+            brandScope.includes(
+                brandID: $0.resolvedBrandID,
+                preferences: brandPreferencesController.document
+            )
+        }
+    }
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
+                }
+            },
+            set: { newPath in
+                navigationPath.removeAll(where: \.isDrink)
+                navigationPath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+            }
+        )
     }
 
     private var matchingCans: [Can] {
@@ -53,7 +92,7 @@ struct RandomDrinkView: View {
                 randomScreenContent
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
         .onChange(of: filter) { _, _ in
             // A result must always belong to the current filters, not a candidate list captured
@@ -62,6 +101,11 @@ struct RandomDrinkView: View {
         }
         .onChange(of: selectedOccasion) { _, _ in
             // A result and its explanation belong to the context under which they were calculated.
+            cancelShuffle(clearingResult: true)
+        }
+        .onChange(of: brandScope) { _, _ in
+            // A roulette result belongs to the scope that produced it. Clearing both the final
+            // and in-flight choices prevents a stale brand result remaining actionable.
             cancelShuffle(clearingResult: true)
         }
         .onDisappear {
@@ -77,25 +121,43 @@ struct RandomDrinkView: View {
                 .navigationTitle("Random")
                 .sippedInlineNavigationTitle()
                 .toolbar {
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
                     ToolbarItem(placement: .principal) {
-                        SippedNavigationTitle(title: "Random")
+                        BrandScopeSwitcher(
+                            scope: brandScope,
+                            includesAllEnabled: true,
+                            select: selectScope,
+                            manageBrands: manageBrands
+                        )
                     }
-                    #endif
 
                 }
-                .navigationDestination(for: Can.self) { can in
-                    CanDetailView(
-                        can: can,
-                        cans: matches,
-                        allCans: cans,
-                        navigationPath: $navigationPath
-                    )
+                .navigationDestination(for: AppRoute.self) { route in
+                    if case .drink(let brandID, let backupID) = route,
+                       let can = uniqueTrackingRecord(
+                           brandID: brandID,
+                           backupID: backupID,
+                           in: cans
+                       ) {
+                        if brandID == .monsterEnergy {
+                            CanDetailView(
+                                can: can,
+                                cans: matches.filter { $0.resolvedBrandID == brandID },
+                                allCans: cans.filter { $0.resolvedBrandID == brandID },
+                                navigationPath: canNavigationPath
+                            )
+                        } else {
+                            TrackedBrandDrinkDetailView(can: can)
+                        }
+                    } else {
+                        UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
+                    }
                 }
                 .sheet(isPresented: $showingFilters) {
-                    FilterSortSheet(filter: $filter, showsSort: false)
+                    FilterSortSheet(
+                        filter: $filter,
+                        showsSort: false,
+                        brandScope: brandScope
+                    )
                 }
                 .sippedNavBarStyle()
         }
@@ -134,11 +196,11 @@ struct RandomDrinkView: View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(Color.monsterGreen.opacity(0.14))
+                    .fill(SippedThemeColor.accent.opacity(0.14))
                     .frame(width: 104, height: 104)
                 Image(systemName: "shuffle.circle.fill")
                     .font(.system(size: 72, weight: .bold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                     .rotationEffect(.degrees(isShuffling ? 18 : 0))
                     .scaleEffect(isShuffling ? 1.08 : 1)
             }
@@ -149,7 +211,7 @@ struct RandomDrinkView: View {
                     .font(.title2.weight(.bold))
                 Text(filter.isActive ? "Random will choose from your filtered matches." : "Add filters to narrow down what random can pick.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .multilineTextAlignment(.center)
             }
 
@@ -170,7 +232,7 @@ struct RandomDrinkView: View {
             if matches.isEmpty {
                 Text(cans.isEmpty ? "Add cans before using random." : "No drinks match these filters.")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .frame(maxWidth: .infinity)
@@ -182,7 +244,7 @@ struct RandomDrinkView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("What is this for?")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
 
             Menu {
                 Button {
@@ -221,7 +283,7 @@ struct RandomDrinkView: View {
                  ? "Log an occasion on a consumed drink to unlock context-aware picks."
                  : "Choose one of your logged occasions, or keep normal random selection.")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -235,10 +297,10 @@ struct RandomDrinkView: View {
                     Text(isFinal ? randomResultCaption(for: can) : "Shuffling through...")
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(can.name)
                         .font(.title3.weight(.heavy))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                         .lineLimit(2)
 
                     if can.rating > 0 {
@@ -252,9 +314,9 @@ struct RandomDrinkView: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .foregroundStyle(tag.kind.tint)
-                                .background(tag.kind.tint.opacity(0.14), in: Capsule())
-                                .overlay(Capsule().stroke(tag.kind.tint.opacity(0.38), lineWidth: 1))
+                                .foregroundStyle(SippedThemeColor(tag.kind.tint))
+                                .background(SippedThemeColor(tag.kind.tint).opacity(0.14), in: Capsule())
+                                .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.38), lineWidth: 1))
                         }
                     }
                 }
@@ -268,7 +330,9 @@ struct RandomDrinkView: View {
                 HStack(spacing: 10) {
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(can)
+                        navigationPath.append(
+                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                        )
                     } label: {
                         Label("Open", systemImage: "arrow.up.right.circle.fill")
                             .frame(maxWidth: .infinity)
@@ -286,14 +350,14 @@ struct RandomDrinkView: View {
                 // Keep the card height steady while shuffling so the filter card below does not jump.
                 ProgressView("Choosing for you...")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .padding(16)
         // Keep the shuffle result card aligned to the same full-width lane as the rest of the random
         // screen so card swaps do not make the layout wobble as different cans appear.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sippedCardStyle(cornerRadius: 18, fill: Color.monsterCard.opacity(0.98), stroke: isFinal ? Color.monsterGreen.opacity(0.42) : Color.monsterSurfaceStroke)
+        .sippedCardStyle(cornerRadius: 18, fill: SippedThemeColor.card.opacity(0.98), stroke: isFinal ? SippedThemeColor.accent.opacity(0.42) : SippedThemeColor.surfaceStroke)
         .scaleEffect(isFinal ? 1 : 0.98)
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: isFinal)
     }
@@ -320,11 +384,11 @@ struct RandomDrinkView: View {
                 selectedOccasion = nil
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.monsterGreen)
+            .foregroundStyle(SippedThemeColor.accent)
             .padding(.top, 3)
         }
         .font(.subheadline)
-        .foregroundStyle(Color.monsterSecondaryText)
+        .foregroundStyle(SippedThemeColor.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -364,7 +428,7 @@ struct RandomDrinkView: View {
     private func resultPhoto(for can: Can) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color.monsterCardElevated)
+                .fill(SippedThemeColor.elevatedCard)
 
             CachedDrinkThumbnail(
                 photoData: can.photoData,
@@ -379,7 +443,7 @@ struct RandomDrinkView: View {
                 AnyView(
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                 )
             }
         }
@@ -387,7 +451,7 @@ struct RandomDrinkView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
     }
 
@@ -396,7 +460,7 @@ struct RandomDrinkView: View {
             HStack(spacing: 8) {
                 Label(matchCountText(for: matchCount), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 Spacer()
                 if filter.isActive {
                     Button("Clear") {
@@ -406,18 +470,18 @@ struct RandomDrinkView: View {
                         rouletteCan = nil
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
                 }
             }
 
             if filter.isActive {
                 Text("\(filter.activeFilterCount) filter\(filter.activeFilterCount == 1 ? "" : "s") active")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             } else {
                 Text("No filters active")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             Button {
@@ -443,12 +507,14 @@ struct RandomDrinkView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Possible Picks")
                     .font(.headline)
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
 
                 ForEach(previewCans) { can in
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(can)
+                        navigationPath.append(
+                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+                        )
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: can.status.systemImage)
@@ -457,16 +523,16 @@ struct RandomDrinkView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.monsterPrimaryText)
+                                    .foregroundStyle(SippedThemeColor.primaryText)
                                     .lineLimit(1)
                                 Text(can.status.rawValue)
                                     .font(.caption)
-                                    .foregroundStyle(Color.monsterSecondaryText)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.monsterSecondaryText)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
                         }
                         .padding(.vertical, 6)
                     }
@@ -544,7 +610,8 @@ struct RandomDrinkView: View {
 }
 
 #Preview {
-    @Previewable @State var path: [Can] = []
+    @Previewable @State var path: [AppRoute] = []
     RandomDrinkView(navigationPath: $path)
         .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

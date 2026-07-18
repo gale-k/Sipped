@@ -1,0 +1,108 @@
+import Foundation
+
+// The Home screen needs only small immutable values. Keeping SwiftData models and catalogue packs
+// out of this layer prevents a fridge redraw from decoding artwork or the complete product range.
+nonisolated struct FridgeDrinkSnapshot: Equatable, Sendable {
+  let brandID: BrandID
+  let status: CanStatus
+  let rating: Double
+
+  init(brandID: BrandID, status: CanStatus, rating: Double) {
+    self.brandID = brandID
+    self.status = status
+    self.rating = rating
+  }
+}
+
+// One summary contains the neutral presentation metadata and inexpensive user-record totals needed
+// by both the visual fridge and its accessible list alternative.
+nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
+  let id: BrandID
+  let displayName: String
+  let shortDisplayName: String?
+  let monogram: String
+  let accentHex: String
+  let trackedCount: Int
+  let drankCount: Int
+  let wishlistCount: Int
+  let unratedCount: Int
+
+  var primaryCountText: String {
+    "\(trackedCount) tracked"
+  }
+
+  var accessibilityValue: String {
+    "\(trackedCount) tracked, \(drankCount) drank, \(wishlistCount) wishlisted, \(unratedCount) unrated"
+  }
+}
+
+nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
+  let brands: [FridgeBrandSummary]
+
+  // Preference order is the durable logical order. Physical shelf and slot placement deliberately
+  // remain a separate #41 concern so rendering this screen never rewrites a saved layout.
+  static func make(
+    preferences: BrandPreferencesDocument,
+    layout: FridgeLayoutDocument,
+    registry: BrandRegistry = .supported,
+    drinks: [FridgeDrinkSnapshot]
+  ) -> FridgeHomeSnapshot {
+    let drinksByBrand = Dictionary(grouping: drinks, by: \.brandID)
+    let preferenceByID = Dictionary(uniqueKeysWithValues: preferences.brands.map { ($0.id, $0) })
+    let orderedIDs = FridgeLayoutEditor().orderedVisibleBrandIDs(
+      preferences: preferences,
+      layout: layout
+    )
+    let summaries = orderedIDs.compactMap { brandID -> FridgeBrandSummary? in
+      guard let preference = preferenceByID[brandID] else { return nil }
+
+      let resolution = registry.resolve(preference.id)
+      let presentation = resolution.fridgePresentation
+      let matchingDrinks = drinksByBrand[preference.id] ?? []
+      return FridgeBrandSummary(
+        id: preference.id,
+        displayName: presentation.displayName,
+        shortDisplayName: presentation.shortDisplayName,
+        monogram: presentation.monogram,
+        accentHex: presentation.accentHex,
+        trackedCount: matchingDrinks.count,
+        drankCount: matchingDrinks.lazy.filter { $0.status == .drank }.count,
+        wishlistCount: matchingDrinks.lazy.filter { $0.status == .wishlist }.count,
+        // Only consumed drinks are expected to have ratings; wishlist and bought rows therefore do
+        // not inflate the useful "to rate" count shown on the fridge.
+        unratedCount: matchingDrinks.lazy.filter { $0.status == .drank && $0.rating <= 0 }.count
+      )
+    }
+    return FridgeHomeSnapshot(brands: summaries)
+  }
+}
+
+private nonisolated struct FridgeBrandPresentation: Sendable {
+  let displayName: String
+  let shortDisplayName: String?
+  let monogram: String
+  let accentHex: String
+}
+
+private extension BrandResolution {
+  // Unknown brand identifiers remain visible and textual instead of being guessed as Monster or
+  // silently removed. Their neutral visual tokens are supplied by the registry fallback.
+  nonisolated var fridgePresentation: FridgeBrandPresentation {
+    switch self {
+    case .known(let definition):
+      FridgeBrandPresentation(
+        displayName: definition.displayName,
+        shortDisplayName: definition.shortDisplayName,
+        monogram: definition.fallbackVisual.monogram,
+        accentHex: definition.fallbackVisual.accentHex
+      )
+    case .unknown(let definition):
+      FridgeBrandPresentation(
+        displayName: "Unknown brand (\(definition.id.rawValue))",
+        shortDisplayName: nil,
+        monogram: definition.fallbackVisual.monogram,
+        accentHex: definition.fallbackVisual.accentHex
+      )
+    }
+  }
+}

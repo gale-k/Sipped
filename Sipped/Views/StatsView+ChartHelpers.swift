@@ -68,10 +68,10 @@ extension StatsView {
     // Integer count X axis for horizontal bar charts.
     func countXAxis() -> some AxisContent {
         AxisMarks(values: .automatic(desiredCount: 5)) { _ in
-            AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-            AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+            AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+            AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
             AxisValueLabel()
-                .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
+                .foregroundStyle(SippedThemeColor.primaryText.opacity(0.75))
                 .font(.caption)
         }
     }
@@ -80,7 +80,7 @@ extension StatsView {
     func categoryYAxis() -> some AxisContent {
         AxisMarks { _ in
             AxisValueLabel()
-                .foregroundStyle(Color.monsterPrimaryText.opacity(0.85))
+                .foregroundStyle(SippedThemeColor.primaryText.opacity(0.85))
                 .font(.caption)
         }
     }
@@ -88,13 +88,13 @@ extension StatsView {
     // Date X axis for the timeline chart.
     func dateXAxis() -> some AxisContent {
         AxisMarks(values: .automatic(desiredCount: 4)) { value in
-            AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-            AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+            AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+            AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
             AxisValueLabel {
                 if let date = value.as(Date.self) {
                     Text(date.formatted(.dateTime.month(.abbreviated).year(.twoDigits)))
                         .font(.caption)
-                        .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
+                        .foregroundStyle(SippedThemeColor.primaryText.opacity(0.75))
                 }
             }
         }
@@ -103,20 +103,20 @@ extension StatsView {
     // Integer count Y axis for the timeline chart.
     func countYAxis() -> some AxisContent {
         AxisMarks(values: .automatic(desiredCount: 5)) { _ in
-            AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-            AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+            AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+            AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
             AxisValueLabel()
-                .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
+                .foregroundStyle(SippedThemeColor.primaryText.opacity(0.75))
                 .font(.caption)
         }
     }
 
     func ratingXAxis() -> some AxisContent {
         AxisMarks(values: [0, 1, 2, 3, 4, 5]) { _ in
-            AxisGridLine().foregroundStyle(Color.monsterPrimaryText.opacity(0.08))
-            AxisTick().foregroundStyle(Color.monsterPrimaryText.opacity(0.35))
+            AxisGridLine().foregroundStyle(SippedThemeColor.primaryText.opacity(0.08))
+            AxisTick().foregroundStyle(SippedThemeColor.primaryText.opacity(0.35))
             AxisValueLabel()
-                .foregroundStyle(Color.monsterPrimaryText.opacity(0.75))
+                .foregroundStyle(SippedThemeColor.primaryText.opacity(0.75))
                 .font(.caption)
         }
     }

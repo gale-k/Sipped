@@ -215,7 +215,7 @@ extension StatsView {
                 case .moods:
                     contextMetricList(summary.moods, denominatorLabel: "mood-tagged logs", color: .editionTag)
                 case .occasions:
-                    contextMetricList(summary.occasions, denominatorLabel: "occasion-tagged logs", color: .statOrange)
+                    contextMetricList(summary.occasions, denominatorLabel: "occasion-tagged logs", color: .warning)
                 case .pairings:
                     contextPairingList(summary)
                 }
@@ -230,8 +230,8 @@ extension StatsView {
     private func contextHighlights(_ summary: ContextInsightsSummary) -> some View {
         let highlights = [
             summary.topMood.map { ContextHighlight(title: "Top Mood", value: $0.name, count: $0.count, color: .editionTag) },
-            summary.topOccasion.map { ContextHighlight(title: "Top Occasion", value: $0.name, count: $0.count, color: .statOrange) },
-            summary.topPairing.map { ContextHighlight(title: "Top Pairing", value: $0.name, count: $0.count, color: .monsterGreen) }
+            summary.topOccasion.map { ContextHighlight(title: "Top Occasion", value: $0.name, count: $0.count, color: .warning) },
+            summary.topPairing.map { ContextHighlight(title: "Top Pairing", value: $0.name, count: $0.count, color: .accent) }
         ].compactMap { $0 }
         // Three equal columns avoid the orphaned third tile produced by an adaptive grid on iPhone.
         // At very large Dynamic Type sizes, ViewThatFits falls back to a vertical stack.
@@ -252,10 +252,14 @@ extension StatsView {
     }
 
     @ViewBuilder
-    private func contextMetricList(_ metrics: [ContextMetric], denominatorLabel: String, color: Color) -> some View {
+    private func contextMetricList(
+        _ metrics: [ContextMetric],
+        denominatorLabel: String,
+        color: SippedThemeColor
+    ) -> some View {
         if metrics.isEmpty {
             Text("No matching context in this view.")
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         } else {
             let visible = showsAllContextRows ? metrics : Array(metrics.prefix(6))
             let maximum = max(metrics.first?.count ?? 1, 1)
@@ -273,12 +277,12 @@ extension StatsView {
             if metrics.allSatisfy({ $0.ratedCount < ContextInsightsBuilder.minimumRatedSample }) {
                 Text("Not enough rated logs yet.")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
             if metrics.count > 6 {
                 Button(showsAllContextRows ? "Show Less" : "Show All") { showsAllContextRows.toggle() }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterGreen)
+                    .foregroundStyle(SippedThemeColor.accent)
             }
         }
     }
@@ -286,21 +290,21 @@ extension StatsView {
     private func contextPairingList(_ summary: ContextInsightsSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let top = summary.topPairing {
-                ContextPairingRow(title: "Most common", detail: top.name, footnote: "\(top.count) logs", color: .monsterGreen)
+                ContextPairingRow(title: "Most common", detail: top.name, footnote: "\(top.count) logs", color: .accent)
             }
             if let rated = summary.highestRatedPairing, let average = rated.averageRating {
-                ContextPairingRow(title: "Highest rated", detail: rated.name, footnote: String(format: "%.1f★ from %d rated logs", average, rated.ratedCount), color: .statYellow)
+                ContextPairingRow(title: "Highest rated", detail: rated.name, footnote: String(format: "%.1f★ from %d rated logs", average, rated.ratedCount), color: .rating)
             } else {
                 Text("Not enough rated logs yet.")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
             if let top = summary.topPairing, let drink = top.mostCommonDrink {
                 ContextPairingRow(title: "Common drink", detail: drink, footnote: "For \(top.name)", color: .flavourTag)
             }
             Text("\(summary.pairings.count) distinct pairings · \(summary.singletonPairingCount) used once")
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
     }
 }
@@ -309,7 +313,8 @@ private struct ContextHighlight: Identifiable {
     let title: String
     let value: String
     let count: Int
-    let color: Color
+    // Context categories carry semantic roles so their tiles follow the enclosing brand theme.
+    let color: SippedThemeColor
     var id: String { title }
 }
 
@@ -319,7 +324,7 @@ private struct ContextHighlightTile: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(highlight.title)
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(highlight.value)
@@ -346,16 +351,16 @@ private struct ContextCoverageStrip: View {
     var body: some View {
         HStack(spacing: 12) {
             Label("\(logsWithContext) tagged", systemImage: "sparkles")
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Spacer(minLength: 4)
             Label("\(logsWithoutContext) without", systemImage: "circle.dashed")
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .font(.caption.weight(.semibold))
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Color.monsterCardElevated.opacity(0.62), in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.monsterSurfaceStroke, lineWidth: 1))
+        .background(SippedThemeColor.elevatedCard.opacity(0.62), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(logsWithContext) logs with context, \(logsWithoutContext) logs without context")
     }
@@ -364,7 +369,7 @@ private struct ContextCoverageStrip: View {
 private struct ContextMetricRow: View {
     let metric: ContextMetric
     let maximumCount: Int
-    let color: Color
+    let color: SippedThemeColor
     let denominatorLabel: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -374,7 +379,7 @@ private struct ContextMetricRow: View {
                 Text("\(metric.count) logs").font(.caption.weight(.bold))
             }
             GeometryReader { proxy in
-                Capsule().fill(Color.monsterCardElevated)
+                Capsule().fill(SippedThemeColor.elevatedCard)
                     .overlay(alignment: .leading) {
                         Capsule().fill(color).frame(width: proxy.size.width * Double(metric.count) / Double(maximumCount))
                     }
@@ -386,14 +391,14 @@ private struct ContextMetricRow: View {
                 Spacer(minLength: 4)
                 if let rating = metric.averageRating {
                     Label(String(format: "%.1f (%d)", rating, metric.ratedCount), systemImage: "star.fill")
-                        .foregroundStyle(Color.statYellow)
+                        .foregroundStyle(SippedThemeColor.rating)
                 }
             }
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.monsterSecondaryText)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(10)
-        .background(Color.monsterCardElevated.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.elevatedCard.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(metric.name), \(metric.count) logs, \(Int(metric.percentage.rounded())) percent, \(metric.averageRating.map { String(format: "%.1f stars from %d rated logs", $0, metric.ratedCount) } ?? "no rated logs")")
     }
@@ -403,13 +408,13 @@ private struct ContextPairingRow: View {
     let title: String
     let detail: String
     let footnote: String
-    let color: Color
+    let color: SippedThemeColor
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.caption.weight(.bold)).foregroundStyle(color)
                 Text(detail).font(.subheadline.weight(.bold))
-                Text(footnote).font(.caption).foregroundStyle(Color.monsterSecondaryText)
+                Text(footnote).font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
             }
             Spacer()
         }.padding(10).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))

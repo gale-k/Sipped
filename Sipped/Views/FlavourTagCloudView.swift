@@ -100,14 +100,14 @@ private struct FlavourTagCloudChip: View {
         )
     }
 
-    private var chipForeground: Color {
-        isSelected ? Color.monsterOnAccent : semanticColor
+    private var chipForeground: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(SippedThemeColor.onAccent) : AnyShapeStyle(semanticColor)
     }
 
-    private var countForeground: Color {
-        if isSelected { return Color.monsterOnAccent.opacity(0.88) }
+    private var countForeground: AnyShapeStyle {
+        if isSelected { return AnyShapeStyle(SippedThemeColor.onAccent.opacity(0.88)) }
         // Counts stay quieter than the flavour name so the colour cue belongs to the tag itself.
-        return semanticColor.opacity(0.68)
+        return AnyShapeStyle(semanticColor.opacity(0.68))
     }
 
     var body: some View {
@@ -347,14 +347,14 @@ private struct FlavourTagCloudWord: View {
         #endif
     }
 
-    private var wordColor: Color {
-        if isSelected { return Color.monsterGreen }
-        return FlavourSemanticColor.color(
+    private var wordColor: AnyShapeStyle {
+        if isSelected { return AnyShapeStyle(SippedThemeColor.accent) }
+        return AnyShapeStyle(FlavourSemanticColor.color(
             for: item.name,
             rank: placement.rank,
             prominence: item.prominence,
             colorScheme: currentColorScheme
-        )
+        ))
     }
 
     var body: some View {
@@ -367,11 +367,11 @@ private struct FlavourTagCloudWord: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.84)
                 .foregroundStyle(wordColor)
-                .shadow(color: isSelected ? Color.monsterGreen.opacity(0.28) : .clear, radius: 6, y: 1)
+                .shadow(color: SippedThemeColor.accent.opacity(isSelected ? 0.28 : 0), radius: 6, y: 1)
                 .overlay(alignment: .bottom) {
                     if isSelected {
                         Capsule()
-                            .fill(Color.monsterGreen.opacity(0.72))
+                            .fill(SippedThemeColor.accent.opacity(0.72))
                             .frame(height: max(2, placement.fontSize * 0.06))
                             .offset(y: placement.fontSize * 0.08)
                     }
@@ -480,13 +480,15 @@ private enum FlavourSemanticColor {
     }
 
     private static func fallbackColor(rank: Int) -> Color {
+        // These fixed fallbacks are used only when no flavour word matches a factual colour group;
+        // live selection and chrome still use the environment-resolved theme accent.
         let palette = [
-            Color.monsterGreen,
-            Color.flavourTag,
-            Color.flavourRating,
-            Color.editionTag,
-            Color.statOrange,
-            Color.monsterPrimaryText
+            Color(red: 0.20, green: 0.68, blue: 0.34),
+            Color(red: 0.08, green: 0.52, blue: 0.78),
+            Color(red: 0.50, green: 0.34, blue: 0.88),
+            Color(red: 0.76, green: 0.22, blue: 0.68),
+            Color(red: 0.92, green: 0.48, blue: 0.12),
+            Color(red: 0.42, green: 0.46, blue: 0.50)
         ]
         return palette[rank % palette.count]
     }
@@ -499,17 +501,17 @@ private struct FlavourTagCloudEmptyState: View {
         HStack(spacing: 10) {
             Image(systemName: "tag")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Color.flavourTag)
+                .foregroundStyle(SippedThemeColor.flavourTag)
                 .frame(width: 30, height: 30)
-                .background(Color.flavourTag.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .background(SippedThemeColor.flavourTag.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
 
             Text(message)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -559,11 +561,11 @@ private struct FlavourMatchingCanRow: View {
             CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey, maxPixelSize: 160) {
                 AnyView(
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.monsterCardElevated)
+                        .fill(SippedThemeColor.elevatedCard)
                         .overlay {
                             Image(systemName: can.status.systemImage)
                                 .font(.headline.weight(.bold))
-                                .foregroundStyle(Color.monsterGreen.opacity(0.85))
+                                .foregroundStyle(SippedThemeColor.accent.opacity(0.85))
                         }
                 )
             }
@@ -571,31 +573,31 @@ private struct FlavourMatchingCanRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                    .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
             )
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(can.name)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(2)
 
                 HStack(spacing: 8) {
                     Text(secondaryText)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
 
                     if can.isFavourite {
                         Image(systemName: "heart.fill")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.statRed)
+                            .foregroundStyle(SippedThemeColor.danger)
                     }
                 }
 
                 if let tertiaryText {
                     Text(tertiaryText)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                 }
 
                 if can.status == .drank, can.rating > 0 {
@@ -606,10 +608,10 @@ private struct FlavourMatchingCanRow: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(can.name), \(secondaryText)")

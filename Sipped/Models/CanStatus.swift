@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum CanStatus: String, Codable, CaseIterable, Identifiable {
+nonisolated enum CanStatus: String, Codable, CaseIterable, Identifiable, Sendable {
     case drank = "Drank"
     case bought = "Bought"
     case wishlist = "Wishlist"
@@ -15,12 +15,14 @@ enum CanStatus: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var tint: Color {
+    @MainActor
+    var tint: SippedThemeColor {
         switch self {
-        // Drank uses the app's success green so checkmark-style status stays green in every theme.
-        case .drank: .successGreen
-        case .bought: .statOrange
-        case .wishlist: .statYellow
+        // Statuses return semantic tokens instead of resolving a process-wide Color here. SwiftUI
+        // therefore resolves each badge against the nearest brand-aware theme environment.
+        case .drank: .success
+        case .bought: .warning
+        case .wishlist: .rating
         }
     }
 }

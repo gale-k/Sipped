@@ -12,23 +12,23 @@ struct SettingsMetricTile: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
                 .frame(width: 34, height: 34)
-                .background(Color.monsterGreen.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(value)")
                     .font(.title2.weight(.bold))
                 Text(label)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
 
             Spacer(minLength: 0)
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .sippedThemeResponsive()
     }
 }
@@ -42,32 +42,32 @@ struct SettingsActionLabel: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.headline.weight(.semibold))
-                .foregroundStyle(Color.monsterOnAccent)
+                .foregroundStyle(SippedThemeColor.onAccent)
                 .frame(width: 40, height: 40)
-                .background(Color.monsterGreen, in: RoundedRectangle(cornerRadius: 10))
+                .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(14)
         .frame(minHeight: 68)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
         .sippedThemeResponsive()
     }
@@ -171,12 +171,17 @@ struct MissingDataSettingsSection: View {
     // Keep the query beside the count UI so SwiftData invalidates this section whenever
     // any persisted drink detail changes, rather than relying on a parent array snapshot.
     @Query private var cans: [Can]
+    let brandID: BrandID
     let onSelect: (MissingDataCategory) -> Void
+
+    private var brandCans: [Can] {
+        cans.filter { $0.resolvedBrandID == brandID }
+    }
 
     private var rows: [(category: MissingDataCategory, count: Int)] {
         // Counts are derived live from the collection so the card updates after edits without extra state.
         MissingDataCategory.allCases.map { category in
-            (category, category.matchingCans(in: cans).count)
+            (category, category.matchingCans(in: brandCans).count)
         }
     }
 
@@ -189,18 +194,18 @@ struct MissingDataSettingsSection: View {
             HStack(alignment: .top, spacing: 12) {
                 Text("Find drinks that could use a little more collection detail.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
 
                 Text(totalMissing == 0 ? "All tidy" : "\(totalMissing) to review")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(totalMissing == 0 ? Color.successGreen : Color.monsterSecondaryText)
+                    .foregroundStyle(totalMissing == 0 ? SippedThemeColor.success : SippedThemeColor.secondaryText)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(Color.monsterCardElevated, in: Capsule())
-                    .overlay(Capsule().stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1))
+                    .background(SippedThemeColor.elevatedCard, in: Capsule())
+                    .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
             }
 
             VStack(spacing: 8) {
@@ -227,17 +232,17 @@ private struct MissingDataCategoryRow: View {
         HStack(spacing: 12) {
             Image(systemName: category.systemImage)
                 .font(.headline.weight(.semibold))
-                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterGreen)
+                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.accent)
                 .frame(width: 36, height: 36)
-                .background((count == 0 ? Color.successGreen : Color.monsterGreen).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .background((count == 0 ? SippedThemeColor.success : SippedThemeColor.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(category.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                 Text(count == 0 ? category.emptyMessage : "\(count) drink\(count == 1 ? "" : "s") to fill in")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(2)
             }
 
@@ -245,20 +250,20 @@ private struct MissingDataCategoryRow: View {
 
             Text("\(count)")
                 .font(.callout.weight(.bold))
-                .foregroundStyle(count == 0 ? Color.successGreen : Color.monsterPrimaryText)
+                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.primaryText)
                 .monospacedDigit()
                 .frame(minWidth: 28, alignment: .trailing)
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.monsterSurfaceStrokeStrong, lineWidth: 1)
+                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
     }
 }
@@ -274,16 +279,16 @@ struct MissingDataDrinkListView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(category.title, systemImage: category.systemImage)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
 
                     Text(drinks.isEmpty ? category.emptyMessage : category.listSubtitle)
                         .font(.subheadline)
-                        .foregroundStyle(Color.monsterSecondaryText)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
 
                 if drinks.isEmpty {
                     MissingDataEmptyState(category: category)
@@ -335,27 +340,27 @@ private struct MissingDataDrinkRow: View {
                 AnyView(
                     Image(systemName: category.systemImage)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.monsterGreen)
+                        .foregroundStyle(SippedThemeColor.accent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.monsterGreen.opacity(0.12))
+                        .background(SippedThemeColor.accent.opacity(0.12))
                 )
             }
             .frame(width: 52, height: 68)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.monsterSurfaceStroke, lineWidth: 1)
+                    .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
             )
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(can.name)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(1)
 
                 Text(tagSummary)
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(1)
 
                 if can.status == .drank, can.rating > 0 {
@@ -367,14 +372,14 @@ private struct MissingDataDrinkRow: View {
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 12))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
     }
 }
@@ -386,24 +391,24 @@ private struct MissingDataEmptyState: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.successGreen)
+                .foregroundStyle(SippedThemeColor.success)
 
             Text(category.emptyMessage)
                 .font(.headline)
-                .foregroundStyle(Color.monsterPrimaryText)
+                .foregroundStyle(SippedThemeColor.primaryText)
                 .multilineTextAlignment(.center)
 
             Text("Nothing needs attention here right now.")
                 .font(.subheadline)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.successGreen.opacity(0.28), lineWidth: 1)
+                .stroke(SippedThemeColor.success.opacity(0.28), lineWidth: 1)
         )
     }
 }
@@ -415,54 +420,151 @@ enum ImportDuplicateDecision: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-struct ImportDuplicateResolutionView: View {
+struct BackupImportPreviewView: View {
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let analysis: ImportAnalysis
     let onCancel: () -> Void
-    let onImport: (Set<UUID>) -> Void
+    let onImport: (Set<UUID>, Set<UUID>, Bool) -> Void
 
     @State private var replacingIDs: Set<UUID> = []
+    @State private var replacingExpeditionPackIDs: Set<UUID> = []
+    @State private var importsPersonalisation: Bool
 
-    private var replacementCount: Int { replacingIDs.count }
-    private var skippedCount: Int { analysis.duplicates.count - replacementCount }
+    init(
+        analysis: ImportAnalysis,
+        onCancel: @escaping () -> Void,
+        onImport: @escaping (Set<UUID>, Set<UUID>, Bool) -> Void
+    ) {
+        self.analysis = analysis
+        self.onCancel = onCancel
+        self.onImport = onImport
+        // A preferences-only archive has no useful action without its settings. Collection
+        // archives keep personalisation opt-in so importing drinks never surprises the user.
+        _importsPersonalisation = State(
+            initialValue: analysis.scope.kind == .preferencesOnly
+        )
+    }
+
+    private var replacementCount: Int {
+        replacingIDs.count + replacingExpeditionPackIDs.count
+    }
+    private var skippedCount: Int {
+        analysis.duplicates.count + analysis.expeditionPackConflicts.count - replacementCount
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Choose what to do with each matching can.")
+                        Text(scopeTitle)
                             .font(.headline)
-                        Text("\(analysis.newCans.count) new can\(analysis.newCans.count == 1 ? "" : "s") will be added automatically. Duplicates match an existing can by name and date added.")
+                        Text("Backup v\(analysis.export.version), created \(analysis.export.exportDate.formatted(date: .abbreviated, time: .shortened)).")
                             .font(.subheadline)
-                            .foregroundStyle(Color.monsterSecondaryText)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Text("Import merges into Sipped and never deletes local-only records.")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.primaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+                    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
 
-                    HStack {
-                        Button("Skip All") {
-                            replacingIDs.removeAll()
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Replace All") {
-                            replacingIDs = Set(analysis.duplicates.map(\.id))
-                        }
-                        .buttonStyle(.bordered)
-
-                        Spacer()
-
-                        Text("\(replacementCount) replace, \(skippedCount) skip")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.monsterSecondaryText)
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 132), spacing: 10)],
+                        spacing: 10
+                    ) {
+                        ImportPreviewMetric(label: "New drinks", value: analysis.newCans.count)
+                        ImportPreviewMetric(
+                            label: "Exact matches skipped",
+                            value: analysis.exactDuplicateCount
+                        )
+                        ImportPreviewMetric(label: "Drink conflicts", value: analysis.duplicates.count)
+                        ImportPreviewMetric(label: "Tags", value: analysis.export.tagNutrition.count)
+                        ImportPreviewMetric(
+                            label: "Expedition packs",
+                            value: analysis.export.expeditions?.packs.count ?? 0
+                        )
+                        ImportPreviewMetric(
+                            label: "Pack conflicts",
+                            value: analysis.expeditionPackConflicts.count
+                        )
+                        ImportPreviewMetric(
+                            label: "Notification history",
+                            value: analysis.export.achievementNotificationHistory?
+                                .handledIdentities.count ?? 0
+                        )
                     }
 
-                    ForEach(analysis.duplicates) { duplicate in
-                        ImportDuplicateRow(
-                            duplicate: duplicate,
-                            decision: duplicateDecision(for: duplicate)
+                    if analysis.scope.kind == .legacyCollection {
+                        Label(
+                            "This older collection backup has no portable preferences. Its proven records will merge without changing brand settings.",
+                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90"
                         )
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .padding(14)
+                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+                    }
+
+                    if !analysis.includedBrandIDs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Included brands")
+                                .font(.subheadline.weight(.bold))
+                            ForEach(analysis.includedBrandIDs) { brandID in
+                                Label(brandDescription(brandID), systemImage: "shippingbox.fill")
+                                    .font(.subheadline)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+                    }
+
+                    if analysis.export.personalisation != nil {
+                        Toggle("Import themes, fridge and preferences", isOn: $importsPersonalisation)
+                            .disabled(analysis.scope.kind == .preferencesOnly)
+                            .accessibilityIdentifier("backup.import.personalisation")
+                        Text("Per-device app icon selection and system notification permission are never imported.")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                    }
+
+                    if !analysis.duplicates.isEmpty || !analysis.expeditionPackConflicts.isEmpty {
+                        Text("Changed records with the same stable ID")
+                            .font(.headline)
+
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                conflictChoiceButtons
+                                Spacer()
+                                conflictChoiceSummary
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                conflictChoiceButtons
+                                conflictChoiceSummary
+                            }
+                        }
+
+                        ForEach(analysis.duplicates) { duplicate in
+                            ImportDuplicateRow(
+                                duplicate: duplicate,
+                                decision: duplicateDecision(for: duplicate)
+                            )
+                        }
+                        ForEach(analysis.expeditionPackConflicts) { conflict in
+                            ExpeditionPackImportConflictRow(
+                                conflict: conflict,
+                                replacesExisting: replacingExpeditionPackIDs.contains(conflict.id),
+                                setReplacesExisting: { replaces in
+                                    if replaces {
+                                        replacingExpeditionPackIDs.insert(conflict.id)
+                                    } else {
+                                        replacingExpeditionPackIDs.remove(conflict.id)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
                 .padding()
@@ -470,7 +572,8 @@ struct ImportDuplicateResolutionView: View {
                 .frame(maxWidth: .infinity)
             }
             .sippedScreenBackground()
-            .navigationTitle("Resolve Duplicates")
+            .navigationTitle("Import Preview")
+            .accessibilityIdentifier("backup.import.preview")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -478,14 +581,57 @@ struct ImportDuplicateResolutionView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import") {
-                        onImport(replacingIDs)
+                        onImport(
+                            replacingIDs,
+                            replacingExpeditionPackIDs,
+                            importsPersonalisation
+                        )
                     }
                     .fontWeight(.semibold)
+                    .accessibilityIdentifier("backup.import.confirm")
                 }
             }
         }
-        .tint(.monsterGreen)
+        .sippedThemeTint()
         .sippedThemeResponsive()
+    }
+
+    private var scopeTitle: String {
+        switch analysis.scope.kind {
+        case .completeApp: "Complete app backup"
+        case .selectedBrand: "One-brand backup"
+        case .preferencesOnly: "Preferences-only backup"
+        case .legacyCollection: "Legacy collection backup"
+        }
+    }
+
+    private var conflictChoiceButtons: some View {
+        HStack {
+            Button("Skip All Conflicts") {
+                replacingIDs.removeAll()
+                replacingExpeditionPackIDs.removeAll()
+            }
+                .buttonStyle(.bordered)
+            Button("Replace All Conflicts") {
+                replacingIDs = Set(analysis.duplicates.map(\.id))
+                replacingExpeditionPackIDs = Set(analysis.expeditionPackConflicts.map(\.id))
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private var conflictChoiceSummary: some View {
+        Text("\(replacementCount) replace, \(skippedCount) skip")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+    }
+
+    private func brandDescription(_ brandID: BrandID) -> String {
+        if let definition = BrandRegistry.supported.definition(for: brandID) {
+            let enabled = brandPreferencesController.document.preference(for: brandID)?.isEnabled == true
+            return enabled ? definition.displayName : "\(definition.displayName) (disabled)"
+        }
+        return "Unknown brand (\(brandID.rawValue)); kept disabled"
     }
 
     private func duplicateDecision(for duplicate: ImportDuplicateItem) -> Binding<ImportDuplicateDecision> {
@@ -505,6 +651,23 @@ struct ImportDuplicateResolutionView: View {
     }
 }
 
+private struct ImportPreviewMetric: View {
+    let label: String
+    let value: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)").font(.title2.weight(.bold))
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 struct ImportDuplicateRow: View {
     let duplicate: ImportDuplicateItem
     @Binding var decision: ImportDuplicateDecision
@@ -514,27 +677,31 @@ struct ImportDuplicateRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(duplicate.incoming.name)
                     .font(.headline)
+                Text(brandName(for: duplicate.incoming.brandIDRaw))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.accent)
                 Text("Added \(duplicate.incoming.dateAdded.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                Text("Stable ID: \(duplicate.id.uuidString.lowercased())")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .textSelection(.enabled)
+                Text("Changed: \(changedFieldLabels.joined(separator: ", "))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(alignment: .top, spacing: 10) {
-                ImportCanSummary(
-                    title: "Existing",
-                    status: duplicate.existing.status.rawValue,
-                    rating: duplicate.existing.rating,
-                    size: duplicate.existing.displaySizeDescription,
-                    tags: (duplicate.existing.editionTags + duplicate.existing.specialTags + duplicate.existing.flavourTags).map(\.name)
-                )
-                ImportCanSummary(
-                    title: "Imported",
-                    status: duplicate.incoming.status,
-                    rating: duplicate.incoming.rating,
-                    size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
-                    tags: duplicate.incoming.editionTags + duplicate.incoming.specialTags + duplicate.incoming.flavourTags
-                )
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 10) { comparisonCards }
+                VStack(alignment: .leading, spacing: 10) { comparisonCards }
             }
+
+            Text("Replace swaps the complete tracking record, including notes, story, photo, dates and personal fields shown in the change summary.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
 
             Picker("Duplicate Action", selection: $decision) {
                 ForEach(ImportDuplicateDecision.allCases) { option in
@@ -544,11 +711,266 @@ struct ImportDuplicateRow: View {
             .pickerStyle(.segmented)
         }
         .padding(14)
-        .background(Color.monsterCard, in: RoundedRectangle(cornerRadius: 14))
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(decision == .replace ? Color.monsterGreen.opacity(0.5) : Color.monsterPrimaryText.opacity(0.08), lineWidth: 1)
+                .stroke(decision == .replace ? SippedThemeColor.accent.opacity(0.5) : SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private var comparisonCards: some View {
+        ImportCanSummary(
+            title: "Existing",
+            status: duplicate.existing.status.rawValue,
+            rating: duplicate.existing.rating,
+            size: duplicate.existing.displaySizeDescription,
+            tags: (duplicate.existing.editionTags + duplicate.existing.specialTags
+                + duplicate.existing.flavourTags).map(\.name)
+        )
+        ImportCanSummary(
+            title: "Imported",
+            status: duplicate.incoming.status,
+            rating: duplicate.incoming.rating,
+            size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
+            tags: duplicate.incoming.editionTags + duplicate.incoming.specialTags
+                + duplicate.incoming.flavourTags
+        )
+    }
+
+    private func brandName(for rawValue: String?) -> String {
+        guard let rawValue else { return "Unknown brand" }
+        return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
+            ?? "Unknown brand (\(rawValue))"
+    }
+
+    private var changedFieldLabels: [String] {
+        var labels: [String] = []
+        let existing = duplicate.existing
+        let incoming = duplicate.incoming
+        if existing.name != incoming.name { labels.append("name") }
+        if existing.catalogueDrinkIDRaw != incoming.catalogueDrinkIDRaw
+            || existing.aliases != incoming.aliases
+            || existing.manuallyStoredBarcodes != incoming.manuallyStoredBarcodes {
+            labels.append("identity metadata")
+        }
+        if existing.status.rawValue != incoming.status
+            || existing.buyAgain?.rawValue != incoming.buyAgain {
+            labels.append("status")
+        }
+        if archiveSecond(existing.dateAdded) != archiveSecond(incoming.dateAdded)
+            || existing.displayDateBought.map(archiveSecond) != incoming.dateBought.map(archiveSecond)
+            || existing.dateDrank.map(archiveSecond) != incoming.dateDrank.map(archiveSecond) {
+            labels.append("dates")
+        }
+        if existing.rating != incoming.rating
+            || existing.tasteRating != incoming.tasteRating
+            || existing.canDesignRating != incoming.canDesignRating
+            || existing.chaosRating != incoming.chaosRating
+            || existing.emotionalAttachmentRating != incoming.emotionalAttachmentRating {
+            labels.append("ratings")
+        }
+        if existing.notes != incoming.notes { labels.append("notes") }
+        if existing.story != incoming.story { labels.append("story") }
+        if existing.photoData.map({ Data($0) }) != duplicate.photoData { labels.append("photo") }
+        if Set(existing.flavourTags.map(\.name)) != Set(incoming.flavourTags)
+            || Set(existing.editionTags.map(\.name)) != Set(incoming.editionTags)
+            || Set(existing.specialTags.map(\.name)) != Set(incoming.specialTags) {
+            labels.append("tags")
+        }
+        if existing.customPrice != incoming.customPrice
+            || existing.customCaffeineMilligrams != incoming.customCaffeineMilligrams
+            || existing.customTaurineMilligrams != incoming.customTaurineMilligrams
+            || existing.customSugarGrams != incoming.customSugarGrams
+            || existing.customSizeMilliliters != incoming.customSizeMilliliters
+            || existing.displaySize.rawValue != incoming.size {
+            labels.append("size or nutrition")
+        }
+        if existing.isFavourite != incoming.isFavourite
+            || existing.displayShelfNames.sorted() != incoming.shelfNames.sorted()
+            || existing.displayContextTags.sorted() != incoming.contextTags.sorted()
+            || existing.displayOccasionTags.sorted() != incoming.occasionTags.sorted()
+            || existing.displayMoodTags.sorted() != incoming.moodTags.sorted()
+            || existing.temperature?.rawValue != incoming.temperature {
+            labels.append("personal tracking")
+        }
+        return labels.isEmpty ? ["record data"] : labels
+    }
+
+    private func archiveSecond(_ date: Date) -> Int64 {
+        Int64(floor(date.timeIntervalSince1970))
+    }
+}
+
+private struct ExpeditionPackImportConflictRow: View {
+    let conflict: ExpeditionPackImportConflict
+    let replacesExisting: Bool
+    let setReplacesExisting: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(conflict.incoming.title)
+                .font(.headline)
+            Text(brandName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.accent)
+            Text("Stable pack ID: \(conflict.id.uuidString.lowercased())")
+                .font(.caption2.monospaced())
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .textSelection(.enabled)
+            Text("Changed: \(changedFields.joined(separator: ", "))")
+                .font(.caption.weight(.semibold))
+            Text("Replace swaps the complete pack definition and its items. It does not delete collection records.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker(
+                "Expedition Pack Action",
+                selection: Binding(
+                    get: { replacesExisting ? ImportDuplicateDecision.replace : .skip },
+                    set: { setReplacesExisting($0 == .replace) }
+                )
+            ) {
+                ForEach(ImportDuplicateDecision.allCases) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(14)
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(
+                    replacesExisting
+                        ? SippedThemeColor.accent.opacity(0.5)
+                        : SippedThemeColor.primaryText.opacity(0.08),
+                    lineWidth: 1
+                )
+        )
+    }
+
+    private var brandName: String {
+        guard let rawValue = conflict.incoming.brandIDRaw else { return "Unresolved brand" }
+        return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
+            ?? "Unknown brand (\(rawValue))"
+    }
+
+    private var changedFields: [String] {
+        let existing = conflict.existing
+        let incoming = conflict.incoming
+        var values: [String] = []
+        if existing.packID != incoming.packID || existing.title != incoming.title {
+            values.append("identity text")
+        }
+        if existing.packType != incoming.packType
+            || existing.countryOrRegion != incoming.countryOrRegion {
+            values.append("type or region")
+        }
+        if existing.sourceNotes != incoming.sourceNotes || existing.customIcon != incoming.customIcon {
+            values.append("notes or icon")
+        }
+        if existing.items.count != incoming.items.count
+            || Set(existing.items.map(\.globalDrinkKey)) != Set(incoming.items.map(\.globalDrinkKey)) {
+            values.append("drink list")
+        } else {
+            // Matching keys can still carry updated aliases, availability or store notes.
+            let existingBackups = ExpeditionStore.makeBackup(
+                packs: [existing],
+                associations: []
+            ).packs.first?.items ?? []
+            if existingBackups != incoming.items { values.append("drink details") }
+        }
+        if Int64(existing.lastUpdated.timeIntervalSince1970)
+            != Int64(incoming.lastUpdated.timeIntervalSince1970) {
+            values.append("last updated")
+        }
+        return values.isEmpty ? ["pack data"] : values
+    }
+}
+
+struct BackupExportOptionsView: View {
+    @Environment(\.dismiss) private var dismiss
+    let brandIDs: [BrandID]
+    let onSelect: (BackupExportSelection) -> Void
+
+    @State private var selectedBrandID: BrandID
+
+    init(brandIDs: [BrandID], onSelect: @escaping (BackupExportSelection) -> Void) {
+        self.brandIDs = brandIDs
+        self.onSelect = onSelect
+        _selectedBrandID = State(initialValue: brandIDs.first ?? .monsterEnergy)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Backup type") {
+                    exportButton(
+                        title: "Complete App",
+                        detail: "All brands, images, expeditions, themes, fridge settings and notification history.",
+                        selection: .completeApp
+                    )
+
+                    Picker("Brand", selection: $selectedBrandID) {
+                        ForEach(brandIDs) { brandID in
+                            Text(brandName(brandID)).tag(brandID)
+                        }
+                    }
+                    exportButton(
+                        title: "Selected Brand",
+                        detail: "Only this brand's records, tags, expeditions and per-brand theme.",
+                        selection: .selectedBrand(selectedBrandID)
+                    )
+
+                    exportButton(
+                        title: "Preferences Only",
+                        detail: "Themes, brand visibility, fridge layout and portable app settings; no drinks or images.",
+                        selection: .preferencesOnly
+                    )
+                }
+
+                Section("Privacy") {
+                    Text("Collection backups may contain dates, ratings, prices, notes, stories and photos. App icon selection, system permissions and recent activity are excluded.")
+                        .font(.footnote)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+            }
+            .navigationTitle("Create Backup")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .sippedThemeTint()
+        .sippedThemeResponsive()
+    }
+
+    private func exportButton(
+        title: String,
+        detail: String,
+        selection: BackupExportSelection
+    ) -> some View {
+        Button {
+            onSelect(selection)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("backup.export.\(title.localizedLowercase.replacingOccurrences(of: " ", with: "-"))")
+    }
+
+    private func brandName(_ brandID: BrandID) -> String {
+        BrandRegistry.supported.definition(for: brandID)?.displayName
+            ?? "Unknown brand (\(brandID.rawValue))"
     }
 }
 
@@ -563,25 +985,25 @@ struct ImportCanSummary: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Color.monsterGreen)
+                .foregroundStyle(SippedThemeColor.accent)
             Text(status)
                 .font(.subheadline.weight(.semibold))
             Text(size)
                 .font(.caption)
-                .foregroundStyle(Color.monsterSecondaryText)
+                .foregroundStyle(SippedThemeColor.secondaryText)
             if rating > 0 {
                 StarRatingDisplay(rating: rating, size: 10, spacing: 1)
             }
             if !tags.isEmpty {
                 Text(tags.joined(separator: ", "))
                     .font(.caption)
-                    .foregroundStyle(Color.monsterSecondaryText)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
         .padding(10)
-        .background(Color.monsterCardElevated, in: RoundedRectangle(cornerRadius: 10))
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

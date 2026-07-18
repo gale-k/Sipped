@@ -48,20 +48,20 @@ struct CollectionShelfCard: View {
 
         // Special tags are shown in full so the Pokédex card never hides assigned information.
         items.append(contentsOf: can.specialTags.map { tag in
-            ShelfBadge(title: tag.name, color: tag.kind.tint)
+            ShelfBadge(title: tag.name, semanticColor: semanticBadgeColor(for: tag.kind))
         })
 
         // Keep the broader collectible context too, but still show every item rather than capping the row.
         items.append(contentsOf: (can.editionTags + can.flavourTags).compactMap { tag -> ShelfBadge? in
             let lowercasedName = tag.name.localizedLowercase
             if lowercasedName.contains("discontinued") {
-                return ShelfBadge(title: "Discontinued", color: .statRed)
+                return ShelfBadge(title: "Discontinued", semanticColor: .danger)
             } else if lowercasedName.contains("limited") {
-                return ShelfBadge(title: "Limited", color: .statOrange)
+                return ShelfBadge(title: "Limited", semanticColor: .warning)
             } else if lowercasedName.contains("import") {
-                return ShelfBadge(title: "Imported", color: .editionTag)
+                return ShelfBadge(title: "Imported", semanticColor: .editionTag)
             } else if lowercasedName.contains("rare") {
-                return ShelfBadge(title: "Rare", color: .flavourTag)
+                return ShelfBadge(title: "Rare", semanticColor: .flavourTag)
             }
             return nil
         })
@@ -81,7 +81,7 @@ struct CollectionShelfCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(can.name)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.monsterPrimaryText)
+                    .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
 
@@ -116,7 +116,7 @@ struct CollectionShelfCard: View {
             photoData: can.photoData,
             variant: "collection-shelf"
         )
-        let image = Color.monsterCard
+        let image = SippedThemeColor.card
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
@@ -134,13 +134,15 @@ struct CollectionShelfCard: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                iconBadge(systemImage: can.status.systemImage, color: can.status.tint)
+                semanticIconBadge(systemImage: can.status.systemImage, color: can.status.tint)
                     .padding(7)
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(
-                        can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.76) : Color.monsterSurfaceStrokeStrong,
+                        can.isFavourite
+                            ? AnyShapeStyle(favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.76))
+                            : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
                         // Keep the artwork outline lighter than the card edge so it does not compete with the can image.
                         lineWidth: can.isFavourite ? (usesStrongerContrast ? 1.75 : 1.25) : 1
                     )
@@ -157,14 +159,14 @@ struct CollectionShelfCard: View {
 
     private var placeholder: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color.monsterCardElevated, Color.monsterCard],
+            SippedLinearGradient(
+                colors: [SippedThemeColor.elevatedCard, SippedThemeColor.card],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             Image(systemName: isTried ? "bolt.fill" : "questionmark")
                 .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(isTried ? Color.monsterGreen.opacity(0.86) : Color.monsterSecondaryText.opacity(0.72))
+                .foregroundStyle(isTried ? SippedThemeColor.accent.opacity(0.86) : SippedThemeColor.secondaryText.opacity(0.72))
         }
     }
 
@@ -172,12 +174,12 @@ struct CollectionShelfCard: View {
     private var untriedOverlay: some View {
         if !isTried {
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.monsterCard.opacity(0.34))
+                .fill(SippedThemeColor.card.opacity(0.34))
                 .overlay {
                     Text("Untried")
                         .font(.caption2.weight(.black))
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.monsterPrimaryText)
+                        .foregroundStyle(SippedThemeColor.primaryText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.regularMaterial, in: Capsule())
@@ -192,7 +194,7 @@ struct CollectionShelfCard: View {
         } else {
             Text(isTried ? "Tried" : "Untried")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(isTried ? Color.successGreen : Color.monsterSecondaryText)
+                .foregroundStyle(isTried ? SippedThemeColor.success : SippedThemeColor.secondaryText)
         }
     }
 
@@ -214,22 +216,37 @@ struct CollectionShelfCard: View {
                 Text(badge.title)
                     .font(.caption2.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(badge.color)
+                    .foregroundStyle(badge.foregroundStyle)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(badge.color.opacity(0.13), in: Capsule())
-                    .overlay(Capsule().stroke(badge.color.opacity(0.34), lineWidth: 1))
+                    .background(badge.backgroundStyle, in: Capsule())
+                    .overlay(Capsule().stroke(badge.strokeStyle, lineWidth: 1))
             }
         }
     }
 
-    private func iconBadge(systemImage: String, color: Color, foregroundColor: Color = .monsterOnAccent) -> some View {
+    private func iconBadge(systemImage: String, color: Color, foregroundColor: Color? = nil) -> some View {
         Image(systemName: systemImage)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(foregroundColor)
+            // Status badges use theme-aware on-accent contrast by default; a user-selected
+            // favourite palette can still provide its deliberately paired fixed foreground.
+            .foregroundStyle(
+                foregroundColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(SippedThemeColor.onAccent)
+            )
             .padding(6)
             .background(color, in: Circle())
-            .shadow(color: Color.monsterShadow.opacity(0.26), radius: 3, y: 1)
+            .shadow(color: SippedThemeColor.shadow.opacity(0.26), radius: 3, y: 1)
+    }
+
+    private func semanticIconBadge(systemImage: String, color: SippedThemeColor) -> some View {
+        // Status colours remain environment-resolvable; the fixed-colour overload above is retained
+        // for the user's independently selected favourite colour.
+        Image(systemName: systemImage)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(SippedThemeColor.onAccent)
+            .padding(6)
+            .background(color, in: Circle())
+            .shadow(color: SippedThemeColor.shadow.opacity(0.26), radius: 3, y: 1)
     }
 
     @ViewBuilder
@@ -238,21 +255,23 @@ struct CollectionShelfCard: View {
             // An opaque theme surface prevents shelf content from bleeding through. The recognisable user-selected
             // wash strengthens under accessibility contrast settings without obscuring the can artwork.
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.monsterCardElevated)
+                .fill(SippedThemeColor.elevatedCard)
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(favouriteStyle.accent.opacity(favouriteBackgroundOpacity))
                 }
         } else {
             RoundedRectangle(cornerRadius: 8)
-                .fill(isTried ? Color.monsterCardElevated : Color.monsterCard.opacity(0.86))
+                .fill(isTried ? SippedThemeColor.elevatedCard : SippedThemeColor.card.opacity(0.86))
         }
     }
 
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: 8)
             .stroke(
-                can.isFavourite ? favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.88) : Color.monsterSurfaceStrokeStrong,
+                can.isFavourite
+                    ? AnyShapeStyle(favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.88))
+                    : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
                 // The favourite colour remains distinct without giving the shelf card a heavy frame.
                 lineWidth: can.isFavourite ? (usesStrongerContrast ? 2 : 1.5) : 1
             )
@@ -263,7 +282,7 @@ struct CollectionShelfCard: View {
             // Recolouring the existing shadow adds separation without introducing another blur pass while scrolling.
             return favouriteStyle.accent.opacity(usesStrongerContrast ? 0.25 : 0.18)
         }
-        return isTried ? Color.monsterShadow.opacity(0.14) : Color.clear
+        return isTried ? Color.black.opacity(0.14) : Color.clear
     }
 
     private var usesStrongerContrast: Bool {
@@ -277,20 +296,50 @@ struct CollectionShelfCard: View {
         return isTried ? 0.30 : 0.24
     }
 
+    private func semanticBadgeColor(for kind: TagKind) -> SippedThemeColor {
+        // The persisted tag kind selects a semantic role instead of a process-global colour, so
+        // badges follow the current brand theme without altering their stored identity.
+        switch kind {
+        case .flavour: .flavourTag
+        case .edition: .editionTag
+        case .special: .warning
+        }
+    }
+
     @ViewBuilder
     private var recentlyAddedOverlay: some View {
         if isRecentlyAdded {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.monsterGreen.opacity(reduceMotion ? 0.46 : 0.34), lineWidth: reduceMotion ? 2 : 1.5)
-                .background(Color.monsterGreen.opacity(reduceMotion ? 0.05 : 0.03), in: RoundedRectangle(cornerRadius: 8))
+                .stroke(SippedThemeColor.accent.opacity(reduceMotion ? 0.46 : 0.34), lineWidth: reduceMotion ? 2 : 1.5)
+                .background(SippedThemeColor.accent.opacity(reduceMotion ? 0.05 : 0.03), in: RoundedRectangle(cornerRadius: 8))
                 .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.98)))
         }
     }
 }
 
-private struct ShelfBadge: Identifiable {
+// Catalogue-backed brand shelves reuse this neutral badge token so their favourite and factual
+// state treatment stays visually aligned with Monster's established Pokédex shelf.
+struct ShelfBadge: Identifiable {
     let title: String
-    let color: Color
+    let foregroundStyle: AnyShapeStyle
+    let backgroundStyle: AnyShapeStyle
+    let strokeStyle: AnyShapeStyle
+
+    init(title: String, color: Color) {
+        // Fixed colours are reserved for explicit user choices such as the favourite badge.
+        self.title = title
+        foregroundStyle = AnyShapeStyle(color)
+        backgroundStyle = AnyShapeStyle(color.opacity(0.13))
+        strokeStyle = AnyShapeStyle(color.opacity(0.34))
+    }
+
+    init(title: String, semanticColor: SippedThemeColor) {
+        // Wrapping the semantic style preserves its environment lookup until SwiftUI renders it.
+        self.title = title
+        foregroundStyle = AnyShapeStyle(semanticColor)
+        backgroundStyle = AnyShapeStyle(semanticColor.opacity(0.13))
+        strokeStyle = AnyShapeStyle(semanticColor.opacity(0.34))
+    }
 
     var id: String { title }
 }
