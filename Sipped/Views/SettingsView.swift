@@ -46,6 +46,8 @@ struct SettingsView: View {
     @State private var isGeneratingExport: Bool = false
     @State private var showingExporter: Bool = false
     @State private var showingImporter: Bool = false
+    @State private var showingExportOptions: Bool = false
+    @State private var lastExportSelection: BackupExportSelection = .completeApp
     @State private var pendingImport: ImportAnalysis?
     @State private var importMessage: ImportMessage?
     @State var selectedEditionID: PersistentIdentifier?
@@ -342,14 +344,27 @@ struct SettingsView: View {
                 .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sippedZip, .json]) { result in
                     handleImport(result)
                 }
+                .sheet(isPresented: $showingExportOptions) {
+                    BackupExportOptionsView(brandIDs: backupBrandIDs) { selection in
+                        generateExport(selection: selection)
+                    }
+                }
                 .sheet(item: $pendingImport) { analysis in
-                    ImportDuplicateResolutionView(
+                    BackupImportPreviewView(
                         analysis: analysis,
                         onCancel: {
                             pendingImport = nil
                         },
-                        onImport: { replacingIDs in
-                            completeImport(analysis, replacingIDs: replacingIDs)
+                        onImport: {
+                            replacingIDs,
+                            replacingExpeditionPackIDs,
+                            importsPersonalisation in
+                            completeImport(
+                                analysis,
+                                replacingIDs: replacingIDs,
+                                replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                                importsPersonalisation: importsPersonalisation
+                            )
                         }
                     )
                 }
@@ -822,20 +837,20 @@ struct SettingsView: View {
                 isExpanded: $backupExpanded
             ) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Create a portable zip backup or import one back into Sipped.")
+                    Text("Create a complete, one-brand or preferences-only backup and import it back into Sipped.")
                         .font(.subheadline)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Button {
                         SippedHaptics.selection()
-                        generateExport()
+                        showingExportOptions = true
                     } label: {
                         SettingsActionLabel(
                             title: isGeneratingExport ? "Generating ZIP Export" : "Generate ZIP Export",
                             subtitle: isGeneratingExport
                                 ? "Building your backup in the background."
-                                : "Build a fresh backup from the current collection.",
+                                : "Choose exactly which portable data to include.",
                             systemImage: isGeneratingExport ? "hourglass" : "doc.zipper"
                         )
                     }
@@ -846,7 +861,7 @@ struct SettingsView: View {
                         exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
                     }
 
-                    Text("Import a Sipped zip backup. Existing tags are reused by name, and you can choose whether to replace or skip matching cans.")
+                    Text("Preview every Sipped backup before merging it. Exact matches skip automatically, while changed stable IDs require your choice.")
                         .font(.subheadline)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1103,7 +1118,7 @@ struct SettingsView: View {
 
                 Button {
                     SippedHaptics.selection()
-                    generateExport()
+                    generateExport(selection: lastExportSelection)
                 } label: {
                     Label("Export Again", systemImage: "arrow.clockwise")
                         .frame(maxWidth: .infinity)
@@ -1300,7 +1315,7 @@ struct SettingsView: View {
     }
 
     private func exportCollectionBeforeDeletion() {
-        generateExport(showFileExporterAfterGeneration: true)
+        generateExport(selection: .completeApp, showFileExporterAfterGeneration: true)
     }
 
     private func deleteEntireCollection() {
@@ -1374,17 +1389,26 @@ struct SettingsView: View {
         }
     }
 
-    private func generateExport(showFileExporterAfterGeneration: Bool = false) {
+    private func generateExport(
+        selection: BackupExportSelection,
+        showFileExporterAfterGeneration: Bool = false
+    ) {
         guard !isGeneratingExport else { return }
         isGeneratingExport = true
         exportError = nil
+        lastExportSelection = selection
 
         // SwiftData models stay on the main actor; the immutable snapshot can safely cross into the detached export task.
         let snapshot = CollectionExporter.makeSnapshot(
             from: cans,
             tags: tags,
             expeditionPacks: expeditionPacks,
-            expeditionAssociations: expeditionAssociations
+            expeditionAssociations: expeditionAssociations,
+            selection: selection,
+            brandPreferences: brandPreferencesController.document,
+            fridgeLayout: fridgeLayoutController.document,
+            appSettings: BackupAppSettings.snapshot(),
+            achievementNotificationHistory: AchievementNotificationHistory().backupDocument
         )
 
         Task {
@@ -1427,12 +1451,14 @@ struct SettingsView: View {
             let accessGranted = url.startAccessingSecurityScopedResource()
             defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
             do {
-                let analysis = try CollectionImporter.analyze(at: url, existingCans: cans)
-                if analysis.duplicates.isEmpty {
-                    completeImport(analysis, replacingIDs: [])
-                } else {
-                    pendingImport = analysis
-                }
+                let analysis = try CollectionImporter.analyze(
+                    at: url,
+                    existingCans: cans,
+                    existingExpeditionPacks: expeditionPacks
+                )
+                // Every archive receives a complete preview, including conflict-free imports.
+                // Nothing mutates until the user confirms this sheet.
+                pendingImport = analysis
             } catch {
                 importMessage = .failure(error.localizedDescription)
             }
@@ -1441,11 +1467,66 @@ struct SettingsView: View {
         }
     }
 
-    private func completeImport(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>) {
+    private func completeImport(
+        _ analysis: ImportAnalysis,
+        replacingIDs: Set<UUID>,
+        replacingExpeditionPackIDs: Set<UUID>,
+        importsPersonalisation: Bool
+    ) {
+        let previousPreferences = brandPreferencesController.document
+        let previousLayout = fridgeLayoutController.document
+        let previousSettings = BackupAppSettings.snapshot()
+        let history = AchievementNotificationHistory()
+        let previousHistory = history.backupDocument
+        var appliedPreferences: BrandPreferencesDocument?
+        var appliedLayout: FridgeLayoutDocument?
+        var appliedSettings = false
+        var appliedHistory = false
+
         do {
+            if importsPersonalisation, let personalisation = analysis.export.personalisation {
+                let mergedPreferences = personalisation.mergingBrandPreferences(
+                    into: previousPreferences
+                )
+                let mergedLayoutDraft = try personalisation.mergingFridgeLayout(
+                    into: previousLayout
+                )
+                let mergedLayout = FridgeLayoutEditor().normalised(
+                    preferences: mergedPreferences,
+                    layout: mergedLayoutDraft
+                )
+                // Preflight both compare-and-swap stores before publishing either one. If a later
+                // stage fails, the catch block restores these exact pre-import documents.
+                try brandPreferencesController.preflightCommit(expectedSource: previousPreferences)
+                try fridgeLayoutController.preflightCommit(expectedSource: previousLayout)
+                if mergedPreferences != previousPreferences {
+                    try brandPreferencesController.commit(
+                        mergedPreferences,
+                        expectedSource: previousPreferences
+                    )
+                    appliedPreferences = mergedPreferences
+                }
+                if mergedLayout != previousLayout {
+                    try fridgeLayoutController.commit(
+                        mergedLayout,
+                        expectedSource: previousLayout
+                    )
+                    appliedLayout = mergedLayout
+                }
+                if let appSettings = personalisation.appSettings {
+                    try appSettings.apply()
+                    appliedSettings = true
+                }
+            }
+            if let importedHistory = analysis.export.achievementNotificationHistory {
+                try history.mergeBackupDocument(importedHistory)
+                appliedHistory = true
+            }
+
             _ = try CollectionImporter.execute(
                 analysis,
                 replacingIDs: replacingIDs,
+                replacingExpeditionPackIDs: replacingExpeditionPackIDs,
                 context: modelContext,
                 existingTags: tags
             )
@@ -1455,8 +1536,12 @@ struct SettingsView: View {
             pendingImport = nil
             importMessage = .success(
                 added: analysis.newCans.count,
-                replaced: replacingIDs.count,
-                skipped: analysis.duplicates.count - replacingIDs.count,
+                replaced: replacingIDs.count + replacingExpeditionPackIDs.count,
+                skipped: analysis.exactDuplicateCount
+                    + analysis.duplicates.count - replacingIDs.count
+                    + analysis.exactExpeditionPackCount
+                    + analysis.expeditionPackConflicts.count
+                    - replacingExpeditionPackIDs.count,
                 offersRedBullSetup: RedBullOnboardingPolicy.shouldOfferAfterImport(
                     importedBrandIDRaws: importedBrandIDRaws(in: analysis.export),
                     redBullIsEnabled: brandPreferencesController.document
@@ -1464,7 +1549,50 @@ struct SettingsView: View {
                 )
             )
         } catch {
-            importMessage = .failure(error.localizedDescription)
+            // SwiftData's rollback removes all unsaved inserts and relationship edits. Portable
+            // settings live in separate stores, so compensate each published stage in reverse.
+            modelContext.rollback()
+            var recoveryFailures: [String] = []
+            if appliedHistory {
+                do { try history.replaceWithBackupDocument(previousHistory) }
+                catch { recoveryFailures.append("notification history") }
+            }
+            if appliedSettings {
+                do { try previousSettings.apply() }
+                catch { recoveryFailures.append("app settings") }
+            }
+            if let appliedLayout {
+                do {
+                    try fridgeLayoutController.commit(
+                        previousLayout,
+                        expectedSource: appliedLayout
+                    )
+                } catch {
+                    recoveryFailures.append("fridge layout")
+                    fridgeLayoutController.enterTransactionRecoveryState(
+                        restoring: previousLayout,
+                        detail: "Backup recovery could not verify the fridge layout. Relaunch Sipped before editing it again."
+                    )
+                }
+            }
+            if let appliedPreferences {
+                do {
+                    try brandPreferencesController.commit(
+                        previousPreferences,
+                        expectedSource: appliedPreferences
+                    )
+                } catch {
+                    recoveryFailures.append("brand preferences")
+                    brandPreferencesController.enterTransactionRecoveryState(
+                        restoring: previousPreferences,
+                        detail: "Backup recovery could not verify brand preferences. Relaunch Sipped before editing them again."
+                    )
+                }
+            }
+            let recoveryDetail = recoveryFailures.isEmpty
+                ? ""
+                : " Sipped could not verify recovery of \(recoveryFailures.joined(separator: ", ")). Relaunch and review those settings before making more changes."
+            importMessage = .failure(error.localizedDescription + recoveryDetail)
         }
     }
 
@@ -1496,6 +1624,20 @@ struct SettingsView: View {
             expeditionItems: expeditionItems,
             associations: expeditionAssociations
         )
+    }
+
+    private var backupBrandIDs: [BrandID] {
+        var IDs = Set(BrandRegistry.supported.allBrands.map(\.id))
+        IDs.formUnion(brandPreferencesController.document.brands.map(\.id))
+        IDs.formUnion(cans.map(\.resolvedBrandID))
+        IDs.formUnion(tags.compactMap { $0.brandIDRaw.map(BrandID.init(rawValue:)) })
+        IDs.formUnion(expeditionPacks.compactMap(\.resolvedBrandID))
+        IDs.formUnion(expeditionAssociations.compactMap(\.resolvedBrandID))
+        return IDs.sorted { lhs, rhs in
+            let lhsOrder = BrandRegistry.supported.definition(for: lhs)?.defaultOrder ?? Int.max
+            let rhsOrder = BrandRegistry.supported.definition(for: rhs)?.defaultOrder ?? Int.max
+            return lhsOrder == rhsOrder ? lhs.rawValue < rhs.rawValue : lhsOrder < rhsOrder
+        }
     }
 
     private var enabledKnownBrandCount: Int {

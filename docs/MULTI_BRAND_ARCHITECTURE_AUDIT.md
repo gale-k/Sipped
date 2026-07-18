@@ -133,7 +133,7 @@ Owners: #35, #36, #50 and #53.
 | Recommendations | `OccasionRecommendationEngine` | Eligibility starts from an explicit brand scope; repeated-pick state cannot cross scopes. |
 | Achievements | `AchievementID`, `AchievementEngine`, computed snapshots | Introduce global, reusable per-brand and brand-specific definitions without changing stable existing IDs. Persist/compare a composite achievement-instance key. |
 | Notifications | Notification service, delegate, history and unlock tracker | Replace achievement-only payload and generic tap event with a versioned exact route. Migrate handled `AchievementID` values to global/Monster-compatible instance keys without replaying unlocks. |
-| Collection backup | `CollectionExport`, `CanExport`, importer/exporter and ZIP archive | Move from v12 to v13 with explicit export scope and brand identity. Merge remains the default. |
+| Collection backup | `CollectionExport`, `CanExport`, importer/exporter and ZIP archive | V13 provides complete-app, selected-brand and preferences-only scopes with brand identity, preview-first conflict handling and merge-only restore. |
 | Expedition documents | v1 parser, matching engine and backup payload | Add v2 identity while retaining strict v1 compatibility and evidence-based Monster migration. |
 | Geography | Offline expedition location catalogue and Home Base preference | Remain global, local and offline. |
 | Image storage | `photoData` external storage and `photoRevision` | Preserve bytes and revision through migration and v13 backups. |
@@ -255,7 +255,7 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | Missing data | Categories inspect all cans and tags without scope | #43 and #44 |
 | Settings | One theme/default set, tag management, all-data deletion and whole-app backup | #38, #45, #47 and #53 |
 | Notifications | Achievement-only payload and generic destination | #49 and #51 |
-| Import/export | v12 whole collection; duplicate IDs previewed; merge/replace-per-duplicate; no preference export | #53 |
+| Import/export | V13 complete-app, selected-brand and preferences-only exports; exact matches skip, changed stable IDs are previewed, and local-only data is never replaced | #53 |
 | Launch/loading | Opens inferred store and only supports running/error states | #35 and #36 |
 | Share cards | Theme is separate but records have no brand identity | #45 and #53 |
 | Sip animation | Uses model IDs for an in-process flight only | #44; no portable identity needed |

@@ -1,0 +1,290 @@
+import Foundation
+
+// V13 has one schema version but several explicit privacy scopes. A selected brand is carried as
+// data rather than encoded into a filename, so import validation never guesses scope from copy.
+nonisolated enum BackupExportKind: String, Codable, CaseIterable, Hashable, Sendable {
+  case completeApp = "complete-app"
+  case selectedBrand = "selected-brand"
+  case preferencesOnly = "preferences-only"
+  // Early V13 builds exported collection data before explicit scope metadata existed.
+  case legacyCollection = "legacy-collection"
+}
+
+nonisolated struct BackupExportScope: Codable, Equatable, Hashable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int = currentFormatVersion
+  var kind: BackupExportKind
+  var selectedBrandIDRaw: String?
+
+  init(kind: BackupExportKind, selectedBrandIDRaw: String? = nil) {
+    self.kind = kind
+    self.selectedBrandIDRaw = selectedBrandIDRaw
+  }
+
+  func validated() throws -> BackupExportScope {
+    guard formatVersion == Self.currentFormatVersion else {
+      throw BackupV13AppStateError.unsupportedScopeVersion(formatVersion)
+    }
+    switch kind {
+    case .selectedBrand:
+      guard let selectedBrandIDRaw,
+        !selectedBrandIDRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { throw BackupV13AppStateError.missingSelectedBrand }
+    case .completeApp, .preferencesOnly, .legacyCollection:
+      guard selectedBrandIDRaw == nil else {
+        throw BackupV13AppStateError.unexpectedSelectedBrand
+      }
+    }
+    return self
+  }
+}
+
+// Runtime selection is intentionally separate from the Codable metadata. This makes it impossible
+// for the exporter to construct a selected-brand archive without a concrete stable BrandID.
+nonisolated enum BackupExportSelection: Equatable, Hashable, Sendable {
+  case completeApp
+  case selectedBrand(BrandID)
+  case preferencesOnly
+
+  var scope: BackupExportScope {
+    switch self {
+    case .completeApp:
+      BackupExportScope(kind: .completeApp)
+    case .selectedBrand(let brandID):
+      BackupExportScope(kind: .selectedBrand, selectedBrandIDRaw: brandID.rawValue)
+    case .preferencesOnly:
+      BackupExportScope(kind: .preferencesOnly)
+    }
+  }
+
+  var selectedBrandID: BrandID? {
+    guard case .selectedBrand(let brandID) = self else { return nil }
+    return brandID
+  }
+}
+
+// These values are portable preferences, not platform permissions. In particular, notification
+// authorisation and the per-device alternate app icon are deliberately absent from this document.
+nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int = currentFormatVersion
+  var defaultEstimatedPrice: Double
+  var defaultSizeRaw: String
+  var globalThemeRaw: String
+  var themeModeRaw: String
+  var appearanceModeRaw: String
+  var detailHeaderLayoutRaw: String
+  var reduceBackgroundMotion: Bool
+  var imageTintEnabled: Bool
+  var imageTintIntensity: Double
+  var collectionShelfViewEnabled: Bool
+  var collectionShelfFavouriteColourRaw: String
+  var showFlavourTagCloud: Bool
+  var normalAchievementNotificationsEnabled: Bool
+  var sillyAchievementNotificationsEnabled: Bool
+  var homeBaseLocationID: String
+
+  @MainActor
+  static func snapshot(defaults: UserDefaults = .standard) -> BackupAppSettings {
+    BackupAppSettings(
+      defaultEstimatedPrice: defaults.object(forKey: Can.defaultEstimatedPriceKey) as? Double ?? 2,
+      defaultSizeRaw: defaults.string(forKey: Can.defaultSizeKey) ?? CanSize.ml500.rawValue,
+      globalThemeRaw: defaults.string(forKey: SippedAppTheme.storageKey)
+        ?? SippedAppTheme.classic.rawValue,
+      themeModeRaw: defaults.string(forKey: SippedThemeMode.storageKey)
+        ?? SippedThemeMode.constant.rawValue,
+      appearanceModeRaw: defaults.string(forKey: SippedAppearanceMode.storageKey)
+        ?? SippedAppearanceMode.system.rawValue,
+      detailHeaderLayoutRaw: defaults.string(forKey: DrinkDetailHeaderLayout.storageKey)
+        ?? DrinkDetailHeaderLayout.fullHero.rawValue,
+      reduceBackgroundMotion: defaults.bool(forKey: SippedBackgroundMotionPreference.storageKey),
+      imageTintEnabled: defaults.bool(forKey: SippedImageTintPreference.enabledStorageKey),
+      imageTintIntensity: defaults.object(forKey: SippedImageTintPreference.intensityStorageKey)
+        as? Double ?? 0.25,
+      collectionShelfViewEnabled: defaults.bool(forKey: CollectionShelfPreference.storageKey),
+      collectionShelfFavouriteColourRaw: defaults.string(
+        forKey: CollectionShelfFavouriteColour.storageKey
+      ) ?? CollectionShelfFavouriteColour.defaultValue.rawValue,
+      showFlavourTagCloud: defaults.object(forKey: FlavourTagCloudPreference.storageKey)
+        as? Bool ?? true,
+      normalAchievementNotificationsEnabled: defaults.bool(
+        forKey: AchievementNotificationPreference.normalEnabledKey
+      ),
+      sillyAchievementNotificationsEnabled: defaults.bool(
+        forKey: AchievementNotificationPreference.sillyEnabledKey
+      ),
+      homeBaseLocationID: defaults.string(forKey: ExpeditionHomeBasePreference.storageKey) ?? ""
+    )
+  }
+
+  func validated() throws -> BackupAppSettings {
+    guard formatVersion == Self.currentFormatVersion else {
+      throw BackupV13AppStateError.unsupportedSettingsVersion(formatVersion)
+    }
+    guard defaultEstimatedPrice.isFinite, defaultEstimatedPrice >= 0 else {
+      throw BackupV13AppStateError.invalidSetting("default estimated price")
+    }
+    guard imageTintIntensity.isFinite, (0...1).contains(imageTintIntensity) else {
+      throw BackupV13AppStateError.invalidSetting("image tint intensity")
+    }
+    for (name, value) in [
+      ("default size", defaultSizeRaw),
+      ("global theme", globalThemeRaw),
+      ("theme mode", themeModeRaw),
+      ("appearance mode", appearanceModeRaw),
+      ("detail header layout", detailHeaderLayoutRaw),
+      ("shelf favourite colour", collectionShelfFavouriteColourRaw),
+    ] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      throw BackupV13AppStateError.invalidSetting(name)
+    }
+    // A non-empty Home Base must be a current stable location identity. Unknown theme IDs remain
+    // portable for future app versions, but an invalid location would change expedition meaning.
+    if !homeBaseLocationID.isEmpty,
+      ExpeditionLocationCatalogue.location(id: homeBaseLocationID) == nil
+    {
+      throw BackupV13AppStateError.invalidSetting("Home Base")
+    }
+    return self
+  }
+
+  @MainActor
+  func apply(to defaults: UserDefaults = .standard) throws {
+    let value = try validated()
+    defaults.set(value.defaultEstimatedPrice, forKey: Can.defaultEstimatedPriceKey)
+    defaults.set(value.defaultSizeRaw, forKey: Can.defaultSizeKey)
+    defaults.set(value.globalThemeRaw, forKey: SippedAppTheme.storageKey)
+    defaults.set(value.themeModeRaw, forKey: SippedThemeMode.storageKey)
+    defaults.set(value.appearanceModeRaw, forKey: SippedAppearanceMode.storageKey)
+    defaults.set(value.detailHeaderLayoutRaw, forKey: DrinkDetailHeaderLayout.storageKey)
+    defaults.set(value.reduceBackgroundMotion, forKey: SippedBackgroundMotionPreference.storageKey)
+    defaults.set(value.imageTintEnabled, forKey: SippedImageTintPreference.enabledStorageKey)
+    defaults.set(value.imageTintIntensity, forKey: SippedImageTintPreference.intensityStorageKey)
+    defaults.set(value.collectionShelfViewEnabled, forKey: CollectionShelfPreference.storageKey)
+    defaults.set(
+      value.collectionShelfFavouriteColourRaw,
+      forKey: CollectionShelfFavouriteColour.storageKey
+    )
+    defaults.set(value.showFlavourTagCloud, forKey: FlavourTagCloudPreference.storageKey)
+    defaults.set(
+      value.normalAchievementNotificationsEnabled,
+      forKey: AchievementNotificationPreference.normalEnabledKey
+    )
+    defaults.set(
+      value.sillyAchievementNotificationsEnabled,
+      forKey: AchievementNotificationPreference.sillyEnabledKey
+    )
+    defaults.set(value.homeBaseLocationID, forKey: ExpeditionHomeBasePreference.storageKey)
+    guard Self.snapshot(defaults: defaults) == value else {
+      throw BackupV13AppStateError.invalidSetting("portable settings verification")
+    }
+  }
+}
+
+nonisolated struct BackupPersonalisation: Codable, Equatable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int = currentFormatVersion
+  var brandPreferences: BrandPreferencesDocument?
+  var fridgeLayout: FridgeLayoutDocument?
+  var appSettings: BackupAppSettings?
+
+  func validated() throws -> BackupPersonalisation {
+    guard formatVersion == Self.currentFormatVersion else {
+      throw BackupV13AppStateError.unsupportedPersonalisationVersion(formatVersion)
+    }
+    if let brandPreferences,
+      brandPreferences.formatVersion != BrandPreferencesDocument.currentFormatVersion
+    {
+      throw BackupV13AppStateError.invalidSetting("brand preferences version")
+    }
+    if let brandPreferences {
+      let rawIDs = brandPreferences.brands.map(\.brandIDRaw)
+      guard rawIDs.allSatisfy({
+        !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }), Set(rawIDs).count == rawIDs.count else {
+        throw BackupV13AppStateError.invalidSetting("brand preferences identity")
+      }
+    }
+    _ = try fridgeLayout?.validated()
+    _ = try appSettings?.validated()
+    return self
+  }
+
+  func mergingBrandPreferences(
+    into current: BrandPreferencesDocument,
+    registry: BrandRegistry = .supported
+  ) -> BrandPreferencesDocument {
+    guard let imported = brandPreferences else { return current }
+    var merged = current
+    for var preference in imported.brands {
+      if registry.definition(for: preference.id) == nil {
+        // Future/third-party brand choices remain byte-identifiable, but this build cannot safely
+        // expose unsupported features. Their records still import and the brand stays hidden.
+        preference.isEnabled = false
+        preference.isVisibleInFridge = false
+      }
+      if let index = merged.brands.firstIndex(where: {
+        $0.brandIDRaw == preference.brandIDRaw
+      }) {
+        merged.brands[index] = preference
+      } else {
+        merged.brands.append(preference)
+      }
+    }
+    if let lastOpenedBrandIDRaw = imported.lastOpenedBrandIDRaw {
+      merged.lastOpenedBrandIDRaw = lastOpenedBrandIDRaw
+    }
+    if let startupModeRaw = imported.startupModeRaw {
+      merged.startupModeRaw = startupModeRaw
+    }
+    if let lastNavigationSnapshot = imported.lastNavigationSnapshot {
+      merged.lastNavigationSnapshot = lastNavigationSnapshot
+    }
+    return merged.repaired(registry: registry)
+  }
+
+  func mergingFridgeLayout(into current: FridgeLayoutDocument) throws -> FridgeLayoutDocument {
+    guard let imported = fridgeLayout else { return current }
+    var merged = current
+    for placement in imported.placements {
+      if let index = merged.placements.firstIndex(where: {
+        $0.brandIDRaw == placement.brandIDRaw
+      }) {
+        merged.placements[index] = placement
+      } else {
+        merged.placements.append(placement)
+      }
+    }
+    // The imported format is authoritative only for entries it carries. Local-only placements
+    // remain untouched because backup restore is always a merge, never a whole-app replacement.
+    return try merged.validated()
+  }
+}
+
+nonisolated enum BackupV13AppStateError: LocalizedError, Equatable {
+  case unsupportedScopeVersion(Int)
+  case unsupportedSettingsVersion(Int)
+  case unsupportedPersonalisationVersion(Int)
+  case missingSelectedBrand
+  case unexpectedSelectedBrand
+  case invalidSetting(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .unsupportedScopeVersion(let version):
+      "This backup uses unsupported scope version \(version)."
+    case .unsupportedSettingsVersion(let version):
+      "This backup uses unsupported settings version \(version)."
+    case .unsupportedPersonalisationVersion(let version):
+      "This backup uses unsupported personalisation version \(version)."
+    case .missingSelectedBrand:
+      "A selected-brand backup does not identify its brand."
+    case .unexpectedSelectedBrand:
+      "This backup type contains an unexpected selected brand."
+    case .invalidSetting(let name):
+      "This backup contains an invalid \(name) setting."
+    }
+  }
+}

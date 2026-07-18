@@ -537,6 +537,16 @@ enum ExpeditionStore {
         let packsByID = Dictionary(uniqueKeysWithValues: existingPacks.map { ($0.instanceID, $0) })
 
         for backup in payload.packs {
+            if let existing = packsByID[backup.instanceID],
+               existing.brandIDRaw != backup.brandIDRaw {
+                // A stable instance ID never authorises a pack to move between brands. Backup
+                // analysis normally catches this before mutation; this guard protects every
+                // direct restore caller too.
+                throw ExpeditionStoreError.packBrandMismatch(
+                    expected: existing.resolvedBrandID,
+                    actual: backup.brandIDRaw.map { BrandID(rawValue: $0) }
+                )
+            }
             let pack = packsByID[backup.instanceID] ?? ExpeditionPack(
                 instanceID: backup.instanceID,
                 packID: backup.packID,

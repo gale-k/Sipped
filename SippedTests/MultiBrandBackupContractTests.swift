@@ -1,0 +1,544 @@
+import SwiftData
+import XCTest
+@testable import Sipped
+
+@MainActor
+final class MultiBrandBackupContractTests: XCTestCase {
+    func testSelectedBrandExportFiltersRecordsTagsExpeditionsPreferencesAndHistory() throws {
+        let fixture = makeTwoBrandFixture()
+
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: fixture.cans,
+            tags: fixture.tags,
+            expeditionPacks: fixture.packs,
+            expeditionAssociations: fixture.associations,
+            selection: .selectedBrand(.redBull),
+            brandPreferences: fixture.preferences,
+            fridgeLayout: fixture.layout,
+            appSettings: makeAppSettings(),
+            achievementNotificationHistory: fixture.history
+        )
+        let analysis = try analyse(snapshot: snapshot, existingCans: [])
+
+        XCTAssertEqual(analysis.scope.kind, .selectedBrand)
+        XCTAssertEqual(analysis.scope.selectedBrandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertEqual(analysis.export.cans.map(\.name), ["Red Bull local find"])
+        XCTAssertEqual(
+            Set(analysis.export.tagNutrition.map(\.name)),
+            Set(["Red berry", "Found abroad"])
+        )
+        XCTAssertTrue(analysis.export.tagNutrition.allSatisfy { tag in
+            tag.kind == TagKind.special.rawValue
+                ? tag.brandIDRaw == nil
+                : tag.brandIDRaw == BrandID.redBull.rawValue
+        })
+        XCTAssertEqual(analysis.export.expeditions?.packs.map(\.title), ["Red Bull UK"])
+        XCTAssertEqual(
+            Set(analysis.export.expeditions?.activePackInstanceIDsByBrand?.keys.map { $0 } ?? []),
+            [BrandID.redBull.rawValue]
+        )
+        XCTAssertEqual(
+            analysis.export.expeditions?.associations.map(\.brandIDRaw),
+            [BrandID.redBull.rawValue]
+        )
+        XCTAssertEqual(
+            analysis.export.personalisation?.brandPreferences?.brands.map(\.brandIDRaw),
+            [BrandID.redBull.rawValue]
+        )
+        XCTAssertEqual(
+            analysis.export.personalisation?.fridgeLayout?.placements.map(\.brandIDRaw),
+            [BrandID.redBull.rawValue]
+        )
+        XCTAssertNil(analysis.export.personalisation?.appSettings)
+        XCTAssertEqual(
+            analysis.export.achievementNotificationHistory?.handledIdentities,
+            [.brand(achievementIDRaw: "red-bull-fixture", brandID: .redBull)]
+        )
+    }
+
+    func testPreferencesOnlyExportExcludesCollectionExpeditionsAndHistory() throws {
+        let fixture = makeTwoBrandFixture()
+        let settings = makeAppSettings()
+
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: fixture.cans,
+            tags: fixture.tags,
+            expeditionPacks: fixture.packs,
+            expeditionAssociations: fixture.associations,
+            selection: .preferencesOnly,
+            brandPreferences: fixture.preferences,
+            fridgeLayout: fixture.layout,
+            appSettings: settings,
+            achievementNotificationHistory: fixture.history
+        )
+        let analysis = try analyse(snapshot: snapshot, existingCans: [])
+
+        XCTAssertEqual(analysis.scope.kind, .preferencesOnly)
+        XCTAssertTrue(analysis.export.cans.isEmpty)
+        XCTAssertTrue(analysis.export.tagNutrition.isEmpty)
+        XCTAssertTrue(analysis.export.expeditions?.packs.isEmpty ?? false)
+        XCTAssertTrue(analysis.export.expeditions?.associations.isEmpty ?? false)
+        XCTAssertNil(analysis.export.achievementNotificationHistory)
+        XCTAssertEqual(analysis.export.personalisation?.brandPreferences, fixture.preferences)
+        XCTAssertEqual(analysis.export.personalisation?.fridgeLayout, fixture.layout)
+        XCTAssertEqual(analysis.export.personalisation?.appSettings, settings)
+    }
+
+    func testCompleteAppExportKeepsBothBrandsAndPortablePersonalisation() throws {
+        let fixture = makeTwoBrandFixture()
+        let settings = makeAppSettings()
+
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: fixture.cans,
+            tags: fixture.tags,
+            expeditionPacks: fixture.packs,
+            expeditionAssociations: fixture.associations,
+            selection: .completeApp,
+            brandPreferences: fixture.preferences,
+            fridgeLayout: fixture.layout,
+            appSettings: settings,
+            achievementNotificationHistory: fixture.history
+        )
+        let analysis = try analyse(snapshot: snapshot, existingCans: [])
+
+        XCTAssertEqual(analysis.scope.kind, .completeApp)
+        XCTAssertEqual(Set(analysis.export.cans.compactMap(\.brandIDRaw)), Set([
+            BrandID.monsterEnergy.rawValue,
+            BrandID.redBull.rawValue,
+        ]))
+        XCTAssertEqual(analysis.export.expeditions?.packs.count, 2)
+        XCTAssertEqual(analysis.export.expeditions?.associations.count, 2)
+        XCTAssertEqual(
+            Set(analysis.export.expeditions?.activePackInstanceIDsByBrand?.keys.map { $0 } ?? []),
+            Set([BrandID.monsterEnergy.rawValue, BrandID.redBull.rawValue])
+        )
+        XCTAssertEqual(analysis.export.personalisation?.brandPreferences, fixture.preferences)
+        XCTAssertEqual(analysis.export.personalisation?.fridgeLayout, fixture.layout)
+        XCTAssertEqual(analysis.export.personalisation?.appSettings, settings)
+        XCTAssertEqual(analysis.export.achievementNotificationHistory, fixture.history)
+    }
+
+    func testExactDuplicateSkipsAutomaticallyButChangedStableIDBecomesConflict() throws {
+        // Subseconds are intentionally present because the historical ISO-8601 archive shape
+        // stores whole seconds; reading back Sipped's own file must still be an exact match.
+        let stableDate = Date(timeIntervalSince1970: 1_750_000_000.789)
+        let backupID = UUID()
+        let existing = Can(
+            name: "Stable Red Bull",
+            backupID: backupID,
+            brandIDRaw: BrandID.redBull.rawValue,
+            status: .bought,
+            notes: "Unchanged",
+            dateAdded: stableDate,
+            dateBought: stableDate
+        )
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: [existing],
+            tags: [],
+            selection: .selectedBrand(.redBull)
+        )
+
+        let exact = try analyse(snapshot: snapshot, existingCans: [existing])
+        XCTAssertEqual(exact.exactDuplicateCount, 1)
+        XCTAssertTrue(exact.newCans.isEmpty)
+        XCTAssertTrue(exact.duplicates.isEmpty)
+
+        // The durable identity still matches, but changed user content must require an explicit
+        // replacement choice instead of being silently treated as the exact same record.
+        existing.notes = "Changed locally after export"
+        let conflict = try analyse(snapshot: snapshot, existingCans: [existing])
+        XCTAssertEqual(conflict.exactDuplicateCount, 0)
+        XCTAssertTrue(conflict.newCans.isEmpty)
+        XCTAssertEqual(conflict.duplicates.map(\.id), [backupID])
+    }
+
+    func testUnknownBrandPreferenceIsPreservedButForcedDisabledWhenMerged() throws {
+        let unknownID = "future-energy"
+        let imported = BackupPersonalisation(
+            brandPreferences: BrandPreferencesDocument(brands: [
+                BrandPreference(
+                    brandIDRaw: unknownID,
+                    isEnabled: true,
+                    isVisibleInFridge: true,
+                    logicalOrder: 0,
+                    selectedThemeRawID: "future-theme"
+                )
+            ]),
+            fridgeLayout: nil,
+            appSettings: nil
+        )
+
+        let merged = imported.mergingBrandPreferences(
+            into: .defaultDocument(registry: .supported),
+            registry: .supported
+        )
+        let preserved = try XCTUnwrap(merged.preference(for: BrandID(rawValue: unknownID)))
+
+        XCTAssertEqual(preserved.brandIDRaw, unknownID)
+        XCTAssertFalse(preserved.isEnabled)
+        XCTAssertFalse(preserved.isVisibleInFridge)
+        XCTAssertEqual(preserved.selectedThemeRawID, "future-theme")
+    }
+
+    func testBackupAppSettingsNeverSerialisesOrRestoresPerDeviceAppIcon() throws {
+        let suiteName = "MultiBrandBackupContractTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(AppIconID.violet.rawValue, forKey: AppIconSelectionController.storageKey)
+        let settings = BackupAppSettings.snapshot(defaults: defaults)
+        let encoded = try JSONEncoder().encode(settings)
+        let encodedObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        )
+
+        XCTAssertNil(encodedObject[AppIconSelectionController.storageKey])
+        XCTAssertFalse(encodedObject.keys.contains { $0.localizedCaseInsensitiveContains("icon") })
+
+        // Applying portable settings must leave the device's newer icon selection untouched.
+        defaults.set(AppIconID.glassFridge.rawValue, forKey: AppIconSelectionController.storageKey)
+        try settings.apply(to: defaults)
+        XCTAssertEqual(
+            defaults.string(forKey: AppIconSelectionController.storageKey),
+            AppIconID.glassFridge.rawValue
+        )
+    }
+
+    func testAchievementNotificationHistoryMergesExactScopesWithoutBroadening() throws {
+        let suiteName = "MultiBrandBackupHistoryTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let history = AchievementNotificationHistory(
+            defaults: defaults,
+            keyPrefix: "backup-contract"
+        )
+        let existing = AchievementNotificationHistoryDocument(
+            version: AchievementNotificationHistoryDocument.currentVersion,
+            handledIdentities: [
+                .brand(achievementIDRaw: "shared-rule", brandID: .monsterEnergy)
+            ]
+        )
+        try history.replaceWithBackupDocument(existing)
+
+        let imported = AchievementNotificationHistoryDocument(
+            version: AchievementNotificationHistoryDocument.currentVersion,
+            handledIdentities: [
+                .global(achievementIDRaw: "global-rule"),
+                .brand(achievementIDRaw: "shared-rule", brandID: .redBull),
+            ]
+        )
+        try history.mergeBackupDocument(imported)
+
+        XCTAssertEqual(
+            history.handledIdentities,
+            Set(existing.handledIdentities + imported.handledIdentities)
+        )
+        XCTAssertFalse(history.handledIdentities.contains(
+            .global(achievementIDRaw: "shared-rule")
+        ))
+    }
+
+    func testExpeditionPackConflictRequiresChoiceAndNeverChangesBrand() throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let incomingFixture = makeExpedition(
+            brandID: .redBull,
+            title: "Incoming Red Bull",
+            targetBackupID: UUID(),
+            fixedDate: fixedDate
+        )
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [incomingFixture.pack],
+            selection: .selectedBrand(.redBull)
+        )
+        incomingFixture.pack.sourceNotes = "Keep this local edit"
+
+        let analysis = try analyse(
+            snapshot: snapshot,
+            existingCans: [],
+            existingExpeditionPacks: [incomingFixture.pack]
+        )
+        XCTAssertEqual(analysis.expeditionPackConflicts.map(\.id), [incomingFixture.pack.instanceID])
+
+        let container = try makeContainer()
+        container.mainContext.insert(incomingFixture.pack)
+        try container.mainContext.save()
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [],
+            replacingExpeditionPackIDs: [],
+            context: container.mainContext,
+            existingTags: []
+        )
+        XCTAssertEqual(incomingFixture.pack.sourceNotes, "Keep this local edit")
+
+        _ = try CollectionImporter.execute(
+            analysis,
+            replacingIDs: [],
+            replacingExpeditionPackIDs: [incomingFixture.pack.instanceID],
+            context: container.mainContext,
+            existingTags: []
+        )
+        XCTAssertEqual(incomingFixture.pack.sourceNotes, "Test fixture")
+        XCTAssertEqual(incomingFixture.pack.resolvedBrandID, .redBull)
+
+        let monsterFixture = makeExpedition(
+            brandID: .monsterEnergy,
+            title: "Local Monster",
+            targetBackupID: UUID(),
+            fixedDate: fixedDate
+        )
+        monsterFixture.pack.instanceID = incomingFixture.pack.instanceID
+        XCTAssertThrowsError(try analyse(
+            snapshot: snapshot,
+            existingCans: [],
+            existingExpeditionPacks: [monsterFixture.pack]
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("another brand"))
+        }
+    }
+
+    func testExplicitV13ScopeRejectsUnscopedOrCrossBrandExpeditionItems() throws {
+        let fixture = makeExpedition(
+            brandID: .redBull,
+            title: "Red Bull validation",
+            targetBackupID: UUID(),
+            fixedDate: Date(timeIntervalSince1970: 1_750_000_000)
+        )
+        var pack = try XCTUnwrap(ExpeditionStore.makeBackup(
+            packs: [fixture.pack],
+            associations: []
+        ).packs.first)
+        pack.items[0].brandIDRaw = nil
+        var export = CollectionExport(
+            version: CollectionExporter.currentVersion,
+            exportDate: .now,
+            cans: [],
+            expeditions: ExpeditionBackupPayload(
+                packs: [pack],
+                activePackInstanceIDsByBrand: [:],
+                activePackInstanceID: nil,
+                associations: []
+            ),
+            backupScope: BackupExportScope(
+                kind: .selectedBrand,
+                selectedBrandIDRaw: BrandID.redBull.rawValue
+            )
+        )
+        XCTAssertThrowsError(try analyse(export: export)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("missing its brand ID"))
+        }
+
+        pack.items[0].brandIDRaw = BrandID.redBull.rawValue
+        pack.items[0].globalDrinkKey = "monster-energy:cross-brand-fixture"
+        export.expeditions?.packs = [pack]
+        XCTAssertThrowsError(try analyse(export: export)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not match"))
+        }
+    }
+
+    private struct TwoBrandFixture {
+        var cans: [Can]
+        var tags: [Tag]
+        var packs: [ExpeditionPack]
+        var associations: [GlobalDrinkAssociation]
+        var preferences: BrandPreferencesDocument
+        var layout: FridgeLayoutDocument
+        var history: AchievementNotificationHistoryDocument
+    }
+
+    private func makeTwoBrandFixture() -> TwoBrandFixture {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let monsterFlavour = Tag(
+            name: "Citrus",
+            kind: .flavour,
+            brandIDRaw: BrandID.monsterEnergy.rawValue
+        )
+        let redBullFlavour = Tag(
+            name: "Red berry",
+            kind: .flavour,
+            brandIDRaw: BrandID.redBull.rawValue
+        )
+        let monsterSpecial = Tag(name: "Corner shop", kind: .special)
+        let redBullSpecial = Tag(name: "Found abroad", kind: .special)
+        let monster = Can(
+            name: "Monster local find",
+            backupID: UUID(),
+            brandIDRaw: BrandID.monsterEnergy.rawValue,
+            status: .bought,
+            dateAdded: fixedDate,
+            dateBought: fixedDate,
+            flavourTags: [monsterFlavour],
+            specialTags: [monsterSpecial]
+        )
+        let redBull = Can(
+            name: "Red Bull local find",
+            backupID: UUID(),
+            brandIDRaw: BrandID.redBull.rawValue,
+            status: .bought,
+            dateAdded: fixedDate,
+            dateBought: fixedDate,
+            flavourTags: [redBullFlavour],
+            specialTags: [redBullSpecial]
+        )
+        let monsterExpedition = makeExpedition(
+            brandID: .monsterEnergy,
+            title: "Monster UK",
+            targetBackupID: monster.backupID,
+            fixedDate: fixedDate
+        )
+        let redBullExpedition = makeExpedition(
+            brandID: .redBull,
+            title: "Red Bull UK",
+            targetBackupID: redBull.backupID,
+            fixedDate: fixedDate
+        )
+        let preferences = BrandPreferencesDocument(
+            brands: [
+                BrandPreference(
+                    brandIDRaw: BrandID.monsterEnergy.rawValue,
+                    isEnabled: true,
+                    isVisibleInFridge: true,
+                    logicalOrder: 0,
+                    selectedThemeRawID: "classic-sipped"
+                ),
+                BrandPreference(
+                    brandIDRaw: BrandID.redBull.rawValue,
+                    isEnabled: true,
+                    isVisibleInFridge: true,
+                    logicalOrder: 1,
+                    selectedThemeRawID: "berry-pop"
+                ),
+            ],
+            lastOpenedBrandIDRaw: BrandID.redBull.rawValue,
+            startupModeRaw: AppStartupMode.lastBrand.rawValue
+        )
+        let layout = FridgeLayoutDocument(placements: [
+            FridgePlacement(brandIDRaw: BrandID.monsterEnergy.rawValue, shelf: 0, slot: 0),
+            FridgePlacement(brandIDRaw: BrandID.redBull.rawValue, shelf: 0, slot: 1),
+        ])
+        let history = AchievementNotificationHistoryDocument(
+            version: AchievementNotificationHistoryDocument.currentVersion,
+            handledIdentities: [
+                .global(achievementIDRaw: "global-fixture"),
+                .brand(achievementIDRaw: "monster-fixture", brandID: .monsterEnergy),
+                .brand(achievementIDRaw: "red-bull-fixture", brandID: .redBull),
+            ]
+        )
+        return TwoBrandFixture(
+            cans: [monster, redBull],
+            tags: [monsterFlavour, redBullFlavour, monsterSpecial, redBullSpecial],
+            packs: [monsterExpedition.pack, redBullExpedition.pack],
+            associations: [monsterExpedition.association, redBullExpedition.association],
+            preferences: preferences,
+            layout: layout,
+            history: history
+        )
+    }
+
+    private func makeExpedition(
+        brandID: BrandID,
+        title: String,
+        targetBackupID: UUID,
+        fixedDate: Date
+    ) -> (pack: ExpeditionPack, association: GlobalDrinkAssociation) {
+        let drinkID = title.replacingOccurrences(of: " ", with: "-").lowercased()
+        let globalKey = "\(brandID.rawValue):\(drinkID)"
+        let item = ExpeditionItem(
+            itemID: drinkID,
+            globalDrinkKey: globalKey,
+            brandIDRaw: brandID.rawValue,
+            canonicalName: title,
+            brand: title,
+            aliases: [],
+            availability: "current",
+            rarity: "common",
+            priority: 1,
+            bestStores: [],
+            itemNotes: "",
+            originalOrder: 0
+        )
+        let pack = ExpeditionPack(
+            packID: "\(brandID.rawValue)-fixture",
+            brandIDRaw: brandID.rawValue,
+            packType: .custom,
+            title: title,
+            countryOrRegion: "United Kingdom",
+            lastUpdated: fixedDate,
+            sourceNotes: "Test fixture",
+            importedAt: fixedDate,
+            isActive: true,
+            items: [item]
+        )
+        let association = GlobalDrinkAssociation(
+            globalDrinkKey: globalKey,
+            brandIDRaw: brandID.rawValue,
+            targetDrinkBackupID: targetBackupID,
+            lastKnownDrinkName: title,
+            source: .manual,
+            updatedAt: fixedDate
+        )
+        return (pack, association)
+    }
+
+    private func makeAppSettings() -> BackupAppSettings {
+        BackupAppSettings(
+            defaultEstimatedPrice: 2.5,
+            defaultSizeRaw: CanSize.ml500.rawValue,
+            globalThemeRaw: "classic-sipped",
+            themeModeRaw: SippedThemeMode.constant.rawValue,
+            appearanceModeRaw: SippedAppearanceMode.system.rawValue,
+            detailHeaderLayoutRaw: DrinkDetailHeaderLayout.fullHero.rawValue,
+            reduceBackgroundMotion: false,
+            imageTintEnabled: true,
+            imageTintIntensity: 0.25,
+            collectionShelfViewEnabled: true,
+            collectionShelfFavouriteColourRaw: "green",
+            showFlavourTagCloud: true,
+            normalAchievementNotificationsEnabled: true,
+            sillyAchievementNotificationsEnabled: false,
+            homeBaseLocationID: ""
+        )
+    }
+
+    private func analyse(
+        snapshot: CollectionExporter.Snapshot,
+        existingCans: [Can],
+        existingExpeditionPacks: [ExpeditionPack] = []
+    ) throws -> ImportAnalysis {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("multi-brand-contract-\(UUID().uuidString).zip")
+        try CollectionExporter.makeZipData(snapshot: snapshot).write(to: url, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try CollectionImporter.analyze(
+            at: url,
+            existingCans: existingCans,
+            existingExpeditionPacks: existingExpeditionPacks
+        )
+    }
+
+    private func analyse(export: CollectionExport) throws -> ImportAnalysis {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("multi-brand-export-\(UUID().uuidString).json")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(export).write(to: url, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try CollectionImporter.analyze(at: url, existingCans: [])
+    }
+
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema([
+            Can.self,
+            Tag.self,
+            ExpeditionPack.self,
+            ExpeditionItem.self,
+            GlobalDrinkAssociation.self,
+        ])
+        return try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        )
+    }
+}

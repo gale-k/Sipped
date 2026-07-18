@@ -7,17 +7,35 @@ nonisolated struct CollectionExport: Codable, Sendable {
     var cans: [CanExport]
     var tagNutrition: [TagNutritionExport]
     var expeditions: ExpeditionBackupPayload?
+    // Optional V13 app payloads keep early collection-only V13 archives readable. New exports
+    // always write explicit scope metadata; older V13 files decode as legacy collection merges.
+    var backupScope: BackupExportScope?
+    var personalisation: BackupPersonalisation?
+    var achievementNotificationHistory: AchievementNotificationHistoryDocument?
 
     enum CodingKeys: String, CodingKey {
         case version, exportDate, cans, tagNutrition, expeditions
+        case backupScope, personalisation, achievementNotificationHistory
     }
 
-    init(version: Int, exportDate: Date, cans: [CanExport], tagNutrition: [TagNutritionExport] = [], expeditions: ExpeditionBackupPayload? = nil) {
+    init(
+        version: Int,
+        exportDate: Date,
+        cans: [CanExport],
+        tagNutrition: [TagNutritionExport] = [],
+        expeditions: ExpeditionBackupPayload? = nil,
+        backupScope: BackupExportScope? = nil,
+        personalisation: BackupPersonalisation? = nil,
+        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil
+    ) {
         self.version = version
         self.exportDate = exportDate
         self.cans = cans
         self.tagNutrition = tagNutrition
         self.expeditions = expeditions
+        self.backupScope = backupScope
+        self.personalisation = personalisation
+        self.achievementNotificationHistory = achievementNotificationHistory
     }
 
     init(from decoder: Decoder) throws {
@@ -27,6 +45,12 @@ nonisolated struct CollectionExport: Codable, Sendable {
         cans = try c.decode([CanExport].self, forKey: .cans)
         tagNutrition = try c.decodeIfPresent([TagNutritionExport].self, forKey: .tagNutrition) ?? []
         expeditions = try c.decodeIfPresent(ExpeditionBackupPayload.self, forKey: .expeditions)
+        backupScope = try c.decodeIfPresent(BackupExportScope.self, forKey: .backupScope)
+        personalisation = try c.decodeIfPresent(BackupPersonalisation.self, forKey: .personalisation)
+        achievementNotificationHistory = try c.decodeIfPresent(
+            AchievementNotificationHistoryDocument.self,
+            forKey: .achievementNotificationHistory
+        )
     }
 }
 
@@ -41,7 +65,7 @@ struct TagNutritionExport: Codable, Sendable {
     var brandIDRaw: String? = nil
 }
 
-nonisolated struct CanExport: Codable, Sendable {
+nonisolated struct CanExport: Codable, Equatable, Sendable {
     // Archives written from version 9 onward use this durable identity for duplicate detection.
     // It remains optional so earlier name/date archives still import through the legacy fallback.
     var id: UUID?
@@ -233,6 +257,7 @@ enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
     nonisolated static let currentVersion = 13
+    nonisolated static let minimumSupportedVersion = 1
     // This boundary is a compatibility contract: later format bumps must never make a missing
     // brand field look like a legacy Monster record.
     nonisolated static let lastBrandlessVersion = 12
@@ -241,6 +266,9 @@ enum CollectionExporter {
         var cans: [CanSnapshot]
         var tagNutrition: [TagNutritionExport]
         var expeditions: ExpeditionBackupPayload?
+        var backupScope: BackupExportScope
+        var personalisation: BackupPersonalisation?
+        var achievementNotificationHistory: AchievementNotificationHistoryDocument?
     }
 
     struct CanSnapshot: Sendable {
@@ -284,10 +312,12 @@ enum CollectionExporter {
 
     nonisolated static func makeZipData(snapshot: Snapshot) throws -> Data {
         var imageEntries: [(name: String, data: Data)] = []
-        let exportCans = snapshot.cans.enumerated().map { index, can in
+        let exportCans = snapshot.cans.map { can in
             let photoFilename: String?
             if let photoData = can.photoData {
-                let filename = "images/can-\(index + 1).bin"
+                // Durable attachment paths make independently generated archives easier to audit
+                // and ensure a reordered query cannot silently relabel another record's image.
+                let filename = "images/can-\(can.id.uuidString.lowercased()).bin"
                 imageEntries.append((filename, photoData))
                 photoFilename = filename
             } else {
@@ -302,7 +332,10 @@ enum CollectionExporter {
             exportDate: .now,
             cans: exportCans,
             tagNutrition: snapshot.tagNutrition,
-            expeditions: snapshot.expeditions
+            expeditions: snapshot.expeditions,
+            backupScope: snapshot.backupScope,
+            personalisation: snapshot.personalisation,
+            achievementNotificationHistory: snapshot.achievementNotificationHistory
         )
 
         var entries: [(name: String, data: Data)] = [
@@ -319,8 +352,20 @@ enum CollectionExporter {
         formatter.timeZone = .current
         formatter.dateFormat = "dd-MM-yyyy-HHmm"
         let timestamp = formatter.string(from: .now)
+        let scopeSlug: String
+        switch snapshot.backupScope.kind {
+        case .completeApp:
+            scopeSlug = "complete"
+        case .selectedBrand:
+            let rawValue = snapshot.backupScope.selectedBrandIDRaw ?? "brand"
+            scopeSlug = rawValue.replacingOccurrences(of: "/", with: "-")
+        case .preferencesOnly:
+            scopeSlug = "preferences"
+        case .legacyCollection:
+            scopeSlug = "collection"
+        }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sipped-collection-\(timestamp).zip")
+            .appendingPathComponent("sipped-\(scopeSlug)-\(timestamp).zip")
         try data.write(to: url, options: .atomic)
         return url
     }
@@ -329,63 +374,229 @@ enum CollectionExporter {
         from cans: [Can],
         tags: [Tag],
         expeditionPacks: [ExpeditionPack] = [],
-        expeditionAssociations: [GlobalDrinkAssociation] = []
+        expeditionAssociations: [GlobalDrinkAssociation] = [],
+        selection: BackupExportSelection = .completeApp,
+        brandPreferences: BrandPreferencesDocument? = nil,
+        fridgeLayout: FridgeLayoutDocument? = nil,
+        appSettings: BackupAppSettings? = nil,
+        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil
     ) -> Snapshot {
-        // Snapshot SwiftData models on the main actor before export work moves to a background task.
-        Snapshot(
-            cans: cans.map { can in
-                CanSnapshot(
-                    id: can.backupID,
-                    brandIDRaw: can.brandIDRaw,
-                    catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
-                    aliases: can.aliases,
-                    manuallyStoredBarcodes: can.manuallyStoredBarcodes,
-                    name: can.name,
-                    flavourTags: can.flavourTags.map(\.name),
-                    editionTags: can.editionTags.map(\.name),
-                    specialTags: can.specialTags.map(\.name),
-                    status: can.status.rawValue,
-                    // Status is a current shelf, not a destructive history boundary. Preserve
-                    // dormant consumption fields so Bought/Wishlist round trips remain reversible.
-                    buyAgain: can.buyAgain?.rawValue,
-                    rating: can.rating,
-                    tasteRating: can.tasteRating,
-                    canDesignRating: can.canDesignRating,
-                    chaosRating: can.chaosRating,
-                    emotionalAttachmentRating: can.emotionalAttachmentRating,
-                    notes: can.notes,
-                    story: can.story,
-                    dateAdded: can.dateAdded,
-                    dateBought: exportDateBought(for: can),
-                    dateDrank: can.dateDrank,
-                    customPrice: can.customPrice,
-                    customCaffeineMilligrams: can.customCaffeineMilligrams,
-                    customTaurineMilligrams: can.customTaurineMilligrams,
-                    customSugarGrams: can.customSugarGrams,
-                    customSizeMilliliters: can.customSizeMilliliters,
-                    isFavourite: can.isFavourite,
-                    shelfNames: can.displayShelfNames,
-                    contextTags: can.displayContextTags,
-                    occasionTag: can.occasionTag?.rawValue,
-                    moodTag: can.moodTag?.rawValue,
-                    occasionTags: can.displayOccasionTags,
-                    moodTags: can.displayMoodTags,
-                    temperature: can.temperature?.rawValue,
-                    size: can.displaySize.rawValue,
-                    photoData: can.photoData.map { Data($0) }
-                )
-            },
-            // Tags are first-class collection data, including unused tags and their edition settings.
-            tagNutrition: tagExports(from: tags),
-            expeditions: ExpeditionStore.makeBackup(
-                packs: expeditionPacks,
-                associations: expeditionAssociations
-            )
+        let projected = project(
+            cans: cans,
+            tags: tags,
+            expeditionPacks: expeditionPacks,
+            expeditionAssociations: expeditionAssociations,
+            selection: selection
         )
+        let personalisation = projectedPersonalisation(
+            selection: selection,
+            brandPreferences: brandPreferences,
+            fridgeLayout: fridgeLayout,
+            appSettings: appSettings
+        )
+        let projectedHistory = projectedAchievementHistory(
+            achievementNotificationHistory,
+            selection: selection
+        )
+
+        // Snapshot SwiftData models on the main actor before export work moves to a background task.
+        return Snapshot(
+            cans: projected.cans
+                .map { canSnapshot(for: $0) }
+                .sorted(by: canSnapshotPrecedes),
+            // Tags are first-class collection data, including unused tags and their edition settings.
+            tagNutrition: tagExports(from: projected.tags),
+            expeditions: deterministicallySorted(
+                ExpeditionStore.makeBackup(
+                    packs: projected.expeditionPacks,
+                    associations: projected.expeditionAssociations
+                )
+            ),
+            backupScope: selection.scope,
+            personalisation: personalisation,
+            achievementNotificationHistory: projectedHistory
+        )
+    }
+
+    private static func project(
+        cans: [Can],
+        tags: [Tag],
+        expeditionPacks: [ExpeditionPack],
+        expeditionAssociations: [GlobalDrinkAssociation],
+        selection: BackupExportSelection
+    ) -> (
+        cans: [Can],
+        tags: [Tag],
+        expeditionPacks: [ExpeditionPack],
+        expeditionAssociations: [GlobalDrinkAssociation]
+    ) {
+        switch selection {
+        case .completeApp:
+            return (cans, tags, expeditionPacks, expeditionAssociations)
+        case .preferencesOnly:
+            return ([], [], [], [])
+        case .selectedBrand(let brandID):
+            let selectedCans = cans.filter { $0.brandIDRaw == brandID.rawValue }
+            let referencedSpecialTags = Set(
+                selectedCans.flatMap(\.specialTags).map { normalisedTagKey($0.name) }
+            )
+            let selectedTags = tags.filter { tag in
+                if tag.kind == .special {
+                    return tag.brandIDRaw == nil
+                        && referencedSpecialTags.contains(normalisedTagKey(tag.name))
+                }
+                return tag.brandIDRaw == brandID.rawValue
+            }
+            return (
+                selectedCans,
+                selectedTags,
+                expeditionPacks.filter { $0.resolvedBrandID == brandID },
+                expeditionAssociations.filter { association in
+                    association.resolvedBrandID == brandID
+                }
+            )
+        }
+    }
+
+    private static func projectedPersonalisation(
+        selection: BackupExportSelection,
+        brandPreferences: BrandPreferencesDocument?,
+        fridgeLayout: FridgeLayoutDocument?,
+        appSettings: BackupAppSettings?
+    ) -> BackupPersonalisation? {
+        switch selection {
+        case .completeApp, .preferencesOnly:
+            guard brandPreferences != nil || fridgeLayout != nil || appSettings != nil else {
+                return nil
+            }
+            return BackupPersonalisation(
+                brandPreferences: brandPreferences,
+                fridgeLayout: fridgeLayout,
+                appSettings: appSettings
+            )
+        case .selectedBrand(let brandID):
+            let scopedPreferences = brandPreferences.map { document in
+                BrandPreferencesDocument(
+                    brands: document.brands.filter { $0.brandIDRaw == brandID.rawValue }
+                )
+            }
+            let scopedLayout = fridgeLayout.map { document in
+                FridgeLayoutDocument(
+                    layoutVersion: document.layoutVersion,
+                    placements: document.placements.filter {
+                        $0.brandIDRaw == brandID.rawValue
+                    }
+                )
+            }
+            guard scopedPreferences != nil || scopedLayout != nil else { return nil }
+            // Global settings and navigation history are omitted because they cannot be attributed
+            // to one brand. The per-brand theme remains in the scoped preference entry.
+            return BackupPersonalisation(
+                brandPreferences: scopedPreferences,
+                fridgeLayout: scopedLayout,
+                appSettings: nil
+            )
+        }
+    }
+
+    private static func projectedAchievementHistory(
+        _ document: AchievementNotificationHistoryDocument?,
+        selection: BackupExportSelection
+    ) -> AchievementNotificationHistoryDocument? {
+        guard let document else { return nil }
+        switch selection {
+        case .completeApp:
+            return document
+        case .preferencesOnly:
+            return nil
+        case .selectedBrand(let brandID):
+            return AchievementNotificationHistoryDocument(
+                version: document.version,
+                handledIdentities: document.handledIdentities.filter {
+                    $0.scopeRaw == AchievementNotificationIdentity.brandScopeRawValue
+                        && $0.brandIDRaw == brandID.rawValue
+                }
+            )
+        }
+    }
+
+    private static func normalisedTagKey(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
+    }
+
+    nonisolated private static func canSnapshotPrecedes(
+        _ lhs: CanSnapshot,
+        _ rhs: CanSnapshot
+    ) -> Bool {
+        if lhs.brandIDRaw != rhs.brandIDRaw { return lhs.brandIDRaw < rhs.brandIDRaw }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+
+    private static func deterministicallySorted(
+        _ source: ExpeditionBackupPayload
+    ) -> ExpeditionBackupPayload {
+        var payload = source
+        payload.packs.sort { lhs, rhs in
+            let lhsBrand = lhs.brandIDRaw ?? ""
+            let rhsBrand = rhs.brandIDRaw ?? ""
+            if lhsBrand != rhsBrand { return lhsBrand < rhsBrand }
+            if lhs.packID != rhs.packID { return lhs.packID < rhs.packID }
+            return lhs.instanceID.uuidString < rhs.instanceID.uuidString
+        }
+        payload.associations.sort { lhs, rhs in
+            if lhs.brandIDRaw != rhs.brandIDRaw {
+                return (lhs.brandIDRaw ?? "") < (rhs.brandIDRaw ?? "")
+            }
+            return lhs.globalDrinkKey < rhs.globalDrinkKey
+        }
+        return payload
     }
 
     private static func exportDateBought(for can: Can) -> Date? {
         can.displayDateBought
+    }
+
+    static func canSnapshot(for can: Can) -> CanSnapshot {
+        CanSnapshot(
+            id: can.backupID,
+            brandIDRaw: can.brandIDRaw,
+            catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
+            aliases: can.aliases,
+            manuallyStoredBarcodes: can.manuallyStoredBarcodes,
+            name: can.name,
+            flavourTags: can.flavourTags.map(\.name),
+            editionTags: can.editionTags.map(\.name),
+            specialTags: can.specialTags.map(\.name),
+            status: can.status.rawValue,
+            // Status is a current shelf, not a destructive history boundary. Preserve dormant
+            // consumption fields so Bought/Wishlist round trips remain reversible.
+            buyAgain: can.buyAgain?.rawValue,
+            rating: can.rating,
+            tasteRating: can.tasteRating,
+            canDesignRating: can.canDesignRating,
+            chaosRating: can.chaosRating,
+            emotionalAttachmentRating: can.emotionalAttachmentRating,
+            notes: can.notes,
+            story: can.story,
+            dateAdded: can.dateAdded,
+            dateBought: exportDateBought(for: can),
+            dateDrank: can.dateDrank,
+            customPrice: can.customPrice,
+            customCaffeineMilligrams: can.customCaffeineMilligrams,
+            customTaurineMilligrams: can.customTaurineMilligrams,
+            customSugarGrams: can.customSugarGrams,
+            customSizeMilliliters: can.customSizeMilliliters,
+            isFavourite: can.isFavourite,
+            shelfNames: can.displayShelfNames,
+            contextTags: can.displayContextTags,
+            occasionTag: can.occasionTag?.rawValue,
+            moodTag: can.moodTag?.rawValue,
+            occasionTags: can.displayOccasionTags,
+            moodTags: can.displayMoodTags,
+            temperature: can.temperature?.rawValue,
+            size: can.displaySize.rawValue,
+            photoData: can.photoData.map { Data($0) }
+        )
     }
 
     nonisolated private static func makeJSONEncoder() -> JSONEncoder {
@@ -395,7 +606,7 @@ enum CollectionExporter {
         return encoder
     }
 
-    nonisolated private static func canExport(
+    nonisolated static func canExport(
         for can: CanSnapshot,
         photoFilename: String? = nil,
         includeInlinePhoto: Bool = false
@@ -466,17 +677,73 @@ enum CollectionExporter {
 }
 
 struct ImportDuplicateItem: Identifiable {
-    let id = UUID()
+    // The durable record ID keeps conflict choices stable while SwiftUI redraws the preview.
+    let id: UUID
     let existing: Can
     let incoming: CanExport
     let photoData: Data?
+
+    init(id: UUID? = nil, existing: Can, incoming: CanExport, photoData: Data?) {
+        self.id = id ?? incoming.id ?? existing.backupID
+        self.existing = existing
+        self.incoming = incoming
+        self.photoData = photoData
+    }
+}
+
+struct ExpeditionPackImportConflict: Identifiable {
+    let id: UUID
+    let existing: ExpeditionPack
+    let incoming: ExpeditionPackBackup
 }
 
 struct ImportAnalysis: Identifiable {
     let id = UUID()
     let export: CollectionExport
+    let scope: BackupExportScope
     let newCans: [(CanExport, Data?)]
     let duplicates: [ImportDuplicateItem]
+    let exactDuplicateCount: Int
+    let expeditionPackConflicts: [ExpeditionPackImportConflict]
+    let exactExpeditionPackIDs: Set<UUID>
+
+    var exactExpeditionPackCount: Int { exactExpeditionPackIDs.count }
+
+    init(
+        export: CollectionExport,
+        scope: BackupExportScope? = nil,
+        newCans: [(CanExport, Data?)],
+        duplicates: [ImportDuplicateItem],
+        exactDuplicateCount: Int = 0,
+        expeditionPackConflicts: [ExpeditionPackImportConflict] = [],
+        exactExpeditionPackIDs: Set<UUID> = []
+    ) {
+        self.export = export
+        self.scope = scope ?? export.backupScope ?? BackupExportScope(kind: .legacyCollection)
+        self.newCans = newCans
+        self.duplicates = duplicates
+        self.exactDuplicateCount = exactDuplicateCount
+        self.expeditionPackConflicts = expeditionPackConflicts
+        self.exactExpeditionPackIDs = exactExpeditionPackIDs
+    }
+
+    var includedBrandIDs: [BrandID] {
+        let canIDs = export.cans.compactMap { $0.brandIDRaw.map(BrandID.init(rawValue:)) }
+        let tagIDs = export.tagNutrition.compactMap {
+            $0.brandIDRaw.map(BrandID.init(rawValue:))
+        }
+        let expeditionIDs = (export.expeditions?.packs.compactMap {
+            $0.brandIDRaw.map(BrandID.init(rawValue:))
+        } ?? []) + (export.expeditions?.associations.compactMap {
+            $0.brandIDRaw.map(BrandID.init(rawValue:))
+        } ?? [])
+        let preferenceIDs = export.personalisation?.brandPreferences?.brands.map(\.id) ?? []
+        let historyIDs = export.achievementNotificationHistory?.handledIdentities.compactMap {
+            $0.brandIDRaw.map(BrandID.init(rawValue:))
+        } ?? []
+        return Set(canIDs + tagIDs + expeditionIDs + preferenceIDs + historyIDs)
+            .sorted { $0.rawValue < $1.rawValue }
+    }
 }
 
 enum CollectionImporter {
@@ -500,9 +767,30 @@ enum CollectionImporter {
         }
     }
 
-    static func analyze(at url: URL, existingCans: [Can]) throws -> ImportAnalysis {
+    static func analyze(
+        at url: URL,
+        existingCans: [Can],
+        existingExpeditionPacks: [ExpeditionPack] = []
+    ) throws -> ImportAnalysis {
         let parsed = try parseArchive(at: url)
         var export = parsed.export
+        let scope: BackupExportScope
+        if let explicitScope = export.backupScope {
+            guard export.version == CollectionExporter.currentVersion else {
+                throw ImportError.invalidFormat("A legacy backup contains modern scope metadata.")
+            }
+            do { scope = try explicitScope.validated() }
+            catch { throw ImportError.invalidFormat(error.localizedDescription) }
+        } else {
+            // Collection-only V13 files from early integration builds remain additive imports.
+            scope = BackupExportScope(kind: .legacyCollection)
+        }
+        do { _ = try export.personalisation?.validated() }
+        catch { throw ImportError.invalidFormat(error.localizedDescription) }
+        if let history = export.achievementNotificationHistory {
+            do { _ = try AchievementNotificationHistory.validatedBackupDocument(history) }
+            catch { throw ImportError.invalidFormat(error.localizedDescription) }
+        }
         // Version 9 introduced durable drink IDs; later backup-version bumps must not weaken that validation.
         let requiresStableIDs = export.version >= 9
 
@@ -540,7 +828,10 @@ enum CollectionImporter {
                 }
             }
         }
-        try validateExpeditionBrandIDs(export.expeditions)
+        try validateExpeditionBrandIDs(
+            export.expeditions,
+            requiresExplicitBrandIDs: export.backupScope != nil
+        )
 
         var existingByID: [UUID: [Can]] = [:]
         var existingByLegacyKey: [String: Can] = [:]
@@ -559,6 +850,7 @@ enum CollectionImporter {
         var validatedPhotoData: [Data?] = []
         var newCans: [(CanExport, Data?)] = []
         var duplicates: [ImportDuplicateItem] = []
+        var exactDuplicateCount = 0
 
         for canExport in export.cans {
             let key = importIdentity(for: canExport)
@@ -572,7 +864,10 @@ enum CollectionImporter {
         // Apply structurally proven legacy identity after field/photo validation but before duplicate
         // matching. Modern records are keyed by both durable ID and brand, so an ID collision can
         // never silently rewrite a record belonging to another brand.
-        try applyCompatibleBrandIdentity(to: &export)
+        try applyCompatibleBrandIdentity(
+            to: &export,
+            legacyBrandInferenceProven: parsed.legacyBrandInferenceProven
+        )
         for (index, photoData) in validatedPhotoData.enumerated() {
             let canExport = export.cans[index]
             let existing: Can?
@@ -598,21 +893,45 @@ enum CollectionImporter {
                 existing = nil
             }
             if let existing {
-                duplicates.append(ImportDuplicateItem(
-                    existing: existing,
-                    incoming: canExport,
-                    photoData: photoData
-                ))
+                if isExactDuplicate(existing: existing, incoming: canExport, photoData: photoData) {
+                    exactDuplicateCount += 1
+                } else {
+                    duplicates.append(ImportDuplicateItem(
+                        id: canExport.id ?? existing.backupID,
+                        existing: existing,
+                        incoming: canExport,
+                        photoData: photoData
+                    ))
+                }
             } else {
                 newCans.append((canExport, photoData))
             }
         }
 
-        return ImportAnalysis(export: export, newCans: newCans, duplicates: duplicates)
+        try validateScopeConsistency(export: export, scope: scope)
+        let expeditionAnalysis = try analyseExpeditionPacks(
+            export.expeditions?.packs ?? [],
+            existingPacks: existingExpeditionPacks
+        )
+        return ImportAnalysis(
+            export: export,
+            scope: scope,
+            newCans: newCans,
+            duplicates: duplicates,
+            exactDuplicateCount: exactDuplicateCount,
+            expeditionPackConflicts: expeditionAnalysis.conflicts,
+            exactExpeditionPackIDs: expeditionAnalysis.exactIDs
+        )
     }
 
     @discardableResult
-    static func execute(_ analysis: ImportAnalysis, replacingIDs: Set<UUID>, context: ModelContext, existingTags: [Tag]) throws -> Int {
+    static func execute(
+        _ analysis: ImportAnalysis,
+        replacingIDs: Set<UUID>,
+        replacingExpeditionPackIDs: Set<UUID> = [],
+        context: ModelContext,
+        existingTags: [Tag]
+    ) throws -> Int {
         var tagCache: [TagImportKey: Tag] = [:]
         for tag in existingTags {
             let key = TagImportKey(
@@ -666,18 +985,46 @@ enum CollectionImporter {
         }
 
         // Restore expedition state after inserting collection records so links can reconnect by backupID.
-        if let expeditions = analysis.export.expeditions {
+        if var expeditions = analysis.export.expeditions {
+            let conflictIDs = Set(analysis.expeditionPackConflicts.map(\.id))
+            // Exact packs and skipped conflicts keep their healthy local rows. New packs and
+            // explicitly selected same-brand replacements are the only pack bodies restored.
+            expeditions.packs.removeAll { incoming in
+                if analysis.exactExpeditionPackIDs.contains(incoming.instanceID) { return true }
+                if conflictIDs.contains(incoming.instanceID) {
+                    return !replacingExpeditionPackIDs.contains(incoming.instanceID)
+                }
+                return false
+            }
+            let skippedConflictIDs = conflictIDs.subtracting(replacingExpeditionPackIDs)
+            if var activeByBrand = expeditions.activePackInstanceIDsByBrand {
+                activeByBrand = activeByBrand.filter { !skippedConflictIDs.contains($0.value) }
+                expeditions.activePackInstanceIDsByBrand = activeByBrand
+            }
+            if expeditions.activePackInstanceID.map(skippedConflictIDs.contains) == true {
+                expeditions.activePackInstanceID = nil
+            }
             try ExpeditionStore.restore(expeditions, context: context)
         }
 
         return count
     }
 
-    private static func parseArchive(at url: URL) throws -> (export: CollectionExport, entries: [String: Data]) {
+    private static func parseArchive(
+        at url: URL
+    ) throws -> (
+        export: CollectionExport,
+        entries: [String: Data],
+        legacyBrandInferenceProven: Bool
+    ) {
         if url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame,
            let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
            fileSize > StoredZipArchive.maximumArchiveSize {
             throw ImportError.invalidFormat("The zip archive is too large.")
+        }
+        if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           fileSize > StoredZipArchive.maximumArchiveSize {
+            throw ImportError.invalidFormat("The selected backup is too large.")
         }
         let fileData: Data
         do { fileData = try Data(contentsOf: url) }
@@ -708,10 +1055,221 @@ enum CollectionImporter {
         do { export = try decoder.decode(CollectionExport.self, from: exportData) }
         catch { throw ImportError.invalidFormat(error.localizedDescription) }
 
-        guard (1...CollectionExporter.currentVersion).contains(export.version) else {
+        guard (CollectionExporter.minimumSupportedVersion...CollectionExporter.currentVersion)
+            .contains(export.version) else {
             throw ImportError.invalidFormat("Unsupported backup version \(export.version).")
         }
-        return (export, entries)
+        return (
+            export,
+            entries,
+            try provesLegacySippedStructure(exportData, version: export.version)
+        )
+    }
+
+    private static func provesLegacySippedStructure(_ data: Data, version: Int) throws -> Bool {
+        guard (1...CollectionExporter.lastBrandlessVersion).contains(version) else {
+            return false
+        }
+        let object: Any
+        do { object = try JSONSerialization.jsonObject(with: data) }
+        catch { throw ImportError.invalidFormat("The legacy backup JSON is unreadable.") }
+        guard let root = object as? [String: Any],
+              root["version"] is NSNumber,
+              root["exportDate"] is String,
+              let cans = root["cans"] as? [[String: Any]] else {
+            return false
+        }
+        let knownTopLevelKeys: Set<String> = [
+            "version", "exportDate", "cans", "tagNutrition", "expeditions"
+        ]
+        guard Set(root.keys).isSubset(of: knownTopLevelKeys) else { return false }
+        return cans.allSatisfy { can in
+            guard can["name"] is String,
+                  can["status"] is String,
+                  can["dateAdded"] is String else { return false }
+            return version < 9 || can["id"] is String
+        }
+    }
+
+    private static func isExactDuplicate(
+        existing: Can,
+        incoming: CanExport,
+        photoData: Data?
+    ) -> Bool {
+        let existingSnapshot = CollectionExporter.canSnapshot(for: existing)
+        let existingExport = CollectionExporter.canExport(
+            for: existingSnapshot,
+            includeInlinePhoto: true
+        )
+        return canonicalised(existingExport, photoData: existingSnapshot.photoData)
+            == canonicalised(incoming, photoData: photoData)
+    }
+
+    private static func analyseExpeditionPacks(
+        _ incomingPacks: [ExpeditionPackBackup],
+        existingPacks: [ExpeditionPack]
+    ) throws -> (conflicts: [ExpeditionPackImportConflict], exactIDs: Set<UUID>) {
+        let existingByID = Dictionary(grouping: existingPacks, by: \.instanceID)
+        var seenIncomingIDs: Set<UUID> = []
+        var conflicts: [ExpeditionPackImportConflict] = []
+        var exactIDs: Set<UUID> = []
+
+        for incoming in incomingPacks {
+            guard seenIncomingIDs.insert(incoming.instanceID).inserted else {
+                throw ImportError.invalidFormat(
+                    "The backup contains the same expedition pack identity more than once."
+                )
+            }
+            guard let matches = existingByID[incoming.instanceID] else { continue }
+            guard matches.count == 1, let existing = matches.first else {
+                throw ImportError.invalidFormat(
+                    "An expedition pack ID matches more than one local pack and requires recovery."
+                )
+            }
+            guard existing.brandIDRaw == incoming.brandIDRaw else {
+                throw ImportError.invalidFormat(
+                    "An expedition pack ID conflicts with an existing pack in another brand."
+                )
+            }
+            if isExactExpeditionPack(existing: existing, incoming: incoming) {
+                exactIDs.insert(incoming.instanceID)
+            } else {
+                conflicts.append(ExpeditionPackImportConflict(
+                    id: incoming.instanceID,
+                    existing: existing,
+                    incoming: incoming
+                ))
+            }
+        }
+        return (conflicts, exactIDs)
+    }
+
+    private static func isExactExpeditionPack(
+        existing: ExpeditionPack,
+        incoming: ExpeditionPackBackup
+    ) -> Bool {
+        guard var existingBackup = ExpeditionStore.makeBackup(
+            packs: [existing],
+            associations: []
+        ).packs.first else { return false }
+        var incomingBackup = incoming
+        existingBackup.lastUpdated = archivePrecision(existingBackup.lastUpdated)
+        existingBackup.importedAt = archivePrecision(existingBackup.importedAt)
+        incomingBackup.lastUpdated = archivePrecision(incomingBackup.lastUpdated)
+        incomingBackup.importedAt = archivePrecision(incomingBackup.importedAt)
+        existingBackup.items.sort(by: expeditionItemPrecedes)
+        incomingBackup.items.sort(by: expeditionItemPrecedes)
+        return existingBackup == incomingBackup
+    }
+
+    nonisolated private static func expeditionItemPrecedes(
+        _ lhs: ExpeditionItemBackup,
+        _ rhs: ExpeditionItemBackup
+    ) -> Bool {
+        if lhs.originalOrder != rhs.originalOrder { return lhs.originalOrder < rhs.originalOrder }
+        return lhs.itemID < rhs.itemID
+    }
+
+    private static func canonicalised(_ source: CanExport, photoData: Data?) -> CanExport {
+        var value = source
+        // Relationship order is an implementation detail, while every user-visible value and
+        // image byte remains part of equality. Nil/empty metadata is deliberately kept distinct.
+        value.flavourTags.sort()
+        value.editionTags.sort()
+        value.specialTags.sort()
+        value.shelfNames.sort()
+        value.contextTags.sort()
+        value.occasionTags.sort()
+        value.moodTags.sort()
+        value.aliases?.sort()
+        value.manuallyStoredBarcodes?.sort()
+        value.photoFilename = nil
+        value.photoBase64 = photoData?.base64EncodedString()
+        // V1-V13 ISO-8601 dates are stored at whole-second precision. Normalising the live value
+        // prevents a record exported by this device from appearing changed solely due to a lost
+        // subsecond component when the same archive is read back.
+        value.dateAdded = archivePrecision(value.dateAdded)
+        value.dateBought = value.dateBought.map(archivePrecision)
+        value.dateDrank = value.dateDrank.map(archivePrecision)
+        return value
+    }
+
+    nonisolated private static func archivePrecision(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
+    }
+
+    private static func validateScopeConsistency(
+        export: CollectionExport,
+        scope: BackupExportScope
+    ) throws {
+        switch scope.kind {
+        case .legacyCollection:
+            return
+        case .preferencesOnly:
+            guard export.cans.isEmpty,
+                  export.tagNutrition.isEmpty,
+                  export.expeditions?.packs.isEmpty ?? true,
+                  export.expeditions?.associations.isEmpty ?? true,
+                  export.achievementNotificationHistory == nil,
+                  export.personalisation != nil else {
+                throw ImportError.invalidFormat(
+                    "A preferences-only backup contains collection or history data."
+                )
+            }
+        case .completeApp:
+            return
+        case .selectedBrand:
+            guard let selectedBrandIDRaw = scope.selectedBrandIDRaw else {
+                throw ImportError.invalidFormat("A selected-brand backup has no brand ID.")
+            }
+            guard export.cans.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }) else {
+                throw ImportError.invalidFormat("A selected-brand backup contains another brand.")
+            }
+            guard export.tagNutrition.allSatisfy({ tag in
+                tag.kind == TagKind.special.rawValue
+                    ? tag.brandIDRaw == nil
+                    : tag.brandIDRaw == selectedBrandIDRaw
+            }) else {
+                throw ImportError.invalidFormat("A selected-brand backup contains an invalid tag scope.")
+            }
+            if let expeditions = export.expeditions {
+                guard expeditions.packs.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }),
+                      expeditions.associations.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }) else {
+                    throw ImportError.invalidFormat(
+                        "A selected-brand backup contains another brand's expedition data."
+                    )
+                }
+            }
+            if let history = export.achievementNotificationHistory {
+                guard history.handledIdentities.allSatisfy({ identity in
+                    identity.scopeRaw == AchievementNotificationIdentity.brandScopeRawValue
+                        && identity.brandIDRaw == selectedBrandIDRaw
+                }) else {
+                    throw ImportError.invalidFormat(
+                        "A selected-brand backup contains global or another brand's history."
+                    )
+                }
+            }
+            if let preferences = export.personalisation?.brandPreferences {
+                guard preferences.brands.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }) else {
+                    throw ImportError.invalidFormat(
+                        "A selected-brand backup contains another brand's preferences."
+                    )
+                }
+            }
+            if let layout = export.personalisation?.fridgeLayout {
+                guard layout.placements.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }) else {
+                    throw ImportError.invalidFormat(
+                        "A selected-brand backup contains another brand's fridge placement."
+                    )
+                }
+            }
+            guard export.personalisation?.appSettings == nil else {
+                throw ImportError.invalidFormat(
+                    "A selected-brand backup contains global app settings."
+                )
+            }
+        }
     }
 
     private static func buildCan(
@@ -817,9 +1375,13 @@ enum CollectionImporter {
         can.normalizeForStatus()
     }
 
-    private static func applyCompatibleBrandIdentity(to export: inout CollectionExport) throws {
+    private static func applyCompatibleBrandIdentity(
+        to export: inout CollectionExport,
+        legacyBrandInferenceProven: Bool
+    ) throws {
         let isStructurallyValidatedLegacyBackup =
             (1...CollectionExporter.lastBrandlessVersion).contains(export.version)
+                && legacyBrandInferenceProven
 
         for index in export.cans.indices {
             if isStructurallyValidatedLegacyBackup, export.cans[index].brandIDRaw == nil {
@@ -833,10 +1395,14 @@ enum CollectionImporter {
         }
 
         for index in export.tagNutrition.indices {
-            guard isStructurallyValidatedLegacyBackup,
-                  export.tagNutrition[index].brandIDRaw == nil,
-                  try tagKind(from: export.tagNutrition[index].kind) != .special else {
+            let kind = try tagKind(from: export.tagNutrition[index].kind)
+            guard export.tagNutrition[index].brandIDRaw == nil, kind != .special else {
                 continue
+            }
+            guard isStructurallyValidatedLegacyBackup else {
+                throw ImportError.invalidFormat(
+                    "A brandless legacy tag could not be proven to belong to Sipped."
+                )
             }
             // Legacy flavour and edition tags describe the original Monster collection. Special
             // tags remain global and therefore intentionally retain a nil brand scope.
@@ -879,12 +1445,25 @@ enum CollectionImporter {
         }
     }
 
-    private static func validateExpeditionBrandIDs(_ payload: ExpeditionBackupPayload?) throws {
+    private static func validateExpeditionBrandIDs(
+        _ payload: ExpeditionBackupPayload?,
+        requiresExplicitBrandIDs: Bool
+    ) throws {
         guard let payload else { return }
         for pack in payload.packs {
             try validateOptionalBrandID(pack.brandIDRaw, field: "pack")
+            if requiresExplicitBrandIDs, pack.brandIDRaw == nil {
+                throw ImportError.invalidFormat(
+                    "A scoped version 13 expedition pack is missing its brand ID."
+                )
+            }
             for item in pack.items {
                 try validateOptionalBrandID(item.brandIDRaw, field: "expedition item")
+                if requiresExplicitBrandIDs, item.brandIDRaw == nil {
+                    throw ImportError.invalidFormat(
+                        "A scoped version 13 expedition item is missing its brand ID."
+                    )
+                }
                 if let packBrandIDRaw = pack.brandIDRaw,
                    let itemBrandIDRaw = item.brandIDRaw,
                    packBrandIDRaw != itemBrandIDRaw {
@@ -903,6 +1482,11 @@ enum CollectionImporter {
         }
         for association in payload.associations {
             try validateOptionalBrandID(association.brandIDRaw, field: "drink association")
+            if requiresExplicitBrandIDs, association.brandIDRaw == nil {
+                throw ImportError.invalidFormat(
+                    "A scoped version 13 drink association is missing its brand ID."
+                )
+            }
             try validateStructuredKeyBrand(
                 globalDrinkKey: association.globalDrinkKey,
                 explicitBrandIDRaw: association.brandIDRaw,
@@ -983,6 +1567,11 @@ enum CollectionImporter {
 
     private static func referencedPhotoData(for export: CanExport, entries: [String: Data]) throws -> Data? {
         if let filename = export.photoFilename {
+            guard filename.hasPrefix("images/"),
+                  !filename.contains(".."),
+                  !filename.hasPrefix("/") else {
+                throw ImportError.invalidFormat("A can contains an unsafe photo attachment path.")
+            }
             guard let data = entries[filename] else {
                 throw ImportError.invalidFormat("A can references a photo that is missing from the ZIP.")
             }
