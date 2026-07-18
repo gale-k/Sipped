@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 
 struct RootView: View {
+    let routeConsumerID: UUID
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
@@ -11,6 +12,7 @@ struct RootView: View {
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
     @StateObject private var achievementSnapshotCache = AchievementSnapshotCache()
+    @StateObject private var routeInbox = AppRouteInbox.shared
     @State private var achievementUnlockTracker = AchievementUnlockTracker()
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
@@ -23,9 +25,19 @@ struct RootView: View {
     @State private var hasRestoredStartup = false
     @State private var isRestoringStartup = false
     @State private var statsTimelineReplayID = UUID()
+    @State private var routeRecovery: AppRouteRecovery?
+    @State private var routeRecoveryError: String?
+    @State private var opensBrandManagementAfterRouteRecovery = false
+    @State private var achievementRoutePresentationID = UUID()
+    @State private var lastSettingsBrandID: BrandID = .monsterEnergy
+    @State private var isSettingsBrandEditorPresented = false
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    init(routeConsumerID: UUID = UUID()) {
+        self.routeConsumerID = routeConsumerID
     }
 
     private var selectedTabBinding: Binding<AppTab> {
@@ -55,7 +67,7 @@ struct RootView: View {
             .map { "\($0.id.stableRawValue):\($0.isUnlocked)" }
             .joined(separator: "|")
 
-        rootContent
+        let lifecycleContent = rootContent
         .onPreferenceChange(SipLogLandingTargetPreferenceKey.self) { frame in
             sipLogAnimator.updateLandingFrame(frame)
         }
@@ -71,21 +83,18 @@ struct RootView: View {
                 await achievementNotificationService.deliver(achievement, categoryEnabled: enabled)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .achievementNotificationTapped)) { notification in
-            guard let payload = notification.object as? AchievementNotificationPayload else { return }
-            // #49 preserves the exact scope and brand now. #51 will move this validated payload
-            // into the cold-launch consume-once route queue and use `instanceID` for focus without
-            // changing this contract; today's route model intentionally carries feature scope only.
-            selectedTab = .stats
-            statsRouter.scope = payload.routeScope
-            statsRouter.path = [.achievements(payload.routeScope)]
-        }
         .task {
             await restoreStartupIfNeeded()
         }
+        .task(id: routeInbox.revision) {
+            // This task is owned by the RootView lifetime. Revisions cancel stale awaits, whose
+            // opaque claim is released before a reconstructed root can acknowledge it.
+            await consumePendingInboundRoutesIfReady()
+        }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .inactive || phase == .background else { return }
-            recordNavigationSnapshot()
+            if phase == .inactive || phase == .background {
+                recordNavigationSnapshot()
+            }
         }
         .onChange(of: selectedTab) { _, _ in recordNavigationSnapshot() }
         .onChange(of: homeRouter.path) { _, _ in recordNavigationSnapshot() }
@@ -101,6 +110,8 @@ struct RootView: View {
         .onChange(of: brandPreferencesController.document) { _, preferences in
             reconcileNavigation(with: preferences)
         }
+
+        presentingRouteRecovery(lifecycleContent)
         // Keeping the root container themed prevents the default system background from peeking through transitions.
         .sippedScreenBackground()
         .sippedThemeTint()
@@ -108,6 +119,75 @@ struct RootView: View {
         .sippedThemeScope(.global)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+    }
+
+    private func presentingRouteRecovery<Content: View>(_ content: Content) -> some View {
+        // Isolating the recovery presentation keeps RootView's already-large lifecycle modifier
+        // type within the compiler's physical-device metadata limits.
+        content.sheet(
+            item: $routeRecovery,
+            onDismiss: handleRouteRecoveryDismissal
+        ) { recovery in
+            routeRecoveryView(for: recovery)
+        }
+    }
+
+    private func routeRecoveryView(for recovery: AppRouteRecovery) -> some View {
+        AppRouteRecoveryView(
+            recovery: recovery,
+            errorMessage: routeRecoveryError,
+            enableAndOpen: enableAction(for: recovery),
+            openFallback: {
+                Task { await validateAndOpenFallback(for: recovery) }
+            },
+            manageBrands: manageBrandsAction(for: recovery)
+        )
+    }
+
+    private func enableAction(for recovery: AppRouteRecovery) -> (() -> Void)? {
+        guard recovery.reason == .disabledBrand else { return nil }
+        return { Task { await enableBrandAndOpen(recovery) } }
+    }
+
+    private func manageBrandsAction(for recovery: AppRouteRecovery) -> (() -> Void)? {
+        guard recovery.brandID != nil else { return nil }
+        return {
+            // Wait for the recovery sheet's dismissal callback before presenting the staged brand
+            // editor; presenting two sheets in the same transaction is unreliable on iPhone.
+            opensBrandManagementAfterRouteRecovery = true
+            routeRecovery = nil
+        }
+    }
+
+    private func handleRouteRecoveryDismissal() {
+        routeRecoveryError = nil
+        if opensBrandManagementAfterRouteRecovery {
+            opensBrandManagementAfterRouteRecovery = false
+            openBrandManagement()
+            return
+        }
+        routeInbox.wakeConsumer(routeConsumerID)
+    }
+
+    @MainActor
+    private func validateAndOpenFallback(for recovery: AppRouteRecovery) async {
+        let inventory = await navigationInventory(for: recovery.fallback)
+        switch AppRouteValidator.validate(
+            recovery.fallback,
+            preferences: brandPreferencesController.document,
+            inventory: inventory,
+            sourceDescription: "route recovery fallback"
+        ) {
+        case .ready(let accepted):
+            routeRecoveryError = nil
+            routeRecovery = nil
+            applyNavigationRequest(accepted)
+        case .recovery(let updatedRecovery):
+            // Preferences may have changed in another window while this sheet was open. Show the
+            // current reason instead of bypassing validation with a stale captured fallback.
+            routeRecoveryError = nil
+            routeRecovery = updatedRecovery
+        }
     }
 
     private var rootContent: some View {
@@ -174,7 +254,8 @@ struct RootView: View {
             brandScope: statsRouter.scope,
             selectScope: { selectScope($0, in: .stats) },
             manageBrands: openBrandManagement,
-            timelineReplayID: statsTimelineReplayID
+            timelineReplayID: statsTimelineReplayID,
+            achievementRoutePresentationID: achievementRoutePresentationID
         )
         .sippedThemeScope(themeContext(for: statsRouter))
         .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
@@ -186,10 +267,15 @@ struct RootView: View {
         SettingsView(
             notificationService: achievementNotificationService,
             navigationPath: $settingsRouter.path,
-            selectedBrandID: settingsRouter.scope.brandID ?? .monsterEnergy,
+            selectedBrandID: selectedSettingsBrandID,
             selectBrand: { brandID in
+                lastSettingsBrandID = brandID
                 settingsRouter.scope = .brand(brandID)
                 settingsRouter.reset()
+            },
+            brandsAndFridgePresentationChanged: { isPresented in
+                isSettingsBrandEditorPresented = isPresented
+                if !isPresented { routeInbox.wakeConsumer(routeConsumerID) }
             }
         )
         .sippedThemeScope(themeContext(for: settingsRouter))
@@ -244,9 +330,18 @@ struct RootView: View {
 
     private func openBrandManagement() {
         selectedTab = .settings
+        settingsRouter.scope = .allEnabled
         // Using the Settings router makes this action deterministic from every selector while
         // Settings itself owns the staged sheet and consumes the request exactly once.
         settingsRouter.path = [.brandManagement]
+    }
+
+    private var selectedSettingsBrandID: BrandID? {
+        AppNavigationPolicy.settingsBrandID(
+            for: settingsRouter.scope,
+            lastSelectedBrandID: lastSettingsBrandID,
+            preferences: brandPreferencesController.document
+        )
     }
 
     @MainActor
@@ -283,16 +378,16 @@ struct RootView: View {
         }
         let resolution = AppNavigationPolicy.resolveStartup(
             preferences: preferences,
-            drinks: Set(cans.map {
+            drinks: cans.map {
                 DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-            }),
+            },
             catalogueDrinks: catalogueDrinkKeys,
-            expeditionPacks: Set(expeditionPacks.compactMap { pack in
+            expeditionPacks: expeditionPacks.compactMap { pack in
                 // Compatibility-only v1 packs can lack proven brand identity. Excluding them
                 // prevents startup restoration from guessing a brand from display text.
                 guard let brandID = pack.resolvedBrandID else { return nil }
                 return ExpeditionPackRouteIdentity(brandID: brandID, instanceID: pack.instanceID)
-            })
+            }
         )
         selectedTab = resolution.selectedTab
         router(for: resolution.selectedTab).scope = resolution.scope
@@ -300,6 +395,145 @@ struct RootView: View {
         // Mark restoration complete only after every awaited catalogue check and router mutation.
         // This prevents change handlers from overwriting the saved destination midway through I/O.
         hasRestoredStartup = true
+        await consumePendingInboundRoutesIfReady()
+    }
+
+    @MainActor
+    private func consumePendingInboundRoutesIfReady() async {
+        guard hasRestoredStartup, routeRecovery == nil, !isSettingsBrandEditorPresented else {
+            return
+        }
+
+        while routeRecovery == nil,
+              let claim = routeInbox.claimNext(for: routeConsumerID) {
+            let envelope = claim.envelope
+            switch envelope.payload {
+            case .rejectedURL(let rawURL, let error, let brandID):
+                guard routeInbox.acknowledge(claim) else { return }
+                routeRecoveryError = nil
+                routeRecovery = AppRouteValidator.rejectedURLRecovery(
+                    urlString: rawURL,
+                    error: error,
+                    brandID: brandID,
+                    preferences: brandPreferencesController.document
+                )
+            case .rejectedNotification(let reason):
+                guard routeInbox.acknowledge(claim) else { return }
+                routeRecoveryError = nil
+                routeRecovery = AppRouteValidator.rejectedNotificationRecovery(reason: reason)
+            case .request(let request):
+                let inventory = await navigationInventory(for: request)
+                guard !Task.isCancelled else {
+                    routeInbox.releaseClaim(claim)
+                    return
+                }
+                // Never apply an item whose opaque per-scene claim became stale while catalogue
+                // identity was loading or this RootView was being reconstructed.
+                guard routeInbox.acknowledge(claim) else { return }
+                let result = AppRouteValidator.validate(
+                    request,
+                    preferences: brandPreferencesController.document,
+                    inventory: inventory,
+                    sourceDescription: envelope.source.description
+                )
+                switch result {
+                case .ready(let accepted):
+                    applyNavigationRequest(accepted)
+                case .recovery(let recovery):
+                    routeRecoveryError = nil
+                    routeRecovery = recovery
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func navigationInventory(for request: AppNavigationRequest) async -> AppNavigationInventory {
+        var catalogueDrinkKeys: Set<DrinkKey> = []
+        let needsCatalogue = request.path.contains { route in
+            if case .catalogueDrink = route { return true }
+            return false
+        }
+        if needsCatalogue {
+            let preferences = brandPreferencesController.document
+            let load = await CatalogueRepository.shared.load(
+                scope: request.scope,
+                preferences: preferences
+            )
+            catalogueDrinkKeys = Set(load.packsByBrand.flatMap { brandID, pack in
+                pack.drinks.map {
+                    DrinkKey(brandID: brandID, catalogueDrinkID: $0.id)
+                }
+            })
+        }
+
+        return AppNavigationInventory(
+            drinks: cans.map {
+                DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+            },
+            catalogueDrinks: catalogueDrinkKeys,
+            expeditionPacks: expeditionPacks.compactMap { pack in
+                guard let brandID = pack.resolvedBrandID else { return nil }
+                return ExpeditionPackRouteIdentity(brandID: brandID, instanceID: pack.instanceID)
+            }
+        )
+    }
+
+    @MainActor
+    private func enableBrandAndOpen(_ recovery: AppRouteRecovery) async {
+        guard let brandID = recovery.brandID, let originalRequest = recovery.originalRequest else {
+            return
+        }
+        do {
+            let source = brandPreferencesController.document
+            var draft = source
+            draft.setEnabled(true, for: brandID)
+            try brandPreferencesController.commit(draft, expectedSource: source)
+
+            let inventory = await navigationInventory(for: originalRequest)
+            switch AppRouteValidator.validate(
+                originalRequest,
+                preferences: brandPreferencesController.document,
+                inventory: inventory,
+                sourceDescription: recovery.sourceDescription
+            ) {
+            case .ready(let accepted):
+                routeRecoveryError = nil
+                routeRecovery = nil
+                applyNavigationRequest(accepted)
+            case .recovery(let nextRecovery):
+                routeRecoveryError = nil
+                routeRecovery = nextRecovery
+            }
+        } catch {
+            // A stale or unverifiable preferences file is never overwritten merely to follow a
+            // route. The recovery sheet remains open with the exact persistence error.
+            routeRecoveryError = error.localizedDescription
+        }
+    }
+
+    private func applyNavigationRequest(_ request: AppNavigationRequest) {
+        let result = AppRouteApplicationCoordinator.apply(
+            request,
+            currentSelectedTab: selectedTab,
+            homeRouter: homeRouter,
+            logRouter: logRouter,
+            randomRouter: randomRouter,
+            statsRouter: statsRouter,
+            settingsRouter: settingsRouter
+        )
+        if result.presentsExactAchievement {
+            // A second tap on the same notification keeps the same stable route but still needs a
+            // fresh presentation event so a previously dismissed detail sheet reopens.
+            achievementRoutePresentationID = UUID()
+        }
+        if result.replaysStatsTimeline {
+            statsTimelineReplayID = UUID()
+        }
+        // Direct assignment avoids treating a deep link to the current tab as a user reselect,
+        // which would otherwise erase the path that was just validated.
+        selectedTab = result.selectedTab
+        recordNavigationSnapshot()
     }
 
     private func recordNavigationSnapshot() {
@@ -348,6 +582,7 @@ struct RootView: View {
         for router in [homeRouter, logRouter, randomRouter, statsRouter, settingsRouter] {
             let reconciled = AppNavigationPolicy.reconciledLiveScope(
                 router.scope,
+                for: router.tab,
                 preferences: preferences
             )
             guard reconciled != router.scope else { continue }

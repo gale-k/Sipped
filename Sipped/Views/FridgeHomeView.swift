@@ -100,6 +100,17 @@ struct FridgeHomeView: View {
             openMonsterRecord: openTrackedDrink,
             reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
           )
+        case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
+          BrandCollectionHostView(
+            scope: .brand(brandID),
+            navigationPath: $navigationPath,
+            activeScope: activeScope,
+            selectScope: selectScope,
+            manageBrands: manageBrands,
+            openMonsterRecord: openTrackedDrink,
+            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 },
+            initialStatus: .wishlist
+          )
         case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
           if let can = uniqueTrackingRecord(
             brandID: brandID,

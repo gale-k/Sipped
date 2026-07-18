@@ -41,8 +41,9 @@ collection or the fridge. Cold-launch validation never enables a brand or infers
 
 Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The Manage Brands action
 uses a typed, single-consumption route before opening the existing staged sheet, so Cancel and swipe
-dismissal continue to leave preferences unchanged. Achievement notification taps now enter the same
-typed route seam; issue #51 will add the versioned URL and notification-payload parser around it.
+dismissal continue to leave preferences unchanged. Issue #51 adds the versioned `sipped://v1`
+codec, a process-owned cold-launch inbox and exact achievement focus around the same typed route
+seam. See [Brand-aware Routing](BRAND_ROUTING.md) for the URL grammar, validation and recovery UI.
 
 ## Accessibility and verification
 
@@ -52,5 +53,5 @@ monograms are supplementary and never the sole identifier.
 
 Issue #42 tests route coding, enabled/hidden/disabled/unknown selector behaviour, startup choices,
 exact entity validation, cross-brand rejection, fallback rules and independent router histories.
-Intermediate validation uses iPhone simulators only; the physical phone is reserved for the final
-issue-#25 release build.
+Issue #51 adds malformed/versioned URL, consume-once inbox, exact notification destination,
+ambiguous identity and reason-specific recovery coverage.

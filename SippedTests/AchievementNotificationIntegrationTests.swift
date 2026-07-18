@@ -117,16 +117,42 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
             payload.instanceID,
             AchievementInstanceID(achievementID: .collector, scope: .brand(.redBull))
         )
+        XCTAssertEqual(
+            payload.navigationRequest,
+            AppNavigationRequest(
+                selectedTab: .stats,
+                scope: .brand(.redBull),
+                path: [
+                    .achievement(
+                        AchievementInstanceID(
+                            achievementID: .collector,
+                            scope: .brand(.redBull)
+                        )
+                    )
+                ]
+            )
+        )
 
         var malformed = payload.userInfo
         malformed["routeVersion"] = 99
         XCTAssertNil(AchievementNotificationPayload(userInfo: malformed))
+        XCTAssertEqual(
+            AchievementNotificationPayload.recoveryReasonForRejectedUserInfo(malformed),
+            .unsupportedRouteVersion
+        )
         malformed = payload.userInfo
         malformed.removeValue(forKey: "brandID")
         XCTAssertNil(AchievementNotificationPayload(userInfo: malformed))
+        XCTAssertEqual(
+            AchievementNotificationPayload.recoveryReasonForRejectedUserInfo(malformed),
+            .malformedRoute
+        )
+        XCTAssertNil(
+            AchievementNotificationPayload.recoveryReasonForRejectedUserInfo(["unrelated": true])
+        )
     }
 
-    func testPayloadValidationRejectsUnknownAndImpossibleScopePairs() {
+    func testPayloadParsingPreservesIdentityAndLeavesSemanticChecksToRouteValidator() {
         let base: [AnyHashable: Any] = [
             "routeVersion": 1,
             "destination": "achievements",
@@ -140,17 +166,30 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         var invalid = base
         invalid["achievementID"] = "future-achievement"
         XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
-        invalid = base
-        invalid["achievementID"] = AchievementID.firstSip.rawValue
-        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
-        invalid = base
-        invalid["achievementID"] = AchievementID.editionHunter.rawValue
-        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
 
-        invalid = base
-        invalid["scope"] = "all-enabled"
-        invalid.removeValue(forKey: "brandID")
-        XCTAssertNil(AchievementNotificationPayload(userInfo: invalid))
+        var structurallyValid = base
+        structurallyValid["brandID"] = "future-brand"
+        let unknownBrandPayload = AchievementNotificationPayload(userInfo: structurallyValid)
+        XCTAssertEqual(unknownBrandPayload?.routeScope, .brand(BrandID(rawValue: "future-brand")))
+
+        structurallyValid = base
+        structurallyValid["achievementID"] = AchievementID.firstSip.rawValue
+        let impossibleScopePayload = AchievementNotificationPayload(userInfo: structurallyValid)
+        XCTAssertNotNil(impossibleScopePayload)
+        XCTAssertEqual(
+            recoveryReason(for: impossibleScopePayload?.navigationRequest),
+            .unsupportedDestination
+        )
+
+        structurallyValid = base
+        structurallyValid["scope"] = "all-enabled"
+        structurallyValid.removeValue(forKey: "brandID")
+        let impossibleGlobalPayload = AchievementNotificationPayload(userInfo: structurallyValid)
+        XCTAssertNotNil(impossibleGlobalPayload)
+        XCTAssertEqual(
+            recoveryReason(for: impossibleGlobalPayload?.navigationRequest),
+            .unsupportedDestination
+        )
     }
 
     func testLegacyNotificationPayloadStillOpensAllEnabledAchievements() throws {
@@ -161,6 +200,14 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         XCTAssertEqual(payload.routeVersion, 0)
         XCTAssertEqual(payload.routeScope, .allEnabled)
         XCTAssertNil(payload.instanceID)
+        XCTAssertEqual(
+            payload.navigationRequest,
+            AppNavigationRequest(
+                selectedTab: .stats,
+                scope: .allEnabled,
+                path: [.achievements(.allEnabled)]
+            )
+        )
     }
 
     private func achievement(
@@ -175,6 +222,21 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
             unlockedAt: .now,
             scope: scope
         )
+    }
+
+    private func recoveryReason(
+        for request: AppNavigationRequest?
+    ) -> AppRouteRecoveryReason? {
+        guard let request else { return nil }
+        var preferences = BrandPreferencesDocument.defaultDocument()
+        preferences.setEnabled(true, for: .redBull)
+        let result = AppRouteValidator.validate(
+            request,
+            preferences: preferences,
+            inventory: AppNavigationInventory()
+        )
+        guard case .recovery(let recovery) = result else { return nil }
+        return recovery.reason
     }
 
     private enum TestError: Error { case failed }

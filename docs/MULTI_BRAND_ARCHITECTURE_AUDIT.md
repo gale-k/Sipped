@@ -198,7 +198,9 @@ Owners: #38, #39, #41, #42, #45, #47 and #53.
 
 ## Navigation and routing audit
 
-`RootView` currently owns four separately retained paths; `SettingsView` owns its fifth path privately. All five are independent, but four paths contain live SwiftData model objects.
+The pre-overhaul navigation audit found four root paths plus a private Settings path containing
+live SwiftData objects. Issues #42 and #51 replace that legacy state with five independent typed
+routers and one inbound request contract.
 
 | Tab/surface | Current path | Problems | Target |
 | --- | --- | --- | --- |
@@ -207,7 +209,7 @@ Owners: #38, #39, #41, #42, #45, #47 and #53.
 | Random | `[Can]` | Store-bound and unscoped | Scope plus stable record route |
 | Stats | `[Can]` plus a separate achievements Boolean | Cannot express all-enabled scope or exact achievement destination | Scoped stats and achievement routes |
 | Settings | Private path with `MissingDataCategory` or `Can` | Missing-data scope is implicit | Global settings routes and brand-specific missing-data routes |
-| Notification tap | Process notification named `achievementNotificationTapped` | Always opens generic achievements; loses exact destination and identity | Versioned validated route payload |
+| Notification tap | Former transient `achievementNotificationTapped` process event | Cold launch could lose the event and exact focus | Exact payload enters the process route inbox directly |
 
 `AppTab` and one router per tab preserve independent history. Reselecting the active tab still pops that tab to its root. Routes use lightweight values and resolve models only at the destination boundary.
 
@@ -219,7 +221,14 @@ Internal URL examples:
 The brand URL resolves a user record by `(BrandID, backupID)`. Red Bull has no bundled definition
 route; its collection routes only to user-created records.
 
-#51 registers the `sipped` URL scheme in `Info.plist`. `SippedApp`/`LaunchLoadingView` owns a single route inbox above store startup and receives both warm and cold `.onOpenURL` values plus notification payloads. The parser validates before enqueueing; the selected tab router consumes one queued route after the store and preferences are ready, acknowledges it once and clears it. Hidden or disabled brands remain distinguishable from unknown brands and missing entities. Unsupported destinations fall back to the selected brand's collection.
+#51 registers the `sipped` URL scheme in `Info.plist`. `SippedApp`/`LaunchLoadingView` owns a single
+route inbox above store startup and receives both warm and cold `.onOpenURL` values plus exact
+notification requests. Structural parsing preserves raw identity; the central state-aware
+validator runs after the store and preferences are ready. URL requests target the receiving scene,
+notification requests target the focused active scene, and `RootView` uses opaque claim tokens to
+acknowledge each per-scene FIFO item once before applying it to one tab router. Hidden, disabled,
+unknown, missing and ambiguous states remain distinct, and unsupported brand entities fall back to
+the selected brand’s collection.
 
 Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 
@@ -365,7 +374,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | `Models/Achievement.swift` | Stable achievement IDs, scopes-to-add and computed truth | #36, #48, #49 |
 | `Models/AchievementNotificationHistory.swift` | Versioned handled-ID history and silent rebasing | #36, #49, #51, #53 |
 | `Models/AchievementNotificationService.swift` | Permission, scheduling and current achievement payload | #49, #51 |
-| `Models/AchievementNotificationDelegate.swift` | Foreground policy and generic notification-tap bridge | #51 |
+| `Models/AchievementNotificationDelegate.swift` | Foreground policy and exact process-inbox notification route | #51 |
 | `Models/OccasionRecommendationEngine.swift` | Contextual random ranking | #44, #52 |
 | `Models/ExpeditionLocation.swift` | Offline geography, Home Base and presentation relationships | #50, #53 |
 | `Models/ExpeditionModels.swift` | Persistent packs/items/associations, v1 documents, matching and backup DTOs | #35, #36, #50, #53 |

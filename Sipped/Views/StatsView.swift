@@ -48,6 +48,7 @@ struct StatsView: View {
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     @AppStorage(FlavourTagCloudDisplayStyle.storageKey) var flavourTagCloudDisplayStyleRaw: String = FlavourTagCloudDisplayStyle.wordCloud.rawValue
     let timelineReplayID: UUID
+    let achievementRoutePresentationID: UUID
 
     static let allTagSelection = "All"
 
@@ -63,7 +64,8 @@ struct StatsView: View {
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
-        timelineReplayID: UUID = UUID()
+        timelineReplayID: UUID = UUID(),
+        achievementRoutePresentationID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
         self.brandScope = brandScope
@@ -71,6 +73,7 @@ struct StatsView: View {
         self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
         self.timelineReplayID = timelineReplayID
+        self.achievementRoutePresentationID = achievementRoutePresentationID
     }
 
     // Stats cards continue to consume one shared array, but the array is now derived from the
@@ -238,6 +241,16 @@ struct StatsView: View {
                     sillyStatsPage
                 case .achievements(let scope):
                     AchievementsView(scope: scope)
+                case .achievement(let instanceID):
+                    let focusedScope: BrandScope = switch instanceID.scope {
+                    case .global: .allEnabled
+                    case .brand(let brandID): .brand(brandID)
+                    }
+                    AchievementsView(
+                        scope: focusedScope,
+                        focusedAchievementID: instanceID,
+                        focusPresentationID: achievementRoutePresentationID
+                    )
                 default:
                     UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Stats.")
                 }

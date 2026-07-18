@@ -1,10 +1,6 @@
 import Foundation
 import UserNotifications
 
-extension Notification.Name {
-    static let achievementNotificationTapped = Notification.Name("achievementNotificationTapped")
-}
-
 // The delegate is retained for the process lifetime because UNUserNotificationCenter holds it weakly.
 final class AchievementNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = AchievementNotificationDelegate()
@@ -25,14 +21,21 @@ final class AchievementNotificationDelegate: NSObject, UNUserNotificationCenterD
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard let payload = AchievementNotificationPayload(
-            userInfo: response.notification.request.content.userInfo
-        ) else { return }
+        let userInfo = response.notification.request.content.userInfo
+        guard let payload = AchievementNotificationPayload(userInfo: userInfo) else {
+            guard let reason = AchievementNotificationPayload
+                .recoveryReasonForRejectedUserInfo(userInfo) else { return }
+            await MainActor.run {
+                // Malformed and future-version payloads enter the same visible recovery seam as
+                // invalid URLs instead of being silently discarded by the delegate.
+                AppRouteInbox.shared.enqueueRejectedNotification(reason: reason)
+            }
+            return
+        }
         await MainActor.run {
-            NotificationCenter.default.post(
-                name: .achievementNotificationTapped,
-                object: payload
-            )
+            // The process inbox exists before RootView, so cold-launch responses cannot disappear
+            // between the notification delegate callback and persistence/startup restoration.
+            AppRouteInbox.shared.enqueueNotification(payload.navigationRequest)
         }
     }
 }

@@ -61,6 +61,39 @@ nonisolated enum AchievementInstanceScope: Hashable, Codable, Sendable {
     }
 }
 
+extension AchievementInstanceScope {
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case brandID
+    }
+
+    private enum Kind: String, Codable {
+        case global
+        case brand
+    }
+
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .global:
+            self = .global
+        case .brand:
+            self = .brand(try container.decode(BrandID.self, forKey: .brandID))
+        }
+    }
+
+    nonisolated func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .global:
+            try container.encode(Kind.global, forKey: .kind)
+        case .brand(let brandID):
+            try container.encode(Kind.brand, forKey: .kind)
+            try container.encode(brandID, forKey: .brandID)
+        }
+    }
+}
+
 // Identifiable views, transition tracking and notifications all use this composite value. The
 // same reusable definition can therefore unlock for two brands without colliding.
 nonisolated struct AchievementInstanceID: Hashable, Codable, Sendable {

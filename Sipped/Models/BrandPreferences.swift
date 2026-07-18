@@ -51,6 +51,40 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     self.lastNavigationSnapshot = lastNavigationSnapshot
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case formatVersion
+    case brands
+    case lastOpenedBrandIDRaw
+    case startupModeRaw
+    case lastNavigationSnapshot
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    formatVersion = try container.decode(Int.self, forKey: .formatVersion)
+    brands = try container.decode([BrandPreference].self, forKey: .brands)
+    lastOpenedBrandIDRaw = try container.decodeIfPresent(
+      String.self,
+      forKey: .lastOpenedBrandIDRaw
+    )
+    startupModeRaw = try container.decodeIfPresent(String.self, forKey: .startupModeRaw)
+    // Navigation convenience state must never make the authoritative brand preferences unreadable.
+    // A newer route kind or scope is discarded independently and startup safely returns to Home.
+    lastNavigationSnapshot = try? container.decodeIfPresent(
+      AppNavigationSnapshot.self,
+      forKey: .lastNavigationSnapshot
+    )
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(formatVersion, forKey: .formatVersion)
+    try container.encode(brands, forKey: .brands)
+    try container.encodeIfPresent(lastOpenedBrandIDRaw, forKey: .lastOpenedBrandIDRaw)
+    try container.encodeIfPresent(startupModeRaw, forKey: .startupModeRaw)
+    try container.encodeIfPresent(lastNavigationSnapshot, forKey: .lastNavigationSnapshot)
+  }
+
   var startupMode: AppStartupMode {
     AppStartupMode(rawValue: startupModeRaw ?? "") ?? .alwaysFridge
   }

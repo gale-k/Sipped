@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 
 struct LaunchLoadingView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Reuse an exponentially smoothed real launch duration so future launches have an evidence-based prediction.
     @AppStorage("launchLoading.estimatedDuration") private var estimatedLaunchDuration: Double = 2.5
@@ -21,6 +22,9 @@ struct LaunchLoadingView: View {
     @State private var predictionPhaseStartedAt = Date()
     @State private var predictionPhaseStartFraction: Double = 0
     @State private var progressPredictionTask: Task<Void, Never>?
+    // Each WindowGroup scene owns a stable consumer ID. URLs are targeted to the scene that
+    // received them, while process notifications select the most recently active consumer.
+    @State private var routeConsumerID = UUID()
 
     var body: some View {
         Group {
@@ -30,7 +34,7 @@ struct LaunchLoadingView: View {
             case .running(let container, let overlayProgress):
                 ZStack {
                     // Keep one real app tree alive while the loading overlay verifies its first usable appearance.
-                    RootView()
+                    RootView(routeConsumerID: routeConsumerID)
                         .modelContainer(container)
                         .onAppear {
                             // This is the first concrete signal that SwiftUI has mounted the usable app tree.
@@ -56,12 +60,33 @@ struct LaunchLoadingView: View {
         }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
+        .background {
+            SippedSceneFocusReporter {
+                AppRouteInbox.shared.markConsumerFocused(routeConsumerID)
+            }
+            .frame(width: 0, height: 0)
+        }
         .task {
+            AppRouteInbox.shared.registerConsumer(
+                routeConsumerID,
+                isActive: scenePhase == .active
+            )
             await prepareApp()
+        }
+        .onOpenURL { url in
+            // This handler remains mounted during loading and normal app use. Targeting the scene
+            // prevents a background iPad/macOS window from stealing an active window's URL.
+            AppRouteInbox.shared.receive(url, targetConsumerID: routeConsumerID)
         }
         .onDisappear {
             // Do not leave a progress updater alive if SwiftUI removes the launch host unexpectedly.
             progressPredictionTask?.cancel()
+            // This also retargets a URL received during migration if its window closes before
+            // RootView exists, preventing a nonexistent scene ID blocking later routes.
+            AppRouteInbox.shared.unregisterConsumer(routeConsumerID)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            AppRouteInbox.shared.setConsumer(routeConsumerID, isActive: phase == .active)
         }
     }
 
