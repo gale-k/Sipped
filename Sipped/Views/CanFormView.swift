@@ -417,8 +417,8 @@ struct CanFormView: View {
                         // logging flow fast while still making the extra context easy to capture later.
                         formCard(title: "Quick Context", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 14) {
-                                contextPresetPicker(title: "Occasions", presets: CanOccasion.allCases, selection: $occasionTags)
-                                contextPresetPicker(title: "Moods", presets: CanMood.allCases, selection: $moodTags)
+                                ContextTagSelectionView(kind: .occasion, selection: $occasionTags)
+                                ContextTagSelectionView(kind: .mood, selection: $moodTags)
                             }
                         }
                     }
@@ -675,45 +675,6 @@ struct CanFormView: View {
             .pickerStyle(.menu)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func contextPresetPicker<Preset: CanMetadataPreset>(
-        title: String,
-        presets: [Preset],
-        selection: Binding<Set<String>>
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
-
-            // Wrapping chips keep every preset reachable at compact widths and expose each choice
-            // as an independent selected-state button to VoiceOver.
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                ForEach(presets) { preset in
-                    let value = preset.rawValue
-                    let isSelected = selection.wrappedValue.contains(value)
-                    Button {
-                        if isSelected { selection.wrappedValue.remove(value) }
-                        else { selection.wrappedValue.insert(value) }
-                    } label: {
-                        Text(preset.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(
-                                isSelected
-                                    ? AnyShapeStyle(SippedThemeColor.onAccent)
-                                    : AnyShapeStyle(preset.tint)
-                            )
-                            .background(isSelected ? preset.tint : preset.tint.opacity(0.14), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 44)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
     }
 
     private func dateToggleRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {

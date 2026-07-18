@@ -73,6 +73,17 @@ filtering and route behaviour.
 See [Daily Random Appearance](docs/DAILY_RANDOM_APPEARANCE.md) for lifecycle, accessibility,
 persistence, backup and manual-preference guarantees.
 
+### Settings organisation
+- Manage brand-scoped Edition and Flavour tags, global Special tags, and reusable Context presets
+  from the dedicated **Tags** section
+- Keep add/edit drink forms selection-only for moods and occasions so global context vocabulary is
+  changed exclusively in Settings
+- Open **Defaults** for the existing Overall and Edition controls without changing their persisted
+  values or per-drink → edition → overall fallback order
+
+See [Tags and Defaults settings](docs/SETTINGS_TAGS_AND_DEFAULTS.md) for identity, historical-value,
+backup, and fallback guarantees.
+
 ### Search
 - Search within Monster Energy, Red Bull, or **All Enabled Brands** without merging equal names
 - Match names, aliases, local notes/stories, tags, sizes and verified/manual barcodes on device

@@ -26,6 +26,12 @@ final class AppNavigationTests: XCTestCase {
         AchievementInstanceID(achievementID: .collector, scope: .brand(.redBull))
       ),
       .appearanceSettings,
+      .tagsSettings,
+      .drinkTagsSettings,
+      .contextTagsSettings,
+      .defaultsSettings,
+      .overallDefaultsSettings,
+      .editionDefaultsSettings,
       .notificationSettings,
     ]
 
