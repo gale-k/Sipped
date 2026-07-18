@@ -24,7 +24,7 @@ struct BrandsAndFridgeSettingsView: View {
     footprints: [BrandID: BrandDataFootprint],
     registry: BrandRegistry = .supported,
     initiallyShowsRedBullOnboarding: Bool = false,
-    legacyThemeRawID: String? = UserDefaults.standard.string(
+    legacyThemeRawID: String? = SippedProcessDefaults.current.string(
       forKey: SippedAppTheme.storageKey
     )
   ) {
@@ -204,10 +204,12 @@ struct BrandsAndFridgeSettingsView: View {
 
       Toggle("Track this brand", isOn: enabledBinding(for: brandID))
         .disabled(!canChangeEnablement)
+        .accessibilityIdentifier("brand-settings.track.\(brandID.rawValue)")
         .accessibilityHint(enablementHint(for: preference, definition: definition))
 
       Toggle("Show in fridge", isOn: visibilityBinding(for: brandID))
         .disabled(!preference.isEnabled || definition == nil)
+        .accessibilityIdentifier("brand-settings.visible.\(brandID.rawValue)")
         .accessibilityHint("Hiding a brand from the fridge does not disable it.")
 
       if let definition, !definition.readiness.isReadyForSelection, !preference.isEnabled {

@@ -35,6 +35,9 @@ appear in or replace a Monster pack. Its separately versioned item keys support 
 links without becoming default Collection listings. See
 [Brand-scoped Expeditions](BRAND_EXPEDITIONS.md) for activation and compatibility rules.
 
+Because the checklist is labelled as a current-range snapshot, issue #54 records its primary-source
+review date and release disposition in [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).
+
 ## Visual and legal boundary
 
 Sipped bundles no Red Bull product photographs, logos, can artwork or marketing copy. Brand

@@ -10,11 +10,11 @@ final class Can {
     static let defaultSizeKey = "defaultCanSize"
 
     static var defaultEstimatedPrice: Double {
-        UserDefaults.standard.object(forKey: defaultEstimatedPriceKey) as? Double ?? 2.0
+        SippedProcessDefaults.current.object(forKey: defaultEstimatedPriceKey) as? Double ?? 2.0
     }
 
     static var defaultSize: CanSize {
-        let raw = UserDefaults.standard.string(forKey: defaultSizeKey) ?? CanSize.ml500.rawValue
+        let raw = SippedProcessDefaults.current.string(forKey: defaultSizeKey) ?? CanSize.ml500.rawValue
         return CanSize(rawValue: raw) ?? .ml500
     }
 

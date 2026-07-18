@@ -119,6 +119,7 @@ struct AppRouteRecoveryView: View {
       }
     }
     .presentationDetents([.medium, .large])
+    .accessibilityIdentifier("route.recovery.\(recovery.reason.rawValue)")
     .sippedThemeTint()
     .sippedThemeResponsive()
   }

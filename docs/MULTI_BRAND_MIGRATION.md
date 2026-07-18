@@ -85,3 +85,7 @@ The normal backup suite covers v1-v13 compatibility while the safety suite conti
 The app-hosted macOS unit-test process mounts an inert root, and every migration fixture uses its
 own store directories and preferences suite, so automated tests can never open the user's live
 store, recovery archive, migration ledger or app preferences.
+
+Final executed fixture counts, pre/post evidence, simulator results and the physical-device safety
+gate are recorded in [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md). The contract above does
+not by itself prove a release gate whose report entry remains pending.

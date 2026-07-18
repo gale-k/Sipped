@@ -69,3 +69,7 @@ Release verification checks that:
   covered by unit tests;
 - each iOS icon and the return to Default is exercised on Simulator and a physical iPhone;
 - macOS reapplies a saved non-default Dock image after terminate and relaunch.
+
+Final iOS, physical-device and macOS evidence is recorded in
+[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md). The per-device icon selection remains
+excluded from every portable backup regardless of the verification result.

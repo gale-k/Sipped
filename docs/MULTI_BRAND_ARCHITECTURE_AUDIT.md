@@ -1,10 +1,10 @@
 # Multi-Brand Architecture Audit
 
-> Implementation status: #35 introduced the frozen V1 identity/safety boundary, #37 added the
-> immutable two-brand registry and catalogue validation, and #36 implemented the V2 migration,
-> external evidence ledger, recovery launch gate and minimum backup v13 fields. Sections describing
-> the pre-overhaul baseline remain intentionally historical; see
-> [Multi-brand data migration](MULTI_BRAND_MIGRATION.md) for the live migration contract.
+> Implementation status: issues #34–#53 have delivered the multi-brand architecture on the
+> integration branch. Issue #54 owns the final migration, regression, performance, accessibility and
+> platform evidence. Sections describing the pre-overhaul baseline remain intentionally historical;
+> their adjacent delivered-state notes describe the current contract. See
+> [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md) for the final release decision.
 >
 > Product amendment, 15 July 2026: Red Bull is user-managed and ships without a bundled product
 > catalogue. The optional 25-item Red Bull UK expedition checklist remains a separate, Sipped-owned
@@ -19,7 +19,10 @@ Audited baseline: `7eb8ed6` on clean `main`
 
 ## Purpose
 
-This document freezes the pre-overhaul architecture and records every place where Sipped currently assumes one brand. It is the read-first contract for issues #35–#54. Issue #34 deliberately changes no runtime behaviour, persistence or assets.
+This document freezes the pre-overhaul architecture and records every place where its audited
+baseline assumed one brand. It remains the read-first contract for issues #35–#54; delivered-state
+notes prevent the historical inventory from being mistaken for current behaviour. Issue #34 itself
+deliberately changed no runtime behaviour, persistence or assets.
 
 The audited baseline has:
 
@@ -141,9 +144,12 @@ Owners: #35, #36, #50 and #53.
 
 ## Store opening and migration audit
 
-`LaunchLoadingView` currently constructs `Schema([Can, Tag, ExpeditionPack, ExpeditionItem, GlobalDrinkAssociation])` and opens a normal disk-backed `ModelContainer`. There is no `VersionedSchema`, `SchemaMigrationPlan`, migration ledger or recovery-specific launch state.
+The pre-overhaul `LaunchLoadingView` constructed an inferred schema and opened a normal disk-backed
+`ModelContainer`. It had no `VersionedSchema`, `SchemaMigrationPlan`, migration ledger or
+recovery-specific launch state. That historical boundary is now replaced by explicit V1/V2 schemas,
+an external evidence ledger and a recovery launch gate.
 
-Required sequence:
+Delivered sequence:
 
 1. #35 declares an exact `SippedSchemaV1` matching the audited models and proves that opening it does not rewrite records.
 2. The safety coordinator opens only that exact V1 container, snapshots all live models and external photo data, and writes v12 into a durable Application Support recovery directory rather than the temporary export directory.
@@ -156,14 +162,20 @@ Required sequence:
 
 Data equality checks cover record counts, `backupID`, status, all dates, ratings, personal text, images, tag relationships, achievements/notification history, expeditions and Home Base. Only brand and migration metadata may be added.
 
-High-risk facts:
+Historical risks and delivered dispositions:
 
-- SwiftData model fields have accumulated additively without an explicit schema version.
-- `photoData` uses external storage, so copying only the SQLite file is not an adequate safety backup.
-- Tags have inverse relationships and no stable portable identity.
-- Existing expedition brand evidence is a display string and free-form key.
-- Achievement truth is computed; only handled notification IDs are stored in `UserDefaults`.
-- The current launch failure view reports an error but has no backup recovery affordance.
+- The formerly inferred store is frozen as `SippedSchemaV1`; production opens
+  `SippedSchemaV2` through `SippedMigrationPlan`.
+- Because `photoData` uses external storage, the verified safety ZIP snapshots model values,
+  relationships and image bytes rather than copying only SQLite.
+- Tags retain their SwiftData relationships while backup v13 gives them deterministic portable
+  `(kind, brand, normalised name)` identity.
+- Expedition schema v2 carries stable brand identity; v1 compatibility uses structured keys only
+  and never trusts display text.
+- Achievement truth remains computed, while handled notification history stores explicit
+  global/brand identities and migrates silently.
+- Migration failure keeps `RootView` unmounted and presents Retry plus a shareable verified safety
+  archive.
 - Destructive/interrupted tests must use generated fixtures or simulator containers, never the connected phone's live container.
 
 ## Local preference inventory
@@ -234,31 +246,26 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 
 ## Feature and screen inventory
 
-| Surface | Current single-brand assumption | Multi-brand owner |
+| Surface | Audited pre-overhaul state | Delivered multi-brand state |
 | --- | --- | --- |
-| `RootView` | Broad global queries; Collection is tab zero; `Int` tab IDs; whole-tab theme `.id` refresh | #40, #42 and #45 |
-| Launch facts | `MonsterEnergyFact` and eight Monster-only facts appear on the global loading screen | #39/#40 must make the source capability-aware: show brand facts only in a valid brand context or use neutral Sipped copy |
-| `CollectionView` | Fetches every `Can`/`Tag`; name/tag search and filters are global; expeditions are mixed into the toolbar | #43 and #52 |
-| Empty collection copy | “Tap + to add your first Monster” is hard-coded | #43 makes it selected-brand-aware and keeps visible copy in British English |
-| Collection shelf | One global layout preference and all records | #43; do not confuse with fridge placement |
-| Add/edit form | Creates a `Can` without brand context; tag creation is global | #43 and #44 |
-| Can detail/story | Receives live model arrays; collection-wide comparisons and similar drinks can cross brands | #43 and #44 |
-| Mass edit/delete | Acts on selected global IDs and invalidates unscoped expedition associations | #44 and #50 |
-| Drink Log | All `Drank` records in one list and path | #44 |
-| Random | All eligible records and recommendation evidence in one pool | #44 |
-| Stats and Silly Stats | Explicit `BrandScope`, brand-qualified category keys and scope/time/filter/revision cache partitions | #48 complete; #49 adds scoped achievement truth |
-| Stats helper copy | Uses brand names in combined comparisons and neutral “drinks” wording | #48 complete |
-| Context insights | Consumes the already brand-scoped Drank population; bounded summaries use drinking dates | #48 complete |
-| Flavour tag cloud | Remains available within one concrete brand; combined charts use qualified labels | #48 complete; #52 owns indexed search |
-| Achievements | One computed lifetime snapshot; collection/tag milestones have no brand dimension | #49 |
-| Expeditions | Pack/item display-brand strings and cross-brand-capable association matching | #50 |
-| Missing data | Categories inspect all cans and tags without scope | #43 and #44 |
-| Settings | One theme/default set, tag management, all-data deletion and whole-app backup | #38, #45, #47 and #53 |
-| Notifications | Achievement-only payload and generic destination | #49 and #51 |
-| Import/export | V13 complete-app, selected-brand and preferences-only exports; exact matches skip, changed stable IDs are previewed, and local-only data is never replaced | #53 |
-| Launch/loading | Opens inferred store and only supports running/error states | #35 and #36 |
-| Share cards | Theme is separate but records have no brand identity | #45 and #53 |
-| Sip animation | Uses model IDs for an in-process flight only | #44; no portable identity needed |
+| `RootView` | Broad global queries, Collection tab zero, integer tab IDs and whole-tab theme reconstruction | Five typed tabs, independent routers, Home fridge and scoped theme projections |
+| Launch facts | Monster-only facts on a global loading screen | Neutral/capability-safe loading work that does not infer a selected brand |
+| Collection | Global records, filters and routes | Record-backed `BrandScope`, identical Collection/Shelf layouts and stable drink routes |
+| Empty collection copy | Monster-specific instruction | Selected-brand British-English copy; Red Bull starts genuinely empty |
+| Add/edit/detail | Implicit brand and cross-collection comparisons | Explicit brand context for every mutation, route and comparison population |
+| Mass edit/delete | Global IDs and unscoped association invalidation | Scoped selections and brand-safe expedition-link invalidation |
+| Log and Random | One global record population | Concrete-brand or explicit all-enabled populations with textual brand identity |
+| Statistics | Global totals and caches | Scope/time/filter/revision cache partitions and honest per-brand completion |
+| Context insights and flavour cloud | Unqualified global aggregation | Already-scoped consumed populations and brand-qualified combined labels |
+| Achievements | One lifetime snapshot with no reusable brand dimension | Lifetime-global, reusable per-brand and Monster-specific instances |
+| Expeditions | Display-brand identity and global active selection | Schema v2 identity, brand-safe matching and one independently active pack per brand |
+| Missing data | Global categories | Explicit concrete-brand tools and tags |
+| Settings | One theme/default set and whole-app backup | Versioned brand/fridge preferences, ten themes, eight icons and three v13 export scopes |
+| Notifications | Achievement-only generic destination | Versioned exact route payloads and scoped history |
+| Import/export | Collection-only merge | Preview-first v13 complete, selected-brand and preferences-only merges with conflict choices |
+| Launch/loading | Inferred store and running/error states | V1 safety archive, V2 migration ledger, verified mount and recovery screen |
+| Share cards | Independent theme and implicit record brand | Stable record brand while reproducible share-card appearance remains independent |
+| Sip animation | Store-local model IDs for an in-process flight | Unchanged; no portable identity is required |
 
 ## Cache and derived-data inventory
 
@@ -274,9 +281,11 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | `ContextInsightsBuilder` | All `Drank` cans | Scope population explicitly and preserve one-Can/one-log semantics. |
 | `OccasionRecommendationEngine` | Caller-provided eligible records | Caller must pass a scoped set and scope the previous-pick state. |
 | Expedition matching | Global keys, associations, aliases and names | Brand equality is a prerequisite for every match. |
-| Search | Collection view debounce over live objects | Replace with cancellable versioned per-brand indexes outside the main actor. |
+| Search | Collection view debounce over live objects | Cancellable versioned per-brand indexes build off the main actor and return stable identities. |
 
-Performance-sensitive broad invalidation already exists in `RootView`: changing theme raw values changes `.id` on every tab root. #45 removes this reconstruction and injects semantic theme values into the smallest relevant subtree.
+The former whole-tab `.id` theme reconstruction has been removed. Semantic theme values are injected
+at the smallest relevant feature boundary, and brand preference observation projects only the values
+that can affect the local palette.
 
 ## Theme and asset audit
 
@@ -293,15 +302,19 @@ Raw IDs are public local compatibility values and must continue to decode:
 | `grape` | Grape | Neon Grape |
 | `midnight` | Midnight | Midnight |
 
-New stable IDs are added for Clean Glass, Monochrome, Retro Cooler and High Contrast. Every theme supplies semantic roles in light/dark appearances and is verified with increased contrast and reduced transparency.
+Stable IDs were added for Clean Glass, Monochrome, Retro Cooler and High Contrast. Every theme
+supplies semantic roles in light/dark appearances; automated contrast checks and the final manual
+accessibility outcome are recorded in the linked theme and verification documents.
 
-Current colour resolution reads `SippedAppTheme.current` from `UserDefaults` through static `Color.monster…` accessors. More than thirty view files depend on these names. #45 introduces an environment resolver first; compatibility names can delegate temporarily while call sites migrate without a flag day.
+Current colour resolution uses an environment-injected semantic resolver. Compatibility colour
+names delegate to semantic roles where older call sites still require source stability; they no
+longer make a brand name the source of theme truth.
 
 ### Existing assets
 
 | Asset | Current contents | Disposition |
 | --- | --- | --- |
-| `AppIcon.appiconset` | Default light/dark app icon PNGs | Retained as Default; add seven Sipped-owned alternate icon sets in #47. |
+| `AppIcon.appiconset` | Default light/dark app icon PNGs | Retained as Default alongside seven Sipped-owned alternate icon sets. |
 | `AccentColor.colorset` | One system asset colour | Keep as fallback; semantic runtime theme remains authoritative. |
 | `Zemke-Hand-ITC-Std-Regular.otf` | Bundled story typography | Global asset; no brand copy or identity. |
 
@@ -309,39 +322,32 @@ Sipped ships no Red Bull product catalogue, brand marks or product image assets.
 identification is textual and uses Sipped-owned interface styling; no product visuals or remote
 marketing data are bundled.
 
-## Test inventory and gaps
+## Test inventory and final gate
 
-| Existing suite | Tests | Current coverage | Multi-brand additions |
-| --- | ---: | --- | --- |
-| `AchievementMetadataTests` | 4 | Stable IDs, categories and streak boundary | Global/per-brand/brand-specific rules and no relock on disable |
-| `AchievementNotificationHistoryTests` | 3 | Silent baseline, one-shot unlock and import rebaseline | Identity migration and scoped route history |
-| `AchievementNotificationIntegrationTests` | 4 | Preferences, permission and delivery errors | Versioned payload and exact route validation |
-| `CanStoryTests` | 10 | Story/context missing data and old backup decode | Brand-scoped missing data and v13 round trips |
-| `CollectionImportValidationTests` | 3 | Rating/nutrition validation and stable IDs | Proven legacy brand rules, unknown brands and conflict preview |
-| `CollectionShelfFavouriteColourTests` | 3 | Stable shelf colour IDs | No brand-specific change; regression coverage only |
-| `ContextInsightsTests` | 6 | Log counting, pairs and v11 context arrays | Brand and all-enabled populations |
-| `ExpeditionTests` | 24 | v1 parsing, matching, geography, persistence and backup | v1/v2 brand identity and cross-brand rejection |
-| `OccasionRecommendationEngineTests` | 6 | Evidence ranking and eligibility | Scope isolation |
-| `PersistenceTransactionTests` | 3 | Status preservation, association invalidation and rollback | V1/V2 migration, ledger and interrupted recovery |
+Issues #35–#53 added unit coverage for identity, registry validation, catalogue validation,
+preferences, fridge-layout repair, migration, themes, icons, typed routes, notifications, search,
+scoped statistics, achievements, expeditions and backup v1–v13 compatibility. Migration tests use
+isolated stores and cover external images, relationships, malformed states and interrupted ledgers.
 
-Missing infrastructure to add across the epic:
+The final macOS app-hosted gate executed 337 tests with zero failures and zero skips. Platform,
+fixture and UI evidence is recorded in [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).
 
-- Identity and registry validation suites.
-- Preference and fridge-layout round trips/conflict repair.
-- Generated V1 persistent-store fixtures: empty, large Monster, images, tags, achievements, expeditions and malformed/partial states.
-- V1→V2 count/hash and repeated/interrupted migration tests.
-- Theme resolver/contrast tests and alternate-icon state tests.
-- Typed route and notification payload parsing tests.
-- Cancellable search indexing, ranking and barcode conflict tests.
-- Scoped statistics, achievements and expedition compatibility tests.
-- Backup v1–v13 round trips for complete-app, one-brand and preferences-only exports.
-- A UI-test target with isolated stores for onboarding, fridge editing, switching, disabled routes, theme/icon selection and import previews.
+The final gate must also record UI evidence for onboarding, fridge editing, switching, disabled
+routes, theme/icon selection and import previews. If an isolated UI-test target is not delivered,
+that gap must remain explicit in the verification report rather than being represented as automated
+coverage.
 
 ## Performance baseline ownership
 
-The integration gate immediately before #40 records the pre-fridge Release baseline, attached to the final pre-UI child PR (#39) and retained in `docs/MULTI_BRAND_PERFORMANCE_BASELINE.md`. #54 owns the final comparison; neither issue may substitute Debug timings.
+Issue #54 owns the bounded Release evidence in
+[Multi-brand Performance Evidence](MULTI_BRAND_PERFORMANCE_BASELINE.md). No checked-in pre-fridge
+measurement artefact was present, so the report does not invent a historical comparison. It records
+the isolated Debug launch-to-verified-ready diagnostic and measured Release 1,000-record algorithms
+separately from ETTrace-dependent hitch and memory checks skipped at the user's direction.
 
-The baseline records hardware, OS, build commit, fixture hash, sample count, p50/p95 and trace location for cold/warm launch, collection render/scroll, Random, Stats, search, theme switch, import and steady-state memory. It covers Monster-only, a user-created Red Bull collection and the synthetic 1,000-record/two-brand fixture. Repeated measurements use the same connected iPhone/simulator model, Release configuration and fixture. The report also records unsupported or unavailable gates rather than silently omitting them.
+The evidence report records hardware, OS, source tree, fixture identity, samples and p50/p95 where a
+measurement was actually executed. Cold launch, scroll hitch, brand-switch signpost and steady-state
+memory thresholds remain explicit uninstrumented limitations instead of fabricated passes.
 
 ## Red Bull user-managed collection boundary
 

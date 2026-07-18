@@ -36,6 +36,11 @@ persistence, staged commits and recovery behaviour. See
 validation and fallback rules, and [Brand-aware Routing](docs/BRAND_ROUTING.md) for URLs,
 notifications, consume-once delivery and recovery states.
 
+Sipped also retains a generic definition format for explicitly imported data and future optional
+catalogues. It does not make either currently supported brand catalogue-backed. See
+[Catalogue Pack Format](docs/CATALOGUE_PACK_FORMAT.md) for identity, validation and user-state
+separation.
+
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
@@ -185,3 +190,11 @@ See [Data Semantics](docs/DATA_SEMANTICS.md) for the default-value hierarchy and
 - **SwiftUI** + **SwiftData** for UI and persistence
 - **Swift Charts** for all data visualisations
 - Configured build targets: **iOS/iPadOS 26.5+**, **macOS 26.4+**, and **visionOS 26.5+** (when the matching Xcode platform is installed)
+
+## Multi-brand Release Evidence
+
+Issue #54 owns the final migration, regression, platform, accessibility and physical-device gates.
+See [Multi-brand Verification](docs/MULTI_BRAND_VERIFICATION.md) for the evidence matrix and
+[Multi-brand Performance Evidence](docs/MULTI_BRAND_PERFORMANCE_BASELINE.md) for Release timing and
+threshold results. Uninstrumented ETTrace/memory checks are recorded as explicit limitations and
+are never presented as measured passes.

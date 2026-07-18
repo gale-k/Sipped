@@ -25,7 +25,9 @@ final class RedBullExpeditionResourceTests: XCTestCase {
     XCTAssertEqual(document.packID, "red-bull:uk-current-range")
     XCTAssertEqual(document.packType, .country)
     XCTAssertEqual(document.countryOrRegion, "United Kingdom")
-    XCTAssertEqual(document.lastUpdated, "2026-07-12")
+    // The release gate refreshes this evidence date against the primary UK product index. Keeping
+    // it explicit prevents a checklist content change from masquerading as an undated snapshot.
+    XCTAssertEqual(document.lastUpdated, "2026-07-18")
     XCTAssertTrue(document.sourceNotes.contains("Sipped-owned checklist"))
     XCTAssertTrue(document.sourceNotes.contains("not an official Red Bull expedition"))
     XCTAssertEqual(document.items.map(\.itemID), BundledRedBullExpeditionPackLoader.expectedItemIDs)

@@ -20,4 +20,20 @@ final class SippedAppLaunchIsolationTests: XCTestCase {
             "SIPPED_MODE": "normal"
         ]))
     }
+
+    func testUITestSessionIdentityIsFilesystemSafeAndBounded() {
+        let unsafe = String(repeating: "folder/../", count: 20)
+        let sessionID = SippedProcessDefaults.uiTestSessionID(environment: [
+            "SIPPED_TEST_SESSION_ID": unsafe
+        ])
+
+        // Session IDs become both defaults-suite and temporary-directory components, so path
+        // separators are replaced and the result is bounded before either store is opened.
+        XCTAssertFalse(sessionID.contains("/"))
+        XCTAssertLessThanOrEqual(sessionID.count, 80)
+        XCTAssertEqual(
+            SippedProcessDefaults.uiTestSessionID(environment: [:]),
+            "default"
+        )
+    }
 }

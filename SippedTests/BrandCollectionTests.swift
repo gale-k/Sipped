@@ -456,6 +456,7 @@ final class BrandCollectionTests: XCTestCase {
       samples.append(CFAbsoluteTimeGetCurrent() - start)
     }
     let p95 = samples.sorted()[18]
+    print("PERF BrandCollection 1,000-record overlay/filter p95=\(p95)s")
     XCTAssertLessThan(p95, 0.250, "1,000-record overlay and filter p95 was \(p95)s")
   }
 

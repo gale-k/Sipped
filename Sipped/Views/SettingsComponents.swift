@@ -573,6 +573,7 @@ struct BackupImportPreviewView: View {
             }
             .sippedScreenBackground()
             .navigationTitle("Import Preview")
+            .accessibilityIdentifier("backup.import.preview")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

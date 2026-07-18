@@ -44,6 +44,7 @@ struct RedBullOnboardingView: View {
       .toolbar { onboardingToolbar }
     }
     .frame(minWidth: 340, idealWidth: 600, minHeight: 520, idealHeight: 760)
+    .accessibilityIdentifier("red-bull.onboarding")
     .interactiveDismissDisabled(model.phase == .saving)
     .task {
       // The model is intentionally ephemeral. Dismissal or process interruption before Done
@@ -256,9 +257,11 @@ struct RedBullOnboardingView: View {
           if model.step == .review {
             Button("Done") { completeOnboarding() }
               .fontWeight(.semibold)
+              .accessibilityIdentifier("red-bull.onboarding.done")
           } else {
             Button("Next") { model.moveForward() }
               .fontWeight(.semibold)
+              .accessibilityIdentifier("red-bull.onboarding.next")
           }
         }
       }
