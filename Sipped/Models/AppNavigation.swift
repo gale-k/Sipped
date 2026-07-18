@@ -78,6 +78,12 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case achievements(BrandScope)
   case achievement(AchievementInstanceID)
   case appearanceSettings
+  case tagsSettings
+  case drinkTagsSettings
+  case contextTagsSettings
+  case defaultsSettings
+  case overallDefaultsSettings
+  case editionDefaultsSettings
   case notificationSettings
 
   var brandID: BrandID? {
@@ -91,7 +97,9 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .brandManagement, .appearanceSettings, .notificationSettings:
+    case .allEnabledCollection, .brandManagement, .appearanceSettings, .tagsSettings,
+      .drinkTagsSettings, .contextTagsSettings, .defaultsSettings, .overallDefaultsSettings,
+      .editionDefaultsSettings, .notificationSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -156,6 +164,12 @@ extension AppRoute: Codable {
     case achievements
     case achievement
     case appearanceSettings = "appearance-settings"
+    case tagsSettings = "tags-settings"
+    case drinkTagsSettings = "drink-tags-settings"
+    case contextTagsSettings = "context-tags-settings"
+    case defaultsSettings = "defaults-settings"
+    case overallDefaultsSettings = "overall-defaults-settings"
+    case editionDefaultsSettings = "edition-defaults-settings"
     case notificationSettings = "notification-settings"
   }
 
@@ -213,6 +227,18 @@ extension AppRoute: Codable {
       )
     case .appearanceSettings:
       self = .appearanceSettings
+    case .tagsSettings:
+      self = .tagsSettings
+    case .drinkTagsSettings:
+      self = .drinkTagsSettings
+    case .contextTagsSettings:
+      self = .contextTagsSettings
+    case .defaultsSettings:
+      self = .defaultsSettings
+    case .overallDefaultsSettings:
+      self = .overallDefaultsSettings
+    case .editionDefaultsSettings:
+      self = .editionDefaultsSettings
     case .notificationSettings:
       self = .notificationSettings
     }
@@ -271,6 +297,18 @@ extension AppRoute: Codable {
       try container.encode(instanceID.scope, forKey: .achievementScope)
     case .appearanceSettings:
       try container.encode(Kind.appearanceSettings, forKey: .kind)
+    case .tagsSettings:
+      try container.encode(Kind.tagsSettings, forKey: .kind)
+    case .drinkTagsSettings:
+      try container.encode(Kind.drinkTagsSettings, forKey: .kind)
+    case .contextTagsSettings:
+      try container.encode(Kind.contextTagsSettings, forKey: .kind)
+    case .defaultsSettings:
+      try container.encode(Kind.defaultsSettings, forKey: .kind)
+    case .overallDefaultsSettings:
+      try container.encode(Kind.overallDefaultsSettings, forKey: .kind)
+    case .editionDefaultsSettings:
+      try container.encode(Kind.editionDefaultsSettings, forKey: .kind)
     case .notificationSettings:
       try container.encode(Kind.notificationSettings, forKey: .kind)
     }

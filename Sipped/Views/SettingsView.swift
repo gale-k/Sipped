@@ -12,8 +12,7 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case brandsAndFridge
     case appearance
     case missingData
-    case editionDefaults
-    case overallDefaults
+    case defaults
     case expeditions
     case tags
     case achievementNotifications
@@ -57,18 +56,11 @@ struct SettingsView: View {
     @State private var hasPreparedUITestImportPreview = false
     @State private var importMessage: ImportMessage?
     @State var selectedEditionID: PersistentIdentifier?
-    @State private var editingTagID: PersistentIdentifier?
-    @State private var editingTagName: String = ""
-    @State private var tagsExpanded: Bool = false
-    @State private var tagPendingDeletionID: PersistentIdentifier?
-    @State private var showingTagDeleteConfirmation: Bool = false
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
     @Binding private var navigationPath: [AppRoute]
     @State var showingAppearanceResetConfirmation: Bool = false
     @State private var missingDataExpanded: Bool = false
-    @State private var nutritionExpanded: Bool = false
-    @State private var defaultsExpanded: Bool = false
     @State private var expeditionsExpanded: Bool = false
     @State private var backupExpanded: Bool = true
     @State private var dangerZoneExpanded: Bool = false
@@ -127,7 +119,10 @@ struct SettingsView: View {
 
     var selectedEditionAutoTotal: Int {
         guard let edition = selectedEdition else { return 1 }
-        let inEdition = cans.filter { $0.editionTags.contains { $0.name == edition.name } }
+        // Relationship identity keeps equal Edition names in different brands independent.
+        let inEdition = cans.filter { can in
+            can.editionTags.contains { $0.persistentModelID == edition.persistentModelID }
+        }
         return max(inEdition.count, 1)
     }
 
@@ -185,11 +180,6 @@ struct SettingsView: View {
         )
     }
 
-    private var tagPendingDeletion: Tag? {
-        guard let tagPendingDeletionID else { return nil }
-        return tags.first { $0.persistentModelID == tagPendingDeletionID }
-    }
-
     func completionTotalBinding() -> Binding<Int> {
         Binding(
             get: { selectedEdition?.completionTotal ?? selectedEditionAutoTotal },
@@ -199,19 +189,10 @@ struct SettingsView: View {
 
     var editionTags: [Tag] {
         tags
-            .filter { $0.kind == .edition }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    private var flavourTags: [Tag] {
-        tags
-            .filter { $0.kind == .flavour }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    private var specialTags: [Tag] {
-        tags
-            .filter { $0.kind == .special }
+            .filter { tag in
+                tag.kind == .edition
+                    && selectedBrandID.map { tag.brandIDRaw == $0.rawValue } ?? true
+            }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -409,22 +390,6 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Delete \(tagPendingDeletion?.name ?? "this tag")?",
-                    isPresented: $showingTagDeleteConfirmation,
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete Tag", role: .destructive) {
-                        deletePendingTag()
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    if let tag = tagPendingDeletion {
-                        Text("This removes the tag from settings and from \(drinkUsageText(for: tag)) using it.")
-                    } else {
-                        Text("This removes the tag from settings and from any drinks using it.")
-                    }
-                }
-                .confirmationDialog(
                     "Delete your whole collection?",
                     isPresented: $showingCollectionDeleteWarning,
                     titleVisibility: .visible
@@ -529,6 +494,40 @@ struct SettingsView: View {
             } message: {
                 Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
+        case .tagsSettings:
+            TagsSettingsView(
+                openDrinkTags: { navigationPath.append(.drinkTagsSettings) },
+                openContextTags: { navigationPath.append(.contextTagsSettings) }
+            )
+        case .drinkTagsSettings:
+            DrinkTagsSettingsView(selectedBrandID: selectedBrandID)
+        case .contextTagsSettings:
+            ContextTagsSettingsView()
+        case .defaultsSettings:
+            DefaultsSettingsView(
+                openOverallDefaults: { navigationPath.append(.overallDefaultsSettings) },
+                openEditionDefaults: { navigationPath.append(.editionDefaultsSettings) }
+            )
+        case .overallDefaultsSettings:
+            ScrollView {
+                overallDefaultsControls
+                    .padding(24)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedScreenBackground()
+            .navigationTitle("Overall Defaults")
+            .sippedInlineNavigationTitle()
+        case .editionDefaultsSettings:
+            ScrollView {
+                editionNutritionSettings
+                    .padding(24)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedScreenBackground()
+            .navigationTitle("Edition Defaults")
+            .sippedInlineNavigationTitle()
         default:
             UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
@@ -587,10 +586,8 @@ struct SettingsView: View {
             return appearanceSettingsCard
         case .missingData:
             return missingDataSettingsCard
-        case .editionDefaults:
-            return editionDefaultsSettingsCard
-        case .overallDefaults:
-            return overallDefaultsSettingsCard
+        case .defaults:
+            return defaultsSettingsCard
         case .expeditions:
             return expeditionsSettingsCard
         case .tags:
@@ -763,83 +760,76 @@ struct SettingsView: View {
         )
     }
 
-    private var editionDefaultsSettingsCard: AnyView {
+    private var defaultsSettingsCard: AnyView {
         AnyView(
-            collapsibleSettingsCard(
-                // The label reflects edition-level nutrition and completion presets.
-                title: "Edition Defaults",
-                systemImage: "bolt.fill",
-                isExpanded: $nutritionExpanded
+            settingsDestinationCard(
+                title: "Defaults",
+                subtitle: "Overall and edition-specific starter values",
+                systemImage: "slider.horizontal.3"
             ) {
-                editionNutritionSettings
+                navigationPath.append(.defaultsSettings)
             }
+            .accessibilityIdentifier("settings.defaults.open")
+            .accessibilityHint("Opens overall and edition defaults.")
         )
     }
 
-    private var overallDefaultsSettingsCard: AnyView {
-        AnyView(
-            collapsibleSettingsCard(
-                // These controls provide app-wide starter values for new cans.
-                title: "Overall Defaults",
-                systemImage: "slider.horizontal.3",
-                isExpanded: $defaultsExpanded
-            ) {
-                VStack(spacing: 14) {
-                    Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "sterlingsign.circle.fill")
-                                .font(.headline.weight(.semibold))
-                                .foregroundStyle(SippedThemeColor.accent)
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    SippedThemeColor.accent.opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Default cost")
-                                    .font(.caption)
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
-                                Text(String(format: "£%.2f", defaultEstimatedPrice))
-                                    .font(.title3.weight(.bold))
-                            }
-                        }
+    private var overallDefaultsControls: some View {
+        VStack(spacing: 14) {
+            Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sterlingsign.circle.fill")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.accent)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            SippedThemeColor.accent.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Default cost")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Text(String(format: "£%.2f", defaultEstimatedPrice))
+                            .font(.title3.weight(.bold))
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity)
-                    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "cylinder.fill")
-                                .font(.headline.weight(.semibold))
-                                .foregroundStyle(SippedThemeColor.flavourTag)
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    SippedThemeColor.flavourTag.opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Default size")
-                                    .font(.caption)
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
-                                Text(defaultSize.wrappedValue.rawValue)
-                                    .font(.title3.weight(.bold))
-                            }
-                        }
-                        Picker("Default Size", selection: defaultSize) {
-                            ForEach(CanSize.allCases) { size in
-                                Text(size.rawValue).tag(size)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity)
-                    .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
-        )
+            .accessibilityHint("Sets the estimated price used when a drink has no custom price.")
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: "cylinder.fill")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.flavourTag)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            SippedThemeColor.flavourTag.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Default size")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Text(defaultSize.wrappedValue.rawValue)
+                            .font(.title3.weight(.bold))
+                    }
+                }
+                Picker("Default Size", selection: defaultSize) {
+                    ForEach(CanSize.allCases) { size in
+                        Text(size.rawValue).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityHint("Sets the size used when a drink has no custom size.")
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private var expeditionsSettingsCard: AnyView {
@@ -856,47 +846,60 @@ struct SettingsView: View {
 
     private var tagsSettingsCard: AnyView {
         AnyView(
-            VStack(alignment: .leading, spacing: tagsExpanded ? 14 : 0) {
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        tagsExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Label("Tags", systemImage: "tag.fill")
-                            .font(.headline)
-                            .foregroundStyle(SippedThemeColor.accent)
-                        Spacer()
-                        Text("\(tags.count)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                            .rotationEffect(.degrees(tagsExpanded ? 0 : -90))
-                            .animation(
-                                .spring(response: 0.3, dampingFraction: 0.8),
-                                value: tagsExpanded
-                            )
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if tagsExpanded {
-                    tagsManagementSection
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+            settingsDestinationCard(
+                title: "Tags",
+                subtitle: "Drink tags, moods and occasions",
+                systemImage: "tag.fill"
+            ) {
+                navigationPath.append(.tagsSettings)
             }
+            .accessibilityIdentifier("settings.tags.open")
+            .accessibilityHint("Opens drink and context tag management.")
+        )
+    }
+
+    private func settingsDestinationCard(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            SippedHaptics.selection()
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: systemImage)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accent)
+                    .frame(width: 42, height: 42)
+                    .background(
+                        SippedThemeColor.accent.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
             .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
                     .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
             )
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: tagsExpanded)
-        )
+        }
+        .buttonStyle(.plain)
     }
 
     private var backupSettingsCard: AnyView {
@@ -1207,41 +1210,6 @@ struct SettingsView: View {
         .sippedThemeResponsive()
     }
 
-    @ViewBuilder
-    private var tagsManagementSection: some View {
-        if tags.isEmpty {
-            Text("No tags yet. Add edition, special, and flavour tags when logging drinks.")
-                .font(.subheadline)
-                .foregroundStyle(SippedThemeColor.secondaryText)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                if !editionTags.isEmpty {
-                    tagGroup(title: "Edition Tags", systemImage: "sparkles", tags: editionTags)
-                }
-                if !specialTags.isEmpty {
-                    if !editionTags.isEmpty { Divider() }
-                    tagGroup(title: "Special Tags", systemImage: "seal.fill", tags: specialTags)
-                }
-                if !flavourTags.isEmpty {
-                    if !editionTags.isEmpty || !specialTags.isEmpty { Divider() }
-                    tagGroup(title: "Flavour Tags", systemImage: "tag", tags: flavourTags)
-                }
-            }
-        }
-    }
-
-    private func tagGroup(title: String, systemImage: String, tags: [Tag]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: systemImage)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
-
-            ForEach(tags) { tag in
-                tagRow(for: tag)
-            }
-        }
-    }
-
     private var dangerZoneCard: some View {
         VStack(alignment: .leading, spacing: dangerZoneExpanded ? 14 : 0) {
             Button {
@@ -1308,83 +1276,6 @@ struct SettingsView: View {
         return "\(canText) and \(tagText)"
     }
 
-    private func tagRow(for tag: Tag) -> some View {
-        HStack(spacing: 10) {
-            if editingTagID == tag.persistentModelID {
-                TextField("Tag name", text: $editingTagName)
-                    .sippedTextFieldStyle()
-                    .onSubmit { commitRename(tag) }
-                Button("Done") { commitRename(tag) }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
-            } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tag.name)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(SippedThemeColor.primaryText)
-                    Text(drinkUsageText(for: tag))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                }
-                Spacer()
-                Button {
-                    editingTagID = tag.persistentModelID
-                    editingTagName = tag.name
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.footnote)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                }
-                Button(role: .destructive) {
-                    SippedHaptics.notification(.warning)
-                    tagPendingDeletionID = tag.persistentModelID
-                    showingTagDeleteConfirmation = true
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.footnote)
-                        .foregroundStyle(SippedThemeColor.danger.opacity(0.7))
-                }
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func drinkUsageCount(for tag: Tag) -> Int {
-        switch tag.kind {
-        case .edition:
-            cans.filter { can in
-                can.editionTags.contains { $0.persistentModelID == tag.persistentModelID }
-            }.count
-        case .special:
-            cans.filter { can in
-                can.specialTags.contains { $0.persistentModelID == tag.persistentModelID }
-            }.count
-        case .flavour:
-            cans.filter { can in
-                can.flavourTags.contains { $0.persistentModelID == tag.persistentModelID }
-            }.count
-        }
-    }
-
-    private func drinkUsageText(for tag: Tag) -> String {
-        let count = drinkUsageCount(for: tag)
-        return count == 1 ? "1 drink" : "\(count) drinks"
-    }
-
-    private func deletePendingTag() {
-        guard let tag = tagPendingDeletion else { return }
-        modelContext.delete(tag)
-        do {
-            try modelContext.saveWithRollback()
-            tagPendingDeletionID = nil
-            exportError = nil
-        } catch {
-            exportError = error.localizedDescription
-        }
-    }
-
     private func exportCollectionBeforeDeletion() {
         generateExport(selection: .completeApp, showFileExporterAfterGeneration: true)
     }
@@ -1417,7 +1308,6 @@ struct SettingsView: View {
             try modelContext.saveWithRollback()
             exportURL = nil
             exportDocument = nil
-            tagPendingDeletionID = nil
             selectedEditionID = nil
             exportError = nil
         } catch {
@@ -1444,20 +1334,6 @@ struct SettingsView: View {
         _ = can.temperature
         _ = can.size
         _ = can.buyAgain
-    }
-
-    private func commitRename(_ tag: Tag) {
-        let trimmed = editingTagName.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        tag.name = trimmed
-        do {
-            try modelContext.saveWithRollback()
-            editingTagID = nil
-            editingTagName = ""
-            exportError = nil
-        } catch {
-            exportError = error.localizedDescription
-        }
     }
 
     private func generateExport(

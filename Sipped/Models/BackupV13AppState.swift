@@ -87,6 +87,9 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   var homeBaseLocationID: String
   var dailyAppearanceEnabled: Bool
   var dailyAppearanceStateData: Data?
+  // Context presets are portable preferences. Drink-level mood/occasion arrays remain in the
+  // collection payload, so this optional field adds catalogue backup without a format bump.
+  var contextTagCatalogueData: Data?
 
   // Keep construction explicit so tests and migrations can build a complete portable settings
   // value while the two daily-appearance fields remain optional for older call sites.
@@ -108,7 +111,8 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     sillyAchievementNotificationsEnabled: Bool,
     homeBaseLocationID: String,
     dailyAppearanceEnabled: Bool = false,
-    dailyAppearanceStateData: Data? = nil
+    dailyAppearanceStateData: Data? = nil,
+    contextTagCatalogueData: Data? = nil
   ) {
     self.formatVersion = formatVersion
     self.defaultEstimatedPrice = defaultEstimatedPrice
@@ -128,6 +132,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     self.homeBaseLocationID = homeBaseLocationID
     self.dailyAppearanceEnabled = dailyAppearanceEnabled
     self.dailyAppearanceStateData = dailyAppearanceStateData
+    self.contextTagCatalogueData = contextTagCatalogueData
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -149,6 +154,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     case homeBaseLocationID
     case dailyAppearanceEnabled
     case dailyAppearanceStateData
+    case contextTagCatalogueData
   }
 
   // Version-one backups predate daily randomisation. Decode their missing fields as disabled so
@@ -191,6 +197,10 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       Data.self,
       forKey: .dailyAppearanceStateData
     )
+    contextTagCatalogueData = try container.decodeIfPresent(
+      Data.self,
+      forKey: .contextTagCatalogueData
+    )
   }
 
   @MainActor
@@ -224,7 +234,8 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       ),
       homeBaseLocationID: defaults.string(forKey: ExpeditionHomeBasePreference.storageKey) ?? "",
       dailyAppearanceEnabled: defaults.bool(forKey: DailyAppearanceController.enabledStorageKey),
-      dailyAppearanceStateData: defaults.data(forKey: DailyAppearanceController.stateStorageKey)
+      dailyAppearanceStateData: defaults.data(forKey: DailyAppearanceController.stateStorageKey),
+      contextTagCatalogueData: defaults.data(forKey: ContextTagCatalogueStore.storageKey)
     )
   }
 
@@ -239,6 +250,14 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     }
     guard imageTintIntensity.isFinite, (0...1).contains(imageTintIntensity) else {
       throw BackupV13AppStateError.invalidSetting("image tint intensity")
+    }
+    if let contextTagCatalogueData {
+      guard let decoded = try? JSONDecoder().decode(
+        ContextTagCatalogueDocument.self,
+        from: contextTagCatalogueData
+      ), (try? decoded.validated()) != nil else {
+        throw BackupV13AppStateError.invalidSetting("context tag catalogue")
+      }
     }
     for (name, value) in [
       ("default size", defaultSizeRaw),
@@ -294,6 +313,11 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       defaults.set(dailyAppearanceStateData, forKey: DailyAppearanceController.stateStorageKey)
     } else {
       defaults.removeObject(forKey: DailyAppearanceController.stateStorageKey)
+    }
+    if let contextTagCatalogueData = value.contextTagCatalogueData {
+      defaults.set(contextTagCatalogueData, forKey: ContextTagCatalogueStore.storageKey)
+    } else {
+      defaults.removeObject(forKey: ContextTagCatalogueStore.storageKey)
     }
     guard Self.snapshot(defaults: defaults) == value else {
       throw BackupV13AppStateError.invalidSetting("portable settings verification")

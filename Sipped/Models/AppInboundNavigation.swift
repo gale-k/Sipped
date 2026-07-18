@@ -331,9 +331,9 @@ nonisolated enum AppRouteValidator {
         ? nil : .unsupportedDestination
     case .brandManagement:
       return tab == .settings ? nil : .unsupportedDestination
-    case .appearanceSettings:
-      return tab == .settings ? nil : .unsupportedDestination
-    case .notificationSettings:
+    case .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
+      .defaultsSettings, .overallDefaultsSettings, .editionDefaultsSettings,
+      .notificationSettings:
       return tab == .settings ? nil : .unsupportedDestination
     case .monthlyReport(let scope), .yearInReview(let scope):
       return tab == .log && scopeIsEnabled(scope, preferences: preferences)
