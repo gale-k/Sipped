@@ -32,9 +32,11 @@ extension StatsView {
             // invalidate the cached Stats snapshot too.
             hasher.combine(can.size?.rawValue)
             hasher.combine(can.customSizeMilliliters)
-            hasher.combine(can.flavourTags.map { String(describing: $0.persistentModelID) }.sorted())
-            hasher.combine(can.editionTags.map { String(describing: $0.persistentModelID) }.sorted())
-            hasher.combine(can.specialTags.map { String(describing: $0.persistentModelID) }.sorted())
+            // Relationship order has no analytical meaning. An order-independent fold avoids
+            // allocating and sorting three temporary arrays whenever Stats reevaluates its cache.
+            hasher.combine(unorderedTagSignature(can.flavourTags))
+            hasher.combine(unorderedTagSignature(can.editionTags))
+            hasher.combine(unorderedTagSignature(can.specialTags))
         }
         for tag in tags {
             hasher.combine(String(describing: tag.persistentModelID))
@@ -51,6 +53,14 @@ extension StatsView {
         hasher.combine(selectedSpecialName)
         hasher.combine(selectedFlavourName)
         return hasher.finalize()
+    }
+
+    private func unorderedTagSignature(_ tags: [Tag]) -> Int {
+        // XOR makes the fold independent of SwiftData relationship ordering; the count prevents
+        // an even number of identical hashes from looking the same as an empty relationship.
+        tags.reduce(tags.count) { signature, tag in
+            signature ^ tag.persistentModelID.hashValue
+        }
     }
 
     func updateDerivedStats(signature: Int) {

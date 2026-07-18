@@ -69,7 +69,7 @@ final class ThemeResolutionTests: XCTestCase {
   func testUnknownBrandThemeFallsBackButRemainsRequested() {
     var preferences = BrandPreferencesDocument.defaultDocument()
     preferences.setSelectedThemeRawID("future-neon", for: .monsterEnergy)
-    var resolution = SippedThemeResolver.resolve(
+    let resolution = SippedThemeResolver.resolve(
       mode: .perBrand,
       globalThemeID: .classic,
       context: .brand(.monsterEnergy),

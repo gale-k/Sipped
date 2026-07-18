@@ -946,11 +946,14 @@ private enum CanDetailShareError: Error {
 }
 
 private struct SillyMetric: Identifiable {
-    let id = UUID()
     let label: String
     let systemImage: String
     let value: Double?
     let tint: SippedThemeColor.Role
+
+    // Labels are unique within the fixed metric set and stay stable across body evaluations,
+    // preventing SwiftUI from treating every chip as a newly inserted view on each rating update.
+    var id: String { label }
 }
 
 private struct CanDetailScrollOffsetPreferenceKey: PreferenceKey {

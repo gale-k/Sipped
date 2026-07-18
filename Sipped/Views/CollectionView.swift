@@ -3,7 +3,7 @@ import SwiftData
 
 struct CollectionView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var allCans: [Can]
+    @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
@@ -34,6 +34,10 @@ struct CollectionView: View {
     @State private var dragSelectedCanIDs: Set<PersistentIdentifier> = []
     @State private var searchDebounceTask: Task<Void, Never>?
     @StateObject private var derivedResults = CollectionDerivedResults()
+    @State private var recordsRevision = 0
+    @State private var membershipRevision = 0
+    @State private var observationGeneration = UUID()
+    @State private var isCollectionObservationActive = false
     @Namespace private var collectionHeroNamespace
     let brandID: BrandID
     let activeScope: BrandScope
@@ -50,12 +54,6 @@ struct CollectionView: View {
     ]
     private let filterAnimation: Animation = .spring(response: 0.34, dampingFraction: 0.86)
     private let selectionGridCoordinateSpace = "selectionGridCoordinateSpace"
-
-    private var cans: [Can] {
-        // The legacy Monster screen keeps all of its established behaviours, but its working set is
-        // now explicitly brand-scoped so imported or future records can never leak into the grid.
-        allCans.filter { $0.resolvedBrandID == brandID }
-    }
 
     private var selectedCount: Int {
         selectedCanIDs.count
@@ -77,52 +75,6 @@ struct CollectionView: View {
     private var visibleCanIDs: [PersistentIdentifier] {
         // The ID array gives SwiftUI a stable animation value when filtering, searching, or sorting changes the grid.
         derivedResults.visibleCans.map(\.persistentModelID)
-    }
-
-    private var collectionDataSignature: Int {
-        var hasher = Hasher()
-        for can in cans {
-            hasher.combine(can.persistentModelID)
-            hasher.combine(can.name)
-            hasher.combine(can.status.rawValue)
-            hasher.combine(can.rating)
-            hasher.combine(can.tasteRating)
-            hasher.combine(can.canDesignRating)
-            hasher.combine(can.chaosRating)
-            hasher.combine(can.emotionalAttachmentRating)
-            hasher.combine(can.buyAgain?.rawValue)
-            hasher.combine(can.isFavourite)
-            hasher.combine(can.dateAdded)
-            hasher.combine(can.dateBought)
-            hasher.combine(can.dateDrank)
-            hasher.combine(can.aliases)
-            hasher.combine(can.manuallyStoredBarcodes)
-            hasher.combine(can.notes)
-            hasher.combine(can.story)
-            hasher.combine(can.displayContextTags)
-            hasher.combine(can.displayOccasionTags)
-            hasher.combine(can.displayMoodTags)
-            // Relationship order has no collection meaning. Folding IDs avoids allocating and sorting
-            // three temporary arrays whenever SwiftUI reevaluates this observation expression.
-            hasher.combine(unorderedTagSignature(can.flavourTags))
-            hasher.combine(unorderedTagSignature(can.editionTags))
-            hasher.combine(unorderedTagSignature(can.specialTags))
-        }
-        // Search snapshots contain tag names, so tag maintenance must invalidate collection results
-        // even when no can relationship itself has changed.
-        for tag in tags {
-            hasher.combine(tag.persistentModelID)
-            hasher.combine(tag.name)
-            hasher.combine(tag.kind.rawValue)
-        }
-        return hasher.finalize()
-    }
-
-    private func unorderedTagSignature(_ tags: [Tag]) -> Int {
-        // XOR is intentionally order-independent; the count distinguishes duplicate/cancellation cases.
-        tags.reduce(tags.count) { signature, tag in
-            signature ^ tag.persistentModelID.hashValue
-        }
     }
 
     private var animatedFilterBinding: Binding<CollectionFilter> {
@@ -161,6 +113,12 @@ struct CollectionView: View {
         self.externalHeroNamespace = externalHeroNamespace
         self.openTrackedDrink = openTrackedDrink
         self.reportVisibleRecordOrder = reportVisibleRecordOrder
+        let brandIDRaw = brandID.rawValue
+        // The mature Monster collection should not observe records belonging to another brand.
+        // V2 migration and every creation flow persist this stable, non-optional identifier.
+        _cans = Query(filter: #Predicate<Can> { can in
+            can.brandIDRaw == brandIDRaw
+        })
         // Wishlist routes initialise the existing filter rather than creating another collection
         // implementation, so Shelf/search/sort behaviour stays identical to normal Monster use.
         _filter = State(initialValue: CollectionFilter(
@@ -178,6 +136,21 @@ struct CollectionView: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .background {
+            // Query membership is watched in a stable zero-size leaf. Drag-frame and animation
+            // updates in this parent no longer walk every record merely to detect insertion.
+            CollectionMembershipObserver(
+                brandID: brandID,
+                revision: $membershipRevision
+            )
+            .equatable()
+        }
+        .onChange(of: membershipRevision) { _, _ in
+            // The parent owns the current Query values. Responding here avoids retaining a stale
+            // view closure inside the equatable membership leaf after SwiftUI rebuilds this view.
+            guard isCollectionObservationActive else { return }
+            installCollectionObservation()
+        }
     }
 
     private var navigableCollectionScreen: some View {
@@ -194,12 +167,15 @@ struct CollectionView: View {
                 collectionNavigationContent(visibleCans: visibleCans)
             }
         }
+        .onAppear {
+            isCollectionObservationActive = true
+            installCollectionObservation()
+        }
         .task {
-            // Let the collection UI appear first, then do the one-time cleanup and derived refresh
-            // so the first frame is not stalled by bookkeeping work.
+            // Let the collection UI appear first, then do the one-time default cleanup. The
+            // observation installer owns the initial and subsequent derived-result refreshes.
             await Task.yield()
             normalizeDateBoughtDefaults()
-            updateDerivedResults()
         }
         .onChange(of: searchText) { _, newValue in
             searchDebounceTask?.cancel()
@@ -213,17 +189,16 @@ struct CollectionView: View {
         .onChange(of: filter) { _, _ in
             updateDerivedResults()
         }
-        .onChange(of: collectionDataSignature) { _, newSignature in
-            // Reuse the value SwiftUI already calculated for `onChange` instead of immediately
-            // walking the full collection a second time inside `updateDerivedResults`.
-            updateDerivedResults(dataSignature: newSignature)
-        }
         .onChange(of: visibleCanIDs, initial: true) { _, _ in
             // Home owns the only AppRoute destination resolver, so it receives the current filtered
             // order to preserve Monster's previous/next detail navigation semantics.
             reportVisibleRecordOrder(derivedResults.visibleCans.map(\.persistentModelID))
         }
         .onDisappear {
+            // Invalidate the one-shot Observation callback before this screen leaves. A later model
+            // mutation must not rearm an orphaned collection worker retained by an old view visit.
+            isCollectionObservationActive = false
+            observationGeneration = UUID()
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
             recentlyAddedCanRevealTasks.values.forEach { $0.cancel() }
@@ -1076,8 +1051,72 @@ struct CollectionView: View {
             cans: cans,
             searchText: debouncedSearchText,
             filter: filter,
-            dataSignature: dataSignature ?? collectionDataSignature
+            dataSignature: dataSignature ?? recordsRevision
         )
+    }
+
+    private func installCollectionObservation() {
+        let generation = UUID()
+        observationGeneration = generation
+        recordsRevision &+= 1
+        updateDerivedResults(dataSignature: recordsRevision)
+
+        // Observation tracks exactly the values copied by CollectionSnapshot plus tag kind for
+        // stale-filter pruning. Selection frames, animations and other local UI state can now
+        // update without hashing notes, aliases and every relationship on each rendered frame.
+        withObservationTracking {
+            for can in cans {
+                _ = can.backupID
+                _ = can.brandIDRaw
+                _ = can.name
+                _ = can.aliases
+                _ = can.manuallyStoredBarcodes
+                _ = can.status
+                _ = can.buyAgain
+                _ = can.isFavourite
+                _ = can.rating
+                _ = can.tasteRating
+                _ = can.canDesignRating
+                _ = can.chaosRating
+                _ = can.emotionalAttachmentRating
+                _ = can.dateAdded
+                _ = can.dateBought
+                _ = can.dateDrank
+                _ = can.notes
+                _ = can.story
+                _ = can.contextTags
+                _ = can.occasionTags
+                _ = can.moodTags
+                // Compatibility imports can still contain only the former single-value fields;
+                // the display/search accessors deliberately fall back to them.
+                _ = can.occasionTag
+                _ = can.moodTag
+                _ = can.customSizeMilliliters
+                _ = can.size
+                for tag in can.flavourTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+                for tag in can.editionTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+                for tag in can.specialTags {
+                    _ = tag.persistentModelID
+                    _ = tag.name
+                }
+            }
+            for tag in tags {
+                _ = tag.persistentModelID
+                _ = tag.kind
+            }
+        } onChange: {
+            Task { @MainActor in
+                guard isCollectionObservationActive,
+                      observationGeneration == generation else { return }
+                installCollectionObservation()
+            }
+        }
     }
 
     private func saveChanges() -> Bool {
@@ -1103,6 +1142,51 @@ struct CollectionView: View {
 
         // Deleting a tag from Settings must not leave this long-lived tab filtered by an invisible ID.
         filter = cleaned
+    }
+}
+
+// This leaf receives SwiftData query invalidations independently from CollectionView's frequent
+// local frame changes. Its ID fold runs only when query-backed data causes this leaf to reevaluate.
+private struct CollectionMembershipObserver: View, Equatable {
+    let brandID: BrandID
+    @Binding var revision: Int
+
+    @Query private var cans: [Can]
+    @Query private var tags: [Tag]
+
+    init(brandID: BrandID, revision: Binding<Int>) {
+        self.brandID = brandID
+        _revision = revision
+        let brandIDRaw = brandID.rawValue
+        _cans = Query(filter: #Predicate<Can> { can in
+            can.brandIDRaw == brandIDRaw
+        })
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Query changes still invalidate DynamicProperty state. Parent redraws with the same brand
+        // keep this observer stable and avoid recreating its membership calculation.
+        lhs.brandID == rhs.brandID
+    }
+
+    private var membershipIdentity: Int {
+        var hasher = Hasher()
+        for can in cans {
+            hasher.combine(can.persistentModelID)
+        }
+        for tag in tags {
+            hasher.combine(tag.persistentModelID)
+        }
+        return hasher.finalize()
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: membershipIdentity) { _, _ in
+                revision &+= 1
+            }
     }
 }
 

@@ -21,6 +21,7 @@ final class SippedAppLaunchIsolationTests: XCTestCase {
         ]))
     }
 
+    #if DEBUG
     func testUITestSessionIdentityIsFilesystemSafeAndBounded() {
         let unsafe = String(repeating: "folder/../", count: 20)
         let sessionID = SippedProcessDefaults.uiTestSessionID(environment: [
@@ -36,4 +37,5 @@ final class SippedAppLaunchIsolationTests: XCTestCase {
             "default"
         )
     }
+    #endif
 }

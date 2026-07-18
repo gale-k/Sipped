@@ -6,6 +6,12 @@ A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped preserves the
 Energy collection and supports a user-managed Red Bull collection through staged setup, with
 stable brand identity, safe data migration, and local brand/fridge preferences.
 
+The post-verification runtime refactor isolates broad SwiftData observation from the five-tab shell,
+moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
+without changing features or storage semantics. See
+[Multi-brand Runtime Refactor](docs/MULTI_BRAND_RUNTIME_REFACTOR.md) for its boundaries, exclusions
+and before/after evidence.
+
 ## Features
 
 ### Brands & Fridge

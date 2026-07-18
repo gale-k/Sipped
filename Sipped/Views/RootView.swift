@@ -3,19 +3,13 @@ import SwiftData
 
 struct RootView: View {
     let routeConsumerID: UUID
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
-    @Query private var cans: [Can]
-    @Query(sort: \Tag.name) private var allTags: [Tag]
-    @Query private var expeditionPacks: [ExpeditionPack]
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
-    @StateObject private var achievementSnapshotCache = AchievementSnapshotCache()
     @StateObject private var routeInbox = AppRouteInbox.shared
-    @State private var achievementUnlockTracker = AchievementUnlockTracker()
-    @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
-    @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @StateObject private var homeRouter = AppRouter(tab: .home)
     @StateObject private var logRouter = AppRouter(tab: .log)
     @StateObject private var randomRouter = AppRouter(tab: .random)
@@ -31,6 +25,9 @@ struct RootView: View {
     @State private var achievementRoutePresentationID = UUID()
     @State private var lastSettingsBrandID: BrandID = .monsterEnergy
     @State private var isSettingsBrandEditorPresented = false
+    // Coalescing path and scope callbacks avoids writing the same final navigation snapshot once
+    // per router change while preserving the last-destination contract.
+    @State private var navigationSnapshotDebouncer = NavigationSnapshotDebouncer()
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
@@ -48,40 +45,9 @@ struct RootView: View {
     }
 
     var body: some View {
-        // Build one achievement snapshot per root update and share it with the task identifier and
-        // notification work. Rebuilding it inside the task doubled every collection-wide pass.
-        let achievementCalendar = Calendar.current
-        let achievementRevision = AchievementSnapshotCache.revision(
-            cans: cans,
-            tags: allTags,
-            calendar: achievementCalendar
-        )
-        let achievementSnapshot = achievementSnapshotCache.snapshot(revision: achievementRevision) {
-            AchievementEngine.makeAllInstancesSnapshot(
-                cans: cans,
-                allTags: allTags,
-                calendar: achievementCalendar
-            )
-        }
-        let achievementSignature = achievementSnapshot.achievements
-            .map { "\($0.id.stableRawValue):\($0.isUnlocked)" }
-            .joined(separator: "|")
-
         let lifecycleContent = rootContent
         .onPreferenceChange(SipLogLandingTargetPreferenceKey.self) { frame in
             sipLogAnimator.updateLandingFrame(frame)
-        }
-        .task(id: achievementSignature) {
-            if achievementNotificationService.consumeExternalDataRebaselineRequest() {
-                achievementUnlockTracker.rebaseline(achievementSnapshot)
-                return
-            }
-            for achievement in achievementUnlockTracker.newlyEligibleAchievements(in: achievementSnapshot) {
-                let enabled = achievement.notificationCategory == .normal
-                    ? normalAchievementNotificationsEnabled
-                    : sillyAchievementNotificationsEnabled
-                await achievementNotificationService.deliver(achievement, categoryEnabled: enabled)
-            }
         }
         .task {
             await restoreStartupIfNeeded()
@@ -93,6 +59,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .inactive || phase == .background {
+                navigationSnapshotDebouncer.cancel()
                 recordNavigationSnapshot()
             }
         }
@@ -137,6 +104,7 @@ struct RootView: View {
             recovery: recovery,
             errorMessage: routeRecoveryError,
             enableAndOpen: enableAction(for: recovery),
+            retryOriginal: retryAction(for: recovery),
             openFallback: {
                 Task { await validateAndOpenFallback(for: recovery) }
             },
@@ -147,6 +115,11 @@ struct RootView: View {
     private func enableAction(for recovery: AppRouteRecovery) -> (() -> Void)? {
         guard recovery.reason == .disabledBrand else { return nil }
         return { Task { await enableBrandAndOpen(recovery) } }
+    }
+
+    private func retryAction(for recovery: AppRouteRecovery) -> (() -> Void)? {
+        guard routeRecoveryError != nil, recovery.originalRequest != nil else { return nil }
+        return { Task { await retryOriginalRoute(for: recovery) } }
     }
 
     private func manageBrandsAction(for recovery: AppRouteRecovery) -> (() -> Void)? {
@@ -171,7 +144,15 @@ struct RootView: View {
 
     @MainActor
     private func validateAndOpenFallback(for recovery: AppRouteRecovery) async {
-        let inventory = await navigationInventory(for: recovery.fallback)
+        let inventory: AppNavigationInventory
+        do {
+            inventory = try await navigationInventory(for: recovery.fallback)
+        } catch {
+            // Leave the recovery sheet and requested route intact so the user can retry without
+            // Sipped converting a local store failure into a missing-destination result.
+            routeRecoveryError = error.localizedDescription
+            return
+        }
         switch AppRouteValidator.validate(
             recovery.fallback,
             preferences: brandPreferencesController.document,
@@ -187,6 +168,30 @@ struct RootView: View {
             // current reason instead of bypassing validation with a stale captured fallback.
             routeRecoveryError = nil
             routeRecovery = updatedRecovery
+        }
+    }
+
+    @MainActor
+    private func retryOriginalRoute(for recovery: AppRouteRecovery) async {
+        guard let request = recovery.originalRequest else { return }
+        do {
+            let inventory = try await navigationInventory(for: request)
+            switch AppRouteValidator.validate(
+                request,
+                preferences: brandPreferencesController.document,
+                inventory: inventory,
+                sourceDescription: recovery.sourceDescription
+            ) {
+            case .ready(let accepted):
+                routeRecoveryError = nil
+                routeRecovery = nil
+                applyNavigationRequest(accepted)
+            case .recovery(let updatedRecovery):
+                routeRecoveryError = nil
+                routeRecovery = updatedRecovery
+            }
+        } catch {
+            routeRecoveryError = error.localizedDescription
         }
     }
 
@@ -208,6 +213,13 @@ struct RootView: View {
             SipLogFlightOverlay()
                 .environmentObject(sipLogAnimator)
                 .allowsHitTesting(false)
+
+            // Achievement changes still react immediately, but their broad Can/Tag queries and
+            // collection-wide revision work no longer invalidate the five-tab navigation shell.
+            AchievementNotificationObserver(
+                notificationService: achievementNotificationService
+            )
+            .equatable()
         }
     }
 
@@ -376,18 +388,35 @@ struct RootView: View {
             await restoreStartupIfNeeded()
             return
         }
+        let persistedIdentities: PersistedNavigationIdentities
+        if preferences.startupMode == .lastDestination {
+            do {
+                persistedIdentities = try persistedNavigationIdentities()
+            } catch {
+                // A failed fetch is a store/read problem, not proof that the saved entity vanished.
+                // Open a safe fallback and explain the real error instead of saying unavailable.
+                persistedIdentities = .empty
+                routeRecoveryError = error.localizedDescription
+                routeRecovery = navigationInventoryFailureRecovery(
+                    request: preferences.lastNavigationSnapshot.map {
+                        AppNavigationRequest(
+                            selectedTab: $0.selectedTab,
+                            scope: $0.scope,
+                            path: $0.path
+                        )
+                    },
+                    sourceDescription: "saved destination"
+                )
+            }
+        } else {
+            // Always Fridge and Last Brand never inspect an entity route, so they need no store scan.
+            persistedIdentities = .empty
+        }
         let resolution = AppNavigationPolicy.resolveStartup(
             preferences: preferences,
-            drinks: cans.map {
-                DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-            },
+            drinks: persistedIdentities.drinks,
             catalogueDrinks: catalogueDrinkKeys,
-            expeditionPacks: expeditionPacks.compactMap { pack in
-                // Compatibility-only v1 packs can lack proven brand identity. Excluding them
-                // prevents startup restoration from guessing a brand from display text.
-                guard let brandID = pack.resolvedBrandID else { return nil }
-                return ExpeditionPackRouteIdentity(brandID: brandID, instanceID: pack.instanceID)
-            }
+            expeditionPacks: persistedIdentities.expeditionPacks
         )
         selectedTab = resolution.selectedTab
         router(for: resolution.selectedTab).apply(
@@ -424,7 +453,20 @@ struct RootView: View {
                 routeRecoveryError = nil
                 routeRecovery = AppRouteValidator.rejectedNotificationRecovery(reason: reason)
             case .request(let request):
-                let inventory = await navigationInventory(for: request)
+                let inventory: AppNavigationInventory
+                do {
+                    inventory = try await navigationInventory(for: request)
+                } catch {
+                    // The recovery object retains the exact request for an explicit retry. Consume
+                    // this queue item so Close or a chosen fallback cannot immediately reopen it.
+                    guard routeInbox.acknowledge(claim) else { return }
+                    routeRecoveryError = error.localizedDescription
+                    routeRecovery = navigationInventoryFailureRecovery(
+                        request: request,
+                        sourceDescription: envelope.source.description
+                    )
+                    return
+                }
                 guard !Task.isCancelled else {
                     routeInbox.releaseClaim(claim)
                     return
@@ -450,7 +492,7 @@ struct RootView: View {
     }
 
     @MainActor
-    private func navigationInventory(for request: AppNavigationRequest) async -> AppNavigationInventory {
+    private func navigationInventory(for request: AppNavigationRequest) async throws -> AppNavigationInventory {
         var catalogueDrinkKeys: Set<DrinkKey> = []
         let needsCatalogue = request.path.contains { route in
             if case .catalogueDrink = route { return true }
@@ -469,15 +511,54 @@ struct RootView: View {
             })
         }
 
+        let needsPersistedEntities = request.path.contains { route in
+            switch route {
+            case .drink, .expeditionPack: true
+            default: false
+            }
+        }
+        // Home, brand collections and other grammar-only fallbacks do not need a complete store
+        // scan. They remain usable even while a specific entity inventory fetch is unavailable.
+        let persistedIdentities = needsPersistedEntities
+            ? try persistedNavigationIdentities()
+            : .empty
         return AppNavigationInventory(
-            drinks: cans.map {
+            drinks: persistedIdentities.drinks,
+            catalogueDrinks: catalogueDrinkKeys,
+            expeditionPacks: persistedIdentities.expeditionPacks
+        )
+    }
+
+    private func persistedNavigationIdentities() throws -> PersistedNavigationIdentities {
+        // Root navigation needs persisted identity only during startup restoration or an inbound
+        // route. Fetching on demand prevents every Can, Tag and expedition edit from rebuilding all
+        // five tabs merely to keep an always-live inventory array current.
+        let records = try modelContext.fetch(FetchDescriptor<Can>())
+        let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
+        return PersistedNavigationIdentities(
+            drinks: records.map {
                 DrinkRouteIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
             },
-            catalogueDrinks: catalogueDrinkKeys,
-            expeditionPacks: expeditionPacks.compactMap { pack in
+            expeditionPacks: packs.compactMap { pack in
+                // Compatibility-only v1 packs can lack proven brand identity. Excluding them
+                // prevents startup restoration from guessing a brand from display text.
                 guard let brandID = pack.resolvedBrandID else { return nil }
                 return ExpeditionPackRouteIdentity(brandID: brandID, instanceID: pack.instanceID)
             }
+        )
+    }
+
+    private func navigationInventoryFailureRecovery(
+        request: AppNavigationRequest?,
+        sourceDescription: String
+    ) -> AppRouteRecovery {
+        let brandID = request?.scope.brandID ?? request?.path.last?.brandID
+        return AppRouteRecovery(
+            originalRequest: request,
+            sourceDescription: sourceDescription,
+            reason: .malformedRoute,
+            brandID: brandID,
+            fallback: brandID.map(AppNavigationRequest.collection) ?? .fridge
         )
     }
 
@@ -492,7 +573,7 @@ struct RootView: View {
             draft.setEnabled(true, for: brandID)
             try brandPreferencesController.commit(draft, expectedSource: source)
 
-            let inventory = await navigationInventory(for: originalRequest)
+            let inventory = try await navigationInventory(for: originalRequest)
             switch AppRouteValidator.validate(
                 originalRequest,
                 preferences: brandPreferencesController.document,
@@ -539,15 +620,9 @@ struct RootView: View {
     }
 
     private func scheduleNavigationSnapshot() {
-        // NavigationStack publishes its path during SwiftUI's update pass. Deferring the local
-        // preferences write by one main-actor turn prevents that write from rebuilding the stack
-        // inside the same frame. Multiple scope/path callbacks naturally collapse because every
-        // task reads the final router state and the controller skips an unchanged document.
-        Task { @MainActor in
-            // A short asynchronous boundary is stronger than `Task.yield()`: it crosses the
-            // current display update even when the main actor has no other queued work.
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
+        // A route mutation can publish both scope and path. The debouncer cancels the earlier write
+        // and reads the final state after SwiftUI's current display update has completed.
+        navigationSnapshotDebouncer.schedule {
             recordNavigationSnapshot()
         }
     }
@@ -598,6 +673,13 @@ struct RootView: View {
             router.apply(scope: reconciled, path: [])
         }
     }
+}
+
+private struct PersistedNavigationIdentities {
+    let drinks: [DrinkRouteIdentity]
+    let expeditionPacks: [ExpeditionPackRouteIdentity]
+
+    static let empty = PersistedNavigationIdentities(drinks: [], expeditionPacks: [])
 }
 
 #Preview {
