@@ -203,7 +203,7 @@ Home Base is stored locally and defaults to **Not Set**. It never uses device lo
 - Customisable edition nutrition values and completion totals
 - Ten accessible base themes with stable global/per-brand modes, live semantic previews, appearance
   modes, image tinting, and grid or shelf collection layouts
-- Eight Sipped-owned app icons saved per device, with confirmed iOS Home Screen changes and
+- Nine Sipped-owned app icons in a balanced 3x3 picker, saved per device with confirmed iOS Home Screen changes and
   launch-restored temporary Dock images on macOS
 
 Theme IDs remain compatible with existing installs. Global and all-enabled screens always use the

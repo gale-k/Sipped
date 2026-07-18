@@ -186,6 +186,7 @@ extension SettingsView {
                     colorScheme: previewColorScheme,
                     statusText: hasPendingThemeChange ? "Ready to wear" : "Wearing now"
                 )
+                .accessibilityIdentifier("appearance.theme.preview")
                 .transaction { transaction in
                     // Palette samples should swap immediately so the picker feels live while the backdrop crossfades.
                     transaction.animation = nil
@@ -377,6 +378,7 @@ extension SettingsView {
                 Toggle("", isOn: $collectionShelfViewEnabled)
                     .labelsHidden()
                     .sippedThemeTint()
+                    .accessibilityIdentifier("appearance.collection-shelf.toggle")
             }
 
             if collectionShelfViewEnabled {
@@ -394,7 +396,15 @@ extension SettingsView {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {
+                // Nine colours use an intentional 3x3 matrix. Flexible columns preserve the
+                // layout on narrow iPhones, while each row grows for wrapped accessibility text.
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(minimum: 0), spacing: 8),
+                        count: 3
+                    ),
+                    spacing: 8
+                ) {
                     ForEach(CollectionShelfFavouriteColour.allCases) { colour in
                         collectionShelfFavouriteColourButton(colour)
                     }
@@ -423,31 +433,34 @@ extension SettingsView {
             SippedHaptics.selection()
             selectedCollectionShelfFavouriteColour.wrappedValue = colour
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Circle()
                     .fill(style.accent)
-                    .frame(width: 17, height: 17)
+                    .frame(width: 16, height: 16)
                     .overlay(Circle().stroke(SippedThemeColor.primaryText.opacity(0.22), lineWidth: 1))
 
                 Text(colour.title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.primaryText)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(style.accent)
-                }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(
                 style.accent.opacity(isSelected ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 8)
             )
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(style.accent)
+                        .padding(4)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(
@@ -461,6 +474,7 @@ extension SettingsView {
         .buttonStyle(.plain)
         .accessibilityLabel("\(colour.title) favourite colour")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("appearance.favourite-colour.\(colour.rawValue)")
     }
 
     func themeButton(_ theme: SippedAppTheme) -> some View {
@@ -544,11 +558,14 @@ extension SettingsView {
     }
 
     func themeSwatch(_ color: Color, border: Color) -> some View {
-        // Small swatches preview only the palette that matches the selected appearance mode.
-        Circle()
+        // Rounded surface tiles read as a theme palette rather than a fixed favourite-colour dot.
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
             .fill(color)
-            .frame(width: 12, height: 12)
-            .overlay(Circle().stroke(border, lineWidth: 1))
+            .frame(width: 18, height: 10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .stroke(border, lineWidth: 1)
+            )
     }
 
     func themePreviewColors(for theme: SippedAppTheme) -> [(index: Int, color: Color, border: Color)] {

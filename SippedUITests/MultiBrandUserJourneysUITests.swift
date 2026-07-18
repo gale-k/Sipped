@@ -157,6 +157,44 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(persistedTheme.value as? String, "Selected")
     }
 
+    func testAppearancePolishExposesCompleteThreeByThreeChoices() {
+        let app = launchApp()
+        openTab("Settings", in: app)
+
+        let appearanceDestination = app.buttons["settings.appearance.open"]
+        scrollToElement(appearanceDestination, in: app)
+        appearanceDestination.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+
+        // Theme samples now describe surfaces and actions, never a theme-owned favourite colour.
+        let firstThemeChoice = app.buttons["theme.classic"]
+        scrollToElement(firstThemeChoice, in: app)
+        keepScreenshot(named: "Issue 94 - Neutral theme preview", from: app)
+
+        // The ninth original icon must be reachable in the final cell of the fixed 3x3 matrix.
+        let cherryIcon = app.buttons["app-icon-cherry-red"]
+        scrollToElement(cherryIcon, in: app)
+        XCTAssertTrue(cherryIcon.exists)
+        keepScreenshot(named: "Issue 94 - App icon 3x3 grid", from: app)
+
+        // Both header choices use one shared preview canvas but remain separately identifiable.
+        let compactHeader = app.buttons["appearance.header.compact"]
+        scrollToElement(compactHeader, in: app)
+        XCTAssertTrue(app.buttons["appearance.header.fullHero"].exists)
+        XCTAssertTrue(compactHeader.exists)
+        keepScreenshot(named: "Issue 94 - Consistent header previews", from: app)
+
+        let shelfToggle = app.switches["appearance.collection-shelf.toggle"]
+        scrollToElement(shelfToggle, in: app)
+        shelfToggle.tap()
+
+        // Indigo is the ninth stable colour and fills the centre-right cell of the 3x3 matrix.
+        let indigo = app.buttons["appearance.favourite-colour.indigo"]
+        scrollToElement(indigo, in: app)
+        XCTAssertTrue(indigo.exists)
+        keepScreenshot(named: "Issue 94 - Favourite colour 3x3 grid", from: app)
+    }
+
     private func launchApp(
         routeURL: String? = nil,
         importPreview: Bool = false,
@@ -199,5 +237,14 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         // iPad's adaptive SwiftUI TabView renders the same five labelled destinations in a top
         // bar that XCTest exposes as ordinary buttons rather than a UITabBar.
         return app.buttons[title].firstMatch
+    }
+
+    private func keepScreenshot(named name: String, from app: XCUIApplication) {
+        // Persistent attachments make the issue's visual acceptance criteria reviewable from the
+        // xcresult without adding transient simulator screenshots to the repository.
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

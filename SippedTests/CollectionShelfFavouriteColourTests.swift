@@ -4,7 +4,11 @@ import XCTest
 final class CollectionShelfFavouriteColourTests: XCTestCase {
     func testStableIdentifiersRemainUniqueAndComplete() {
         // Persisted identifiers must remain unique so every saved colour can round-trip safely.
-        let expectedIdentifiers = ["yellow", "orange", "red", "pink", "purple", "blue", "teal", "green"]
+        let expectedIdentifiers = [
+            "yellow", "orange", "red",
+            "pink", "purple", "indigo",
+            "blue", "teal", "green",
+        ]
         XCTAssertEqual(CollectionShelfFavouriteColour.allCases.map(\.rawValue), expectedIdentifiers)
         XCTAssertEqual(Set(expectedIdentifiers).count, CollectionShelfFavouriteColour.allCases.count)
     }

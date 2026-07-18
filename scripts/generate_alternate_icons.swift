@@ -22,6 +22,7 @@ private let palettes = [
     IconPalette(assetSuffix: "Violet", targetHue: 0.76, saturationScale: 1.18, valueScale: 0.94, valueOffset: 0.00),
     IconPalette(assetSuffix: "BerryPink", targetHue: 0.92, saturationScale: 1.14, valueScale: 0.98, valueOffset: 0.00),
     IconPalette(assetSuffix: "CitrusOrange", targetHue: 0.075, saturationScale: 1.18, valueScale: 1.02, valueOffset: 0.00),
+    IconPalette(assetSuffix: "CherryRed", targetHue: 0.99, saturationScale: 1.18, valueScale: 0.96, valueOffset: 0.00),
     IconPalette(assetSuffix: "Monochrome", targetHue: nil, saturationScale: 0.00, valueScale: 0.96, valueOffset: 0.02),
     IconPalette(assetSuffix: "GlassFridge", targetHue: 0.51, saturationScale: 1.08, valueScale: 1.08, valueOffset: 0.015),
 ]

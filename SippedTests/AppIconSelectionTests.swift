@@ -6,18 +6,18 @@ import AppKit
 @testable import Sipped
 
 final class AppIconSelectionTests: XCTestCase {
-    func testCatalogueContainsEightOrderedUniqueIcons() {
+    func testCatalogueContainsNineOrderedUniqueIcons() {
         XCTAssertEqual(
             AppIconCatalogue.definitions.map(\.id),
             [
                 .defaultIcon, .classicGreen, .cobaltBlue, .violet,
-                .berryPink, .citrusOrange, .monochrome, .glassFridge,
+                .berryPink, .citrusOrange, .cherryRed, .monochrome, .glassFridge,
             ]
         )
-        XCTAssertEqual(Set(AppIconCatalogue.definitions.map(\.id)).count, 8)
+        XCTAssertEqual(Set(AppIconCatalogue.definitions.map(\.id)).count, 9)
         XCTAssertEqual(
             Set(AppIconCatalogue.definitions.compactMap(\.alternateIconName)).count,
-            7
+            8
         )
         XCTAssertNil(AppIconCatalogue.definitions[0].alternateIconName)
     }

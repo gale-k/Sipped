@@ -62,14 +62,14 @@ struct SippedThemePreview: View {
 
   @ViewBuilder private var samples: some View {
     sample(
-      title: "Selected", symbol: "checkmark", foreground: palette.buttonForeground,
+      title: "Action", symbol: "checkmark", foreground: palette.buttonForeground,
       background: palette.selected)
     sample(
-      title: "Favourite", symbol: "heart.fill", foreground: palette.primaryText,
-      background: palette.favourite)
+      title: "Surface", symbol: "rectangle.fill", foreground: palette.primaryText,
+      background: palette.card)
     sample(
-      title: "Wishlist", symbol: "cart.fill", foreground: palette.primaryText,
-      background: palette.wishlist)
+      title: "Accent", symbol: "sparkles", foreground: palette.primaryText,
+      background: palette.accent.opacity(0.24))
   }
 
   private func sample(
