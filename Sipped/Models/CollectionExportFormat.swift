@@ -841,6 +841,13 @@ enum CollectionImporter {
                 }
             }
         }
+        // Assign identity only from the structurally proven legacy contracts before expedition
+        // scope validation. This also upgrades V1 expedition rows carried inside a current v13
+        // archive; no model or preference state has been touched at this point.
+        try applyCompatibleBrandIdentity(
+            to: &export,
+            legacyBrandInferenceProven: parsed.legacyBrandInferenceProven
+        )
         try validateExpeditionBrandIDs(
             export.expeditions,
             requiresExplicitBrandIDs: export.backupScope != nil
@@ -867,14 +874,6 @@ enum CollectionImporter {
         for canExport in export.cans {
             validatedPhotoData.append(try referencedPhotoData(for: canExport, entries: parsed.entries))
         }
-
-        // Apply structurally proven legacy identity after field/photo validation but before duplicate
-        // matching. Modern records are keyed by both durable ID and brand, so an ID collision can
-        // never silently rewrite a record belonging to another brand.
-        try applyCompatibleBrandIdentity(
-            to: &export,
-            legacyBrandInferenceProven: parsed.legacyBrandInferenceProven
-        )
 
         // Duplicate durable IDs are preserved deliberately during lossless legacy migration. They
         // are valid only within one brand; cross-brand reuse remains an unsafe identity conflict.
@@ -1463,10 +1462,13 @@ enum CollectionImporter {
             export.tagNutrition[index].brandIDRaw = BrandID.monsterEnergy.rawValue
         }
 
-        guard isStructurallyValidatedLegacyBackup, var expeditions = export.expeditions else { return }
+        guard var expeditions = export.expeditions else { return }
         for packIndex in expeditions.packs.indices {
             for itemIndex in expeditions.packs[packIndex].items.indices {
                 if expeditions.packs[packIndex].items[itemIndex].brandIDRaw == nil {
+                    // Some current v13 backups can contain V1 expedition rows preserved by the V2
+                    // migration. Their exact historical global-key prefix is sufficient identity
+                    // evidence even though the enclosing current backup is no longer version 12.
                     let key = expeditions.packs[packIndex].items[itemIndex].globalDrinkKey
                     expeditions.packs[packIndex].items[itemIndex].brandIDRaw =
                         LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: key)?.rawValue
@@ -1566,6 +1568,12 @@ enum CollectionImporter {
         explicitBrandIDRaw: String?,
         field: String
     ) throws {
+        if explicitBrandIDRaw == BrandID.monsterEnergy.rawValue,
+           LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: globalDrinkKey) == .monsterEnergy {
+            // `monster:` is the exact historical predecessor of `monster-energy:`. Once inferred,
+            // compare it as the same stable brand without weakening validation for any other key.
+            return
+        }
         guard let keyBrand = LegacyBrandCompatibility.structurallyEncodedBrandID(
             fromGlobalDrinkKey: globalDrinkKey
         ), let explicitBrandIDRaw else {

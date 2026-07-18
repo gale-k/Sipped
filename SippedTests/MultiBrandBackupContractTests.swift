@@ -451,6 +451,50 @@ final class MultiBrandBackupContractTests: XCTestCase {
         }
     }
 
+    func testCompleteV13InfersPreservedLegacyMonsterExpeditionIdentity() throws {
+        let fixture = makeExpedition(
+            brandID: .monsterEnergy,
+            title: "Preserved legacy Monster pack",
+            targetBackupID: UUID(),
+            fixedDate: Date(timeIntervalSince1970: 1_750_000_000)
+        )
+        var pack = try XCTUnwrap(ExpeditionStore.makeBackup(
+            packs: [fixture.pack],
+            associations: []
+        ).packs.first)
+        pack.packID = "monster-energy-legacy-2026"
+        pack.brandIDRaw = nil
+        pack.items[0].brandIDRaw = nil
+        pack.items[0].globalDrinkKey = "monster:legacy-fixture"
+        let association = ExpeditionAssociationBackup(
+            globalDrinkKey: "monster:legacy-fixture",
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Legacy fixture",
+            source: .restored,
+            requiresResolution: true,
+            updatedAt: Date(timeIntervalSince1970: 1_750_000_000),
+            brandIDRaw: nil
+        )
+        let export = CollectionExport(
+            version: CollectionExporter.currentVersion,
+            exportDate: .now,
+            cans: [],
+            expeditions: ExpeditionBackupPayload(
+                packs: [pack],
+                activePackInstanceIDsByBrand: [:],
+                activePackInstanceID: nil,
+                associations: [association]
+            ),
+            backupScope: BackupExportScope(kind: .completeApp)
+        )
+
+        let analysis = try analyse(export: export)
+
+        XCTAssertEqual(analysis.export.expeditions?.packs.first?.brandIDRaw, BrandID.monsterEnergy.rawValue)
+        XCTAssertEqual(analysis.export.expeditions?.packs.first?.items.first?.brandIDRaw, BrandID.monsterEnergy.rawValue)
+        XCTAssertEqual(analysis.export.expeditions?.associations.first?.brandIDRaw, BrandID.monsterEnergy.rawValue)
+    }
+
     private struct TwoBrandFixture {
         var cans: [Can]
         var tags: [Tag]
