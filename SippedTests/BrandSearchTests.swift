@@ -103,11 +103,15 @@ final class BrandSearchTests: XCTestCase {
       manuallyStoredBarcodes: ["5000000000052"],
       status: .drank,
       notes: "Found in Brighton",
-      story: "Black launch can"
+      story: "Black launch can",
+      occasionTag: .gaming,
+      moodTag: .focused
     )
     let snapshot = CollectionSnapshot((offset: 0, element: can), backupIDCount: 1)
 
-    for query in ["legacy og", "brighton", "black launch", "5000000000052"] {
+    // Legacy singular context values remain searchable until a normal edit writes their plural
+    // representation; the collection observation boundary tracks both storage forms.
+    for query in ["legacy og", "brighton", "black launch", "5000000000052", "gaming", "focused"] {
       let response = await repository.search(
         query: query,
         documents: [snapshot.searchDocument],

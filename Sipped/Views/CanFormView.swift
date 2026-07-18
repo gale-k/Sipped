@@ -54,6 +54,9 @@ struct CanFormView: View {
     @State private var chaosRating: Double = 0
     @State private var emotionalAttachmentRating: Double = 0
     @State private var photoData: Data? = nil
+    // This in-memory revision changes only when the staged photo changes. It lets the preview
+    // decode once instead of rebuilding a full-resolution image whenever another form field moves.
+    @State private var photoPreviewRevision = UUID()
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
@@ -237,6 +240,7 @@ struct CanFormView: View {
         _chaosRating = State(initialValue: can?.chaosRating ?? 0)
         _emotionalAttachmentRating = State(initialValue: can?.emotionalAttachmentRating ?? 0)
         _photoData = State(initialValue: can?.photoData)
+        _photoPreviewRevision = State(initialValue: can?.photoRevision ?? UUID())
         let expectedFlavourBrand = BrandTrackingPolicy.tagBrandIDRaw(
             kind: .flavour,
             context: resolvedTrackingContext
@@ -533,6 +537,7 @@ struct CanFormView: View {
                     photoLoadTask = nil
                     activePhotoLoadID = nil
                     photoData = nil
+                    photoPreviewRevision = UUID()
                     selectedItem = nil
                 }
                 Button("Cancel", role: .cancel) {}
@@ -956,14 +961,16 @@ struct CanFormView: View {
 
     @ViewBuilder
     private var photoSection: some View {
-        if let data = photoData, let image = Image(canPhotoData: data) {
-            image
-                .resizable()
-                .scaledToFit()
-                .themedImageTint()
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: 150)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+        if let photoData {
+            CanFormPhotoPreview(
+                photoData: photoData,
+                revision: photoPreviewRevision
+            )
+            .frame(maxWidth: .infinity)
+            // Reserve the established preview height while decoding so the form does not collapse
+            // and jump open when the off-main image becomes available.
+            .frame(height: 150)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
 
         PhotosPicker(selection: $selectedItem, matching: .images, photoLibrary: .shared()) {
@@ -1051,6 +1058,7 @@ struct CanFormView: View {
                 // must not reappear after the user replaces or removes it.
                 guard activePhotoLoadID == loadID else { return }
                 photoData = preparedData
+                photoPreviewRevision = UUID()
                 selectedItem = nil
                 photoLoadTask = nil
                 activePhotoLoadID = nil
@@ -1344,6 +1352,40 @@ struct CanFormView: View {
         }
     }
 
+}
+
+// The form keeps this preview in memory only. Persisted collection thumbnails use their own cache,
+// while an unsaved photo must disappear cleanly when the user cancels the sheet.
+private struct CanFormPhotoPreview: View {
+    let photoData: Data
+    let revision: UUID
+
+    @State private var image: PlatformImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(platformImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .themedImageTint()
+            } else {
+                // Preserve the existing layout while decoding without introducing new visible UI.
+                Color.clear
+            }
+        }
+        .task(id: revision) {
+            image = nil
+            let generated = await ThumbnailCache.generatedThumbnail(
+                for: photoData,
+                maxPixelSize: 900
+            )
+            // A replacement cancels this task. Never let its older pixels overwrite the latest
+            // photo even if platform image decoding finishes after cancellation.
+            guard !Task.isCancelled else { return }
+            image = generated?.image
+        }
+    }
 }
 
 private extension View {

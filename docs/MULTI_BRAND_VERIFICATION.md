@@ -137,7 +137,7 @@ the Red Bull source refresh, the exported fridge drag UTI and documentation upda
 made during verification ensure Release initialisation is valid, test readiness waits for the
 verified store, adaptive tabs work on iPad, accessibility-sized fridge controls scroll into view and
 the drag payload declares its exported type. The final whitespace check passed, and the corrected
-tree built, installed and remained alive on the connected iPhone without uninstalling. The child
-branch is ready to commit and target the integration branch; the documented uninstrumented
-performance/manual-QA limits remain visible for the subsequent behaviour-preserving refactor and
-final epic gate.
+tree built, installed and remained alive on the connected iPhone without uninstalling. The later
+behaviour-preserving optimisation work and its repeated gates are recorded separately in
+[Multi-brand Runtime Refactor](MULTI_BRAND_RUNTIME_REFACTOR.md), preserving this issue #54 report as
+the original release-gate evidence.

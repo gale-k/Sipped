@@ -81,3 +81,11 @@ memgraph evidence are excluded rather than represented as successes.
 
 The consolidated release decision is recorded in
 [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).
+
+## Post-verification refactor
+
+The subsequent behaviour-preserving refactor is complete and documented in
+[Multi-brand Runtime Refactor](MULTI_BRAND_RUNTIME_REFACTOR.md). Using the same five-sample isolated
+Debug simulator contract, mean time fell from 3.818 seconds to 3.035 seconds. The refactor also
+passed 342/342 macOS tests, all five final simulator journeys, the generic iOS Release build and the
+four Release 1,000-record gates. ETTrace remains explicitly excluded.

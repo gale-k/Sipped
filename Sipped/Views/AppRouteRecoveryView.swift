@@ -9,6 +9,7 @@ struct AppRouteRecoveryView: View {
   let recovery: AppRouteRecovery
   let errorMessage: String?
   let enableAndOpen: (() -> Void)?
+  let retryOriginal: (() -> Void)?
   let openFallback: () -> Void
   let manageBrands: (() -> Void)?
 
@@ -82,6 +83,14 @@ struct AppRouteRecoveryView: View {
           }
 
           VStack(spacing: 12) {
+            if let retryOriginal {
+              Button(action: retryOriginal) {
+                Label("Try Again", systemImage: "arrow.clockwise.circle.fill")
+                  .frame(maxWidth: .infinity)
+              }
+              .buttonStyle(.borderedProminent)
+            }
+
             if let enableAndOpen {
               Button(action: enableAndOpen) {
                 Label("Enable and Open", systemImage: "checkmark.circle.fill")

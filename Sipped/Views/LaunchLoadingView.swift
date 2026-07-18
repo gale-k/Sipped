@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Observation
 
 struct LaunchLoadingView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -13,8 +14,9 @@ struct LaunchLoadingView: View {
     @State private var fact: MonsterEnergyFact = .random()
     // Prevent SwiftUI task restarts from running launch preparation more than once.
     @State private var hasStartedPreparing = false
-    // Store the visible loading value outside the loading view so it never snaps back during state swaps.
-    @State private var displayedFraction: Double = 0
+    // Observation scopes the 30 fps fraction to the loading leaf. Root preparation and the mounted
+    // app tree are no longer rebuilt for each cosmetic progress tick.
+    @State private var progressDisplay = LaunchProgressDisplay()
     // The final checkpoint waits for the real app tree to mount instead of guessing when it is ready.
     @State private var interfaceDidAppear = false
     // These values own the prediction loop for exactly one launch and are cancelled once loading finishes.
@@ -30,7 +32,7 @@ struct LaunchLoadingView: View {
         Group {
             switch launchState {
             case .loading(let progress):
-                SippedLoadingScreen(progress: progress, displayedFraction: displayedFraction, fact: fact)
+                LaunchProgressScreen(progress: progress, display: progressDisplay, fact: fact)
             case .running(let container, let overlayProgress):
                 ZStack {
                     // Keep one real app tree alive while the loading overlay verifies its first usable appearance.
@@ -42,7 +44,11 @@ struct LaunchLoadingView: View {
                         }
 
                     if let overlayProgress {
-                        SippedLoadingScreen(progress: overlayProgress, displayedFraction: displayedFraction, fact: fact)
+                        LaunchProgressScreen(
+                            progress: overlayProgress,
+                            display: progressDisplay,
+                            fact: fact
+                        )
                             .transition(.opacity)
                     }
                 }
@@ -141,11 +147,11 @@ struct LaunchLoadingView: View {
 
             // Let the visible value catch up through the interface phase instead of jumping from the store
             // checkpoint straight to completion when RootView mounts quickly.
-            await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 90)
+            await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 24)
 
             showRunning(container: container, overlayProgress: .complete)
-            await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 30)
-            displayedFraction = 1
+            await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 8)
+            progressDisplay.fraction = 1
             await waitForLoadingScreenToPaint()
 
             // Drop the overlay only after the 100% frame has painted over the already-mounted interface.
@@ -170,7 +176,7 @@ struct LaunchLoadingView: View {
     private func resetDisplayedProgress() {
         // Reset the loading bar so the first visible frame always starts from the true beginning.
         progressPredictionTask?.cancel()
-        displayedFraction = 0
+        progressDisplay.fraction = 0
         interfaceDidAppear = false
         loadingStartedAt = Date()
         predictionPhaseStartedAt = loadingStartedAt
@@ -191,13 +197,15 @@ struct LaunchLoadingView: View {
 
     private func beginPredictionPhase() {
         // Every phase starts from the exact number already on screen, preventing checkpoint transitions from jumping.
-        predictionPhaseStartFraction = displayedFraction
+        predictionPhaseStartFraction = progressDisplay.fraction
         predictionPhaseStartedAt = Date()
     }
 
     private func waitForLoadingScreenToPaint() async {
-        // A tiny sleep gives SwiftUI a run-loop turn to commit the loading screen before heavier startup work.
-        try? await Task.sleep(for: .milliseconds(120))
+        // One scheduling turn plus a display interval is sufficient for SwiftUI to commit the
+        // checkpoint. The former fixed 120 ms pause delayed every launch regardless of real work.
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(16))
     }
 
     private func startProgressPrediction() {
@@ -221,7 +229,10 @@ struct LaunchLoadingView: View {
             + ((progress.predictionCeiling - predictionPhaseStartFraction) * phaseCompletion)
 
         // Phase-local interpolation starts moving immediately while its ceiling still prevents unverified progress.
-        displayedFraction = max(displayedFraction, min(predictedFraction, progress.predictionCeiling))
+        progressDisplay.fraction = max(
+            progressDisplay.fraction,
+            min(predictedFraction, progress.predictionCeiling)
+        )
     }
 
     private func finishProgressPrediction() {
@@ -247,9 +258,30 @@ struct LaunchLoadingView: View {
     private func waitForDisplayedProgress(toReach target: Double, maximumFrames: Int) async {
         // Keep the overlay present while the 30 fps predictor visibly crosses the requested threshold.
         for _ in 0..<maximumFrames {
-            if Task.isCancelled || displayedFraction >= target { return }
+            if Task.isCancelled || progressDisplay.fraction >= target { return }
             try? await Task.sleep(for: .milliseconds(16))
         }
+    }
+}
+
+// The loading host mutates this reference from its preparation methods, while Observation records
+// fraction reads only in LaunchProgressScreen. This keeps cosmetic timer updates out of the host.
+@Observable
+private final class LaunchProgressDisplay {
+    var fraction: Double = 0
+}
+
+private struct LaunchProgressScreen: View {
+    let progress: LaunchProgress
+    let display: LaunchProgressDisplay
+    let fact: MonsterEnergyFact
+
+    var body: some View {
+        SippedLoadingScreen(
+            progress: progress,
+            displayedFraction: display.fraction,
+            fact: fact
+        )
     }
 }
 
