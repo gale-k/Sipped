@@ -19,6 +19,8 @@ stable brand identity, safe data migration, and local brand/fridge preferences.
   brands remain available and **All Enabled Brands** is an explicit scope rather than a fake brand
 - Preserve an independent typed navigation history for each tab and choose **Always Fridge**,
   **Last Brand**, or **Last Destination** startup behaviour
+- Open versioned `sipped://v1` routes and exact achievement notifications through one cold-launch
+  safe queue, with explicit recovery for disabled, unknown, missing or ambiguous destinations
 - Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
@@ -31,7 +33,8 @@ data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for renderi
 accessibility and performance boundaries, and [Fridge Editing](docs/FRIDGE_EDITING.md) for layout
 persistence, staged commits and recovery behaviour. See
 [Brand-aware Navigation](docs/BRAND_NAVIGATION.md) for stable routes, scope switching, startup
-validation and fallback rules.
+validation and fallback rules, and [Brand-aware Routing](docs/BRAND_ROUTING.md) for URLs,
+notifications, consume-once delivery and recovery states.
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**

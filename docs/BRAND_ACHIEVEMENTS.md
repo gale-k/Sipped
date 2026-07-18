@@ -51,5 +51,7 @@ verified brand-local facts and never inherit Monster defaults.
 
 Notification request identifiers include the complete instance identity. Payloads carry route
 version, destination, scope, brand and definition identity as property-list-safe scalar values.
-Notification taps validate that payload before selecting the matching Achievements route. Issue
-#51 centralises the same contract for cold-launch queueing and consume-once delivery.
+Issue #51 structurally decodes that payload into the process route inbox, then centrally validates
+brand capability and definition scope after startup. Current payloads focus the exact achievement;
+legacy unscoped payloads open the all-enabled overview without invented provenance. See
+[Brand-aware Routing](BRAND_ROUTING.md) for cold-launch and recovery behaviour.

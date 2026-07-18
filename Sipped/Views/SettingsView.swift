@@ -85,16 +85,18 @@ struct SettingsView: View {
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State var draftThemeRaw: String
-    let selectedBrandID: BrandID
+    let selectedBrandID: BrandID?
     let selectBrand: (BrandID) -> Void
     let showsNavigationChrome: Bool
+    let brandsAndFridgePresentationChanged: (Bool) -> Void
 
     init(
         notificationService: AchievementNotificationService,
         navigationPath: Binding<[AppRoute]>,
-        selectedBrandID: BrandID = .monsterEnergy,
+        selectedBrandID: BrandID? = .monsterEnergy,
         selectBrand: @escaping (BrandID) -> Void = { _ in },
-        showsNavigationChrome: Bool = true
+        showsNavigationChrome: Bool = true,
+        brandsAndFridgePresentationChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         // The appearance picker starts from the saved theme, then lets the user try on a draft before applying it.
         _draftThemeRaw = State(initialValue: UserDefaults.standard.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
@@ -103,6 +105,7 @@ struct SettingsView: View {
         self.selectedBrandID = selectedBrandID
         self.selectBrand = selectBrand
         self.showsNavigationChrome = showsNavigationChrome
+        self.brandsAndFridgePresentationChanged = brandsAndFridgePresentationChanged
     }
 
     private var defaultSize: Binding<CanSize> {
@@ -295,6 +298,10 @@ struct SettingsView: View {
                 initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromImport
             )
         }
+        .onChange(of: showingBrandsAndFridge) { _, isPresented in
+            // Root pauses process-route draining while this staged editor owns modal focus.
+            brandsAndFridgePresentationChanged(isPresented)
+        }
         .sheet(isPresented: $showingFridgeEditor) {
             // Layout editing owns copies of both local documents. Dismissing this sheet is
             // therefore equivalent to Cancel and cannot leak a partial visibility or move edit.
@@ -463,6 +470,16 @@ struct SettingsView: View {
             } else {
                 UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
             }
+        case .notificationSettings:
+            ScrollView {
+                achievementNotificationSettings
+                    .padding(24)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedScreenBackground()
+            .navigationTitle("Achievement Notifications")
+            .sippedInlineNavigationTitle()
         default:
             UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
@@ -623,26 +640,39 @@ struct SettingsView: View {
                 systemImage: "checklist",
                 isExpanded: $missingDataExpanded
             ) {
-                HStack {
-                    Text("Brand")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    BrandScopeSwitcher(
-                        scope: .brand(selectedBrandID),
-                        includesAllEnabled: false,
-                        select: { scope in
-                            guard case .brand(let brandID) = scope else { return }
-                            selectBrand(brandID)
-                        },
-                        manageBrands: { showingBrandsAndFridge = true }
-                    )
-                }
+                if let selectedBrandID {
+                    HStack {
+                        Text("Brand")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        BrandScopeSwitcher(
+                            scope: .brand(selectedBrandID),
+                            includesAllEnabled: false,
+                            select: { scope in
+                                guard case .brand(let brandID) = scope else { return }
+                                selectBrand(brandID)
+                            },
+                            manageBrands: { showingBrandsAndFridge = true }
+                        )
+                    }
 
-                MissingDataSettingsSection(brandID: selectedBrandID) { category in
-                    SippedHaptics.selection()
-                    navigationPath.append(
-                        .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
-                    )
+                    MissingDataSettingsSection(brandID: selectedBrandID) { category in
+                        SippedHaptics.selection()
+                        navigationPath.append(
+                            .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
+                        )
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("No enabled brands", systemImage: "refrigerator")
+                            .font(.headline)
+                        Text("Enable a brand before using its missing-data tools.")
+                            .font(.subheadline)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Button("Manage Brands") { showingBrandsAndFridge = true }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         )

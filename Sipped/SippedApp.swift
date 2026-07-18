@@ -61,6 +61,9 @@ struct SippedApp: App {
                     .task {
                         // Restoration is best-effort and never delays persistence migration or
                         // turns a temporary macOS Dock-image problem into a launch failure.
+                        #if DEBUG
+                        enqueueRouteUITestOverrideIfRequested()
+                        #endif
                         await appIconController.restoreAtLaunch()
                         #if DEBUG
                         await applyAppIconUITestOverrideIfRequested()
@@ -83,6 +86,18 @@ struct SippedApp: App {
     #endif
 
     #if DEBUG
+    @MainActor
+    private func enqueueRouteUITestOverrideIfRequested() {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["SIPPED_UI_TESTING"] == "1",
+              let rawURL = environment["SIPPED_TEST_ROUTE_URL"],
+              let url = URL(string: rawURL) else { return }
+        // UI automation uses the production parser and process inbox while avoiding the system's
+        // first-use "Open in Sipped?" confirmation, which is outside the app's test process.
+        AppRouteInbox.shared.receive(url)
+        print("Route UI test override enqueued: \(rawURL)")
+    }
+
     @MainActor
     private func applyAppIconUITestOverrideIfRequested() async {
         let environment = ProcessInfo.processInfo.environment

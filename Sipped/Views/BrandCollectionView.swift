@@ -11,6 +11,27 @@ struct BrandCollectionHostView: View {
   let manageBrands: () -> Void
   let openMonsterRecord: (Can) -> Void
   let reportMonsterVisibleRecordOrder: ([PersistentIdentifier]) -> Void
+  let initialStatus: CanStatus?
+
+  init(
+    scope: BrandScope,
+    navigationPath: Binding<[AppRoute]>,
+    activeScope: BrandScope,
+    selectScope: @escaping (BrandScope) -> Void,
+    manageBrands: @escaping () -> Void,
+    openMonsterRecord: @escaping (Can) -> Void,
+    reportMonsterVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void,
+    initialStatus: CanStatus? = nil
+  ) {
+    self.scope = scope
+    _navigationPath = navigationPath
+    self.activeScope = activeScope
+    self.selectScope = selectScope
+    self.manageBrands = manageBrands
+    self.openMonsterRecord = openMonsterRecord
+    self.reportMonsterVisibleRecordOrder = reportMonsterVisibleRecordOrder
+    self.initialStatus = initialStatus
+  }
 
   var body: some View {
     if scope == .brand(.monsterEnergy) {
@@ -25,7 +46,8 @@ struct BrandCollectionHostView: View {
         // collection was itself a pushed route, so embedded collections use ordinary navigation.
         externalHeroNamespace: nil,
         openTrackedDrink: openMonsterRecord,
-        reportVisibleRecordOrder: reportMonsterVisibleRecordOrder
+        reportVisibleRecordOrder: reportMonsterVisibleRecordOrder,
+        initialStatus: initialStatus
       )
     } else {
       CatalogueBrandCollectionView(
@@ -33,7 +55,8 @@ struct BrandCollectionHostView: View {
         scope: scope,
         activeScope: activeScope,
         selectScope: selectScope,
-        manageBrands: manageBrands
+        manageBrands: manageBrands,
+        initialStatus: initialStatus
       )
     }
   }
@@ -71,10 +94,32 @@ private struct CatalogueBrandCollectionView: View {
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
+  let initialStatus: CanStatus?
 
   private let registry = BrandRegistry.supported
   private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
   private let shelfColumns = [GridItem(.adaptive(minimum: 138, maximum: 190), spacing: 12)]
+
+  init(
+    navigationPath: Binding<[AppRoute]>,
+    scope: BrandScope,
+    activeScope: BrandScope,
+    selectScope: @escaping (BrandScope) -> Void,
+    manageBrands: @escaping () -> Void,
+    initialStatus: CanStatus? = nil
+  ) {
+    _navigationPath = navigationPath
+    self.scope = scope
+    self.activeScope = activeScope
+    self.selectScope = selectScope
+    self.manageBrands = manageBrands
+    self.initialStatus = initialStatus
+    // URL wishlist destinations enter the ordinary collection with the same user-editable filter
+    // state as a manual selection; no separate or duplicated record surface is introduced.
+    _filter = State(initialValue: BrandCollectionFilter(
+      statuses: initialStatus.map { [$0] } ?? []
+    ))
+  }
 
   private var preferences: BrandPreferencesDocument { brandPreferencesController.document }
 

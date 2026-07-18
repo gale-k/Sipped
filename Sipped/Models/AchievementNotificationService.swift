@@ -75,25 +75,15 @@ nonisolated struct AchievementNotificationPayload: Equatable, Sendable {
               let scopeRaw = userInfo["scope"] as? String,
               let achievementIDRaw = userInfo["achievementID"] as? String,
               !achievementIDRaw.isEmpty,
-              let achievementID = AchievementID(rawValue: achievementIDRaw),
+              AchievementID(rawValue: achievementIDRaw) != nil,
               let isTest = userInfo["isTest"] as? Bool else { return nil }
 
         let brandIDRaw = userInfo["brandID"] as? String
         switch scopeRaw {
         case "all-enabled":
-            guard brandIDRaw == nil, achievementID.definitionScope == .global else { return nil }
+            guard brandIDRaw == nil else { return nil }
         case "brand":
             guard let brandIDRaw, !brandIDRaw.isEmpty else { return nil }
-            let brandID = BrandID(rawValue: brandIDRaw)
-            guard BrandRegistry.supported.supports(.achievements, for: brandID) else { return nil }
-            switch achievementID.definitionScope {
-            case .global:
-                return nil
-            case .reusablePerBrand:
-                break
-            case .brandSpecific(let requiredBrandID):
-                guard requiredBrandID == brandID else { return nil }
-            }
         default:
             return nil
         }
@@ -104,6 +94,22 @@ nonisolated struct AchievementNotificationPayload: Equatable, Sendable {
         self.brandIDRaw = brandIDRaw
         self.achievementIDRaw = achievementIDRaw
         self.isTest = isTest
+    }
+
+    static func recoveryReasonForRejectedUserInfo(
+        _ userInfo: [AnyHashable: Any]
+    ) -> AppRouteRecoveryReason? {
+        // The delegate ignores unrelated notification categories. Any payload containing one of
+        // Sipped's route keys is ours and receives visible recovery instead of vanishing on tap.
+        let containsRouteIdentity = userInfo["achievementID"] != nil
+            || userInfo["routeVersion"] != nil
+            || userInfo["destination"] != nil
+        guard containsRouteIdentity else { return nil }
+        if let routeVersion = userInfo["routeVersion"] as? Int,
+           routeVersion != currentRouteVersion {
+            return .unsupportedRouteVersion
+        }
+        return .malformedRoute
     }
 
     var userInfo: [AnyHashable: Any] {
@@ -136,6 +142,23 @@ nonisolated struct AchievementNotificationPayload: Equatable, Sendable {
             )
         }
         return AchievementInstanceID(achievementID: achievementID, scope: .global)
+    }
+
+    var navigationRequest: AppNavigationRequest {
+        // Legacy payloads did not prove an instance scope. They retain their safe all-enabled
+        // overview, while current payloads preserve the exact global or per-brand achievement.
+        guard let instanceID else {
+            return AppNavigationRequest(
+                selectedTab: .stats,
+                scope: .allEnabled,
+                path: [.achievements(.allEnabled)]
+            )
+        }
+        return AppNavigationRequest(
+            selectedTab: .stats,
+            scope: routeScope,
+            path: [.achievement(instanceID)]
+        )
     }
 }
 

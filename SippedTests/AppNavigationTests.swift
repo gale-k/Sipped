@@ -8,6 +8,7 @@ final class AppNavigationTests: XCTestCase {
     let packID = UUID()
     let routes: [AppRoute] = [
       .brandCollection(.monsterEnergy),
+      .wishlist(.redBull),
       .allEnabledCollection,
       .catalogueDrink(DrinkKey(brandID: .redBull, catalogueDrinkID: "original")),
       .drink(brandID: .redBull, backupID: backupID),
@@ -20,6 +21,10 @@ final class AppNavigationTests: XCTestCase {
       .yearInReview(.allEnabled),
       .sillyStats(.allEnabled),
       .achievements(.brand(.redBull)),
+      .achievement(
+        AchievementInstanceID(achievementID: .collector, scope: .brand(.redBull))
+      ),
+      .notificationSettings,
     ]
 
     let data = try JSONEncoder().encode(routes)
@@ -28,6 +33,16 @@ final class AppNavigationTests: XCTestCase {
     let encoded = try XCTUnwrap(String(data: data, encoding: .utf8))
     XCTAssertTrue(encoded.contains(backupID.uuidString))
     XCTAssertTrue(encoded.contains(BrandID.redBull.rawValue))
+    let objects = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+    )
+    let achievementObject = try XCTUnwrap(objects.first { object in
+      object["kind"] as? String == "achievement"
+    })
+    let encodedScope = try XCTUnwrap(achievementObject["achievementScope"] as? [String: Any])
+    XCTAssertEqual(encodedScope["kind"] as? String, "brand")
+    XCTAssertEqual(encodedScope["brandID"] as? String, BrandID.redBull.rawValue)
+    XCTAssertNil(encodedScope["_0"])
   }
 
   func testSelectorIncludesHiddenEnabledAndUnknownBrandsButExcludesDisabledBrands() {
@@ -137,7 +152,7 @@ final class AppNavigationTests: XCTestCase {
         preferences: preferences,
         drinks: [DrinkRouteIdentity(brandID: .monsterEnergy, backupID: monsterDrinkID)]
       ).path,
-      []
+      [.brandCollection(.redBull)]
     )
 
     preferences.lastNavigationSnapshot = AppNavigationSnapshot(
@@ -186,6 +201,63 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(log.path, [.monthlyReport(.allEnabled)])
   }
 
+  @MainActor
+  func testInboundApplicationMutatesOnlyTargetRouterAndRefocusesRepeatedAchievement() {
+    let home = AppRouter(tab: .home, path: [.brandCollection(.monsterEnergy)])
+    let log = AppRouter(tab: .log, path: [.monthlyReport(.brand(.monsterEnergy))])
+    let random = AppRouter(
+      tab: .random,
+      path: [.drink(brandID: .monsterEnergy, backupID: UUID())]
+    )
+    let stats = AppRouter(tab: .stats, path: [.sillyStats(.brand(.monsterEnergy))])
+    let settings = AppRouter(tab: .settings, path: [.notificationSettings])
+    let request = AppNavigationRequest(
+      selectedTab: .stats,
+      scope: .brand(.redBull),
+      path: [
+        .achievement(
+          AchievementInstanceID(achievementID: .collector, scope: .brand(.redBull))
+        )
+      ]
+    )
+
+    let first = AppRouteApplicationCoordinator.apply(
+      request,
+      currentSelectedTab: .home,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    XCTAssertEqual(home.path, [.brandCollection(.monsterEnergy)])
+    XCTAssertEqual(log.path, [.monthlyReport(.brand(.monsterEnergy))])
+    XCTAssertEqual(settings.path, [.notificationSettings])
+    XCTAssertEqual(stats.scope, .brand(.redBull))
+    XCTAssertEqual(stats.path, request.path)
+    XCTAssertEqual(
+      first,
+      AppRouteApplicationResult(
+        selectedTab: .stats,
+        replaysStatsTimeline: true,
+        presentsExactAchievement: true
+      )
+    )
+
+    let repeated = AppRouteApplicationCoordinator.apply(
+      request,
+      currentSelectedTab: .stats,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    XCTAssertFalse(repeated.replaysStatsTimeline)
+    XCTAssertTrue(repeated.presentsExactAchievement)
+    XCTAssertEqual(stats.path.count, 1)
+  }
+
   func testLegacyPreferencesDecodeWithAlwaysFridgeDefaults() throws {
     let legacyJSON = """
       {
@@ -206,6 +278,39 @@ final class AppNavigationTests: XCTestCase {
     )
 
     XCTAssertEqual(document.startupMode, .alwaysFridge)
+    XCTAssertNil(document.lastNavigationSnapshot)
+  }
+
+  func testUnknownFutureRouteKindDropsOnlyNavigationConvenienceState() throws {
+    let futureJSON = """
+      {
+        "formatVersion": 1,
+        "brands": [
+          {
+            "brandIDRaw": "monster-energy",
+            "isEnabled": true,
+            "isVisibleInFridge": true,
+            "logicalOrder": 0
+          }
+        ],
+        "lastOpenedBrandIDRaw": "monster-energy",
+        "startupModeRaw": "last-destination",
+        "lastNavigationSnapshot": {
+          "version": 2,
+          "selectedTab": "home",
+          "scope": { "kind": "brand", "brandID": "monster-energy" },
+          "path": [{ "kind": "future-route-kind" }]
+        }
+      }
+      """
+
+    let document = try JSONDecoder().decode(
+      BrandPreferencesDocument.self,
+      from: Data(futureJSON.utf8)
+    )
+    XCTAssertEqual(document.brands.map(\.brandIDRaw), [BrandID.monsterEnergy.rawValue])
+    XCTAssertEqual(document.startupMode, .lastDestination)
+    XCTAssertEqual(document.lastOpenedBrandIDRaw, BrandID.monsterEnergy.rawValue)
     XCTAssertNil(document.lastNavigationSnapshot)
   }
 
@@ -234,6 +339,30 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertTrue(resolve(preferences: preferences).path.isEmpty)
   }
 
+  func testStartupRejectsDuplicateDurableDrinkIdentityAsAmbiguous() {
+    let duplicatedID = UUID()
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setStartupMode(.lastDestination)
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .home,
+      scope: .brand(.redBull),
+      path: [
+        .brandCollection(.redBull),
+        .drink(brandID: .redBull, backupID: duplicatedID),
+      ]
+    )
+
+    let identity = DrinkRouteIdentity(brandID: .redBull, backupID: duplicatedID)
+    XCTAssertEqual(
+      resolve(preferences: preferences, drinks: [identity, identity]),
+      AppStartupResolution(
+        selectedTab: .home,
+        scope: .brand(.redBull),
+        path: [.brandCollection(.redBull)]
+      )
+    )
+  }
+
   func testLiveScopeReconciliationLeavesAllEnabledAndReplacesDisabledBrand() {
     var preferences = enabledTwoBrandPreferences()
     preferences.setEnabled(false, for: .monsterEnergy)
@@ -241,13 +370,85 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(
       AppNavigationPolicy.reconciledLiveScope(
         .brand(.monsterEnergy),
+        for: .stats,
         preferences: preferences
       ),
       .brand(.redBull)
     )
     XCTAssertEqual(
-      AppNavigationPolicy.reconciledLiveScope(.allEnabled, preferences: preferences),
+      AppNavigationPolicy.reconciledLiveScope(
+        .allEnabled,
+        for: .stats,
+        preferences: preferences
+      ),
       .allEnabled
+    )
+    XCTAssertEqual(
+      AppNavigationPolicy.reconciledLiveScope(
+        .allIncludingDisabled,
+        for: .stats,
+        preferences: preferences
+      ),
+      .allIncludingDisabled
+    )
+    XCTAssertEqual(
+      AppNavigationPolicy.reconciledLiveScope(
+        .allIncludingDisabled,
+        for: .log,
+        preferences: preferences
+      ),
+      .allEnabled
+    )
+  }
+
+  func testSavedStatsCanRestoreExplicitIncludeDisabledScope() {
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setEnabled(false, for: .monsterEnergy)
+    preferences.setStartupMode(.lastDestination)
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .stats,
+      scope: .allIncludingDisabled,
+      path: [.sillyStats(.allIncludingDisabled)]
+    )
+
+    XCTAssertEqual(
+      resolve(preferences: preferences),
+      AppStartupResolution(
+        selectedTab: .stats,
+        scope: .allIncludingDisabled,
+        path: [.sillyStats(.allIncludingDisabled)]
+      )
+    )
+  }
+
+  func testGlobalSettingsUsesARealEnabledMaintenanceBrand() {
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setEnabled(false, for: .monsterEnergy)
+
+    XCTAssertEqual(
+      AppNavigationPolicy.settingsBrandID(
+        for: .allEnabled,
+        lastSelectedBrandID: .monsterEnergy,
+        preferences: preferences
+      ),
+      .redBull
+    )
+    XCTAssertEqual(
+      AppNavigationPolicy.settingsBrandID(
+        for: .brand(.redBull),
+        lastSelectedBrandID: .monsterEnergy,
+        preferences: preferences
+      ),
+      .redBull
+    )
+
+    preferences.setEnabled(false, for: .redBull)
+    XCTAssertNil(
+      AppNavigationPolicy.settingsBrandID(
+        for: .allEnabled,
+        lastSelectedBrandID: .monsterEnergy,
+        preferences: preferences
+      )
     )
   }
 
@@ -285,9 +486,9 @@ final class AppNavigationTests: XCTestCase {
 
   private func resolve(
     preferences: BrandPreferencesDocument,
-    drinks: Set<DrinkRouteIdentity> = [],
+    drinks: [DrinkRouteIdentity] = [],
     catalogueDrinks: Set<DrinkKey> = [],
-    packs: Set<ExpeditionPackRouteIdentity> = []
+    packs: [ExpeditionPackRouteIdentity] = []
   ) -> AppStartupResolution {
     AppNavigationPolicy.resolveStartup(
       preferences: preferences,

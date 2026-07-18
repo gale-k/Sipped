@@ -144,7 +144,8 @@ struct CollectionView: View {
         embedsNavigationStack: Bool = true,
         externalHeroNamespace: Namespace.ID? = nil,
         openTrackedDrink: ((Can) -> Void)? = nil,
-        reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void = { _ in }
+        reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void = { _ in },
+        initialStatus: CanStatus? = nil
     ) {
         self._navigationPath = navigationPath
         self.brandID = brandID
@@ -156,6 +157,11 @@ struct CollectionView: View {
         self.externalHeroNamespace = externalHeroNamespace
         self.openTrackedDrink = openTrackedDrink
         self.reportVisibleRecordOrder = reportVisibleRecordOrder
+        // Wishlist routes initialise the existing filter rather than creating another collection
+        // implementation, so Shelf/search/sort behaviour stays identical to normal Monster use.
+        _filter = State(initialValue: CollectionFilter(
+            statuses: initialStatus.map { [$0] } ?? []
+        ))
     }
 
     var body: some View {

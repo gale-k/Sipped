@@ -17,11 +17,20 @@ struct AchievementsView: View {
     @State private var celebratingAchievementIDs: Set<AchievementInstanceID> = []
     @State private var previousUnlockedIDs: Set<AchievementInstanceID> = []
     @State private var didSeedUnlockTracking = false
+    @State private var consumedFocusPresentationID: UUID?
     @StateObject private var snapshotCache = AchievementSnapshotCache()
     let scope: BrandScope
+    let focusedAchievementID: AchievementInstanceID?
+    let focusPresentationID: UUID
 
-    init(scope: BrandScope = .allEnabled) {
+    init(
+        scope: BrandScope = .allEnabled,
+        focusedAchievementID: AchievementInstanceID? = nil,
+        focusPresentationID: UUID = UUID()
+    ) {
         self.scope = scope
+        self.focusedAchievementID = focusedAchievementID
+        self.focusPresentationID = focusPresentationID
     }
 
     private var achievementColumns: [GridItem] {
@@ -103,6 +112,14 @@ struct AchievementsView: View {
         }
         .task(id: filterSignature) {
             trackUnlockTransitions(snapshot)
+        }
+        .task(id: focusPresentationID) {
+            guard consumedFocusPresentationID != focusPresentationID,
+                  let focusedAchievementID else { return }
+            // Each inbound tap gets one presentation nonce. Data refreshes keep the nonce stable,
+            // while a repeated tap on the same exact route receives a fresh nonce and reopens.
+            consumedFocusPresentationID = focusPresentationID
+            selectedAchievement = snapshot.achievements.first { $0.id == focusedAchievementID }
         }
     }
 

@@ -63,6 +63,7 @@ nonisolated enum AppStartupMode: String, Codable, CaseIterable, Hashable, Sendab
 // never enter NavigationPath, persistence, notification payloads or future deep links.
 nonisolated enum AppRoute: Hashable, Sendable {
   case brandCollection(BrandID)
+  case wishlist(BrandID)
   case allEnabledCollection
   case catalogueDrink(DrinkKey)
   case drink(brandID: BrandID, backupID: UUID)
@@ -75,10 +76,12 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case yearInReview(BrandScope)
   case sillyStats(BrandScope)
   case achievements(BrandScope)
+  case achievement(AchievementInstanceID)
+  case notificationSettings
 
   var brandID: BrandID? {
     switch self {
-    case .brandCollection(let brandID), .expeditions(let brandID),
+    case .brandCollection(let brandID), .wishlist(let brandID), .expeditions(let brandID),
       .globalDrinkLinks(let brandID):
       brandID
     case .catalogueDrink(let key):
@@ -87,11 +90,13 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .brandManagement:
+    case .allEnabledCollection, .brandManagement, .notificationSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
       scope.brandID
+    case .achievement(let instanceID):
+      instanceID.scope.brandID
     }
   }
 
@@ -102,6 +107,11 @@ nonisolated enum AppRoute: Hashable, Sendable {
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
       scope
+    case .achievement(let instanceID):
+      switch instanceID.scope {
+      case .global: .allEnabled
+      case .brand(let brandID): .brand(brandID)
+      }
     default:
       brandID.map(BrandScope.brand)
     }
@@ -124,10 +134,13 @@ extension AppRoute: Codable {
     case categoryRaw
     case catalogueDrinkID
     case scope
+    case achievementID
+    case achievementScope
   }
 
   private enum Kind: String, Codable {
     case brandCollection = "brand-collection"
+    case wishlist
     case allEnabledCollection = "all-enabled-collection"
     case catalogueDrink = "catalogue-drink"
     case drink
@@ -140,6 +153,8 @@ extension AppRoute: Codable {
     case yearInReview = "year-in-review"
     case sillyStats = "silly-stats"
     case achievements
+    case achievement
+    case notificationSettings = "notification-settings"
   }
 
   init(from decoder: Decoder) throws {
@@ -147,6 +162,8 @@ extension AppRoute: Codable {
     switch try container.decode(Kind.self, forKey: .kind) {
     case .brandCollection:
       self = .brandCollection(try container.decode(BrandID.self, forKey: .brandID))
+    case .wishlist:
+      self = .wishlist(try container.decode(BrandID.self, forKey: .brandID))
     case .allEnabledCollection:
       self = .allEnabledCollection
     case .catalogueDrink:
@@ -185,6 +202,15 @@ extension AppRoute: Codable {
       self = .sillyStats(try container.decode(BrandScope.self, forKey: .scope))
     case .achievements:
       self = .achievements(try container.decode(BrandScope.self, forKey: .scope))
+    case .achievement:
+      self = .achievement(
+        AchievementInstanceID(
+          achievementID: try container.decode(AchievementID.self, forKey: .achievementID),
+          scope: try container.decode(AchievementInstanceScope.self, forKey: .achievementScope)
+        )
+      )
+    case .notificationSettings:
+      self = .notificationSettings
     }
   }
 
@@ -193,6 +219,9 @@ extension AppRoute: Codable {
     switch self {
     case .brandCollection(let brandID):
       try container.encode(Kind.brandCollection, forKey: .kind)
+      try container.encode(brandID, forKey: .brandID)
+    case .wishlist(let brandID):
+      try container.encode(Kind.wishlist, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)
     case .allEnabledCollection:
       try container.encode(Kind.allEnabledCollection, forKey: .kind)
@@ -232,6 +261,12 @@ extension AppRoute: Codable {
     case .achievements(let scope):
       try container.encode(Kind.achievements, forKey: .kind)
       try container.encode(scope, forKey: .scope)
+    case .achievement(let instanceID):
+      try container.encode(Kind.achievement, forKey: .kind)
+      try container.encode(instanceID.achievementID, forKey: .achievementID)
+      try container.encode(instanceID.scope, forKey: .achievementScope)
+    case .notificationSettings:
+      try container.encode(Kind.notificationSettings, forKey: .kind)
     }
   }
 }
@@ -284,6 +319,8 @@ final class AppRouter: ObservableObject {
       return
     }
     switch leaf {
+    case .wishlist:
+      path = [.wishlist(brandID)]
     case .expeditions:
       path = registry.supports(.expeditions, for: brandID)
         ? fallback + [.expeditions(brandID)] : fallback
@@ -313,12 +350,54 @@ final class AppRouter: ObservableObject {
       path[path.index(before: path.endIndex)] = .yearInReview(scope)
     case .sillyStats:
       path[path.index(before: path.endIndex)] = .sillyStats(scope)
-    case .achievements:
+    case .achievements, .achievement:
       path[path.index(before: path.endIndex)] = .achievements(scope)
     default:
       // A drink cannot be translated across brands and a root has no route to rewrite.
       path = []
     }
+  }
+}
+
+nonisolated struct AppRouteApplicationResult: Equatable, Sendable {
+  let selectedTab: AppTab
+  let replaysStatsTimeline: Bool
+  let presentsExactAchievement: Bool
+}
+
+// RootView delegates the mutation itself to this small coordinator so target-tab preservation and
+// repeated exact-focus behaviour are deterministic unit-testable contracts rather than view glue.
+@MainActor
+enum AppRouteApplicationCoordinator {
+  static func apply(
+    _ request: AppNavigationRequest,
+    currentSelectedTab: AppTab,
+    homeRouter: AppRouter,
+    logRouter: AppRouter,
+    randomRouter: AppRouter,
+    statsRouter: AppRouter,
+    settingsRouter: AppRouter
+  ) -> AppRouteApplicationResult {
+    let targetRouter: AppRouter = switch request.selectedTab {
+    case .home: homeRouter
+    case .log: logRouter
+    case .random: randomRouter
+    case .stats: statsRouter
+    case .settings: settingsRouter
+    }
+    targetRouter.scope = request.scope
+    if targetRouter.path != request.path { targetRouter.path = request.path }
+
+    return AppRouteApplicationResult(
+      selectedTab: request.selectedTab,
+      replaysStatsTimeline: request.selectedTab == .stats && currentSelectedTab != .stats,
+      // This remains true even when the stable path is identical. Root converts the event into a
+      // fresh nonce so a repeated notification reopens a detail sheet without duplicate pushes.
+      presentsExactAchievement: request.path.contains { route in
+        if case .achievement = route { return true }
+        return false
+      }
+    )
   }
 }
 
@@ -389,9 +468,9 @@ nonisolated struct AppStartupResolution: Equatable, Sendable {
 nonisolated enum AppNavigationPolicy {
   static func resolveStartup(
     preferences: BrandPreferencesDocument,
-    drinks: Set<DrinkRouteIdentity>,
+    drinks: [DrinkRouteIdentity],
     catalogueDrinks: Set<DrinkKey> = [],
-    expeditionPacks: Set<ExpeditionPackRouteIdentity>,
+    expeditionPacks: [ExpeditionPackRouteIdentity],
     registry: BrandRegistry = .supported
   ) -> AppStartupResolution {
     switch preferences.startupMode {
@@ -437,6 +516,7 @@ nonisolated enum AppNavigationPolicy {
 
   static func reconciledLiveScope(
     _ scope: BrandScope,
+    for tab: AppTab,
     preferences: BrandPreferencesDocument
   ) -> BrandScope {
     switch scope {
@@ -448,120 +528,70 @@ nonisolated enum AppNavigationPolicy {
     case .allEnabled:
       return .allEnabled
     case .allIncludingDisabled:
-      // Ordinary app chrome never exposes include-disabled scope.
-      return .allEnabled
+      // Stats deliberately exposes this historical maintenance scope. Other tabs do not.
+      return tab == .stats ? .allIncludingDisabled : .allEnabled
     }
+  }
+
+  static func settingsBrandID(
+    for scope: BrandScope,
+    lastSelectedBrandID: BrandID,
+    preferences: BrandPreferencesDocument
+  ) -> BrandID? {
+    if let scopedBrandID = scope.brandID,
+      preferences.preference(for: scopedBrandID)?.isEnabled == true
+    {
+      return scopedBrandID
+    }
+    if preferences.preference(for: lastSelectedBrandID)?.isEnabled == true {
+      return lastSelectedBrandID
+    }
+    // No enabled brand is a real recovery state. Returning nil prevents per-brand maintenance
+    // tools from exposing preserved disabled records through a Monster placeholder.
+    return preferences.orderedBrands.first(where: \.isEnabled)?.id
   }
 
   private static func validate(
     _ snapshot: AppNavigationSnapshot,
     preferences: BrandPreferencesDocument,
-    drinks: Set<DrinkRouteIdentity>,
+    drinks: [DrinkRouteIdentity],
     catalogueDrinks: Set<DrinkKey>,
-    expeditionPacks: Set<ExpeditionPackRouteIdentity>,
+    expeditionPacks: [ExpeditionPackRouteIdentity],
     registry: BrandRegistry
   ) -> AppStartupResolution {
-    guard scopeIsAvailable(snapshot.scope, for: snapshot.selectedTab, preferences: preferences)
-    else { return fridgeResolution(preferences: preferences) }
-    guard pathHasValidGrammar(snapshot.path, tab: snapshot.selectedTab, scope: snapshot.scope)
-    else {
-      if case .brand(let brandID) = snapshot.scope,
-        isEnabled(brandID, in: preferences)
-      {
-        return AppStartupResolution(
-          selectedTab: .home,
-          scope: .brand(brandID),
-          path: [.brandCollection(brandID)]
-        )
-      }
-      return fridgeResolution(preferences: preferences)
-    }
-
-    var accepted: [AppRoute] = []
-    for route in snapshot.path {
-      guard routeIsAvailable(
-        route,
-        tab: snapshot.selectedTab,
-        preferences: preferences,
-        drinks: drinks,
-        catalogueDrinks: catalogueDrinks,
-        expeditionPacks: expeditionPacks,
-        registry: registry
-      ) else {
-        if let brandID = route.brandID, isEnabled(brandID, in: preferences) {
-          return AppStartupResolution(
-            selectedTab: .home,
-            scope: .brand(brandID),
-            path: [.brandCollection(brandID)]
-          )
-        }
-        return fridgeResolution(preferences: preferences)
-      }
-      // A stable entity may exist while belonging to a different selected brand. Validate the
-      // relationship as well as existence so restoration never opens cross-brand content.
-      if let brandID = route.brandID,
-        !snapshot.scope.includes(brandID: brandID, preferences: preferences)
-      {
-        return fridgeResolution(preferences: preferences)
-      }
-      accepted.append(route)
-    }
-    return AppStartupResolution(
+    let request = AppNavigationRequest(
       selectedTab: snapshot.selectedTab,
       scope: snapshot.scope,
-      path: accepted
+      path: snapshot.path
     )
-  }
-
-  private static func scopeIsAvailable(
-    _ scope: BrandScope,
-    for tab: AppTab,
-    preferences: BrandPreferencesDocument
-  ) -> Bool {
-    switch scope {
-    case .brand(let brandID):
-      return isEnabled(brandID, in: preferences)
-    case .allEnabled:
-      return tab == .home || tab == .log || tab == .random || tab == .stats
-    case .allIncludingDisabled:
-      return false
-    }
-  }
-
-  private static func routeIsAvailable(
-    _ route: AppRoute,
-    tab: AppTab,
-    preferences: BrandPreferencesDocument,
-    drinks: Set<DrinkRouteIdentity>,
-    catalogueDrinks: Set<DrinkKey>,
-    expeditionPacks: Set<ExpeditionPackRouteIdentity>,
-    registry: BrandRegistry
-  ) -> Bool {
-    if let brandID = route.brandID, !isEnabled(brandID, in: preferences) { return false }
-    switch route {
-    case .brandCollection:
-      return tab == .home
-    case .allEnabledCollection:
-      return tab == .home
-    case .catalogueDrink(let key):
-      return tab == .home && catalogueDrinks.contains(key)
-    case .drink(let brandID, let backupID):
-      return drinks.contains(DrinkRouteIdentity(brandID: brandID, backupID: backupID))
-    case .expeditions(let brandID), .globalDrinkLinks(let brandID):
-      return tab == .home && registry.supports(.expeditions, for: brandID)
-    case .expeditionPack(let brandID, let instanceID):
-      return tab == .home && registry.supports(.expeditions, for: brandID)
-        && expeditionPacks.contains(
-          ExpeditionPackRouteIdentity(brandID: brandID, instanceID: instanceID)
-        )
-    case .missingData(_, let categoryRaw):
-      return tab == .settings && validMissingDataCategoryRawIDs.contains(categoryRaw)
-    case .brandManagement:
-      return tab == .settings
-    case .monthlyReport(let scope), .yearInReview(let scope):
-      return tab == .log && scopeIsAvailable(scope, for: tab, preferences: preferences)
-    case .sillyStats(let scope), .achievements(let scope):
-      return tab == .stats && scopeIsAvailable(scope, for: tab, preferences: preferences)
+    let inventory = AppNavigationInventory(
+      drinks: drinks,
+      catalogueDrinks: catalogueDrinks,
+      expeditionPacks: expeditionPacks
+    )
+    switch AppRouteValidator.validate(
+      request,
+      preferences: preferences,
+      inventory: inventory,
+      registry: registry,
+      sourceDescription: "saved destination",
+      context: .savedDestination
+    ) {
+    case .ready(let accepted):
+      return AppStartupResolution(
+        selectedTab: accepted.selectedTab,
+        scope: accepted.scope,
+        path: accepted.path
+      )
+    case .recovery(let recovery):
+      if recovery.fallback == .fridge {
+        return fridgeResolution(preferences: preferences)
+      }
+      return AppStartupResolution(
+        selectedTab: recovery.fallback.selectedTab,
+        scope: recovery.fallback.scope,
+        path: recovery.fallback.path
+      )
     }
   }
 
@@ -569,90 +599,6 @@ nonisolated enum AppNavigationPolicy {
     guard let rawID = preferences.lastOpenedBrandIDRaw else { return nil }
     let brandID = BrandID(rawValue: rawID)
     return isEnabled(brandID, in: preferences) ? brandID : nil
-  }
-
-  private static let validMissingDataCategoryRawIDs: Set<String> = [
-    "image", "flavourTags", "rating", "originMarket", "contextTags", "notes", "story",
-  ]
-
-  private static func pathHasValidGrammar(
-    _ path: [AppRoute],
-    tab: AppTab,
-    scope: BrandScope
-  ) -> Bool {
-    // The persisted path is a stack, not an unordered bag of individually valid destinations.
-    // Checking ancestry prevents a typed but impossible stack from being restored after launch.
-    switch tab {
-    case .home:
-      guard !path.isEmpty else { return true }
-      switch (path[0], scope) {
-      case (.brandCollection(let rootBrandID), .brand(let scopeBrandID))
-        where rootBrandID == scopeBrandID:
-        return path.dropFirst().allSatisfy { route in
-          switch route {
-          case .drink(let brandID, _), .expeditionPack(let brandID, _):
-            return brandID == rootBrandID
-          case .catalogueDrink(let key):
-            return key.brandID == rootBrandID
-          case .expeditions(let brandID), .globalDrinkLinks(let brandID):
-            return brandID == rootBrandID
-          default:
-            return false
-          }
-        }
-      case (.allEnabledCollection, .allEnabled):
-        // The combined collection may open concrete record and definition details from any enabled
-        // brand, but it cannot host brand-specific expedition or settings stacks.
-        return path.dropFirst().allSatisfy { route in
-          switch route {
-          case .drink, .catalogueDrink:
-            return true
-          default:
-            return false
-          }
-        }
-      default:
-        return false
-      }
-    case .log:
-      return featureThenDrinksPathIsValid(
-        path,
-        allowedFeature: { route in
-          if case .monthlyReport(let routeScope) = route { return routeScope == scope }
-          if case .yearInReview(let routeScope) = route { return routeScope == scope }
-          return false
-        }
-      )
-    case .random:
-      return path.allSatisfy(\.isDrink)
-    case .stats:
-      return featureThenDrinksPathIsValid(
-        path,
-        allowedFeature: { route in
-          if case .sillyStats(let routeScope) = route { return routeScope == scope }
-          if case .achievements(let routeScope) = route { return routeScope == scope }
-          return false
-        }
-      )
-    case .settings:
-      guard let first = path.first else { return true }
-      switch first {
-      case .missingData, .brandManagement:
-        return path.dropFirst().allSatisfy(\.isDrink)
-      default:
-        return false
-      }
-    }
-  }
-
-  private static func featureThenDrinksPathIsValid(
-    _ path: [AppRoute],
-    allowedFeature: (AppRoute) -> Bool
-  ) -> Bool {
-    guard let first = path.first else { return true }
-    if first.isDrink { return path.allSatisfy(\.isDrink) }
-    guard allowedFeature(first) else { return false }
-    return path.dropFirst().allSatisfy(\.isDrink)
   }
 
   private static func fridgeResolution(
