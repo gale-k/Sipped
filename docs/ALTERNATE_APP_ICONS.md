@@ -1,6 +1,6 @@
 # Alternate App Icons
 
-Sipped ships eight original icons built from its own can-and-glass-fridge silhouette:
+Sipped ships nine original icons built from its own can-and-glass-fridge silhouette:
 
 | Stable ID | Display name | iOS alternate asset |
 |---|---|---|
@@ -10,6 +10,7 @@ Sipped ships eight original icons built from its own can-and-glass-fridge silhou
 | `violet` | Violet | `AppIconViolet` |
 | `berry-pink` | Berry Pink | `AppIconBerryPink` |
 | `citrus-orange` | Citrus Orange | `AppIconCitrusOrange` |
+| `cherry-red` | Cherry Red | `AppIconCherryRed` |
 | `monochrome` | Monochrome | `AppIconMonochrome` |
 | `glass-fridge` | Glass Fridge | `AppIconGlassFridge` |
 
@@ -21,7 +22,7 @@ are checked into the asset catalogue so normal builds never run the generator.
 
 ## Local identity and persistence
 
-`AppIconID` preserves unknown raw values, while `AppIconCatalogue` defines the eight choices known
+`AppIconID` preserves unknown raw values, while `AppIconCatalogue` defines the nine choices known
 to this release. Selection uses the dedicated `selectedSippedAppIconID` UserDefaults key. This key
 is intentionally independent from brand preferences, fridge layout, themes, migrations and ZIP
 backups: icon choice is per device, not portable collection data.
@@ -34,7 +35,7 @@ not create a false selected state. Concurrent taps are ignored until the active 
 
 ### iOS and iPadOS
 
-The asset compiler receives the seven explicit alternate app-icon names and generates the
+The asset compiler receives the eight explicit alternate app-icon names and generates the
 `CFBundleAlternateIcons` entries. Sipped checks `UIApplication.shared.supportsAlternateIcons`,
 awaits `setAlternateIconName(_:completionHandler:)`, and saves only after a nil completion error.
 At launch the operating system's current alternate name is authoritative, allowing Settings to
@@ -54,15 +55,16 @@ controls are disabled. Dedicated alternate-icon support is not a release gate fo
 ## Accessibility and UI
 
 Every icon card keeps its textual name, exposes Selected or Not selected to assistive technology,
-uses a checkmark as well as colour, and supplies an action hint. The adaptive grid supports Dynamic
-Type, while pending and error states are announced as text. The picker is a dedicated view inserted
-through the Settings screen's shallow type-erased appearance-section boundary.
+uses a checkmark as well as colour, and supplies an action hint. Nine choices form a fixed 3x3 grid;
+its flexible columns and wrapping labels support narrow iPhones and Dynamic Type. Pending and error
+states are announced as text. The picker is a dedicated view inserted through the Settings screen's
+shallow type-erased appearance-section boundary.
 
 ## Verification contract
 
 Release verification checks that:
 
-- the catalogue contains eight ordered unique IDs and seven unique alternate names;
+- the catalogue contains nine ordered unique IDs and eight unique alternate names;
 - every normal preview asset loads from the compiled bundle;
 - the built iOS Info.plist contains all seven compiler-generated alternate entries;
 - success, failure, pending, concurrent, launch-reconciliation and unavailable-platform states are

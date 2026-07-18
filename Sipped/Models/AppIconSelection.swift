@@ -22,6 +22,7 @@ struct AppIconID: RawRepresentable, Codable, Hashable, Sendable {
     static let violet = AppIconID(rawValue: "violet")
     static let berryPink = AppIconID(rawValue: "berry-pink")
     static let citrusOrange = AppIconID(rawValue: "citrus-orange")
+    static let cherryRed = AppIconID(rawValue: "cherry-red")
     static let monochrome = AppIconID(rawValue: "monochrome")
     static let glassFridge = AppIconID(rawValue: "glass-fridge")
 }
@@ -72,6 +73,12 @@ enum AppIconCatalogue {
             title: "Citrus Orange",
             alternateIconName: "AppIconCitrusOrange",
             previewAssetName: "AppIconCitrusOrangePreview"
+        ),
+        AppIconDefinition(
+            id: .cherryRed,
+            title: "Cherry Red",
+            alternateIconName: "AppIconCherryRed",
+            previewAssetName: "AppIconCherryRedPreview"
         ),
         AppIconDefinition(
             id: .monochrome,

@@ -3,9 +3,12 @@ import SwiftUI
 struct AppIconSettingsView: View {
     @EnvironmentObject private var controller: AppIconSelectionController
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 112, maximum: 148), spacing: 12)
-    ]
+    // Exactly three flexible columns make the nine-icon catalogue a stable 3x3 grid on every
+    // iPhone width while still allowing labels to wrap at larger accessibility text sizes.
+    private let columns = Array(
+        repeating: GridItem(.flexible(minimum: 0), spacing: 10, alignment: .top),
+        count: 3
+    )
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,7 +23,7 @@ struct AppIconSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(AppIconCatalogue.definitions) { definition in
                     iconButton(definition)
                 }
@@ -134,6 +137,7 @@ private struct AppIconChoiceCard: View {
                 .foregroundStyle(SippedThemeColor.primaryText)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 32, alignment: .topLeading)
 
             Spacer(minLength: 0)
 

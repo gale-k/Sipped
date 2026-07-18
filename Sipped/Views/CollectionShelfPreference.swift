@@ -11,6 +11,7 @@ enum CollectionShelfFavouriteColour: String, CaseIterable, Identifiable {
     case red
     case pink
     case purple
+    case indigo
     case blue
     case teal
     case green
@@ -28,6 +29,7 @@ enum CollectionShelfFavouriteColour: String, CaseIterable, Identifiable {
         case .red: "Red"
         case .pink: "Pink"
         case .purple: "Purple"
+        case .indigo: "Indigo"
         case .blue: "Blue"
         case .teal: "Teal"
         case .green: "Green"
@@ -56,6 +58,8 @@ enum CollectionShelfFavouriteColour: String, CaseIterable, Identifiable {
         case (.pink, true): accent = Color(red: 1.000, green: 0.435, blue: 0.682)
         case (.purple, false): accent = Color(red: 0.376, green: 0.212, blue: 0.710)
         case (.purple, true): accent = Color(red: 0.718, green: 0.541, blue: 1.000)
+        case (.indigo, false): accent = Color(red: 0.235, green: 0.239, blue: 0.639)
+        case (.indigo, true): accent = Color(red: 0.541, green: 0.565, blue: 1.000)
         case (.blue, false): accent = Color(red: 0.078, green: 0.349, blue: 0.651)
         case (.blue, true): accent = Color(red: 0.388, green: 0.655, blue: 1.000)
         case (.teal, false): accent = Color(red: 0.059, green: 0.435, blue: 0.420)
