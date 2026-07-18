@@ -29,6 +29,9 @@ enabling a catalogue never creates placeholder records and never rewrites user s
 
 ## Schema version 1
 
+The machine-readable contract is [catalogue-v1.schema.json](schemas/catalogue-v1.schema.json), and
+the complete checked-in fixture is [catalogue-v1-example.json](examples/catalogue-v1-example.json).
+
 The top-level JSON shape is:
 
 ```json
@@ -117,3 +120,9 @@ record's `(BrandID, backupID)` identity.
 Automated contract tests cover round trips, unknown brands, identity mismatch, duplicate names,
 barcodes, nutrition, invalid dates and unavailable resources. Final release evidence is recorded in
 [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).
+
+The schema checks local structure and scalar constraints. `CataloguePackValidator` remains
+authoritative for cross-field requirements such as the exact brand prefix, pack-wide uniqueness,
+nutrition-size membership, and barcode ownership. The intentionally invalid
+[duplicate fixture](examples/invalid/catalogue-v1-duplicate-drink.json) is rejected by that
+production validator.

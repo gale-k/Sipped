@@ -1,0 +1,54 @@
+{
+  "achievementNotificationHistory" : {
+    "handledIdentities" : [
+      {"achievementIDRaw":"red-bull-example","brandIDRaw":"red-bull","scopeRaw":"brand"}
+    ],
+    "version" : 3
+  },
+  "backupScope" : {
+    "formatVersion" : 1,
+    "kind" : "selected-brand",
+    "selectedBrandIDRaw" : "red-bull"
+  },
+  "cans" : [
+    {
+      "brandIDRaw" : "red-bull",
+      "contextTags" : [],
+      "dateAdded" : "2026-07-18T11:00:00Z",
+      "editionTags" : [],
+      "flavourTags" : [],
+      "id" : "33333333-3333-3333-3333-333333333333",
+      "isFavourite" : false,
+      "moodTags" : [],
+      "name" : "Selected-brand example",
+      "notes" : "",
+      "occasionTags" : [],
+      "rating" : 0,
+      "shelfNames" : [],
+      "size" : "250ml",
+      "specialTags" : [],
+      "status" : "Wishlist",
+      "story" : ""
+    }
+  ],
+  "expeditions" : {"associations":[],"packs":[]},
+  "exportDate" : "2026-07-19T00:00:00Z",
+  "personalisation" : {
+    "brandPreferences" : {
+      "brands" : [
+        {"brandIDRaw":"red-bull","isEnabled":true,"isVisibleInFridge":true,"logicalOrder":1,"selectedThemeRawID":"berry"}
+      ],
+      "formatVersion" : 1
+    },
+    "formatVersion" : 1,
+    "fridgeLayout" : {
+      "formatVersion" : 1,
+      "layoutVersion" : 1,
+      "placements" : [
+        {"brandIDRaw":"red-bull","shelf":0,"slot":1}
+      ]
+    }
+  },
+  "tagNutrition" : [],
+  "version" : 13
+}

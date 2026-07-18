@@ -1,0 +1,34 @@
+{
+  "schemaVersion":1,
+  "packID":"future-energy:duplicates",
+  "brandID":"future-energy",
+  "catalogueVersion":"1",
+  "market":"GB",
+  "sourceDate":"2026-07-19",
+  "drinks":[
+    {
+      "id":"same",
+      "factualName":"First",
+      "aliases":[],
+      "edition":null,
+      "flavour":null,
+      "availability":"current",
+      "supportedSizesMillilitres":[250],
+      "nutrition":[{"sizeMillilitres":250,"caffeineMilligrams":null,"taurineMilligrams":null,"sugarGrams":null,"sourceURL":null,"verifiedOn":"2026-07-19"}],
+      "verifiedBarcodes":[],
+      "visualTokens":{"silhouette":"standard-can","primaryAccentHex":"#123456","secondaryAccentHex":null}
+    },
+    {
+      "id":"same",
+      "factualName":"Second",
+      "aliases":[],
+      "edition":null,
+      "flavour":null,
+      "availability":"current",
+      "supportedSizesMillilitres":[250],
+      "nutrition":[{"sizeMillilitres":250,"caffeineMilligrams":null,"taurineMilligrams":null,"sugarGrams":null,"sourceURL":null,"verifiedOn":"2026-07-19"}],
+      "verifiedBarcodes":[],
+      "visualTokens":{"silhouette":"standard-can","primaryAccentHex":"#654321","secondaryAccentHex":null}
+    }
+  ]
+}

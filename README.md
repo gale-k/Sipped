@@ -144,7 +144,9 @@ migration, notification and disabled-brand rules.
 - Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata while remaining compatible with structurally proven v1-v12 files
 - Per-device app icons, system permissions and recent activity are intentionally excluded
 
-See [Multi-brand backups](docs/MULTI_BRAND_BACKUPS.md) for scope, privacy, conflict and compatibility details.
+See [JSON formats](docs/JSON_FORMATS.md) for the complete format inventory and
+[Multi-brand backups](docs/MULTI_BRAND_BACKUPS.md) for the ZIP, scope, field, conflict, and
+compatibility contracts.
 
 Sipped protects the original local collection with a verified v12 safety archive before its
 versioned multi-brand schema migration. See [Multi-brand data migration](docs/MULTI_BRAND_MIGRATION.md)
@@ -157,42 +159,12 @@ for the evidence rules, interruption recovery, backup boundary, and device safet
 - Activate one pack per brand to show independent progress on each brand's Collection screen
 - Optionally choose a recognised imported country or region as your **Home Base** for local, regional, or away expedition wording
 
-New expedition JSON uses `schemaVersion: 2`, an explicit stable `brandID`, an ISO-8601
-`YYYY-MM-DD` update date, and the following shape:
-
-```json
-{
-  "schemaVersion": 2,
-  "brandID": "monster-energy",
-  "packID": "monster-energy:uk-core-range",
-  "packType": "country",
-  "title": "United Kingdom Core Range",
-  "countryOrRegion": "United Kingdom",
-  "lastUpdated": "2026-07-10",
-  "sourceNotes": "Checked against current shop listings.",
-  "items": [
-    {
-      "itemID": "ultra-white",
-      "globalDrinkKey": "monster-energy:ultra-white",
-      "canonicalName": "Ultra White",
-      "brand": "Monster Energy",
-      "aliases": ["Monster Ultra White"],
-      "availability": "Current",
-      "rarity": "Common",
-      "priority": 5,
-      "bestStores": ["Tesco"],
-      "notes": ""
-    }
-  ]
-}
-```
-
-`countryOrRegion` is required for `country` and `region` packs and optional for `seasonal`, `limitedEdition`, `discontinued`, and `custom` packs.
-
-Version 1 packs remain importable only when every structured key proves legacy Monster identity;
-display names never infer a brand. Pack selectors, links, activation and backup restoration are
-brand-exclusive. See [Brand-scoped Expeditions](docs/BRAND_EXPEDITIONS.md) for the complete identity
-and compatibility contract.
+New expedition JSON uses `schemaVersion: 2`, an explicit stable `brandID`, and a strict
+`YYYY-MM-DD` update date. Version 1 remains importable only when structured keys prove legacy
+Monster identity; display names never infer a brand. See the authoritative
+[Expedition Pack Format](docs/EXPEDITION_PACK_FORMAT.md) for every field, validation rule, schema,
+examples, and v1 compatibility, and [Brand-scoped Expeditions](docs/BRAND_EXPEDITIONS.md) for app
+behaviour.
 
 Home Base is stored locally and defaults to **Not Set**. It never uses device location or rewrites collection and expedition data. See [Home Base Expeditions](docs/HOME_BASE_EXPEDITIONS.md) for identity, compatibility, and matching details.
 

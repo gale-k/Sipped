@@ -1,0 +1,30 @@
+{
+  "backupScope" : {"formatVersion":1,"kind":"complete-app"},
+  "cans" : [
+    {
+      "brandIDRaw" : "monster-energy",
+      "contextTags" : [],
+      "dateAdded" : "2026-07-18T10:00:00Z",
+      "editionTags" : [],
+      "flavourTags" : [],
+      "id" : "55555555-5555-5555-5555-555555555555",
+      "isFavourite" : false,
+      "moodTags" : [],
+      "name" : "Image attachment example",
+      "notes" : "",
+      "occasionTags" : [],
+      "photoFilename" : "images/can-55555555-5555-5555-5555-555555555555-cb8cb8b0b19dd559060ea3991203357aa8b51174dd0db15f3135d8aacb1aebbc.bin",
+      "rating" : 0,
+      "shelfNames" : [],
+      "size" : "500ml",
+      "specialTags" : [],
+      "status" : "Bought",
+      "story" : ""
+    }
+  ],
+  "expeditions" : {"associations":[],"packs":[]},
+  "exportDate" : "2026-07-19T00:00:00Z",
+  "personalisation" : {"formatVersion":1},
+  "tagNutrition" : [],
+  "version" : 13
+}

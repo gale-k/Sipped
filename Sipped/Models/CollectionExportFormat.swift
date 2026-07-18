@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftData
 
@@ -311,14 +312,23 @@ enum CollectionExporter {
     }
 
     nonisolated static func makeZipData(snapshot: Snapshot) throws -> Data {
-        var imageEntries: [(name: String, data: Data)] = []
-        let exportCans = snapshot.cans.map { can in
+        var imageEntries: [String: Data] = [:]
+        let exportCans = try snapshot.cans.map { can in
             let photoFilename: String?
             if let photoData = can.photoData {
-                // Durable attachment paths make independently generated archives easier to audit
-                // and ensure a reordered query cannot silently relabel another record's image.
-                let filename = "images/can-\(can.id.uuidString.lowercased()).bin"
-                imageEntries.append((filename, photoData))
+                // Legacy stores can contain more than one record with the same backup ID. Include
+                // the content hash so those records receive distinct, deterministic ZIP paths
+                // without rewriting the user's preserved identity. Identical photos safely share
+                // one immutable entry instead of creating a duplicate archive path.
+                let photoHash = SHA256.hash(data: photoData)
+                    .map { String(format: "%02x", $0) }
+                    .joined()
+                let filename = "images/can-\(can.id.uuidString.lowercased())-\(photoHash).bin"
+                if let existing = imageEntries[filename], existing != photoData {
+                    // A SHA-256 collision must fail closed rather than attach the wrong image.
+                    throw StoredZipArchive.ZipError.invalidArchive
+                }
+                imageEntries[filename] = photoData
                 photoFilename = filename
             } else {
                 photoFilename = nil
@@ -341,7 +351,10 @@ enum CollectionExporter {
         var entries: [(name: String, data: Data)] = [
             ("collection.json", try makeJSONEncoder().encode(export))
         ]
-        entries.append(contentsOf: imageEntries)
+        // Stable path ordering makes independently generated archives straightforward to diff.
+        entries.append(contentsOf: imageEntries.keys.sorted().compactMap { name in
+            imageEntries[name].map { (name, $0) }
+        })
         return try StoredZipArchive.makeData(entries: entries)
     }
 
@@ -828,6 +841,13 @@ enum CollectionImporter {
                 }
             }
         }
+        // Assign identity only from the structurally proven legacy contracts before expedition
+        // scope validation. This also upgrades V1 expedition rows carried inside a current v13
+        // archive; no model or preference state has been touched at this point.
+        try applyCompatibleBrandIdentity(
+            to: &export,
+            legacyBrandInferenceProven: parsed.legacyBrandInferenceProven
+        )
         try validateExpeditionBrandIDs(
             export.expeditions,
             requiresExplicitBrandIDs: export.backupScope != nil
@@ -846,43 +866,76 @@ enum CollectionImporter {
             )] = can
         }
 
-        var incomingKeys: Set<String> = []
         var validatedPhotoData: [Data?] = []
         var newCans: [(CanExport, Data?)] = []
         var duplicates: [ImportDuplicateItem] = []
         var exactDuplicateCount = 0
 
         for canExport in export.cans {
-            let key = importIdentity(for: canExport)
-            guard incomingKeys.insert(key).inserted else {
-                throw ImportError.invalidFormat("The backup contains the same can identity more than once.")
-            }
-
             validatedPhotoData.append(try referencedPhotoData(for: canExport, entries: parsed.entries))
         }
 
-        // Apply structurally proven legacy identity after field/photo validation but before duplicate
-        // matching. Modern records are keyed by both durable ID and brand, so an ID collision can
-        // never silently rewrite a record belonging to another brand.
-        try applyCompatibleBrandIdentity(
-            to: &export,
-            legacyBrandInferenceProven: parsed.legacyBrandInferenceProven
-        )
+        // Duplicate durable IDs are preserved deliberately during lossless legacy migration. They
+        // are valid only within one brand; cross-brand reuse remains an unsafe identity conflict.
+        var incomingBrandByID: [UUID: String] = [:]
+        var incomingLegacyKeys: Set<String> = []
+        for canExport in export.cans {
+            if let id = canExport.id, let brandIDRaw = canExport.brandIDRaw {
+                if let existingBrand = incomingBrandByID[id], existingBrand != brandIDRaw {
+                    throw ImportError.invalidFormat(
+                        "A tracking record ID is used by more than one brand in the backup."
+                    )
+                }
+                incomingBrandByID[id] = brandIDRaw
+            } else {
+                let key = importIdentity(for: canExport)
+                guard incomingLegacyKeys.insert(key).inserted else {
+                    throw ImportError.invalidFormat(
+                        "The backup contains the same legacy can identity more than once."
+                    )
+                }
+            }
+        }
+        let incomingCountsByID = Dictionary(grouping: export.cans.compactMap(\.id), by: { $0 })
+            .mapValues(\.count)
+        var matchedExistingPersistentIDs: Set<PersistentIdentifier> = []
+
         for (index, photoData) in validatedPhotoData.enumerated() {
             let canExport = export.cans[index]
             let existing: Can?
             if let id = canExport.id, let candidates = existingByID[id], !candidates.isEmpty {
-                guard candidates.count == 1, let candidate = candidates.first else {
-                    throw ImportError.invalidFormat(
-                        "A tracking record ID matches more than one local record and requires recovery before import."
-                    )
-                }
-                guard candidate.brandIDRaw == canExport.brandIDRaw else {
+                guard candidates.allSatisfy({ $0.brandIDRaw == canExport.brandIDRaw }) else {
                     throw ImportError.invalidFormat(
                         "A tracking record ID conflicts with an existing record in another brand."
                     )
                 }
-                existing = candidate
+
+                let unmatched = candidates.filter {
+                    !matchedExistingPersistentIDs.contains($0.persistentModelID)
+                }
+                if let exact = unmatched.first(where: {
+                    isExactDuplicate(existing: $0, incoming: canExport, photoData: photoData)
+                }) {
+                    // Match malformed duplicate IDs one-to-one by complete record and image
+                    // content. This recognises a freshly exported archive without guessing which
+                    // changed duplicate should replace which local object.
+                    matchedExistingPersistentIDs.insert(exact.persistentModelID)
+                    exactDuplicateCount += 1
+                    continue
+                }
+
+                if unmatched.isEmpty {
+                    // The archive contains an additional record sharing a preserved legacy ID.
+                    // Additive import keeps it rather than collapsing two user records into one.
+                    existing = nil
+                } else if candidates.count == 1, incomingCountsByID[id] == 1 {
+                    existing = unmatched[0]
+                    matchedExistingPersistentIDs.insert(unmatched[0].persistentModelID)
+                } else {
+                    throw ImportError.invalidFormat(
+                        "Changed records share one legacy tracking ID and require recovery before import."
+                    )
+                }
             } else if canExport.id == nil {
                 existing = existingByLegacyKey[legacyCanKey(
                     name: canExport.name,
@@ -1409,10 +1462,13 @@ enum CollectionImporter {
             export.tagNutrition[index].brandIDRaw = BrandID.monsterEnergy.rawValue
         }
 
-        guard isStructurallyValidatedLegacyBackup, var expeditions = export.expeditions else { return }
+        guard var expeditions = export.expeditions else { return }
         for packIndex in expeditions.packs.indices {
             for itemIndex in expeditions.packs[packIndex].items.indices {
                 if expeditions.packs[packIndex].items[itemIndex].brandIDRaw == nil {
+                    // Some current v13 backups can contain V1 expedition rows preserved by the V2
+                    // migration. Their exact historical global-key prefix is sufficient identity
+                    // evidence even though the enclosing current backup is no longer version 12.
                     let key = expeditions.packs[packIndex].items[itemIndex].globalDrinkKey
                     expeditions.packs[packIndex].items[itemIndex].brandIDRaw =
                         LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: key)?.rawValue
@@ -1512,6 +1568,12 @@ enum CollectionImporter {
         explicitBrandIDRaw: String?,
         field: String
     ) throws {
+        if explicitBrandIDRaw == BrandID.monsterEnergy.rawValue,
+           LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: globalDrinkKey) == .monsterEnergy {
+            // `monster:` is the exact historical predecessor of `monster-energy:`. Once inferred,
+            // compare it as the same stable brand without weakening validation for any other key.
+            return
+        }
         guard let keyBrand = LegacyBrandCompatibility.structurallyEncodedBrandID(
             fromGlobalDrinkKey: globalDrinkKey
         ), let explicitBrandIDRaw else {

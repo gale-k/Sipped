@@ -4,11 +4,12 @@ import Foundation
 // intentionally stricter for imported expedition data, whose display names are not proof of brand.
 nonisolated enum LegacyBrandCompatibility {
   static func provenBrandID(fromGlobalDrinkKey key: String) -> BrandID? {
-    // Only the exact app-owned key prefix is accepted. Display names, aliases and fuzzy matches
-    // must never assign an unknown imported brand to Monster.
-    guard structurallyEncodedBrandID(fromGlobalDrinkKey: key) == .monsterEnergy else {
-      return nil
-    }
+    // Early expedition packs used `monster:<drink>` before the stable multi-brand raw ID became
+    // `monster-energy`. Both are exact app-owned structural prefixes; display names, aliases and
+    // fuzzy matches must never assign an unknown imported brand to Monster.
+    guard let encoded = structurallyEncodedBrandID(fromGlobalDrinkKey: key),
+      encoded == .monsterEnergy || encoded.rawValue == "monster"
+    else { return nil }
     return .monsterEnergy
   }
 

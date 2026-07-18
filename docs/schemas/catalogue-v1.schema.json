@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/catalogue-v1.schema.json",
+  "title": "Sipped catalogue pack schema version 1",
+  "type": "object",
+  "required": ["schemaVersion", "packID", "brandID", "catalogueVersion", "market", "sourceDate", "drinks"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "packID": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "brandID": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "catalogueVersion": {"type": "string", "minLength": 1},
+    "market": {"type": "string", "pattern": "^[A-Z]{2}$"},
+    "sourceDate": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "drinks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/drink"}}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nullableString": {"type": ["string", "null"]},
+    "nullableInteger": {"type": ["integer", "null"]},
+    "drink": {
+      "type": "object",
+      "required": ["id", "factualName", "aliases", "availability", "supportedSizesMillilitres", "nutrition", "verifiedBarcodes", "visualTokens"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "factualName": {"type": "string", "minLength": 1},
+        "aliases": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "edition": {"$ref": "#/$defs/nullableString"},
+        "flavour": {"$ref": "#/$defs/nullableString"},
+        "availability": {"enum": ["current", "seasonal", "limited", "discontinued"]},
+        "supportedSizesMillilitres": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true},
+        "nutrition": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/nutrition"}},
+        "verifiedBarcodes": {"type": "array", "items": {"$ref": "#/$defs/barcode"}},
+        "visualTokens": {"$ref": "#/$defs/visualTokens"}
+      },
+      "additionalProperties": true
+    },
+    "nutrition": {
+      "type": "object",
+      "required": ["sizeMillilitres", "verifiedOn"],
+      "properties": {
+        "sizeMillilitres": {"type": "integer", "minimum": 1},
+        "caffeineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "taurineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "sugarGrams": {"type": ["number", "null"], "minimum": 0},
+        "sourceURL": {"type": ["string", "null"], "format": "uri"},
+        "verifiedOn": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+      },
+      "additionalProperties": true
+    },
+    "barcode": {
+      "type": "object",
+      "required": ["value", "symbology", "market", "verifiedOn"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "symbology": {"type": "string", "minLength": 1},
+        "sizeMillilitres": {"$ref": "#/$defs/nullableInteger"},
+        "market": {"type": "string", "pattern": "^[A-Z]{2}$"},
+        "verifiedOn": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+      },
+      "additionalProperties": true
+    },
+    "visualTokens": {
+      "type": "object",
+      "required": ["silhouette", "primaryAccentHex"],
+      "properties": {
+        "silhouette": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "primaryAccentHex": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "secondaryAccentHex": {"type": ["string", "null"], "pattern": "^#[0-9A-Fa-f]{6}$"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

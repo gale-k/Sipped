@@ -1,0 +1,24 @@
+{
+  "schemaVersion" : 2,
+  "brandID" : "red-bull",
+  "packID" : "red-bull:documentation-example",
+  "packType" : "region",
+  "title" : "Documentation Example",
+  "countryOrRegion" : "Europe",
+  "lastUpdated" : "2026-07-19",
+  "sourceNotes" : "Fictional fixture used to verify the public schema.",
+  "items" : [
+    {
+      "itemID" : "example-drink",
+      "globalDrinkKey" : "red-bull:example-drink",
+      "canonicalName" : "Example Drink",
+      "brand" : "Red Bull",
+      "aliases" : ["Example Alias"],
+      "availability" : "current",
+      "rarity" : "common",
+      "priority" : 1,
+      "bestStores" : ["Example shop"],
+      "notes" : "No third-party product facts are asserted."
+    }
+  ]
+}

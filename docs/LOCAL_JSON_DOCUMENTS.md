@@ -1,0 +1,79 @@
+# Local JSON documents
+
+These documents are Sipped-owned persistence. Paths are inside Application Support or UserDefaults,
+may change between app versions, and are not standalone import formats. Where a portable subset is
+included in backup v13, the backup contract—not the local file—is authoritative.
+
+| Document | Version | Storage | Backup v13 |
+| --- | ---: | --- | --- |
+| Brand preferences | 1 | `Application Support/Sipped/Preferences/brand-preferences-v1.json` | complete, selected subset, preferences-only |
+| Fridge layout | 1 / layout 1 | `…/Preferences/fridge-layout-v1.json` | complete and preferences-only |
+| Tracking activity | 1 | `…/Preferences/tracking-activity-v1.json` | excluded |
+| Achievement history | 3 | UserDefaults data key `achievementNotifications.history.document` | complete; selected brand subset |
+| Context-tag catalogue | 1 | UserDefaults data embedded by app settings | complete and preferences-only |
+| Daily appearance state | unversioned envelope | UserDefaults data embedded by app settings | complete and preferences-only |
+| V1 safety manifest | 2 | `Application Support/Sipped/Recovery/sipped-v1-safety-backup-manifest.json` | excluded |
+| V1 lossless recovery document | schema `1.0.0` | `recovery/v1-store.json` inside safety ZIP | excluded from ordinary backup |
+| V1→V2 migration ledger | 1 | `Application Support/Sipped/Migration/sipped-v1-to-v2-ledger.json` | excluded |
+
+## Brand preferences and fridge layout
+
+`BrandPreferencesDocument` contains `formatVersion`, `brands`, optional `lastOpenedBrandIDRaw`,
+optional `startupModeRaw`, and optional `lastNavigationSnapshot`. Each brand entry contains
+`brandIDRaw`, `isEnabled`, `isVisibleInFridge`, `logicalOrder`, and optional
+`selectedThemeRawID`. Unknown brand and theme raw IDs are retained. Navigation is convenience state:
+if a newer route cannot decode, only that snapshot is discarded.
+
+`FridgeLayoutDocument` contains `formatVersion`, positive `layoutVersion`, and `placements`. A
+placement has `brandIDRaw`, non-negative `shelf` and `slot`, plus optional positive `span`. Brand IDs
+must be non-empty and unique.
+
+Both stores use sorted JSON, atomic replacement, read-back verification, and compare-and-swap
+revision checks. A corrupt existing file blocks overwrite and enters explicit recovery rather than
+silently replacing user choices.
+
+## Tracking activity
+
+`TrackingActivityDocument` contains `formatVersion: 1` and at most 500 recent `events`. Each event
+has UUID `id`, `brandIDRaw`, drink `backupID`, timestamp, `kind`, `drinkNameSnapshot`, and optional
+`statusRaw`. Kinds are `created`, `edited`, `deleted`, `status-changed`, `rating-changed`,
+`favourite-changed`, and `note-changed`. This audit trail is device-local and deliberately excluded
+from import/export so restored history does not look like new activity.
+
+## UserDefaults JSON data
+
+Achievement history v3 stores `version` and `handledIdentities`; each identity has
+`achievementIDRaw`, `scopeRaw` (`global`, `brand`, or `legacy-unscoped`), and optional `brandIDRaw`.
+Unknown achievement raw IDs survive storage. Imports merge exact scoped identities and rebaseline
+notifications without replay.
+
+The context catalogue stores `formatVersion: 1` and presets with UUID `id`, `kind` (`mood` or
+`occasion`), and non-empty unique-within-kind `name`. It suggests future selections and never
+rewrites strings already stored on drinks.
+
+Daily appearance stores `recentBundles`. Each bundle has `dayKey`, `themeRaw`,
+`detailHeaderLayoutRaw`, `collectionShelfViewEnabled`, optional
+`collectionShelfFavouriteColourRaw`, and `generatedAt`. Invalid or retired options are regenerated
+safely. Both documents are Base64-encoded `Data` fields when included in backup app settings.
+
+## Migration-only documents
+
+Before opening V2 storage, Sipped writes a frozen v12 safety ZIP containing public
+`collection.json`, images, and private `recovery/v1-store.json`. The recovery document records
+`sourceSchemaVersion`, `collectionFormatVersion`, `capturedAt`, lossless cans/tags/expeditions/items/
+associations, local record IDs, relationships, and attachment paths. Its sidecar manifest records
+format/schema versions, creation time, filename, SHA-256, byte count, entity/image counts, and a
+backup-ID hash. Publication occurs only after reparsing and hash verification.
+
+The migration ledger contains version/schema IDs, state (`prepared`, `migrating`, `verified`),
+attempt/timestamps, safety archive identity, before/after entity counts and independent relationship/
+payload hashes, plus Base64 property-list snapshots of preserved defaults. State transitions are
+atomic and verified. These forensic documents intentionally retain implementation details and must
+not be treated as portable user backups.
+
+## Forward-version and corruption policy
+
+Unsupported versions are rejected or repaired from a known-safe default according to each store's
+documented role; authoritative preferences never get overwritten after an unresolved read failure.
+Unknown JSON keys may decode but are not round-tripped. Unknown raw identity strings are preserved
+only where explicitly stated. Public restoration must always go through the backup importer.
