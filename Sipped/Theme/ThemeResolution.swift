@@ -307,6 +307,7 @@ extension EnvironmentValues {
 
 private struct SippedThemeScopeModifier: ViewModifier {
   @Environment(\.brandThemePreferencesProjection) private var preferencesProjection
+  @Environment(\.dailyAppearance) private var dailyAppearance
   @AppStorage(SippedThemeMode.storageKey) private var modeRaw = SippedThemeMode.constant.rawValue
   @AppStorage(SippedAppTheme.storageKey) private var globalThemeRaw = SippedAppTheme.classic
     .rawValue
@@ -319,8 +320,10 @@ private struct SippedThemeScopeModifier: ViewModifier {
       SippedThemeScopeHost(
         content: content,
         preferencesProjection: preferencesProjection,
-        modeRaw: modeRaw,
-        globalThemeRaw: globalThemeRaw,
+        // Daily mode is deliberately a temporary global override. Saved global/per-brand theme
+        // choices remain untouched underneath and resume as soon as the mode is disabled.
+        modeRaw: dailyAppearance.isEnabled ? SippedThemeMode.constant.rawValue : modeRaw,
+        globalThemeRaw: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw),
         context: context
       )
     } else {
@@ -330,9 +333,11 @@ private struct SippedThemeScopeModifier: ViewModifier {
         \.sippedThemeResolution,
         ThemeResolution(
           context: context,
-          requestedThemeID: ThemeID(rawValue: globalThemeRaw),
+          requestedThemeID: ThemeID(
+            rawValue: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw)
+          ),
           resolvedThemeID: SippedThemeCatalogue.resolvedSupportedID(
-            for: ThemeID(rawValue: globalThemeRaw)
+            for: ThemeID(rawValue: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw))
           ) ?? .classic,
           fallbackReason: .missingBrandPreference
         )

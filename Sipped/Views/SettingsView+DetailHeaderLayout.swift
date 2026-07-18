@@ -29,6 +29,10 @@ extension SettingsView {
                     detailHeaderLayoutCard(layout)
                 }
             }
+
+            appearanceResetButton("Reset Drink Header") {
+                detailHeaderLayoutRaw = DrinkDetailHeaderLayout.fullHero.rawValue
+            }
         }
         .padding(12)
         .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))

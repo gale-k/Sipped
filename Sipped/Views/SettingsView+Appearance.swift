@@ -1,6 +1,7 @@
 import SwiftUI
 
 private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
+    case daily
     case theme
     case appIcon
     case detailHeader
@@ -24,6 +25,15 @@ extension SettingsView {
                 ForEach(AppearanceSettingsSection.allCases) { section in
                     appearanceSection(section)
                 }
+
+                Button(role: .destructive) {
+                    showingAppearanceResetConfirmation = true
+                } label: {
+                    Label("Reset All Appearance Settings", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Restores visual defaults without changing your collection or logs.")
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
             .animation(.easeInOut(duration: 0.2), value: hasPendingThemeChange))
@@ -33,14 +43,112 @@ extension SettingsView {
         // Returning AnyView from the switch prevents the caller from inheriting each section's
         // nested generic type while keeping the existing bindings and behaviour intact.
         switch section {
-        case .theme: appearanceThemePickerSettings
+        case .daily: dailyAppearanceSettings
+        case .theme:
+            AnyView(
+                appearanceThemePickerSettings
+                    .disabled(dailyAppearanceController.isEnabled)
+                    .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
+            )
         case .appIcon: AnyView(AppIconSettingsView())
-        case .detailHeader: AnyView(detailHeaderLayoutSettings)
-        case .collectionShelf: AnyView(collectionShelfSettings)
+        case .detailHeader:
+            AnyView(
+                detailHeaderLayoutSettings
+                    .disabled(dailyAppearanceController.isEnabled)
+                    .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
+            )
+        case .collectionShelf:
+            AnyView(
+                collectionShelfSettings
+                    .disabled(dailyAppearanceController.isEnabled)
+                    .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
+            )
         case .flavourCloud: AnyView(flavourTagCloudSettings)
         case .imageTint: imageTintSettings
         case .motion: reduceMotionSettings
         }
+    }
+
+    private var dailyAppearanceSettings: AnyView {
+        AnyView(
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "calendar.badge.sparkles")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.accent)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            SippedThemeColor.accent.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Random Appearance Each Day")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.primaryText)
+                        Text("Give Sipped a different theme, can header and collection shelf style each day.")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Toggle("", isOn: Binding(
+                        get: { dailyAppearanceController.isEnabled },
+                        set: { enabled in
+                            dailyAppearanceController.setEnabled(
+                                enabled,
+                                profile: dailyAccessibilityProfile
+                            )
+                            SippedHaptics.selection()
+                        }
+                    ))
+                    .labelsHidden()
+                    .sippedThemeTint()
+                    .accessibilityIdentifier("appearance.daily.toggle")
+                }
+
+                if dailyAppearanceController.isEnabled,
+                   let bundle = dailyAppearanceController.currentBundle {
+                    Divider()
+                        .overlay(SippedThemeColor.strongSurfaceStroke)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Today")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        Text(bundle.summary)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("appearance.daily.summary")
+                        Text("Daily mode is controlling Theme, Can Detail Header and Collection Appearance. Your manual choices remain saved underneath.")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Button {
+                        dailyAppearanceController.shuffleToday(profile: dailyAccessibilityProfile)
+                        SippedHaptics.notification(.success)
+                    } label: {
+                        Label("Shuffle Today’s Appearance", systemImage: "shuffle")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("appearance.daily.shuffle")
+                }
+            }
+            .padding(12)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+            .animation(.easeInOut(duration: 0.2), value: dailyAppearanceController.isEnabled)
+        )
+    }
+
+    private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {
+        DailyAppearanceAccessibilityProfile(
+            increasedContrast: colorSchemeContrast == .increased
+        )
     }
 
     private var appearanceThemePickerSettings: AnyView {
@@ -100,6 +208,13 @@ extension SettingsView {
                     .accessibilityIdentifier("theme.apply")
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+
+                appearanceResetButton("Reset Theme") {
+                    appearanceModeRaw = SippedAppearanceMode.system.rawValue
+                    themeModeRaw = SippedThemeMode.constant.rawValue
+                    appThemeRaw = SippedAppTheme.classic.rawValue
+                    draftThemeRaw = SippedAppTheme.classic.rawValue
+                }
             })
     }
 
@@ -157,6 +272,11 @@ extension SettingsView {
                     .disabled(!imageTintEnabled)
                     .opacity(imageTintEnabled ? 1 : 0.45)
                 }
+
+                appearanceResetButton("Reset Image Tint") {
+                    imageTintEnabled = false
+                    imageTintIntensity = 0.25
+                }
             }
             .padding(12)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
@@ -189,6 +309,10 @@ extension SettingsView {
                         .labelsHidden()
                         .sippedThemeTint()
                 }
+
+                appearanceResetButton("Reset Motion") {
+                    reduceBackgroundMotion = false
+                }
             }
             .padding(12)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
@@ -219,6 +343,10 @@ extension SettingsView {
                 Toggle("", isOn: $showFlavourTagCloud)
                     .labelsHidden()
                     .sippedThemeTint()
+            }
+
+            appearanceResetButton("Reset Flavour Cloud") {
+                showFlavourTagCloud = true
             }
         }
         .padding(12)
@@ -273,6 +401,11 @@ extension SettingsView {
                 }
                 .padding(.top, 3)
                 .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            appearanceResetButton("Reset Collection Appearance") {
+                collectionShelfViewEnabled = false
+                collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
             }
         }
         .padding(12)
@@ -445,6 +578,39 @@ extension SettingsView {
             // Committing the draft writes to AppStorage, which lets the root view rebuild the full app palette.
             selectedTheme.wrappedValue = previewTheme
         }
+    }
+
+    func resetAllAppearanceSettings() {
+        // Keep every established manual storage key intact. Only appearance values are restored;
+        // collection records, brand data, logs and notification choices are never touched.
+        dailyAppearanceController.reset()
+        appearanceModeRaw = SippedAppearanceMode.system.rawValue
+        themeModeRaw = SippedThemeMode.constant.rawValue
+        appThemeRaw = SippedAppTheme.classic.rawValue
+        draftThemeRaw = SippedAppTheme.classic.rawValue
+        detailHeaderLayoutRaw = DrinkDetailHeaderLayout.fullHero.rawValue
+        collectionShelfViewEnabled = false
+        collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
+        imageTintEnabled = false
+        imageTintIntensity = 0.25
+        reduceBackgroundMotion = false
+        showFlavourTagCloud = true
+
+        if let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
+            Task { await appIconController.select(defaultIcon) }
+        }
+        SippedHaptics.notification(.success)
+    }
+
+    @ViewBuilder
+    func appearanceResetButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title) {
+            action()
+            SippedHaptics.selection()
+        }
+        .font(.caption.weight(.semibold))
+        .buttonStyle(.borderless)
+        .foregroundStyle(SippedThemeColor.secondaryText)
     }
 
     var previewColorScheme: ColorScheme {

@@ -204,6 +204,50 @@ final class MultiBrandBackupContractTests: XCTestCase {
         )
     }
 
+    func testVersionOneAppSettingsDecodeWithDailyAppearanceSafelyDisabled() throws {
+        // Construct the legacy payload from today's encoder so the test remains exhaustive as
+        // unrelated portable settings are added, then remove only the version-two fields.
+        let encoded = try JSONEncoder().encode(makeAppSettings())
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        )
+        object["formatVersion"] = 1
+        object.removeValue(forKey: "dailyAppearanceEnabled")
+        object.removeValue(forKey: "dailyAppearanceStateData")
+
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(BackupAppSettings.self, from: legacyData)
+        let validated = try decoded.validated()
+
+        XCTAssertFalse(validated.dailyAppearanceEnabled)
+        XCTAssertNil(validated.dailyAppearanceStateData)
+        XCTAssertEqual(validated.formatVersion, BackupAppSettings.currentFormatVersion)
+    }
+
+    func testBackupAppSettingsRoundTripDailyAppearanceState() throws {
+        let bundle = DailyAppearanceBundle(
+            dayKey: "gregorian-1-2026-7-18",
+            themeRaw: SippedAppTheme.citrus.rawValue,
+            detailHeaderLayoutRaw: DrinkDetailHeaderLayout.compact.rawValue,
+            collectionShelfViewEnabled: true,
+            collectionShelfFavouriteColourRaw: CollectionShelfFavouriteColour.green.rawValue,
+            generatedAt: Date(timeIntervalSince1970: 1_768_000_000)
+        )
+        let stateData = try JSONEncoder().encode(
+            DailyAppearanceStoredState(recentBundles: [bundle])
+        )
+        var settings = makeAppSettings()
+        settings.dailyAppearanceEnabled = true
+        settings.dailyAppearanceStateData = stateData
+
+        let decoded = try JSONDecoder().decode(
+            BackupAppSettings.self,
+            from: JSONEncoder().encode(settings)
+        )
+
+        XCTAssertEqual(decoded, settings)
+    }
+
     func testAchievementNotificationHistoryMergesExactScopesWithoutBroadening() throws {
         let suiteName = "MultiBrandBackupHistoryTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

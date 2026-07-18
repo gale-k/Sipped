@@ -29,9 +29,12 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorSchemeContrast) var colorSchemeContrast
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
+    @EnvironmentObject var appIconController: AppIconSelectionController
+    @EnvironmentObject var dailyAppearanceController: DailyAppearanceController
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -62,7 +65,7 @@ struct SettingsView: View {
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
     @Binding private var navigationPath: [AppRoute]
-    @State private var appearanceExpanded: Bool = true
+    @State var showingAppearanceResetConfirmation: Bool = false
     @State private var missingDataExpanded: Bool = false
     @State private var nutritionExpanded: Bool = false
     @State private var defaultsExpanded: Bool = false
@@ -77,10 +80,10 @@ struct SettingsView: View {
     @State private var startsRedBullOnboardingFromImport: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
-    @AppStorage(SippedAppTheme.storageKey) private var appThemeRaw: String = SippedAppTheme.classic.rawValue
-    @AppStorage(SippedThemeMode.storageKey) private var themeModeRaw: String = SippedThemeMode.constant.rawValue
-    @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
-    @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
+    @AppStorage(SippedAppTheme.storageKey) var appThemeRaw: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedThemeMode.storageKey) var themeModeRaw: String = SippedThemeMode.constant.rawValue
+    @AppStorage(SippedAppearanceMode.storageKey) var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    @AppStorage(DrinkDetailHeaderLayout.storageKey) var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
@@ -503,6 +506,29 @@ struct SettingsView: View {
             .sippedScreenBackground()
             .navigationTitle("Achievement Notifications")
             .sippedInlineNavigationTitle()
+        case .appearanceSettings:
+            ScrollView {
+                appearanceSettings
+                    .padding(24)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
+            }
+            .sippedScrollableBottomInset()
+            .sippedScreenBackground()
+            .navigationTitle("Appearance")
+            .sippedInlineNavigationTitle()
+            .confirmationDialog(
+                "Reset all appearance settings?",
+                isPresented: $showingAppearanceResetConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Reset All Appearance Settings", role: .destructive) {
+                    resetAllAppearanceSettings()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
+            }
         default:
             UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
@@ -648,13 +674,47 @@ struct SettingsView: View {
 
     private var appearanceSettingsCard: AnyView {
         AnyView(
-            collapsibleSettingsCard(
-                title: "Appearance",
-                systemImage: "paintpalette.fill",
-                isExpanded: $appearanceExpanded
-            ) {
-                appearanceSettings
+            Button {
+                SippedHaptics.selection()
+                navigationPath.append(.appearanceSettings)
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.accent)
+                        .frame(width: 42, height: 42)
+                        .background(
+                            SippedThemeColor.accent.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: 12)
+                        )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Appearance")
+                            .font(.headline)
+                            .foregroundStyle(SippedThemeColor.primaryText)
+                        Text("Themes, colours, icons and visual preferences")
+                            .font(.subheadline)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                            .multilineTextAlignment(.leading)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
+                )
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.appearance.open")
+            .accessibilityHint("Opens themes, icons and visual presentation settings.")
         )
     }
 
@@ -1554,6 +1614,11 @@ struct SettingsView: View {
                 }
                 if let appSettings = personalisation.appSettings {
                     try appSettings.apply()
+                    dailyAppearanceController.reloadFromDefaults(
+                        profile: DailyAppearanceAccessibilityProfile(
+                            increasedContrast: colorSchemeContrast == .increased
+                        )
+                    )
                     appliedSettings = true
                 }
             }
@@ -1597,7 +1662,14 @@ struct SettingsView: View {
                 catch { recoveryFailures.append("notification history") }
             }
             if appliedSettings {
-                do { try previousSettings.apply() }
+                do {
+                    try previousSettings.apply()
+                    dailyAppearanceController.reloadFromDefaults(
+                        profile: DailyAppearanceAccessibilityProfile(
+                            increasedContrast: colorSchemeContrast == .increased
+                        )
+                    )
+                }
                 catch { recoveryFailures.append("app settings") }
             }
             if let appliedLayout {
@@ -1708,6 +1780,7 @@ struct SettingsView: View {
             document: .defaultDocument(preferences: .defaultDocument())
         ))
         .environmentObject(AppIconSelectionController())
+        .environmentObject(DailyAppearanceController())
         .modelContainer(
             for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
             inMemory: true

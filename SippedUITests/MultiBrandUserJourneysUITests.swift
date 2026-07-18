@@ -104,6 +104,32 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Import"].exists)
         app.buttons["Cancel"].tap()
 
+        // Appearance now owns a dedicated Settings destination, so the journey verifies both the
+        // top-level discovery card and the preserved production theme controls behind it.
+        let appearanceDestination = app.buttons["settings.appearance.open"]
+        scrollToElement(appearanceDestination, in: app)
+        appearanceDestination.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+
+        // Daily mode publishes one effective bundle, shuffle replaces it, and disabling the mode
+        // leaves the manual theme workflow immediately usable underneath.
+        let dailyToggle = app.switches["appearance.daily.toggle"]
+        scrollToElement(dailyToggle, in: app)
+        dailyToggle.tap()
+        let dailySummary = app.staticTexts["appearance.daily.summary"]
+        XCTAssertTrue(dailySummary.waitForExistence(timeout: 5))
+        let originalDailySummary = dailySummary.label
+        let shuffleDaily = app.buttons["appearance.daily.shuffle"]
+        scrollToElement(shuffleDaily, in: app)
+        shuffleDaily.tap()
+        expectation(
+            for: NSPredicate(format: "label != %@", originalDailySummary),
+            evaluatedWith: dailySummary
+        )
+        waitForExpectations(timeout: 5)
+        scrollToElement(dailyToggle, in: app)
+        dailyToggle.tap()
+
         let highContrastTheme = app.buttons["theme.high-contrast"]
         scrollToElement(highContrastTheme, in: app)
         highContrastTheme.tap()
@@ -122,6 +148,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         app.terminate()
         app = launchApp(sessionID: sessionID)
         openTab("Settings", in: app)
+        let persistedAppearanceDestination = app.buttons["settings.appearance.open"]
+        scrollToElement(persistedAppearanceDestination, in: app)
+        persistedAppearanceDestination.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
         let persistedTheme = app.buttons["theme.high-contrast"]
         scrollToElement(persistedTheme, in: app)
         XCTAssertEqual(persistedTheme.value as? String, "Selected")

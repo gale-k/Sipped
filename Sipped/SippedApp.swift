@@ -11,6 +11,7 @@ struct SippedApp: App {
     @StateObject private var brandPreferencesController: BrandPreferencesController
     @StateObject private var fridgeLayoutController: FridgeLayoutController
     @StateObject private var appIconController: AppIconSelectionController
+    @StateObject private var dailyAppearanceController: DailyAppearanceController
 
     init() {
         let brandController: BrandPreferencesController
@@ -62,6 +63,18 @@ struct SippedApp: App {
         #else
         _appIconController = StateObject(wrappedValue: AppIconSelectionController())
         #endif
+        // Daily appearance follows the same isolated defaults contract as the other AppStorage
+        // preferences so UI tests can never read or mutate the normal app domain.
+        #if DEBUG
+        let dailyDefaults = SippedUITestConfiguration.isActive
+            ? SippedUITestConfiguration.userDefaults
+            : .standard
+        _dailyAppearanceController = StateObject(
+            wrappedValue: DailyAppearanceController(defaults: dailyDefaults)
+        )
+        #else
+        _dailyAppearanceController = StateObject(wrappedValue: DailyAppearanceController())
+        #endif
         if !SippedTestHostIsolation.isActive {
             // Hosted unit tests need only a process to load the test bundle. Avoid installing app
             // services that could read notifications or preferences from the developer's account.
@@ -102,6 +115,8 @@ struct SippedApp: App {
             .environmentObject(brandPreferencesController)
             .environmentObject(fridgeLayoutController)
             .environmentObject(appIconController)
+            .environmentObject(dailyAppearanceController)
+            .environment(\.dailyAppearance, dailyAppearanceController.environmentValue)
             // Theme scopes observe only enablement and theme choices, avoiding repaint work when
             // the broader preferences document records navigation or fridge edits.
             .environment(

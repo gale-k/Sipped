@@ -18,6 +18,7 @@ struct CanDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dailyAppearance) private var dailyAppearance
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
@@ -45,7 +46,9 @@ struct CanDetailView: View {
     }
 
     private var detailHeaderLayout: DrinkDetailHeaderLayout {
-        DrinkDetailHeaderLayout(rawValue: detailHeaderLayoutRaw) ?? .fullHero
+        DrinkDetailHeaderLayout(
+            rawValue: dailyAppearance.effectiveDetailHeaderRaw(manual: detailHeaderLayoutRaw)
+        ) ?? .fullHero
     }
 
     private var usesCompactHeader: Bool {
