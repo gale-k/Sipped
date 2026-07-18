@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/backup-v13.schema.json",
+  "title": "Sipped backup v13 collection.json",
+  "type": "object",
+  "required": ["version", "exportDate", "cans"],
+  "properties": {
+    "version": {"const": 13},
+    "exportDate": {"type": "string", "format": "date-time"},
+    "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
+    "tagNutrition": {"type": "array", "items": {"$ref": "#/$defs/tag"}},
+    "expeditions": {"anyOf": [{"$ref": "#/$defs/expeditions"}, {"type": "null"}]},
+    "backupScope": {"anyOf": [{"$ref": "#/$defs/scope"}, {"type": "null"}]},
+    "personalisation": {"anyOf": [{"$ref": "#/$defs/personalisation"}, {"type": "null"}]},
+    "achievementNotificationHistory": {"anyOf": [{"$ref": "#/$defs/achievementHistory"}, {"type": "null"}]}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "nullableString": {"type": ["string", "null"]},
+    "nullableNumber": {"type": ["number", "null"]},
+    "nullableInteger": {"type": ["integer", "null"]},
+    "stringArray": {"type": "array", "items": {"type": "string"}},
+    "scope": {
+      "type": "object",
+      "required": ["formatVersion", "kind"],
+      "properties": {
+        "formatVersion": {"const": 1},
+        "kind": {"enum": ["complete-app", "selected-brand", "preferences-only", "legacy-collection"]},
+        "selectedBrandIDRaw": {"type": ["string", "null"], "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "selected-brand"}}, "required": ["kind"]},
+          "then": {
+            "required": ["selectedBrandIDRaw"],
+            "properties": {"selectedBrandIDRaw": {"type": "string", "minLength": 1}}
+          },
+          "else": {"properties": {"selectedBrandIDRaw": {"type": "null"}}}
+        }
+      ],
+      "additionalProperties": true
+    },
+    "can": {
+      "type": "object",
+      "required": ["name", "status", "dateAdded"],
+      "properties": {
+        "id": {"anyOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"},
+        "catalogueDrinkIDRaw": {"$ref": "#/$defs/nullableString"},
+        "aliases": {"anyOf": [{"$ref": "#/$defs/stringArray"}, {"type": "null"}]},
+        "manuallyStoredBarcodes": {"anyOf": [{"$ref": "#/$defs/stringArray"}, {"type": "null"}]},
+        "name": {"type": "string", "minLength": 1},
+        "flavourTags": {"$ref": "#/$defs/stringArray"},
+        "editionTags": {"$ref": "#/$defs/stringArray"},
+        "varietyTags": {"$ref": "#/$defs/stringArray"},
+        "specialTags": {"$ref": "#/$defs/stringArray"},
+        "status": {"enum": ["Drank", "Bought", "Wishlist"]},
+        "buyAgain": {"type": ["string", "null"], "enum": ["Would Buy Again", "Wouldn't Buy Again", "Unsure", null]},
+        "rating": {"type": "number", "minimum": 0, "maximum": 5},
+        "tasteRating": {"$ref": "#/$defs/nullableNumber"},
+        "canDesignRating": {"$ref": "#/$defs/nullableNumber"},
+        "chaosRating": {"$ref": "#/$defs/nullableNumber"},
+        "emotionalAttachmentRating": {"$ref": "#/$defs/nullableNumber"},
+        "notes": {"type": "string"},
+        "story": {"type": "string"},
+        "dateAdded": {"type": "string", "format": "date-time"},
+        "dateBought": {"type": ["string", "null"], "format": "date-time"},
+        "dateDrank": {"type": ["string", "null"], "format": "date-time"},
+        "customPrice": {"$ref": "#/$defs/nullableNumber"},
+        "customCaffeineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "customTaurineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "customSugarGrams": {"$ref": "#/$defs/nullableInteger"},
+        "customSizeMilliliters": {"$ref": "#/$defs/nullableInteger"},
+        "isFavourite": {"type": "boolean"},
+        "shelfNames": {"$ref": "#/$defs/stringArray"},
+        "contextTags": {"$ref": "#/$defs/stringArray"},
+        "occasionTag": {"$ref": "#/$defs/nullableString"},
+        "moodTag": {"$ref": "#/$defs/nullableString"},
+        "occasionTags": {"$ref": "#/$defs/stringArray"},
+        "moodTags": {"$ref": "#/$defs/stringArray"},
+        "temperature": {"type": ["string", "null"], "enum": ["Cold", "Room Temp", "Iced", null]},
+        "size": {"type": ["string", "null"], "enum": ["250ml", "500ml", "Mega Can", null]},
+        "photoFilename": {"type": ["string", "null"], "pattern": "^images/[^/]+$"},
+        "photoBase64": {"type": ["string", "null"], "contentEncoding": "base64"}
+      },
+      "additionalProperties": true
+    },
+    "tag": {
+      "type": "object",
+      "required": ["name", "kind"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["flavour", "edition", "variety", "special"]},
+        "caffeineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "taurineMilligrams": {"$ref": "#/$defs/nullableInteger"},
+        "sugarGrams": {"$ref": "#/$defs/nullableInteger"},
+        "completionTotal": {"$ref": "#/$defs/nullableInteger"},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    },
+    "expeditions": {
+      "type": "object",
+      "required": ["packs", "associations"],
+      "properties": {
+        "packs": {"type": "array", "items": {"$ref": "#/$defs/expeditionPackBackup"}},
+        "activePackInstanceIDsByBrand": {"type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/uuid"}},
+        "activePackInstanceID": {"anyOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "associations": {"type": "array", "items": {"$ref": "#/$defs/association"}}
+      },
+      "additionalProperties": true
+    },
+    "expeditionPackBackup": {
+      "type": "object",
+      "required": ["instanceID", "packID", "packType", "title", "lastUpdated", "sourceNotes", "importedAt", "items"],
+      "properties": {
+        "instanceID": {"$ref": "#/$defs/uuid"},
+        "packID": {"type": "string"},
+        "packType": {"enum": ["country", "region", "seasonal", "limitedEdition", "discontinued", "custom"]},
+        "title": {"type": "string"},
+        "countryOrRegion": {"$ref": "#/$defs/nullableString"},
+        "lastUpdated": {"type": "string", "format": "date-time"},
+        "sourceNotes": {"type": "string"},
+        "customIcon": {"$ref": "#/$defs/nullableString"},
+        "importedAt": {"type": "string", "format": "date-time"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/expeditionItemBackup"}},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    },
+    "expeditionItemBackup": {
+      "type": "object",
+      "required": ["itemID", "globalDrinkKey", "canonicalName", "brand", "aliases", "availability", "rarity", "priority", "bestStores", "notes", "originalOrder"],
+      "properties": {
+        "itemID": {"type": "string"},
+        "globalDrinkKey": {"type": "string"},
+        "canonicalName": {"type": "string"},
+        "brand": {"type": "string"},
+        "aliases": {"$ref": "#/$defs/stringArray"},
+        "availability": {"type": "string"},
+        "rarity": {"type": "string"},
+        "priority": {"type": "integer", "minimum": 1, "maximum": 5},
+        "bestStores": {"$ref": "#/$defs/stringArray"},
+        "notes": {"type": "string"},
+        "originalOrder": {"type": "integer"},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    },
+    "association": {
+      "type": "object",
+      "required": ["globalDrinkKey", "lastKnownDrinkName", "source", "requiresResolution", "updatedAt"],
+      "properties": {
+        "globalDrinkKey": {"type": "string"},
+        "targetDrinkBackupID": {"anyOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "lastKnownDrinkName": {"type": "string"},
+        "source": {"enum": ["automatic", "manual", "restored"]},
+        "requiresResolution": {"type": "boolean"},
+        "updatedAt": {"type": "string", "format": "date-time"},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    },
+    "personalisation": {
+      "type": "object",
+      "required": ["formatVersion"],
+      "properties": {
+        "formatVersion": {"const": 1},
+        "brandPreferences": {"anyOf": [{"$ref": "#/$defs/brandPreferences"}, {"type": "null"}]},
+        "fridgeLayout": {"anyOf": [{"$ref": "#/$defs/fridgeLayout"}, {"type": "null"}]},
+        "appSettings": {"anyOf": [{"$ref": "#/$defs/appSettings"}, {"type": "null"}]}
+      },
+      "additionalProperties": true
+    },
+    "brandPreferences": {
+      "type": "object",
+      "required": ["formatVersion", "brands"],
+      "properties": {
+        "formatVersion": {"const": 1},
+        "brands": {"type": "array", "items": {"$ref": "#/$defs/brandPreference"}},
+        "lastOpenedBrandIDRaw": {"$ref": "#/$defs/nullableString"},
+        "startupModeRaw": {"$ref": "#/$defs/nullableString"},
+        "lastNavigationSnapshot": {"type": ["object", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "brandPreference": {
+      "type": "object",
+      "required": ["brandIDRaw", "isEnabled", "isVisibleInFridge", "logicalOrder"],
+      "properties": {
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "isEnabled": {"type": "boolean"},
+        "isVisibleInFridge": {"type": "boolean"},
+        "logicalOrder": {"type": "integer"},
+        "selectedThemeRawID": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    },
+    "fridgeLayout": {
+      "type": "object",
+      "required": ["formatVersion", "layoutVersion", "placements"],
+      "properties": {
+        "formatVersion": {"const": 1},
+        "layoutVersion": {"type": "integer", "minimum": 1},
+        "placements": {"type": "array", "items": {"$ref": "#/$defs/fridgePlacement"}}
+      },
+      "additionalProperties": true
+    },
+    "fridgePlacement": {
+      "type": "object",
+      "required": ["brandIDRaw", "shelf", "slot"],
+      "properties": {
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "shelf": {"type": "integer", "minimum": 0},
+        "slot": {"type": "integer", "minimum": 0},
+        "span": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "additionalProperties": true
+    },
+    "appSettings": {
+      "type": "object",
+      "required": ["formatVersion", "defaultEstimatedPrice", "defaultSizeRaw", "globalThemeRaw", "themeModeRaw", "appearanceModeRaw", "detailHeaderLayoutRaw", "reduceBackgroundMotion", "imageTintEnabled", "imageTintIntensity", "collectionShelfViewEnabled", "collectionShelfFavouriteColourRaw", "showFlavourTagCloud", "normalAchievementNotificationsEnabled", "sillyAchievementNotificationsEnabled", "homeBaseLocationID"],
+      "properties": {
+        "formatVersion": {"enum": [1, 2]},
+        "defaultEstimatedPrice": {"type": "number", "minimum": 0},
+        "defaultSizeRaw": {"type": "string", "minLength": 1},
+        "globalThemeRaw": {"type": "string", "minLength": 1},
+        "themeModeRaw": {"type": "string", "minLength": 1},
+        "appearanceModeRaw": {"type": "string", "minLength": 1},
+        "detailHeaderLayoutRaw": {"type": "string", "minLength": 1},
+        "reduceBackgroundMotion": {"type": "boolean"},
+        "imageTintEnabled": {"type": "boolean"},
+        "imageTintIntensity": {"type": "number", "minimum": 0, "maximum": 1},
+        "collectionShelfViewEnabled": {"type": "boolean"},
+        "collectionShelfFavouriteColourRaw": {"type": "string", "minLength": 1},
+        "showFlavourTagCloud": {"type": "boolean"},
+        "normalAchievementNotificationsEnabled": {"type": "boolean"},
+        "sillyAchievementNotificationsEnabled": {"type": "boolean"},
+        "homeBaseLocationID": {"type": "string"},
+        "dailyAppearanceEnabled": {"type": "boolean"},
+        "dailyAppearanceStateData": {"type": ["string", "null"], "contentEncoding": "base64"},
+        "contextTagCatalogueData": {"type": ["string", "null"], "contentEncoding": "base64"}
+      },
+      "additionalProperties": true
+    },
+    "achievementHistory": {
+      "type": "object",
+      "required": ["version", "handledIdentities"],
+      "properties": {
+        "version": {"const": 3},
+        "handledIdentities": {"type": "array", "items": {"$ref": "#/$defs/achievementIdentity"}}
+      },
+      "additionalProperties": true
+    },
+    "achievementIdentity": {
+      "type": "object",
+      "required": ["achievementIDRaw", "scopeRaw"],
+      "properties": {
+        "achievementIDRaw": {"type": "string"},
+        "scopeRaw": {"enum": ["global", "brand", "legacy-unscoped"]},
+        "brandIDRaw": {"$ref": "#/$defs/nullableString"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

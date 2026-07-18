@@ -1,90 +1,164 @@
 # Multi-brand backups
 
-Sipped backup version 13 is a merge-only, offline ZIP format. Its `collection.json` envelope carries
-explicit scope metadata so the importer never guesses a brand or backup type from a filename,
-display name, or catalogue copy. Images remain embedded under the `images/` directory.
+Sipped backup version 13 is a merge-only, offline ZIP contract. The exact JSON structure is
+[backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
+all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
 
-## Export types
+## ZIP container
 
-- **Complete App** includes every stored brand (including disabled and unknown brands), tracking
-  records, images, scoped and referenced global tags, expeditions, one active expedition pack per
-  brand, themes, fridge preferences, Home Base and achievement-notification history.
-- **Selected Brand** includes that brand's records, images, flavour/edition tags, referenced global
-  special tags, expeditions, active pack, associations, per-brand theme and brand-scoped
-  achievement-notification history. Global app settings and global achievement identities are not
-  attributed to one brand.
-- **Preferences Only** includes brand enablement/visibility/order, themes, fridge layout, Home Base
-  and portable app settings. It contains no collection records, images, expeditions or history.
+Every current backup is a ZIP containing exactly one root `collection.json` plus zero or more photo
+attachments under `images/`. Entries use the ZIP stored (uncompressed) method, UTF-8 paths, CRC-32,
+and deterministic lexical ordering. Sipped rejects malformed paths, duplicate paths, unsupported
+compression/encryption, invalid sizes or checksums, more than 10,000 entries, any entry over 64 MiB,
+or an archive over 512 MiB before model mutation.
 
-The alternate app icon and system notification permission are per-device and are never exported.
-Recent activity is also excluded: importing a historical record must not manufacture a new Log or
-recent-activity event.
+Exported photos use `images/can-<backup UUID>-<SHA-256>.bin`. The content hash distinguishes
+different photos when damaged legacy data contains duplicate durable IDs and safely reuses one entry
+for identical bytes. `photoFilename` must name an existing safe `images/` entry. Legacy inline
+`photoBase64` remains readable; exporters prefer attachments. See the
+[image JSON](examples/backup-v13-with-image.json) and matching
+[Base64 fixture](examples/backup-v13-image-attachment.base64).
 
-## Import preview and merge rules
+## Export scopes
 
-Every supported backup shows a preview before anything changes. The preview identifies its type,
-creation date, included brands, records, exact matches, changed-record conflicts, exact and changed
-expedition packs, expeditions and optional personalisation. Disabled and unknown brands remain
-stored without being silently enabled; unknown brands are also kept hidden until a future build
-supports them.
+`backupScope` has `formatVersion: 1`, a `kind`, and an optional `selectedBrandIDRaw`.
 
-Import is always additive:
+| Kind | Records and media | Expeditions/history | Personalisation |
+| --- | --- | --- | --- |
+| `complete-app` | Every stored brand, including disabled/unknown | All packs, associations, active selections, and exact notification identities | All brand preferences, fridge, portable app settings |
+| `selected-brand` | Exact selected brand plus its scoped and referenced global tags | Selected brand packs/associations/active selection and brand-scoped history | Selected brand preference/theme only; no global app settings |
+| `preferences-only` | None | None | All brand preferences, fridge, portable app settings |
+| `legacy-collection` | Decoded historical collection | Historical payload only | None |
 
-1. A stable ID with equivalent user data and image content is skipped automatically.
-2. A stable ID in the same brand with changed data is a conflict. The user can Skip or Replace that
-   complete record; Skip is the default.
-3. A stable ID belonging to another brand fails closed before mutation.
-4. Local-only records are never deleted. Whole-app replacement is deliberately unavailable.
-5. Personalisation is opt-in for collection backups. A preferences-only backup necessarily imports
-   its settings.
+`selectedBrandIDRaw` is required and non-empty only for `selected-brand`; for other scopes it must
+be absent or null. The alternate app icon, system permission state, and recent tracking activity are
+device-local and excluded.
 
-Replacing a changed `Can` is explicitly complete-record replacement: the preview lists every changed
-field category and shows the before/after records so a person does not mistake it for a partial merge.
+## `collection.json` envelope
 
-Tags reuse the stable `(kind, brand, normalised name)` identity. Expedition packs and associations
-restore through their existing stable identities:
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `version` | integer | yes | `13` for current backups. |
+| `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
+| `cans` | array | yes | Tracking records; empty for preferences-only. |
+| `tagNutrition` | array | no | Scoped tag definitions. |
+| `expeditions` | object/null | no | Installed pack state and associations. |
+| `backupScope` | object/null | no | Explicit v13 scope; absent early v13 decodes as legacy collection. |
+| `personalisation` | object/null | no | Portable preferences. |
+| `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
 
-1. An equivalent pack body with the same stable instance ID skips automatically.
-2. A changed pack in the same brand is a separate conflict with its own Skip or Replace choice; Skip
-   is the default.
-3. A stable pack ID already owned by another brand fails closed. A duplicated or ambiguous local
-   pack identity also requires recovery rather than an arbitrary choice.
-4. Active-pack metadata for a skipped conflict is filtered out, so declining a pack replacement
-   cannot silently activate that incoming pack.
-5. Every valid imported active selection applies only to a pack with the same exact brand. Brands
-   absent from the archive preserve their healthy local selections.
+Unknown object keys are ignored and not preserved. Missing optional keys and explicit null decode as
+absent. Scope and cross-brand validation happen after decoding.
 
-One active pack therefore remains independent for each brand throughout preview and restore.
+## Can records
 
-## Compatibility and identity
+Only `name`, `status`, and `dateAdded` are required for historical compatibility. Current exports
+write the complete applicable record.
 
-Early collection-only v13 archives decode as `legacy-collection` and retain additive behaviour.
-Versions 1–12 are assigned to Monster only after the decoded file also proves the historical Sipped
-top-level structure and required per-version identity fields. An explicit unknown raw brand value is
-preserved unchanged. Display names, pack titles and marketing names never establish brand identity.
+| Group | Keys and values |
+| --- | --- |
+| Identity | optional UUID `id`; optional raw `brandIDRaw`, `catalogueDrinkIDRaw`; optional string arrays `aliases`, `manuallyStoredBarcodes` |
+| Taxonomy | arrays `flavourTags`, `editionTags`, `specialTags`; legacy `varietyTags` is accepted as edition |
+| State | `status`: `Drank`, `Bought`, `Wishlist`; nullable `buyAgain`: `Would Buy Again`, `Wouldn't Buy Again`, `Unsure`; numeric `rating` 0…5 |
+| Vibe ratings | nullable numbers `tasteRating`, `canDesignRating`, `chaosRating`, `emotionalAttachmentRating` |
+| User content | strings `notes`, `story`; boolean `isFavourite`; arrays `shelfNames`, `contextTags`, `occasionTags`, `moodTags`; legacy nullable singular `occasionTag`, `moodTag` |
+| Dates | ISO-8601 `dateAdded`; nullable `dateBought`, `dateDrank` |
+| Overrides | nullable number `customPrice`; nullable integers `customCaffeineMilligrams`, `customTaurineMilligrams`, `customSugarGrams`, `customSizeMilliliters` |
+| Consumption | nullable `temperature`: `Cold`, `Room Temp`, `Iced`; nullable `size`: `250ml`, `500ml`, `Mega Can` |
+| Photo | nullable safe `photoFilename`; legacy nullable Base64 `photoBase64` |
 
-The automatic pre-migration v12 safety archive remains frozen and independent from user-created v13
-backups.
+Tag definitions contain required `name` and `kind` (`flavour`, `edition`, legacy `variety`, or
+`special`), optional nutrition/completion integers, and optional `brandIDRaw`. Identity is stable
+`(kind, brand, normalised name)`; special tags may be global.
 
-## Failure safety
+## Expeditions in backups
 
-ZIP size, entry count, CRC values, duplicate paths and image attachment paths are validated before
-model mutation. Cans, images, tags and expedition payloads are written in deterministic order. All
-model changes save together; an error rolls back the model context. Portable preference files use
-verified compare-and-swap writes, and exact pre-import settings and notification-history documents
-are restored and read back if a later stage fails. If compensation cannot be proven, the affected
-controller enters an explicit recovery state and blocks further writes rather than publishing an
-uncertain document. Achievement-notification history merges exact scoped identities and the
-successful import is rebaselined without replaying notifications.
+`expeditions.packs` stores each stable UUID `instanceID`, `packID`, `packType`, title/location,
+timestamps, notes/icon, optional `brandIDRaw`, and complete items. Each item stores item/global keys,
+canonical/display brand text, aliases, availability, rarity, priority 1…5, stores, notes, order, and
+optional brand raw ID. `activePackInstanceIDsByBrand` maps raw brand IDs to instance UUIDs; legacy
+`activePackInstanceID` remains readable. Associations contain global key, optional target backup UUID,
+last known name, `source` (`automatic`, `manual`, `restored`), resolution flag, timestamp, and brand.
 
-## Verification contract
+This embedded representation is distinct from the public
+[expedition pack import format](EXPEDITION_PACK_FORMAT.md).
 
-Automated coverage includes complete two-brand, selected-brand and preferences-only projections;
-images, tags, expeditions and history; disabled/unknown brands; exact-match and changed-ID conflict
-classification; app-icon exclusion; malformed/newer archives; and v1–v13 compatibility. Release QA
-also round-trips archives between iOS and macOS and verifies the import preview at accessibility text
-sizes.
+Current v13 backups may contain expedition rows preserved from the original single-brand store.
+When their brand fields are absent, Sipped recognises only the exact historical `monster:<slug>` or
+current `monster-energy:<slug>` structural key prefixes as Monster evidence. Mixed or unproven rows
+still fail closed; titles and display-brand strings are never used.
 
-Final executed results and platform evidence are recorded in
-[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md). A contract listed here is not considered
-release-verified while its matching report entry remains pending.
+## Personalisation and history
+
+`personalisation` version 1 may contain:
+
+- brand preferences v1: ordered enablement/visibility/theme entries plus optional startup and
+  navigation convenience state;
+- fridge layout v1: logical non-negative shelf/slot placements and optional positive span; and
+- app settings v1 or v2: defaults, global theme/mode/appearance/header raw values, motion/tint,
+  Collection layout/favourite colour, tag-cloud and notification toggles, Home Base, and in v2 daily
+  appearance/context catalogue data.
+
+Portable app settings use required explicit fields. Embedded `dailyAppearanceStateData` and
+`contextTagCatalogueData` are Base64 JSON data. History uses version 3 with exact raw achievement,
+scope (`global`, `brand`, `legacy-unscoped`), and optional brand identity. See
+[Local JSON documents](LOCAL_JSON_DOCUMENTS.md) for the nested contracts.
+
+## Import preview and conflict rules
+
+Every valid archive is analysed before changes:
+
+1. A stable ID with equivalent complete user data and photo content is an exact match and skips.
+2. Duplicate same-brand IDs are matched one-to-one against exact local records. Unmatched incoming
+   records are additions. If a same-brand duplicate ID has changed data but no unambiguous exact
+   counterpart, import requires recovery instead of choosing an arbitrary row.
+3. A changed unique same-brand ID is a conflict; Skip is default and Replace is explicit complete-
+   record replacement. The preview exposes changed field categories and before/after values.
+4. A stable ID owned by another brand fails closed. Local-only records are never deleted.
+5. Equivalent expedition packs skip; changed packs conflict independently; cross-brand or ambiguous
+   pack identity fails. Active selection applies only to a same-brand imported pack.
+6. Personalisation is opt-in for collection backups and necessary for preferences-only. Unknown or
+   disabled brands remain stored and are never silently enabled.
+
+All model changes save together. Preference stores use verified compare-and-swap writes; failure
+restores and rereads exact pre-import documents. If compensation cannot be proven, writes are blocked
+in an explicit recovery state. Notification history merges exact identities and is rebaselined so an
+import never replays old achievements.
+
+## Legacy versions 1–12
+
+Historical documents are accepted only after both their version and characteristic Sipped structure
+prove the legacy Monster collection; filenames or display names never establish identity.
+
+| Version | Contract evolution |
+| ---: | --- |
+| 1–3 | Earliest collection envelope. The repository does not retain a finer public distinction; required historical can fields are decoded conservatively. |
+| 4 | Tag nutrition, buy-again, custom price, shelves, context, temperature, and size. |
+| 5 | Four optional vibe ratings. |
+| 6 | Sugar nutrition; special tags also appeared during the v6 era. |
+| 7 | Custom caffeine/taurine/size and favourite state. |
+| 8 | Singular occasion and mood context. |
+| 9 | Stable can UUID identity. |
+| 10 | Expedition state and associations. |
+| 11 | Story text. |
+| 12 | Multi-value occasion and mood arrays. |
+
+Missing newer fields receive documented safe defaults; the importer does not infer a brand for a
+non-Sipped JSON object. The automatic pre-migration safety archive deliberately freezes the portable
+document at v12 and additionally includes a private lossless recovery document. It is not a normal
+v13 export and remains independent of this evolving contract.
+
+## Examples and verification
+
+- [Minimal v13](examples/backup-v13-minimal.json)
+- [Complete two-brand](examples/backup-v13-complete-two-brand.json)
+- [Selected brand](examples/backup-v13-selected-brand.json)
+- [Preferences-only](examples/backup-v13-preferences-only.json)
+- [Expeditions](examples/backup-v13-with-expeditions.json)
+- [Unknown identities](examples/backup-v13-unknown-identities.json)
+- [Changed-ID conflict fixture](examples/backup-v13-changed-record-conflict.json)
+
+Automated documentation tests parse every example with production decoders, assemble and validate
+the image ZIP, reject the invalid semantic fixtures, and validate current exporter output against the
+checked-in schema. Release evidence is recorded in
+[Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).

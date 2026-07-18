@@ -1,0 +1,33 @@
+{
+  "backupScope" : {"formatVersion":1,"kind":"preferences-only"},
+  "cans" : [],
+  "expeditions" : {"associations":[],"packs":[]},
+  "exportDate" : "2026-07-19T00:00:00Z",
+  "personalisation" : {
+    "appSettings" : {
+      "appearanceModeRaw" : "system",
+      "collectionShelfFavouriteColourRaw" : "yellow",
+      "collectionShelfViewEnabled" : false,
+      "contextTagCatalogueData" : "eyJmb3JtYXRWZXJzaW9uIjoxLCJwcmVzZXRzIjpbeyJpZCI6ImFhYWFhYWFhLWFhYWEtYWFhYS1hYWFhLWFhYWFhYWFhYWFhYSIsImtpbmQiOiJtb29kIiwibmFtZSI6IkZvY3VzZWQifV19",
+      "dailyAppearanceEnabled" : false,
+      "defaultEstimatedPrice" : 2,
+      "defaultSizeRaw" : "500ml",
+      "detailHeaderLayoutRaw" : "fullHero",
+      "formatVersion" : 2,
+      "globalThemeRaw" : "classic",
+      "homeBaseLocationID" : "",
+      "imageTintEnabled" : true,
+      "imageTintIntensity" : 0.25,
+      "normalAchievementNotificationsEnabled" : true,
+      "reduceBackgroundMotion" : false,
+      "showFlavourTagCloud" : true,
+      "sillyAchievementNotificationsEnabled" : false,
+      "themeModeRaw" : "constant"
+    },
+    "brandPreferences" : {"brands":[],"formatVersion":1},
+    "formatVersion" : 1,
+    "fridgeLayout" : {"formatVersion":1,"layoutVersion":1,"placements":[]}
+  },
+  "tagNutrition" : [],
+  "version" : 13
+}

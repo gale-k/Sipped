@@ -1,0 +1,35 @@
+{
+  "schemaVersion" : 1,
+  "packID" : "future-energy:gb-range",
+  "brandID" : "future-energy",
+  "catalogueVersion" : "2026.1",
+  "market" : "GB",
+  "sourceDate" : "2026-07-19",
+  "drinks" : [
+    {
+      "id" : "example-drink",
+      "factualName" : "Example Drink",
+      "aliases" : [],
+      "edition" : null,
+      "flavour" : null,
+      "availability" : "current",
+      "supportedSizesMillilitres" : [250],
+      "nutrition" : [
+        {
+          "sizeMillilitres" : 250,
+          "caffeineMilligrams" : 80,
+          "taurineMilligrams" : null,
+          "sugarGrams" : null,
+          "sourceURL" : "https://example.invalid/product-facts",
+          "verifiedOn" : "2026-07-19"
+        }
+      ],
+      "verifiedBarcodes" : [],
+      "visualTokens" : {
+        "silhouette" : "standard-can",
+        "primaryAccentHex" : "#3355AA",
+        "secondaryAccentHex" : null
+      }
+    }
+  ]
+}

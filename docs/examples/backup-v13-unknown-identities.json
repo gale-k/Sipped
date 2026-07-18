@@ -1,0 +1,35 @@
+{
+  "backupScope" : {"formatVersion":1,"kind":"complete-app"},
+  "cans" : [
+    {
+      "brandIDRaw":"future-energy",
+      "contextTags":[],
+      "dateAdded":"2026-07-18T10:00:00Z",
+      "editionTags":[],
+      "flavourTags":[],
+      "id":"77777777-7777-7777-7777-777777777777",
+      "isFavourite":false,
+      "moodTags":[],
+      "name":"Future-brand record",
+      "notes":"",
+      "occasionTags":[],
+      "rating":0,
+      "shelfNames":[],
+      "size":"500ml",
+      "specialTags":[],
+      "status":"Wishlist",
+      "story":""
+    }
+  ],
+  "expeditions":{"associations":[],"packs":[]},
+  "exportDate":"2026-07-19T00:00:00Z",
+  "personalisation":{
+    "brandPreferences":{
+      "brands":[{"brandIDRaw":"future-energy","isEnabled":false,"isVisibleInFridge":false,"logicalOrder":2,"selectedThemeRawID":"future-theme"}],
+      "formatVersion":1
+    },
+    "formatVersion":1
+  },
+  "tagNutrition":[],
+  "version":13
+}

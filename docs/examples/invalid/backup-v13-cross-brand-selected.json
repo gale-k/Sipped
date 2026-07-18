@@ -1,0 +1,28 @@
+{
+  "version":13,
+  "exportDate":"2026-07-19T00:00:00Z",
+  "cans":[
+    {
+      "id":"99999999-9999-9999-9999-999999999999",
+      "brandIDRaw":"monster-energy",
+      "name":"Wrong brand",
+      "flavourTags":[],
+      "editionTags":[],
+      "specialTags":[],
+      "status":"Wishlist",
+      "rating":0,
+      "notes":"",
+      "story":"",
+      "dateAdded":"2026-07-19T00:00:00Z",
+      "isFavourite":false,
+      "shelfNames":[],
+      "contextTags":[],
+      "occasionTags":[],
+      "moodTags":[],
+      "size":"500ml"
+    }
+  ],
+  "tagNutrition":[],
+  "backupScope":{"formatVersion":1,"kind":"selected-brand","selectedBrandIDRaw":"red-bull"},
+  "personalisation":{"formatVersion":1}
+}

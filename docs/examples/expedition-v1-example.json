@@ -1,0 +1,23 @@
+{
+  "schemaVersion" : 1,
+  "packID" : "legacy-monster-example",
+  "packType" : "country",
+  "title" : "Legacy Monster example",
+  "countryOrRegion" : "United Kingdom",
+  "lastUpdated" : "2026-07-19",
+  "sourceNotes" : "Documentation fixture",
+  "items" : [
+    {
+      "itemID" : "legacy-example",
+      "globalDrinkKey" : "monster-energy:legacy-example",
+      "canonicalName" : "Legacy Example",
+      "brand" : "Monster Energy",
+      "aliases" : [],
+      "availability" : "current",
+      "rarity" : "common",
+      "priority" : 1,
+      "bestStores" : [],
+      "notes" : ""
+    }
+  ]
+}

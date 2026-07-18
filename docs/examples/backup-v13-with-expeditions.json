@@ -1,0 +1,41 @@
+{
+  "backupScope" : {"formatVersion":1,"kind":"selected-brand","selectedBrandIDRaw":"red-bull"},
+  "cans" : [],
+  "expeditions" : {
+    "activePackInstanceIDsByBrand" : {"red-bull":"66666666-6666-6666-6666-666666666666"},
+    "associations" : [],
+    "packs" : [
+      {
+        "brandIDRaw" : "red-bull",
+        "customIcon" : "🗺️",
+        "importedAt" : "2026-07-18T09:00:00Z",
+        "instanceID" : "66666666-6666-6666-6666-666666666666",
+        "items" : [
+          {
+            "aliases" : [],
+            "availability" : "current",
+            "bestStores" : [],
+            "brand" : "Red Bull",
+            "brandIDRaw" : "red-bull",
+            "canonicalName" : "Example drink",
+            "globalDrinkKey" : "red-bull:example-drink",
+            "itemID" : "example-drink",
+            "notes" : "",
+            "originalOrder" : 0,
+            "priority" : 1,
+            "rarity" : "common"
+          }
+        ],
+        "lastUpdated" : "2026-07-18T00:00:00Z",
+        "packID" : "red-bull-example",
+        "packType" : "custom",
+        "sourceNotes" : "Documentation fixture",
+        "title" : "Red Bull example"
+      }
+    ]
+  },
+  "exportDate" : "2026-07-19T00:00:00Z",
+  "personalisation" : {"formatVersion":1},
+  "tagNutrition" : [],
+  "version" : 13
+}

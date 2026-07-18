@@ -1,0 +1,123 @@
+{
+  "achievementNotificationHistory" : {
+    "handledIdentities" : [
+      {
+        "achievementIDRaw" : "first-sip",
+        "brandIDRaw" : "monster-energy",
+        "scopeRaw" : "brand"
+      }
+    ],
+    "version" : 3
+  },
+  "backupScope" : {
+    "formatVersion" : 1,
+    "kind" : "complete-app"
+  },
+  "cans" : [
+    {
+      "brandIDRaw" : "monster-energy",
+      "contextTags" : [],
+      "dateAdded" : "2026-07-18T10:00:00Z",
+      "editionTags" : ["Original"],
+      "flavourTags" : ["Citrus"],
+      "id" : "11111111-1111-1111-1111-111111111111",
+      "isFavourite" : true,
+      "moodTags" : [],
+      "name" : "Local Monster record",
+      "notes" : "User-owned notes",
+      "occasionTags" : [],
+      "rating" : 0,
+      "shelfNames" : ["Top Shelf"],
+      "size" : "500ml",
+      "specialTags" : ["Corner shop"],
+      "status" : "Bought",
+      "story" : ""
+    },
+    {
+      "brandIDRaw" : "red-bull",
+      "buyAgain" : "Would Buy Again",
+      "contextTags" : [],
+      "dateAdded" : "2026-07-18T11:00:00Z",
+      "dateDrank" : "2026-07-18T12:00:00Z",
+      "editionTags" : [],
+      "flavourTags" : ["Berry"],
+      "id" : "22222222-2222-2222-2222-222222222222",
+      "isFavourite" : false,
+      "moodTags" : ["focused"],
+      "name" : "Local Red Bull record",
+      "notes" : "",
+      "occasionTags" : ["coding"],
+      "rating" : 4.5,
+      "shelfNames" : [],
+      "size" : "250ml",
+      "specialTags" : [],
+      "status" : "Drank",
+      "story" : "A user-written story",
+      "temperature" : "Cold"
+    }
+  ],
+  "expeditions" : {
+    "activePackInstanceIDsByBrand" : {},
+    "associations" : [],
+    "packs" : []
+  },
+  "exportDate" : "2026-07-19T00:00:00Z",
+  "personalisation" : {
+    "appSettings" : {
+      "appearanceModeRaw" : "system",
+      "collectionShelfFavouriteColourRaw" : "green",
+      "collectionShelfViewEnabled" : true,
+      "dailyAppearanceEnabled" : false,
+      "defaultEstimatedPrice" : 2.5,
+      "defaultSizeRaw" : "500ml",
+      "detailHeaderLayoutRaw" : "fullHero",
+      "formatVersion" : 2,
+      "globalThemeRaw" : "classic",
+      "homeBaseLocationID" : "",
+      "imageTintEnabled" : true,
+      "imageTintIntensity" : 0.25,
+      "normalAchievementNotificationsEnabled" : true,
+      "reduceBackgroundMotion" : false,
+      "showFlavourTagCloud" : true,
+      "sillyAchievementNotificationsEnabled" : false,
+      "themeModeRaw" : "constant"
+    },
+    "brandPreferences" : {
+      "brands" : [
+        {
+          "brandIDRaw" : "monster-energy",
+          "isEnabled" : true,
+          "isVisibleInFridge" : true,
+          "logicalOrder" : 0,
+          "selectedThemeRawID" : "classic"
+        },
+        {
+          "brandIDRaw" : "red-bull",
+          "isEnabled" : true,
+          "isVisibleInFridge" : true,
+          "logicalOrder" : 1,
+          "selectedThemeRawID" : "berry"
+        }
+      ],
+      "formatVersion" : 1,
+      "lastOpenedBrandIDRaw" : "red-bull",
+      "startupModeRaw" : "last-brand"
+    },
+    "formatVersion" : 1,
+    "fridgeLayout" : {
+      "formatVersion" : 1,
+      "layoutVersion" : 1,
+      "placements" : [
+        {"brandIDRaw":"monster-energy","shelf":0,"slot":0},
+        {"brandIDRaw":"red-bull","shelf":0,"slot":1}
+      ]
+    }
+  },
+  "tagNutrition" : [
+    {"brandIDRaw":"monster-energy","kind":"flavour","name":"Citrus"},
+    {"brandIDRaw":"monster-energy","kind":"edition","name":"Original"},
+    {"kind":"special","name":"Corner shop"},
+    {"brandIDRaw":"red-bull","kind":"flavour","name":"Berry"}
+  ],
+  "version" : 13
+}

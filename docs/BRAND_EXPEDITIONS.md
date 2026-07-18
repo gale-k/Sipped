@@ -1,5 +1,8 @@
 # Brand-scoped Expeditions
 
+The public JSON field, schema, example, validation, and legacy-v1 contract is maintained separately
+in [Expedition Pack Format](EXPEDITION_PACK_FORMAT.md). This page covers runtime brand behaviour.
+
 Expeditions are brand-specific while Home Base remains a global, local-only wording preference.
 Opening Expeditions from a brand collection shows only packs whose stable `brandIDRaw` matches that
 brand. The pack list, replacement candidates, active state, drink-link picker, automatic matching

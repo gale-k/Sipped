@@ -1,0 +1,24 @@
+{
+  "schemaVersion":2,
+  "brandID":"red-bull",
+  "packID":"red-bull:mixed",
+  "packType":"custom",
+  "title":"Mixed brand fixture",
+  "countryOrRegion":null,
+  "lastUpdated":"2026-07-19",
+  "sourceNotes":"Invalid by design",
+  "items":[
+    {
+      "itemID":"wrong",
+      "globalDrinkKey":"monster-energy:wrong",
+      "canonicalName":"Wrong",
+      "brand":"Display text is not identity",
+      "aliases":[],
+      "availability":"current",
+      "rarity":"common",
+      "priority":1,
+      "bestStores":[],
+      "notes":""
+    }
+  ]
+}
