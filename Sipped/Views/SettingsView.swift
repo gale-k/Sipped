@@ -8,13 +8,14 @@ import AppKit
 #endif
 
 private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
+    // CaseIterable preserves this declaration order, which is also the visible Settings order.
     case collection
     case brandsAndFridge
     case appearance
-    case missingData
     case defaults
-    case expeditions
     case tags
+    case missingData
+    case expeditions
     case achievementNotifications
     case notificationDebug
     case backup
