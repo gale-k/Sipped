@@ -9,6 +9,9 @@ extension StatsView {
         // Scope is a first-class cache dimension even when two scopes currently resolve to the
         // same records. This prevents a later enablement change from reusing the wrong snapshot.
         hasher.combine(brandScope)
+        // Brand names are embedded in combined-scope labels, so a Settings rename must publish a
+        // fresh derived snapshot even when the underlying cans and tags did not change.
+        hasher.combine(brandStatisticsPreferencesRevision)
         for can in cans {
             hasher.combine(String(describing: can.persistentModelID))
             hasher.combine(can.backupID)
@@ -71,6 +74,7 @@ extension StatsView {
             cans: cans,
             tags: tags,
             scope: brandScope,
+            preferences: brandPreferencesController.document,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
             selectedSpecialName: selectedSpecialName,
@@ -630,13 +634,19 @@ extension StatsView {
     func statsDrinkDisplayName(for can: Can) -> String {
         guard brandScope.brandID == nil else { return can.name }
         // Combined scopes keep equal product names distinct without relying on a chart colour.
-        let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+        let brandName = BrandScopePresentation.displayName(
+            for: .brand(can.resolvedBrandID),
+            preferences: brandPreferencesController.document
+        )
         return "\(can.name) · \(brandName)"
     }
 
     func statsCategoryLabel(_ name: String, can: Can) -> String {
         guard brandScope.brandID == nil else { return name }
-        let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+        let brandName = BrandScopePresentation.displayName(
+            for: .brand(can.resolvedBrandID),
+            preferences: brandPreferencesController.document
+        )
         return "\(brandName) · \(name)"
     }
 
@@ -644,7 +654,10 @@ extension StatsView {
         guard tag.kind != .special, brandScope.brandID == nil, let brandID = tag.resolvedBrandID else {
             return tag.name
         }
-        let brandName = BrandScopePresentation.displayName(for: .brand(brandID))
+        let brandName = BrandScopePresentation.displayName(
+            for: .brand(brandID),
+            preferences: brandPreferencesController.document
+        )
         return "\(brandName) · \(tag.name)"
     }
 

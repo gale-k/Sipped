@@ -1290,6 +1290,7 @@ struct StatsCard<Content: View>: View {
 }
 
 struct MonthlyBreakdownView: View {
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let cans: [Can]
     @Binding private var navigationPath: [Can]
 
@@ -1392,8 +1393,11 @@ struct MonthlyBreakdownView: View {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.primaryText)
-                                Text(BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-                                    ?? "Unknown brand")
+                                // Monthly drill-downs belong to Stats too, so resolve the saved
+                                // brand identity instead of bypassing user-created names.
+                                Text(brandPreferencesController.document.displayName(
+                                    for: can.resolvedBrandID
+                                ))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.secondaryText)
                                 if let date = can.dateDrank {

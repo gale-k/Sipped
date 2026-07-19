@@ -40,6 +40,7 @@ final class StatsDerivedResults: ObservableObject {
         cans: [Can],
         tags: [Tag],
         scope: BrandScope,
+        preferences: BrandPreferencesDocument,
         selectedStatus: CanStatus?,
         selectedEditionName: String,
         selectedSpecialName: String,
@@ -57,7 +58,8 @@ final class StatsDerivedResults: ObservableObject {
                  Self.categoryLabel(
                    $0.name,
                    can: can,
-                   labelsBrands: scope.brandID == nil
+                   labelsBrands: scope.brandID == nil,
+                   preferences: preferences
                  ) == selectedFlavourName
                }) {
                 return false
@@ -67,7 +69,8 @@ final class StatsDerivedResults: ObservableObject {
                  Self.categoryLabel(
                    $0.name,
                    can: can,
-                   labelsBrands: scope.brandID == nil
+                   labelsBrands: scope.brandID == nil,
+                   preferences: preferences
                  ) == selectedEditionName
                }) {
                 return false
@@ -90,9 +93,24 @@ final class StatsDerivedResults: ObservableObject {
             signature: signature,
             scope: scope,
             filteredCans: filteredCans,
-            flavourNames: Self.tagNames(for: .flavour, tags: tags, scope: scope),
-            editionNames: Self.tagNames(for: .edition, tags: tags, scope: scope),
-            specialNames: Self.tagNames(for: .special, tags: tags, scope: scope),
+            flavourNames: Self.tagNames(
+              for: .flavour,
+              tags: tags,
+              scope: scope,
+              preferences: preferences
+            ),
+            editionNames: Self.tagNames(
+              for: .edition,
+              tags: tags,
+              scope: scope,
+              preferences: preferences
+            ),
+            specialNames: Self.tagNames(
+              for: .special,
+              tags: tags,
+              scope: scope,
+              preferences: preferences
+            ),
             drankCount: drankCans.count,
             boughtCount: filteredCans.filter { $0.status == .bought }.count,
             wishlistCount: filteredCans.filter { $0.status == .wishlist }.count,
@@ -112,25 +130,38 @@ final class StatsDerivedResults: ObservableObject {
             flavourBreakdown: Array(Self.bucket(
               cans: filteredCans,
               by: \.flavourTags,
-              labelsBrands: scope.brandID == nil
+              labelsBrands: scope.brandID == nil,
+              preferences: preferences
             ).prefix(5)),
             editionRatingBreakdown: Self.averageRatingBuckets(
               cans: filteredCans,
               by: \.editionTags,
               color: .editionTag,
-              labelsBrands: scope.brandID == nil
+              labelsBrands: scope.brandID == nil,
+              preferences: preferences
             ),
             flavourRatingBreakdown: Array(Self.averageRatingBuckets(
               cans: filteredCans,
               by: \.flavourTags,
               color: .flavourTag,
-              labelsBrands: scope.brandID == nil
+              labelsBrands: scope.brandID == nil,
+              preferences: preferences
             ).prefix(5)),
             drankCansForStats: drankCans,
             growthTimeline: growth,
             drankGrowthTimeline: drankGrowth,
             ratingHistogram: Self.ratingHistogram(cans: drankCans),
-            editionCompletionRows: Self.editionCompletionRows(cans: cans, tags: tags, editionNames: Self.tagNames(for: .edition, tags: tags, scope: scope), selectedStatus: selectedStatus),
+            editionCompletionRows: Self.editionCompletionRows(
+              cans: cans,
+              tags: tags,
+              editionNames: Self.tagNames(
+                for: .edition,
+                tags: tags,
+                scope: scope,
+                preferences: preferences
+              ),
+              selectedStatus: selectedStatus
+            ),
             contextInsights: ContextInsightsBuilder.build(from: drankCans)
         )
 
@@ -142,13 +173,19 @@ final class StatsDerivedResults: ObservableObject {
         #endif
     }
 
-    private static func tagNames(for kind: TagKind, tags: [Tag], scope: BrandScope) -> [String] {
+    private static func tagNames(
+      for kind: TagKind,
+      tags: [Tag],
+      scope: BrandScope,
+      preferences: BrandPreferencesDocument
+    ) -> [String] {
         Set(tags.filter { $0.kind == kind }.map { tag in
           guard kind != .special, scope.brandID == nil, let brandID = tag.resolvedBrandID else {
             return tag.name
           }
-          let brandName = BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand"
+          // Saved names are authoritative for user-created and renamed brands; the document keeps
+          // the registry fallback for genuinely unresolved legacy identifiers.
+          let brandName = preferences.displayName(for: brandID)
           return "\(brandName) · \(tag.name)"
         })
         .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -157,16 +194,33 @@ final class StatsDerivedResults: ObservableObject {
     private static func bucket(
       cans: [Can],
       by keyPath: KeyPath<Can, [Tag]>,
-      labelsBrands: Bool
+      labelsBrands: Bool,
+      preferences: BrandPreferencesDocument
     ) -> [CategoryBucket] {
         var counts: [String: Int] = [:]
         for can in cans {
             let tags = can[keyPath: keyPath]
             if tags.isEmpty {
-                counts[categoryLabel("Unspecified", can: can, labelsBrands: labelsBrands), default: 0] += 1
+                counts[
+                  categoryLabel(
+                    "Unspecified",
+                    can: can,
+                    labelsBrands: labelsBrands,
+                    preferences: preferences
+                  ),
+                  default: 0
+                ] += 1
             } else {
                 for tag in tags {
-                    counts[categoryLabel(tag.name, can: can, labelsBrands: labelsBrands), default: 0] += 1
+                    counts[
+                      categoryLabel(
+                        tag.name,
+                        can: can,
+                        labelsBrands: labelsBrands,
+                        preferences: preferences
+                      ),
+                      default: 0
+                    ] += 1
                 }
             }
         }
@@ -183,12 +237,21 @@ final class StatsDerivedResults: ObservableObject {
       cans: [Can],
       by keyPath: KeyPath<Can, [Tag]>,
       color: SippedThemeColor.Role,
-      labelsBrands: Bool
+      labelsBrands: Bool,
+      preferences: BrandPreferencesDocument
     ) -> [AverageRatingBucket] {
         var ratingsByTag: [String: [Double]] = [:]
         for can in cans where can.status == .drank && can.rating > 0 {
             for tag in can[keyPath: keyPath] {
-                ratingsByTag[categoryLabel(tag.name, can: can, labelsBrands: labelsBrands), default: []]
+                ratingsByTag[
+                  categoryLabel(
+                    tag.name,
+                    can: can,
+                    labelsBrands: labelsBrands,
+                    preferences: preferences
+                  ),
+                  default: []
+                ]
                   .append(can.rating)
             }
         }
@@ -207,10 +270,14 @@ final class StatsDerivedResults: ObservableObject {
         }
     }
 
-    private static func categoryLabel(_ name: String, can: Can, labelsBrands: Bool) -> String {
+    private static func categoryLabel(
+      _ name: String,
+      can: Can,
+      labelsBrands: Bool,
+      preferences: BrandPreferencesDocument
+    ) -> String {
       guard labelsBrands else { return name }
-      let brandName = BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-        ?? "Unknown brand"
+      let brandName = preferences.displayName(for: can.resolvedBrandID)
       return "\(brandName) · \(name)"
     }
 

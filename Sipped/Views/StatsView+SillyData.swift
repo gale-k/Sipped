@@ -78,7 +78,12 @@ extension StatsView {
             // brands with the same label from being aggregated into one misleading series.
             let categories = rawCategories.map { category in
                 guard brandScope.brandID == nil else { return category }
-                let brandName = BrandScopePresentation.displayName(for: .brand(can.resolvedBrandID))
+                // Combined Silly Stats labels also use the configured brand identity so a rename is
+                // reflected consistently across every Stats surface.
+                let brandName = BrandScopePresentation.displayName(
+                    for: .brand(can.resolvedBrandID),
+                    preferences: brandPreferencesController.document
+                )
                 return "\(brandName) · \(category)"
             }
             for category in categories {
