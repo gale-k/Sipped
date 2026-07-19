@@ -269,9 +269,11 @@ struct StatsView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         emptyState
-                        // A zero-record brand is still a meaningful comparison row. Keeping the
-                        // scoped overview visible distinguishes numeric zero from unavailable data.
-                        brandStatisticsOverviewCard
+                        if showsBrandStatisticsOverview {
+                            // Combined scopes still list enabled brands with zero records so a
+                            // numeric zero remains distinct from an unavailable brand.
+                            brandStatisticsOverviewCard
+                        }
                     }
                     .padding()
                 }
@@ -298,10 +300,13 @@ struct StatsView: View {
     @ViewBuilder
     private var statsCardContent: some View {
         statsFilters
-        brandStatisticsOverviewCard
-        if brandStatisticsRangeMode == .allTime {
+        if showsBrandStatisticsOverview {
+            // Range controls and cross-brand totals belong only to combined-brand statistics.
+            brandStatisticsOverviewCard
+        }
+        if showsLifetimeStatisticsCards {
             // Existing deep-dive cards describe lifetime collection state. Hiding them for a
-            // bounded consumption range prevents contradictory all-time totals on the same screen.
+            // combined bounded range prevents contradictory all-time totals on the same screen.
             summaryCard
             if selectedStatus == nil || selectedStatus == .drank {
                 drinkingCalendarCard
@@ -323,7 +328,7 @@ struct StatsView: View {
                 headToHeadCard
             }
             timelineChartCard
-        } else {
+        } else if showsBrandStatisticsOverview {
             boundedRangeExplanationCard
         }
     }

@@ -19,6 +19,17 @@ nonisolated struct BrandStatisticsRequestIdentity: Hashable, Sendable {
 }
 
 extension StatsView {
+  var showsBrandStatisticsOverview: Bool {
+    // Individual brands already have the full lifetime card stack, so the comparison overview is
+    // reserved for aggregate scopes where it can distinguish and compare multiple brands.
+    brandScope.brandID == nil
+  }
+
+  var showsLifetimeStatisticsCards: Bool {
+    // An individual brand never inherits a hidden range chosen in a combined scope.
+    !showsBrandStatisticsOverview || brandStatisticsRangeMode == .allTime
+  }
+
   var brandStatisticsFilter: BrandStatisticsFilter {
     let edition = brandStatisticsTagSelection(
       displayName: selectedEditionName,
@@ -86,6 +97,12 @@ extension StatsView {
 
   @MainActor
   func updateBrandStatistics() async {
+    guard showsBrandStatisticsOverview else {
+      // Avoid calculating presentation-only comparison data for individual-brand pages.
+      brandStatisticsResult = nil
+      isLoadingBrandStatistics = false
+      return
+    }
     isLoadingBrandStatistics = true
     brandStatisticsResult = nil
     let request = brandStatisticsRequestIdentity

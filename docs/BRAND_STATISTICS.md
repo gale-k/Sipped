@@ -29,9 +29,10 @@ Brand comparison cards keep tracked and logged totals visible for every brand.
 
 ## Time ranges and cache identity
 
-Statistics support all-time, current year, current month, current week and custom date intervals.
-Calendar boundaries use the user’s current calendar and time zone. The selected range is preserved
-when switching brand scope.
+Combined-brand statistics support all-time, current year, current month, current week and custom
+date intervals. Calendar boundaries use the user’s current calendar and time zone. Individual-brand
+pages use their existing lifetime statistics cards without a separate scoped overview or range
+control; the selected combined range remains preserved while visiting an individual brand.
 
 The value-only statistics repository partitions cached results by:
 
@@ -58,6 +59,7 @@ record-based totals and never inherit another brand's defaults.
 
 ## Accessibility
 
-The current scope and time range are exposed as text. Brand comparisons include names and sample
-sizes, charts retain text summaries, and unavailable values are distinguished from numeric zero.
-Layouts remain readable with Dynamic Type and macOS keyboard navigation.
+The current scope is exposed as text, and combined comparisons also expose their time range. Brand
+comparisons include names and sample sizes, charts retain text summaries, and unavailable values
+are distinguished from numeric zero. Layouts remain readable with Dynamic Type and macOS keyboard
+navigation.
