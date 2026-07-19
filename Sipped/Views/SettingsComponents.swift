@@ -549,7 +549,8 @@ struct BackupRestorePreviewView: View {
                         ForEach(analysis.duplicates) { duplicate in
                             BackupRestoreConflictRow(
                                 duplicate: duplicate,
-                                decision: conflictDecision(for: duplicate)
+                                decision: conflictDecision(for: duplicate),
+                                brandName: displayName(for: duplicate.incoming.brandIDRaw)
                             )
                         }
                         ForEach(analysis.expeditionPackConflicts) { conflict in
@@ -626,11 +627,20 @@ struct BackupRestorePreviewView: View {
     }
 
     private func brandDescription(_ brandID: BrandID) -> String {
-        if let definition = BrandRegistry.supported.definition(for: brandID) {
-            let enabled = brandPreferencesController.document.preference(for: brandID)?.isEnabled == true
-            return enabled ? definition.displayName : "\(definition.displayName) (disabled)"
-        }
-        return "Unknown brand; kept disabled"
+        let name = analysis.displayName(
+            for: brandID,
+            currentPreferences: brandPreferencesController.document
+        )
+        let enabled = brandPreferencesController.document.preference(for: brandID)?.isEnabled == true
+        return enabled ? name : "\(name) (disabled)"
+    }
+
+    private func displayName(for rawBrandID: String?) -> String {
+        guard let rawBrandID else { return "Unknown brand" }
+        return analysis.displayName(
+            for: BrandID(rawValue: rawBrandID),
+            currentPreferences: brandPreferencesController.document
+        )
     }
 
     private func conflictDecision(for duplicate: BackupRestoreConflictItem) -> Binding<BackupRestoreConflictDecision> {
@@ -670,13 +680,14 @@ private struct BackupRestorePreviewMetric: View {
 struct BackupRestoreConflictRow: View {
     let duplicate: BackupRestoreConflictItem
     @Binding var decision: BackupRestoreConflictDecision
+    let brandName: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(duplicate.incoming.name)
                     .font(.headline)
-                Text(brandName(for: duplicate.incoming.brandIDRaw))
+                Text(brandName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.accent)
                 Text("Added \(duplicate.incoming.dateAdded.formatted(date: .abbreviated, time: .omitted))")
@@ -735,12 +746,6 @@ struct BackupRestoreConflictRow: View {
             tags: duplicate.incoming.editionTags + duplicate.incoming.specialTags
                 + duplicate.incoming.flavourTags
         )
-    }
-
-    private func brandName(for rawValue: String?) -> String {
-        guard let rawValue else { return "Unknown brand" }
-        return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
-            ?? "Unknown brand"
     }
 
     private var changedFieldLabels: [String] {
@@ -894,6 +899,7 @@ private struct ExpeditionPackRestoreConflictRow: View {
 
 struct BackupExportOptionsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let brandIDs: [BrandID]
     let onSelect: (BackupExportSelection) -> Void
 
@@ -971,8 +977,9 @@ struct BackupExportOptionsView: View {
     }
 
     private func brandName(_ brandID: BrandID) -> String {
-        BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand"
+        // User-created brands have no compiled registry definition, so always resolve through
+        // the same persisted preference document used elsewhere in Settings.
+        brandPreferencesController.document.displayName(for: brandID)
     }
 }
 

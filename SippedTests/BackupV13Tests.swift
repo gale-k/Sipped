@@ -4,6 +4,46 @@ import XCTest
 
 @MainActor
 final class BackupV13Tests: XCTestCase {
+    func testRestoreAnalysisUsesArchivedCustomBrandNameBeforeCurrentPreferences() {
+        let customBrand = BrandID(rawValue: "user:summer-soda")
+        let archivedPreferences = BrandPreferencesDocument(brands: [
+            BrandPreference(
+                brandIDRaw: customBrand.rawValue,
+                isEnabled: true,
+                isVisibleInFridge: true,
+                logicalOrder: 0,
+                displayName: "Summer Soda"
+            )
+        ])
+        let currentPreferences = BrandPreferencesDocument(brands: [
+            BrandPreference(
+                brandIDRaw: customBrand.rawValue,
+                isEnabled: true,
+                isVisibleInFridge: true,
+                logicalOrder: 0,
+                displayName: "Renamed Locally"
+            )
+        ])
+        let export = CollectionExport(
+            version: 13,
+            exportDate: .now,
+            cans: [],
+            backupScope: BackupExportScope(kind: .completeApp),
+            personalisation: BackupPersonalisation(brandPreferences: archivedPreferences)
+        )
+        let analysis = BackupRestoreAnalysis(
+            export: export,
+            scope: BackupExportScope(kind: .completeApp),
+            newCans: [],
+            duplicates: []
+        )
+
+        XCTAssertEqual(
+            analysis.displayName(for: customBrand, currentPreferences: currentPreferences),
+            "Summer Soda"
+        )
+    }
+
     func testUserManagedRedBullSingleBrandRoundTripPreservesIdentityWithoutCatalogueListing() throws {
         let backupID = UUID()
         let flavour = Tag(
