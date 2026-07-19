@@ -287,8 +287,20 @@ struct FridgeHomeView: View {
   }
 
   @ViewBuilder private var quickActionButtons: some View {
-    FridgeQuickAction(title: "Log", systemImage: "plus.circle.fill", action: openLog)
-    FridgeQuickAction(title: "Random", systemImage: "shuffle", action: openRandom)
+    FridgeQuickAction(
+      title: "Log",
+      systemImage: "plus.circle.fill",
+      accessibilityLabel: "Log a drink",
+      accessibilityHint: "Opens the drink logging screen",
+      action: openLog
+    )
+    FridgeQuickAction(
+      title: "Random",
+      systemImage: "shuffle",
+      accessibilityLabel: "Choose a random drink",
+      accessibilityHint: "Selects a drink using your random selection settings",
+      action: openRandom
+    )
     FridgeQuickAction(title: "Edit Fridge", systemImage: "slider.horizontal.3") {
       showingFridgeEditor = true
     }
@@ -444,6 +456,8 @@ struct FridgeHomeView: View {
 private struct FridgeQuickAction: View {
   let title: String
   let systemImage: String
+  var accessibilityLabel: String? = nil
+  var accessibilityHint: String? = nil
   let action: () -> Void
 
   var body: some View {
@@ -452,11 +466,13 @@ private struct FridgeQuickAction: View {
         .font(.subheadline.weight(.semibold))
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-        .frame(maxWidth: .infinity)
+        // A 44-point minimum keeps every action comfortably tappable across themes and sizes.
+        .frame(maxWidth: .infinity, minHeight: 44)
         .padding(.vertical, 10)
     }
     .buttonStyle(.bordered)
-    .accessibilityHint("Opens \(title).")
+    .accessibilityLabel(accessibilityLabel ?? title)
+    .accessibilityHint(accessibilityHint ?? "Opens \(title).")
   }
 }
 

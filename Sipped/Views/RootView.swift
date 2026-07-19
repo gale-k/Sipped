@@ -18,6 +18,7 @@ struct RootView: View {
     @StateObject private var statsRouter = AppRouter(tab: .stats)
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
     @State private var selectedTab: AppTab = .home
+    @State private var presentedFridgeFeature: FridgeFeaturePresentation?
     @State private var hasRestoredStartup = false
     @State private var isRestoringStartup = false
     @State private var statsTimelineReplayID = UUID()
@@ -242,8 +243,6 @@ struct RootView: View {
         ZStack {
             TabView(selection: selectedTabBinding) {
                 homeTab
-                logTab
-                randomTab
                 statsTab
                 settingsTab
             }
@@ -256,11 +255,14 @@ struct RootView: View {
                 .allowsHitTesting(false)
 
             // Achievement changes still react immediately, but their broad Can/Tag queries and
-            // collection-wide revision work no longer invalidate the five-tab navigation shell.
+            // collection-wide revision work no longer invalidate the three-tab navigation shell.
             AchievementNotificationObserver(
                 notificationService: achievementNotificationService
             )
             .equatable()
+        }
+        .sheet(item: $presentedFridgeFeature) { feature in
+            fridgeFeatureSheet(feature)
         }
     }
 
@@ -270,36 +272,52 @@ struct RootView: View {
             activeScope: homeRouter.scope,
             selectScope: { selectScope($0, in: .home) },
             manageBrands: openBrandManagement,
-            openLog: { selectedTab = .log },
-            openRandom: { selectedTab = .random }
+            openLog: { presentFridgeFeature(.log) },
+            openRandom: { presentFridgeFeature(.random) }
         )
         .sippedThemeScope(themeContext(for: homeRouter))
-        .tabItem { Label("Home", systemImage: "refrigerator.fill") }
+        .tabItem { Label("Fridge", systemImage: "refrigerator.fill") }
         .tag(AppTab.home)
     }
 
-    private var logTab: some View {
-        DrinkLogView(
-            navigationPath: $logRouter.path,
-            brandScope: logRouter.scope,
-            selectScope: { selectScope($0, in: .log) },
-            manageBrands: openBrandManagement
-        )
-        .sippedThemeScope(themeContext(for: logRouter))
-        .tabItem { Label("Log", systemImage: "calendar.badge.clock") }
-        .tag(AppTab.log)
+    @ViewBuilder
+    private func fridgeFeatureSheet(_ feature: FridgeFeaturePresentation) -> some View {
+        switch feature {
+        case .log:
+            DrinkLogView(
+                navigationPath: $logRouter.path,
+                brandScope: logRouter.scope,
+                selectScope: { selectScope($0, in: .log) },
+                manageBrands: openBrandManagementFromFeatureSheet,
+                dismiss: dismissFridgeFeature
+            )
+            .sippedThemeScope(themeContext(for: logRouter))
+        case .random:
+            RandomDrinkView(
+                navigationPath: $randomRouter.path,
+                brandScope: randomRouter.scope,
+                selectScope: { selectScope($0, in: .random) },
+                manageBrands: openBrandManagementFromFeatureSheet,
+                dismiss: dismissFridgeFeature
+            )
+            .sippedThemeScope(themeContext(for: randomRouter))
+        }
     }
 
-    private var randomTab: some View {
-        RandomDrinkView(
-            navigationPath: $randomRouter.path,
-            brandScope: randomRouter.scope,
-            selectScope: { selectScope($0, in: .random) },
-            manageBrands: openBrandManagement
-        )
-        .sippedThemeScope(themeContext(for: randomRouter))
-        .tabItem { Label("Random", systemImage: "shuffle") }
-        .tag(AppTab.random)
+    private func presentFridgeFeature(_ feature: FridgeFeaturePresentation) {
+        // Every feature entry point first establishes Fridge as the selected root destination.
+        selectedTab = .home
+        presentedFridgeFeature = feature
+    }
+
+    private func dismissFridgeFeature() {
+        presentedFridgeFeature = nil
+    }
+
+    private func openBrandManagementFromFeatureSheet() {
+        // Dismiss the current sheet before Settings presents its own editor request.
+        presentedFridgeFeature = nil
+        openBrandManagement()
     }
 
     private var statsTab: some View {
@@ -364,6 +382,12 @@ struct RootView: View {
     }
 
     private func handleTabSelection(_ newTab: AppTab) {
+        // TabView is built exclusively from root destinations; this also prevents a programmatic
+        // binding from reviving either compatibility-only feature as a hidden tab.
+        guard newTab.isRootTab else {
+            selectedTab = .home
+            return
+        }
         let isReselectingCurrentTab = newTab == selectedTab
         // Switching tabs preserves each stack. An explicit reselect is the familiar pop-to-root
         // gesture and is the only time a tab's navigation path is cleared.
@@ -573,7 +597,7 @@ struct RootView: View {
     private func persistedNavigationIdentities() throws -> PersistedNavigationIdentities {
         // Root navigation needs persisted identity only during startup restoration or an inbound
         // route. Fetching on demand prevents every Can, Tag and expedition edit from rebuilding all
-        // five tabs merely to keep an always-live inventory array current.
+        // three tabs merely to keep an always-live inventory array current.
         let records = try modelContext.fetch(FetchDescriptor<Can>())
         let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
         return PersistedNavigationIdentities(
@@ -654,6 +678,7 @@ struct RootView: View {
         if result.replaysStatsTimeline {
             statsTimelineReplayID = UUID()
         }
+        presentedFridgeFeature = result.presentedFridgeFeature
         // Direct assignment avoids treating a deep link to the current tab as a user reselect,
         // which would otherwise erase the path that was just validated.
         selectedTab = result.selectedTab

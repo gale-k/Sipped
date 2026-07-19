@@ -5,16 +5,24 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testFiveTabShellAndAllEnabledBrandSwitching() {
-        let app = launchApp()
+    func testThreeTabShellAndFridgeFeatureSheets() {
+        // A supported-brand fixture makes the scope sheet deterministic while the unique session
+        // keeps the UI journey isolated from the simulator's normal store.
+        let app = launchApp(usesSupportedBrandFixture: true)
 
-        // The release shell must keep five independently navigable tabs after Collection became
-        // Home. Text labels are asserted so the test also protects VoiceOver identification.
-        for tab in ["Home", "Log", "Random", "Stats", "Settings"] {
+        // Only permanent destinations belong to the root tab bar; the removed feature names must
+        // not survive as hidden items that VoiceOver or restoration could still select.
+        for tab in ["Fridge", "Stats", "Settings"] {
             XCTAssertTrue(mainTabButton(tab, in: app).waitForExistence(timeout: 15), "Missing \(tab) tab")
         }
+        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertFalse(app.tabBars.buttons["Log"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Random"].exists)
 
-        openTab("Log", in: app)
+        let logAction = app.buttons["Log a drink"]
+        XCTAssertTrue(logAction.waitForExistence(timeout: 5))
+        logAction.tap()
+        XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
         let switcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(switcher.waitForExistence(timeout: 5))
         switcher.tap()
@@ -22,6 +30,27 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Switch Brand"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Monster Energy"].exists)
         XCTAssertTrue(app.buttons["All Enabled Brands"].exists)
+        app.buttons["Cancel"].tap()
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
+
+        let randomAction = app.buttons["Choose a random drink"]
+        XCTAssertTrue(randomAction.waitForExistence(timeout: 5))
+        randomAction.tap()
+        XCTAssertTrue(app.navigationBars["Random"].waitForExistence(timeout: 5))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
+
+        let accessibilityApp = launchApp(
+            usesSupportedBrandFixture: true,
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
+        )
+        // At the largest accessibility category the actions reflow vertically but retain their
+        // full semantic labels and usable hit targets above the same three-item tab bar.
+        XCTAssertTrue(accessibilityApp.buttons["Log a drink"].waitForExistence(timeout: 8))
+        XCTAssertTrue(accessibilityApp.buttons["Log a drink"].isHittable)
+        XCTAssertTrue(accessibilityApp.buttons["Choose a random drink"].isHittable)
+        XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
 
     func testCompactCollectionToolbarKeepsBrandSelectorAndReflowsActions() {
@@ -312,7 +341,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
     private func mainTabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
         let compactTab = app.tabBars.buttons[title]
         if compactTab.exists { return compactTab }
-        // iPad's adaptive SwiftUI TabView renders the same five labelled destinations in a top
+        // iPad's adaptive SwiftUI TabView renders the same three labelled destinations in a top
         // bar that XCTest exposes as ordinary buttons rather than a UITabBar.
         return app.buttons[title].firstMatch
     }

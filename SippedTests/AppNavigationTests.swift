@@ -4,6 +4,15 @@ import XCTest
 @testable import Sipped
 
 final class AppNavigationTests: XCTestCase {
+  func testRootTabModelContainsOnlyFridgeStatsAndSettingsInOrder() {
+    // Compatibility destinations can still decode old links, but they are never root tab items.
+    XCTAssertEqual(AppTab.rootTabs, [.home, .stats, .settings])
+    XCTAssertEqual(AppTab.allCases, AppTab.rootTabs)
+    XCTAssertEqual(AppTab.rootTabs.map(\.title), ["Fridge", "Stats", "Settings"])
+    XCTAssertFalse(AppTab.log.isRootTab)
+    XCTAssertFalse(AppTab.random.isRootTab)
+  }
+
   func testEveryRouteRoundTripsThroughStableCodableContract() throws {
     let backupID = UUID()
     let packID = UUID()
@@ -103,7 +112,7 @@ final class AppNavigationTests: XCTestCase {
 
     preferences.setStartupMode(.lastDestination)
     preferences.lastNavigationSnapshot = AppNavigationSnapshot(
-      selectedTab: .log,
+      selectedTab: .stats,
       scope: .brand(.redBull),
       path: [.drink(brandID: .redBull, backupID: redBullDrinkID)]
     )
@@ -149,7 +158,7 @@ final class AppNavigationTests: XCTestCase {
     var preferences = enabledTwoBrandPreferences()
     preferences.setStartupMode(.lastDestination)
     preferences.lastNavigationSnapshot = AppNavigationSnapshot(
-      selectedTab: .log,
+      selectedTab: .stats,
       scope: .brand(.redBull),
       path: [.drink(brandID: .monsterEnergy, backupID: monsterDrinkID)]
     )
@@ -177,6 +186,23 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(fallback.selectedTab, .home)
     XCTAssertEqual(fallback.scope, .brand(.redBull))
     XCTAssertTrue(fallback.path.isEmpty)
+  }
+
+  func testLegacyLogAndRandomStartupSnapshotsFallBackToFridgeWithoutPresentation() {
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setStartupMode(.lastDestination)
+
+    for removedTab in [AppTab.log, .random] {
+      preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+        selectedTab: removedTab,
+        scope: .brand(.redBull),
+        path: []
+      )
+
+      let resolution = resolve(preferences: preferences)
+      XCTAssertEqual(resolution.selectedTab, .home)
+      XCTAssertTrue(resolution.path.isEmpty)
+    }
   }
 
   @MainActor
@@ -251,6 +277,32 @@ final class AppNavigationTests: XCTestCase {
         presentsExactAchievement: true
       )
     )
+
+    let legacyLogLink = AppRouteApplicationCoordinator.apply(
+      AppNavigationRequest(selectedTab: .log, scope: .brand(.redBull)),
+      currentSelectedTab: .settings,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    XCTAssertEqual(legacyLogLink.selectedTab, .home)
+    XCTAssertEqual(legacyLogLink.presentedFridgeFeature, .log)
+    XCTAssertEqual(log.scope, .brand(.redBull))
+
+    let legacyRandomLink = AppRouteApplicationCoordinator.apply(
+      AppNavigationRequest(selectedTab: .random, scope: .allEnabled),
+      currentSelectedTab: .stats,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    XCTAssertEqual(legacyRandomLink.selectedTab, .home)
+    XCTAssertEqual(legacyRandomLink.presentedFridgeFeature, .random)
+    XCTAssertEqual(random.scope, .allEnabled)
 
     let repeated = AppRouteApplicationCoordinator.apply(
       request,

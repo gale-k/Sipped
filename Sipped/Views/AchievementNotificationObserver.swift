@@ -3,7 +3,7 @@ import SwiftUI
 
 // This zero-size leaf owns the broad collection observation needed for achievement notifications.
 // Keeping it outside RootView means a tag or drink mutation updates this worker rather than
-// invalidating the complete five-tab navigation tree.
+// invalidating the complete three-tab navigation tree.
 struct AchievementNotificationObserver: View, Equatable {
     let notificationService: AchievementNotificationService
 

@@ -18,19 +18,22 @@ struct RandomDrinkView: View {
     let selectScope: (BrandScope) -> Void
     let manageBrands: () -> Void
     let showsNavigationChrome: Bool
+    let dismiss: (() -> Void)?
 
     init(
         navigationPath: Binding<[AppRoute]>,
         brandScope: BrandScope = .allEnabled,
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
-        showsNavigationChrome: Bool = true
+        showsNavigationChrome: Bool = true,
+        dismiss: (() -> Void)? = nil
     ) {
         self._navigationPath = navigationPath
         self.brandScope = brandScope
         self.selectScope = selectScope
         self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
+        self.dismiss = dismiss
     }
 
     private var cans: [Can] {
@@ -121,6 +124,14 @@ struct RandomDrinkView: View {
                 .navigationTitle("Random")
                 .sippedInlineNavigationTitle()
                 .toolbar {
+                    if let dismiss {
+                        // Fridge owns this modal presentation, so Random exposes an explicit close
+                        // action without coupling its reusable selection content to RootView.
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", action: dismiss)
+                        }
+                    }
+
                     ToolbarItem(placement: .principal) {
                         BrandScopeSwitcher(
                             scope: brandScope,

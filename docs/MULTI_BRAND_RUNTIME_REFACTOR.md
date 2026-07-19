@@ -12,7 +12,7 @@ stored data, backup semantics, brand rules or user-visible features.
 - Startup restoration and inbound-route validation fetch only durable route identities when they
   actually need an entity inventory. Always Fridge and Last Brand startup require no store scan.
 - A zero-size achievement observer owns the Can/Tag queries and notification transition state, so
-  achievement work invalidates that leaf instead of reconstructing the five-tab shell.
+  achievement work invalidates that leaf instead of reconstructing the root navigation shell.
 - Import rebaseline requests include the data revision in their task identity. An import that does
   not change unlock truth can no longer leave suppression pending for a later genuine unlock.
 - Store fetch errors retain the exact queued route and expose the real persistence error. They are

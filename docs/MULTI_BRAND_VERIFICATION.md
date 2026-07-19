@@ -62,7 +62,7 @@ app first.
 | iPhone 17 Pro Max Simulator, iOS 26.5 | **Pass** | **Pass** | 5/5 final UI tests, isolated files/defaults/store, `/private/tmp/SippedIssue54FinalFullUIB.xcresult` |
 | iPhone 17e Simulator, iOS 26.5 | **Pass** | **Pass** | Onboarding/fridge journey 1/1, `/private/tmp/SippedIssue54SmallPhone-1432.xcresult` |
 | iPhone 17e accessibility layout | **Pass** | **Pass** | Largest Dynamic Type, dark and Increased Contrast journey 1/1, `/private/tmp/SippedIssue54SmallPhoneAccessibility-1456.xcresult` |
-| iPad (A16) adaptive layout | **Pass** | **Pass** | Five-tab shell and onboarding/fridge journeys 2/2, `/private/tmp/SippedIssue54IPad-1440.xcresult` |
+| iPad (A16) adaptive layout | **Pass** | **Pass** | Historical pre-#82 five-tab shell and onboarding/fridge journeys 2/2, `/private/tmp/SippedIssue54IPad-1440.xcresult` |
 | macOS 26.5.1 | **Pass** | Not applicable | App launched with an isolated store; 337/337 hosted tests and deterministic narrow/wide layout policies passed |
 | macOS live narrow/wide resize | Build and launch passed | Not applicable | Not manually automated: System Events lacks Assistive Access on this Mac; no visual resize pass is claimed |
 | Generic visionOS | Unavailable | Not a release gate | Xcode reports the required visionOS 26.5 platform is not installed; no source compile failure was produced |
@@ -76,7 +76,7 @@ app first.
 | Red Bull enables with an empty user-managed Collection and no placeholder rows | **Pass:** resource/collection tests and onboarding journey; only the optional expedition checklist is bundled |
 | Fridge normal, one-brand and no-visible-brand layouts | **Pass:** snapshot-policy tests across compact/wide widths |
 | Staged fridge editing, collision repair and Done/Cancel | **Pass:** controller tests and UI Cancel journey with explicit move control |
-| Per-tab brand scopes, independent history and startup routing | **Pass:** router tests plus five-tab/All Enabled Brands UI journey |
+| Per-surface brand scopes, independent history and startup routing | **Pass:** router tests plus the historical pre-#82 tab/All Enabled Brands UI journey |
 | Hidden, disabled, unknown, missing and ambiguous route recovery | **Pass:** route matrix and disabled-brand recovery UI journey |
 | Brand-scoped tracking, Random, statistics and achievements | **Pass:** scoped repositories/engines and cache-partition tests |
 | One independently active expedition pack per brand | **Pass:** schema-v1/v2 compatibility and cross-brand rejection tests |

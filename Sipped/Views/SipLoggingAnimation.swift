@@ -31,8 +31,8 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
     }
 
     func updateLandingFrame(_ frame: CGRect?) {
-        // The landing frame comes from the Drink Log tab so the flying token has a real destination
-        // instead of stopping at an arbitrary spot on screen.
+        // An open Drink Log sheet supplies a real timeline landing frame; other logging surfaces
+        // use the root-owned fallback below without depending on a removed tab item.
         landingFrame = frame
     }
 
@@ -80,13 +80,12 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
     }
 
     private func defaultLandingFrame(for sourceFrame: CGRect) -> CGRect {
-        // If the Drink Log tab has not reported a live frame yet, aim the token at the
-        // Log tab slot so the fallback still reads like a move into the tab bar instead of
-        // drifting back toward the center of the screen.
+        // If the Drink Log sheet has not reported a live frame, finish near the bottom-centre
+        // activity region rather than targeting the former Log tab's obsolete screen position.
         #if os(iOS)
         let screenBounds = presentationBounds ?? .zero
         return CGRect(
-            x: screenBounds.width * 0.355,
+            x: screenBounds.width * 0.5,
             y: screenBounds.height - 10,
             width: 28,
             height: 28
@@ -196,7 +195,7 @@ private struct SipLogFlightToken: View {
     }
 }
 
-// This preference key lets the Drink Log screen publish a live landing frame that RootView can read back.
+// This preference key lets the Drink Log sheet publish a live landing frame to RootView.
 struct SipLogLandingTargetPreferenceKey: PreferenceKey {
     static var defaultValue: CGRect?
 

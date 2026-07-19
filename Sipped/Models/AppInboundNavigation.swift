@@ -1,9 +1,9 @@
 import Combine
 import Foundation
 
-// An inbound request describes the complete destination selected by a URL or notification. The
-// tab and root scope sit outside NavigationPath because roots such as global Stats are not pushed
-// views, while the path continues to contain only lightweight AppRoute values.
+// An inbound request describes the complete destination selected by a URL or notification. Log
+// and Random identifiers are compatibility inputs that RootView presents from Fridge, while the
+// path continues to contain only lightweight AppRoute values.
 nonisolated struct AppNavigationRequest: Codable, Equatable, Hashable, Sendable {
   let selectedTab: AppTab
   let scope: BrandScope
