@@ -294,7 +294,7 @@ private struct UnifiedBrandCollectionView: View {
       debouncedSearchText = searchText
     }
     .sheet(isPresented: $showingFilters) {
-      BrandCollectionFilterSheet(
+      CompactBrandCollectionFilterSheet(
         filter: $filter,
         scope: scope,
         brandIDs: availableBrandIDs,
@@ -1847,7 +1847,9 @@ private struct BrandCollectionFilterSheet: View {
 
   var body: some View {
     NavigationStack {
-      Form {
+      // A plain list restores the compact menu-like treatment and avoids iOS presenting every
+      // filter group as an oversized rounded card.
+      List {
         if scope == .allEnabled || scope == .allIncludingDisabled {
           Section("Brands") {
             ForEach(brandIDs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
@@ -1939,7 +1941,11 @@ private struct BrandCollectionFilterSheet: View {
             .foregroundStyle(SippedThemeColor.secondaryText)
         }
       }
+      .listStyle(.plain)
+      .scrollContentBackground(.hidden)
+      .sippedScreenBackground()
       .navigationTitle("Filter & Sort")
+      .sippedInlineNavigationTitle()
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
@@ -2015,6 +2021,372 @@ private struct BrandCollectionFilterSheet: View {
       get: { filter[keyPath: keyPath] ?? .now },
       set: { filter[keyPath: keyPath] = $0 }
     )
+  }
+}
+
+// The unified collection keeps the full BrandCollectionFilter model, but presents it with the
+// compact chip-and-card controls used by the collection before the full-width Form redesign.
+private struct CompactBrandCollectionFilterSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @Binding var filter: BrandCollectionFilter
+  let scope: BrandScope
+  let brandIDs: Set<BrandID>
+  let flavourOptions: [BrandCollectionTagToken]
+  let editionOptions: [BrandCollectionTagToken]
+  let specialTagOptions: [String]
+  let availableAvailabilities: Set<DrinkAvailability>
+  let hasCatalogueEntries: Bool
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(spacing: 10) {
+          if scope == .allEnabled || scope == .allIncludingDisabled { brandsCard }
+          detailsCard
+          if hasTags { tagsCard }
+          datesCard
+          if !availableAvailabilities.isEmpty { availabilityCard }
+          sortCard
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 600)
+        .frame(maxWidth: .infinity)
+      }
+      .sippedScrollableBottomInset(112)
+      .sippedScreenBackground()
+      .navigationTitle("Filter & Sort")
+      .sippedInlineNavigationTitle()
+      .safeAreaInset(edge: .bottom) { actionBar }
+    }
+    .sippedThemeTint()
+    .sippedThemeResponsive()
+    .presentationBackground(SippedThemeColor.background.opacity(0.86))
+  }
+
+  private var hasTags: Bool {
+    !flavourOptions.isEmpty || !editionOptions.isEmpty || !specialTagOptions.isEmpty
+  }
+
+  private var brandsCard: some View {
+    card(title: "Brands", systemImage: "square.grid.2x2") {
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        ForEach(brandIDs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
+          BrandCollectionFilterChip(
+            label: BrandScopePresentation.displayName(for: .brand(brandID), registry: .supported),
+            isSelected: filter.brandIDs.contains(brandID)
+          ) { toggle(brandID, in: \BrandCollectionFilter.brandIDs) }
+        }
+      }
+    }
+  }
+
+  private var detailsCard: some View {
+    card(title: "Can Details", systemImage: "info.circle") {
+      VStack(alignment: .leading, spacing: 10) {
+        if hasCatalogueEntries {
+          Toggle("Include untracked catalogue drinks", isOn: $filter.includesUntracked)
+            .sippedThemeTint()
+        }
+
+        labelledSection("Status") {
+          FlowLayout(spacing: 6, lineSpacing: 6) {
+            BrandCollectionFilterChip(label: "Any", isSelected: filter.statuses.isEmpty) {
+              filter.statuses.removeAll()
+            }
+            ForEach(CanStatus.allCases) { status in
+              BrandCollectionFilterChip(
+                label: status.rawValue,
+                systemImage: status.systemImage,
+                isSelected: filter.statuses.contains(status),
+                accent: status.tint
+              ) { toggle(status, in: \BrandCollectionFilter.statuses) }
+            }
+          }
+        }
+
+        Divider().opacity(0.4)
+        labelledSection("Personal Data") {
+          FlowLayout(spacing: 6, lineSpacing: 6) {
+            BrandCollectionFilterChip(
+              label: "Favourites",
+              systemImage: "heart.fill",
+              isSelected: filter.favouritesOnly,
+              accent: .favourite
+            ) { filter.favouritesOnly.toggle() }
+            BrandCollectionFilterChip(
+              label: "Missing data",
+              systemImage: "exclamationmark.circle",
+              isSelected: filter.missingDataOnly
+            ) { filter.missingDataOnly.toggle() }
+          }
+        }
+
+        Divider().opacity(0.4)
+        labelledSection("Minimum Rating") {
+          VStack(alignment: .leading, spacing: 6) {
+            // Match the former collection filter's direct star entry instead of a large slider.
+            StarRatingView(rating: $filter.minimumRating, size: 24, spacing: 7)
+            Text(filter.minimumRating == 0
+              ? "Any rating"
+              : String(format: "%.1f stars & above", filter.minimumRating))
+              .font(.footnote.weight(.medium))
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+        }
+
+        Divider().opacity(0.4)
+        labelledSection("Buy Again") {
+          FlowLayout(spacing: 6, lineSpacing: 6) {
+            BrandCollectionFilterChip(label: "Any", isSelected: filter.buyAgainRaw == nil) {
+              filter.buyAgainRaw = nil
+            }
+            ForEach(BuyAgain.allCases) { decision in
+              BrandCollectionFilterChip(
+                label: decision.shortLabel,
+                systemImage: decision.systemImage,
+                isSelected: filter.buyAgainRaw == decision.rawValue,
+                accent: decision.tint
+              ) {
+                filter.buyAgainRaw = filter.buyAgainRaw == decision.rawValue ? nil : decision.rawValue
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private var tagsCard: some View {
+    card(title: "Tags", systemImage: "tag") {
+      VStack(alignment: .leading, spacing: 8) {
+        tokenDisclosure("Flavours", options: flavourOptions, keyPath: \BrandCollectionFilter.flavourTokens)
+        tokenDisclosure("Editions", options: editionOptions, keyPath: \BrandCollectionFilter.editionTokens)
+        stringDisclosure("Special", options: specialTagOptions, keyPath: \BrandCollectionFilter.specialTagNames)
+      }
+    }
+  }
+
+  private var datesCard: some View {
+    card(title: "Dates", systemImage: "calendar") {
+      VStack(alignment: .leading, spacing: 10) {
+        dateRow(
+          "Drank after",
+          keyPath: \BrandCollectionFilter.dateDrankAfter,
+          defaultValue: .now.addingTimeInterval(-31_536_000)
+        )
+        Divider().opacity(0.4)
+        dateRow("Drank before", keyPath: \BrandCollectionFilter.dateDrankBefore, defaultValue: .now)
+        if filter.hasInvalidDateRange {
+          Label("After must be on or before Before.", systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.danger)
+        }
+      }
+    }
+  }
+
+  private var availabilityCard: some View {
+    card(title: "Catalogue Availability", systemImage: "shippingbox") {
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        ForEach(DrinkAvailability.allCases.filter(availableAvailabilities.contains), id: \.self) { availability in
+          BrandCollectionFilterChip(
+            label: availability.collectionLabel,
+            isSelected: filter.availabilities.contains(availability)
+          ) { toggle(availability, in: \BrandCollectionFilter.availabilities) }
+        }
+      }
+    }
+  }
+
+  private var sortCard: some View {
+    card(title: "Sort", systemImage: "arrow.up.arrow.down") {
+      HStack(spacing: 10) {
+        Picker("Sort by", selection: $filter.sortField) {
+          ForEach(CollectionSortField.allCases) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        Button {
+          SippedHaptics.selection()
+          filter.sortDirection.toggle()
+        } label: {
+          Group {
+            if filter.sortField == .name {
+              Text(filter.sortDirection == .ascending ? "A–Z" : "Z–A")
+                .font(.caption.weight(.bold))
+                .monospaced()
+            } else {
+              Image(systemName: filter.sortDirection == .ascending ? "arrow.up" : "arrow.down")
+                .font(.body.weight(.bold))
+            }
+          }
+          .frame(width: 44, height: 34)
+          .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sort direction")
+      }
+    }
+  }
+
+  private var actionBar: some View {
+    HStack(spacing: 10) {
+      Button { filter = BrandCollectionFilter() } label: {
+        Label("Reset", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
+      }
+      .sippedSecondaryAction()
+      .disabled(!filter.isActive)
+
+      Button { dismiss() } label: {
+        Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity)
+      }
+      .sippedPrimaryAction()
+      .disabled(filter.hasInvalidDateRange)
+    }
+    .padding(.horizontal, 16)
+    .padding(.top, 12)
+    .padding(.bottom, 10)
+    .background(.regularMaterial)
+  }
+
+  private func card<Content: View>(
+    title: String,
+    systemImage: String,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Label(title, systemImage: systemImage)
+        .font(.headline)
+        .foregroundStyle(SippedThemeColor.accent)
+      content()
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(12)
+    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 16))
+    .overlay(RoundedRectangle(cornerRadius: 16).stroke(SippedThemeColor.primaryText.opacity(0.08)))
+  }
+
+  private func labelledSection<Content: View>(
+    _ label: String,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(label)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(SippedThemeColor.secondaryText)
+        .textCase(.uppercase)
+      content()
+    }
+  }
+
+  private func toggle<Element: Hashable>(
+    _ element: Element,
+    in keyPath: WritableKeyPath<BrandCollectionFilter, Set<Element>>
+  ) {
+    SippedHaptics.selection()
+    if filter[keyPath: keyPath].contains(element) { filter[keyPath: keyPath].remove(element) }
+    else { filter[keyPath: keyPath].insert(element) }
+  }
+
+  @ViewBuilder
+  private func tokenDisclosure(
+    _ title: String,
+    options: [BrandCollectionTagToken],
+    keyPath: WritableKeyPath<BrandCollectionFilter, Set<BrandCollectionTagToken>>
+  ) -> some View {
+    if !options.isEmpty {
+      DisclosureGroup(title) {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+          ForEach(options) { option in
+            BrandCollectionFilterChip(
+              label: tokenLabel(option),
+              isSelected: filter[keyPath: keyPath].contains(option)
+            ) { toggle(option, in: keyPath) }
+          }
+        }
+        .padding(.top, 8)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func stringDisclosure(
+    _ title: String,
+    options: [String],
+    keyPath: WritableKeyPath<BrandCollectionFilter, Set<String>>
+  ) -> some View {
+    if !options.isEmpty {
+      DisclosureGroup(title) {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+          ForEach(options, id: \.self) { option in
+            BrandCollectionFilterChip(
+              label: option,
+              isSelected: filter[keyPath: keyPath].contains(option)
+            ) { toggle(option, in: keyPath) }
+          }
+        }
+        .padding(.top, 8)
+      }
+    }
+  }
+
+  private func tokenLabel(_ token: BrandCollectionTagToken) -> String {
+    guard scope == .allEnabled else { return token.name }
+    let brand = BrandScopePresentation.displayName(for: .brand(token.brandID), registry: .supported)
+    return "\(token.name) — \(brand)"
+  }
+
+  private func dateRow(
+    _ title: String,
+    keyPath: WritableKeyPath<BrandCollectionFilter, Date?>,
+    defaultValue: Date
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Toggle(title, isOn: Binding(
+        get: { filter[keyPath: keyPath] != nil },
+        set: { filter[keyPath: keyPath] = $0 ? defaultValue : nil }
+      ))
+      .sippedThemeTint()
+      if filter[keyPath: keyPath] != nil {
+        DatePicker(
+          title,
+          selection: Binding(
+            get: { filter[keyPath: keyPath] ?? defaultValue },
+            set: { filter[keyPath: keyPath] = $0 }
+          ),
+          displayedComponents: .date
+        )
+        .labelsHidden()
+      }
+    }
+  }
+}
+
+private struct BrandCollectionFilterChip: View {
+  let label: String
+  var systemImage: String? = nil
+  let isSelected: Bool
+  var accent: SippedThemeColor = .accent
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        if isSelected { Image(systemName: "checkmark.circle.fill") }
+        if let systemImage { Image(systemName: systemImage) }
+        Text(label).lineLimit(1)
+      }
+      .font(.subheadline.weight(.semibold))
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+      .frame(minHeight: 38)
+      .foregroundStyle(isSelected ? SippedThemeColor.onAccent : SippedThemeColor.primaryText)
+      .background(isSelected ? accent : SippedThemeColor.elevatedCard, in: Capsule())
+      .overlay(Capsule().stroke(isSelected ? accent.opacity(0.5) : SippedThemeColor.strongSurfaceStroke))
+    }
+    .buttonStyle(.plain)
   }
 }
 
