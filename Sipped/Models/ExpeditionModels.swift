@@ -126,7 +126,7 @@ final class ExpeditionPack {
 }
 }
 
-typealias ExpeditionPack = SippedSchemaV2.ExpeditionPack
+typealias ExpeditionPack = SippedSchemaV3.ExpeditionPack
 
 extension SippedSchemaV1 {
 // The legacy display-brand field remains untouched until #36 performs evidence-based migration.
@@ -177,7 +177,7 @@ final class ExpeditionItem {
 }
 }
 
-typealias ExpeditionItem = SippedSchemaV2.ExpeditionItem
+typealias ExpeditionItem = SippedSchemaV3.ExpeditionItem
 
 nonisolated enum GlobalDrinkAssociationSource: String, Codable, Sendable {
     case automatic
@@ -215,7 +215,7 @@ final class GlobalDrinkAssociation {
 }
 }
 
-typealias GlobalDrinkAssociation = SippedSchemaV2.GlobalDrinkAssociation
+typealias GlobalDrinkAssociation = SippedSchemaV3.GlobalDrinkAssociation
 
 // These value types are deliberately independent from SwiftData. Version 2 adds stable brand
 // identity while the optional field keeps version 1 documents decodable for evidence-based

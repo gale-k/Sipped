@@ -28,6 +28,7 @@ struct CanFormDraft {
 struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
 
     let can: Can?
     // Identity is immutable for the lifetime of the form. The value is explicit even for Monster
@@ -39,6 +40,8 @@ struct CanFormView: View {
 
     @State private var name: String
     @State private var notes: String
+    @State private var hasStory: Bool
+    @State private var hasTexture: Bool
     @State private var aliasesText: String
     @State private var manualBarcodesText: String
     @State private var customPriceText: String
@@ -217,6 +220,8 @@ struct CanFormView: View {
         // a stable text-input session while the sheet updates around the field.
         _name = State(initialValue: can?.name ?? draft?.name ?? resolvedTrackingContext.factualName ?? "")
         _notes = State(initialValue: can?.notes ?? "")
+        _hasStory = State(initialValue: can?.hasStory ?? true)
+        _hasTexture = State(initialValue: can?.hasTexture ?? false)
         let aliasesValue = can?.aliases ?? resolvedTrackingContext.aliases
         let aliasesText = aliasesValue.joined(separator: "\n")
         let manualBarcodesText = (can?.manuallyStoredBarcodes ?? []).joined(separator: "\n")
@@ -426,6 +431,8 @@ struct CanFormView: View {
                     // Notes stay visible on their own so they are not buried inside the advanced
                     // metadata disclosure, which remains the last section in the form.
                     notesCard
+
+                    optionalCanFeaturesCard
 
                     formDisclosureCard(
                         title: "Advanced Metadata",
@@ -886,6 +893,22 @@ struct CanFormView: View {
         }
     }
 
+    private var optionalCanFeaturesCard: some View {
+        formCard(title: "Optional Can Features", systemImage: "switch.2") {
+            VStack(alignment: .leading, spacing: 14) {
+                Toggle("Can Story", isOn: $hasStory)
+                    .accessibilityHint("Controls whether this can has a printed story to record.")
+                Toggle("Can Texture", isOn: $hasTexture)
+                    .accessibilityHint("Records whether this can has a textured physical finish.")
+
+                Text("Turning Can Story off keeps any saved text, but hides it and excludes this can from missing-story checks.")
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var searchMetadataCard: some View {
         formCard(title: "Search Metadata", systemImage: "magnifyingglass") {
             VStack(alignment: .leading, spacing: 14) {
@@ -1101,6 +1124,9 @@ struct CanFormView: View {
                 can.temperature = temperature
             }
             can.notes = notes
+            // Applicability switches are staged with the rest of the form and never erase story text.
+            can.hasStory = hasStory
+            can.hasTexture = hasTexture
             let didReplacePhoto = can.replacePhotoData(with: photoData)
             can.dateAdded = dateAdded
             if showsBoughtFields {
@@ -1131,6 +1157,8 @@ struct CanFormView: View {
                 status: status,
                 buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
+                hasStory: hasStory,
+                hasTexture: hasTexture,
                 rating: showsConsumedFields ? rating : 0,
                 tasteRating: showsConsumedFields ? storedRating(tasteRating) : nil,
                 canDesignRating: showsConsumedFields ? storedRating(canDesignRating) : nil,
@@ -1257,8 +1285,9 @@ struct CanFormView: View {
     }
 
     private var brandDisplayName: String {
-        BrandRegistry.supported.definition(for: trackingContext.brandID)?.displayName
-            ?? "Unknown brand (\(trackingContext.brandID.rawValue))"
+        // Custom brand identity lives in the saved preferences document rather than the legacy
+        // compiled registry, so add/edit forms show exactly the name chosen in Settings.
+        brandPreferencesController.document.displayName(for: trackingContext.brandID)
     }
 
     private func storedRating(_ rating: Double) -> Double? {

@@ -35,6 +35,21 @@ final class CanStoryTests: XCTestCase {
     }
 
     @MainActor
+    func testCanWithoutStoryFeatureIsExcludedFromMissingData() {
+        let can = Can(name: "No printed story", story: "", hasStory: false)
+
+        XCTAssertTrue(MissingDataCategory.story.matchingCans(in: [can]).isEmpty)
+    }
+
+    @MainActor
+    func testCanTextureIsAnIndependentBooleanField() {
+        let can = Can(name: "Textured can", hasTexture: true)
+
+        XCTAssertTrue(can.hasTexture)
+        XCTAssertTrue(can.hasStory)
+    }
+
+    @MainActor
     func testMissingDataIgnoresUntriedDrinks() {
         // Untried drinks should not inflate missing-data cleanup counts for tried-drink fields.
         let can = Can(name: "Untried Drink", status: .bought)
@@ -65,12 +80,20 @@ final class CanStoryTests: XCTestCase {
 
     @MainActor
     func testSnapshotKeepsStorySeparateFromNotes() {
-        let can = Can(name: "Monster Example", notes: "My tasting note", story: "The legend on the can")
+        let can = Can(
+            name: "Monster Example",
+            notes: "My tasting note",
+            story: "The legend on the can",
+            hasStory: false,
+            hasTexture: true
+        )
 
         let snapshot = CollectionExporter.makeSnapshot(from: [can], tags: [])
 
         XCTAssertEqual(snapshot.cans.first?.story, "The legend on the can")
         XCTAssertEqual(snapshot.cans.first?.notes, "My tasting note")
+        XCTAssertEqual(snapshot.cans.first?.hasStory, false)
+        XCTAssertEqual(snapshot.cans.first?.hasTexture, true)
     }
 
     func testOlderCanExportDefaultsToEmptyStory() throws {
@@ -88,5 +111,7 @@ final class CanStoryTests: XCTestCase {
         let decoded = try decoder.decode(CanExport.self, from: Data(json.utf8))
 
         XCTAssertEqual(decoded.story, "")
+        XCTAssertTrue(decoded.hasStory)
+        XCTAssertFalse(decoded.hasTexture)
     }
 }

@@ -164,8 +164,8 @@ struct FridgeEditView: View {
   }
 
   private func editableBrandCard(_ brandID: BrandID) -> some View {
-    let definition = registry.definition(for: brandID)
-    let displayName = definition?.displayName ?? "Unknown brand (\(brandID.rawValue))"
+    let displayName = preferencesDraft.displayName(for: brandID, registry: registry)
+    let visual = preferencesDraft.fallbackVisual(for: brandID, registry: registry)
     let placement = layoutDraft.placements.first { $0.brandIDRaw == brandID.rawValue }
     let positionText = placement.map { "Shelf \($0.shelf + 1), position \($0.slot + 1)" }
       ?? "Position pending"
@@ -174,12 +174,12 @@ struct FridgeEditView: View {
 
     return VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .top, spacing: 10) {
-        Text(definition?.fallbackVisual.monogram ?? "?")
+        Text(visual.monogram)
           .font(.title2.weight(.black))
           .foregroundStyle(.white)
           .frame(width: 40, height: 48)
           .background(
-            Color(sippedHex: definition?.fallbackVisual.accentHex ?? "#6B7280") ?? .gray,
+            Color(sippedHex: visual.accentHex) ?? .gray,
             in: RoundedRectangle(cornerRadius: 11)
           )
           .accessibilityHidden(true)
@@ -293,8 +293,7 @@ struct FridgeEditView: View {
           .foregroundStyle(SippedThemeColor.secondaryText)
       } else {
         ForEach(enabledHiddenBrands) { preference in
-          let name = registry.definition(for: preference.id)?.displayName
-            ?? "Unknown brand (\(preference.brandIDRaw))"
+          let name = preference.resolvedDisplayName(registry: registry)
           Button {
             let result = editor.showing(
               preference.id,

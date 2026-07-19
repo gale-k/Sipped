@@ -623,8 +623,10 @@ struct SettingsView: View {
                     .foregroundStyle(SippedThemeColor.secondaryText)
 
                 HStack(spacing: 10) {
-                    Label("\(enabledKnownBrandCount) enabled", systemImage: "checkmark.circle.fill")
-                    Label("\(visibleKnownBrandCount) visible", systemImage: "eye.fill")
+                    // The observed controller publishes after Done commits the staged editor, so
+                    // these totals update immediately without closing and reopening Settings.
+                    Label("\(enabledBrandCount) enabled", systemImage: "checkmark.circle.fill")
+                    Label("\(visibleBrandCount) visible", systemImage: "eye.fill")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(SippedThemeColor.secondaryText)
@@ -1680,17 +1682,12 @@ struct SettingsView: View {
         }
     }
 
-    private var enabledKnownBrandCount: Int {
-        brandPreferencesController.document.brands.filter {
-            $0.isEnabled && BrandRegistry.supported.definition(for: $0.id) != nil
-        }.count
+    private var enabledBrandCount: Int {
+        brandPreferencesController.document.enabledBrandCount
     }
 
-    private var visibleKnownBrandCount: Int {
-        brandPreferencesController.document.brands.filter {
-            $0.isEnabled && $0.isVisibleInFridge
-                && BrandRegistry.supported.definition(for: $0.id) != nil
-        }.count
+    private var visibleBrandCount: Int {
+        brandPreferencesController.document.visibleBrandCount
     }
 }
 

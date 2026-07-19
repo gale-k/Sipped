@@ -306,4 +306,4 @@ final class Can {
 
 // Feature code follows the current schema through this alias; migration and safety code always
 // names SippedSchemaV1.Can explicitly so the source contract remains immutable.
-typealias Can = SippedSchemaV2.Can
+typealias Can = SippedSchemaV3.Can

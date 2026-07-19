@@ -202,7 +202,10 @@ nonisolated enum AppRouteValidator {
     let reason: AppRouteRecoveryReason
     let originalRequest: AppNavigationRequest?
     let fallback: AppNavigationRequest
-    if let brandID, registry.definition(for: brandID) == nil {
+    if let brandID,
+      registry.definition(for: brandID) == nil,
+      preferences.preference(for: brandID)?.hasUserManagedIdentity != true
+    {
       reason = .unknownBrand
       originalRequest = nil
       fallback = .fridge
@@ -280,8 +283,14 @@ nonisolated enum AppRouteValidator {
     registry: BrandRegistry,
     allowsDisabled: Bool = false
   ) -> AppRouteRecoveryReason? {
-    guard let definition = registry.definition(for: brandID) else { return .unknownBrand }
-    guard definition.readiness.isReadyForSelection else { return .unsupportedDestination }
+    let preference = preferences.preference(for: brandID)
+    guard preference?.hasUserManagedIdentity == true || registry.definition(for: brandID) != nil
+    else { return .unknownBrand }
+    if let definition = registry.definition(for: brandID),
+      !definition.readiness.isReadyForSelection
+    {
+      return .unsupportedDestination
+    }
     guard allowsDisabled || preferences.preference(for: brandID)?.isEnabled == true else {
       return .disabledBrand
     }
@@ -313,10 +322,13 @@ nonisolated enum AppRouteValidator {
       if count > 1 { return .ambiguousEntity }
       return nil
     case .expeditions(let brandID), .globalDrinkLinks(let brandID):
-      return tab == .home && registry.supports(.expeditions, for: brandID)
+      return tab == .home
+        && supports(.expeditions, for: brandID, preferences: preferences, registry: registry)
         ? nil : .unsupportedDestination
     case .expeditionPack(let brandID, let instanceID):
-      guard tab == .home, registry.supports(.expeditions, for: brandID) else {
+      guard tab == .home,
+        supports(.expeditions, for: brandID, preferences: preferences, registry: registry)
+      else {
         return .unsupportedDestination
       }
       let count = inventory.expeditionPackCount(
@@ -326,7 +338,7 @@ nonisolated enum AppRouteValidator {
       return count == 1 ? nil : .ambiguousEntity
     case .missingData(let brandID, let categoryRaw):
       return tab == .settings
-        && registry.supports(.missingDataTools, for: brandID)
+        && supports(.missingDataTools, for: brandID, preferences: preferences, registry: registry)
         && validMissingDataCategoryRawIDs.contains(categoryRaw)
         ? nil : .unsupportedDestination
     case .brandManagement:
@@ -345,7 +357,9 @@ nonisolated enum AppRouteValidator {
       guard tab == .stats, scopeIsEnabled(scope, preferences: preferences) else {
         return .unsupportedDestination
       }
-      if let brandID = scope.brandID, !registry.supports(.achievements, for: brandID) {
+      if let brandID = scope.brandID,
+        !supports(.achievements, for: brandID, preferences: preferences, registry: registry)
+      {
         return .unsupportedDestination
       }
       return nil
@@ -356,7 +370,12 @@ nonisolated enum AppRouteValidator {
         return instanceID.achievementID.definitionScope == .global
           ? nil : .unsupportedDestination
       case .brand(let brandID):
-        guard registry.supports(.achievements, for: brandID) else {
+        guard supports(
+          .achievements,
+          for: brandID,
+          preferences: preferences,
+          registry: registry
+        ) else {
           return .unsupportedDestination
         }
         switch instanceID.achievementID.definitionScope {
@@ -383,6 +402,20 @@ nonisolated enum AppRouteValidator {
     case .allIncludingDisabled:
       return true
     }
+  }
+
+  private static func supports(
+    _ capability: BrandCapability,
+    for brandID: BrandID,
+    preferences: BrandPreferencesDocument,
+    registry: BrandRegistry
+  ) -> Bool {
+    // An explicit persisted brand uses Sipped's neutral user-managed feature set. Registry checks
+    // remain authoritative only for legacy/imported IDs that have no local brand record.
+    if preferences.preference(for: brandID)?.hasUserManagedIdentity == true {
+      return capability != .bundledCatalogue && capability != .officialArtwork
+    }
+    return registry.supports(capability, for: brandID)
   }
 
   private static func pathHasValidGrammar(
@@ -514,7 +547,10 @@ nonisolated enum AppRouteValidator {
       return .fridge
     }
     if let brandID,
-      registry.definition(for: brandID) != nil,
+      (
+        registry.definition(for: brandID) != nil
+          || preferences.preference(for: brandID)?.hasUserManagedIdentity == true
+      ),
       preferences.preference(for: brandID)?.isEnabled == true
     {
       return .collection(brandID)

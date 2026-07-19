@@ -360,9 +360,11 @@ nonisolated struct BackupPersonalisation: Codable, Equatable, Sendable {
     guard let imported = brandPreferences else { return current }
     var merged = current
     for var preference in imported.brands {
-      if registry.definition(for: preference.id) == nil {
-        // Future/third-party brand choices remain byte-identifiable, but this build cannot safely
-        // expose unsupported features. Their records still import and the brand stays hidden.
+      if registry.definition(for: preference.id) == nil,
+        preference.displayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
+      {
+        // An old unknown entry with no user-managed metadata remains fail-closed. Explicitly saved
+        // user-created brands include their name and are restored with their backed-up state.
         preference.isEnabled = false
         preference.isVisibleInFridge = false
       }

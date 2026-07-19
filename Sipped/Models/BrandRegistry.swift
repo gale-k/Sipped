@@ -257,7 +257,6 @@ nonisolated struct BrandRegistry: Sendable {
   func definition(matchingNameOrAlias value: String) -> BrandDefinition? {
     IDsByLookupKey[Self.lookupKey(value)].flatMap { definitionsByID[$0] }
   }
-
   func search(_ query: String) -> [BrandDefinition] {
     let key = Self.lookupKey(query)
     guard !key.isEmpty else { return allBrands }

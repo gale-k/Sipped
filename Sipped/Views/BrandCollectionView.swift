@@ -130,9 +130,8 @@ private struct CatalogueBrandCollectionView: View {
   private var preferences: BrandPreferencesDocument { brandPreferencesController.document }
 
   private var userManagedBrandID: BrandID? {
-    guard case .brand(let brandID) = scope,
-      registry.definition(for: brandID)?.catalogueAvailability == .userManaged
-    else { return nil }
+    guard case .brand(let brandID) = scope else { return nil }
+    guard preferences.preference(for: brandID)?.hasUserManagedIdentity == true else { return nil }
     return brandID
   }
 
@@ -195,7 +194,7 @@ private struct CatalogueBrandCollectionView: View {
   private var title: String {
     switch scope {
     case .brand(let brandID):
-      return registry.definition(for: brandID)?.terminology?.collectionTitle ?? "Brand collection"
+      return "\(preferences.displayName(for: brandID, registry: registry)) collection"
     case .allEnabled:
       return "All collections"
     case .allIncludingDisabled:
@@ -573,7 +572,7 @@ private struct CatalogueBrandCollectionView: View {
   }
 
   private func brandName(_ brandID: BrandID) -> String {
-    registry.definition(for: brandID)?.displayName ?? "Unknown brand (\(brandID.rawValue))"
+    preferences.displayName(for: brandID, registry: registry)
   }
 
   private func drinkSingular(for brandID: BrandID) -> String {
@@ -603,8 +602,7 @@ private struct CatalogueBrandCollectionView: View {
   }
 
   private func accent(for brandID: BrandID) -> Color {
-    let hex = registry.definition(for: brandID)?.fallbackVisual.accentHex
-      ?? BrandFallbackVisual.unknown.accentHex
+    let hex = preferences.fallbackVisual(for: brandID, registry: registry).accentHex
     return Color(sippedHex: hex) ?? .gray
   }
 

@@ -116,15 +116,15 @@ struct LaunchLoadingView: View {
             showLoading(progress: .preparingSchema)
             await waitForLoadingScreenToPaint()
 
-            // Materialise V2's explicit schema before migration. The coordinator alone is allowed
+            // Materialise the current explicit schema before migration. The coordinator alone is allowed
             // to open V1 first, force-refresh its safety archive and release that source container.
-            _ = SippedStoreConfiguration.v2Schema
+            _ = SippedStoreConfiguration.currentSchema
             try Task.checkCancellation()
 
             showLoading(progress: .protectingCollection)
             await waitForLoadingScreenToPaint()
 
-            // The coordinator does not return its V2 container until counts, identities, photos,
+            // The coordinator does not return its current container until counts, identities, photos,
             // relationships, brand metadata and the external ledger all verify successfully.
             #if DEBUG
             let migrationCoordinator = SippedUITestConfiguration.isActive

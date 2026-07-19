@@ -13,7 +13,7 @@ nonisolated enum SippedSchemaV2: VersionedSchema {
 
 // The supported production plan has one evidence-based, idempotent transition. Future schemas
 // append new versions and stages; V1 itself remains untouched.
-nonisolated enum SippedMigrationPlan: SchemaMigrationPlan {
+nonisolated enum SippedV1ToV2MigrationPlan: SchemaMigrationPlan {
   static var schemas: [any VersionedSchema.Type] {
     [SippedSchemaV1.self, SippedSchemaV2.self]
   }
@@ -100,7 +100,7 @@ extension SippedStoreConfiguration {
     )
     return try ModelContainer(
       for: schema,
-      migrationPlan: SippedMigrationPlan.self,
+      migrationPlan: SippedV1ToV2MigrationPlan.self,
       configurations: [configuration]
     )
   }
@@ -116,7 +116,7 @@ extension SippedStoreConfiguration {
     )
     return try ModelContainer(
       for: schema,
-      migrationPlan: SippedMigrationPlan.self,
+      migrationPlan: SippedV1ToV2MigrationPlan.self,
       configurations: [configuration]
     )
   }

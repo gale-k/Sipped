@@ -49,6 +49,35 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertFalse(try XCTUnwrap(can.attributesByName["backupID"]).isUnique)
   }
 
+  func testExistingV2CanMigratesToV3WithSafeOptionalFieldDefaults() throws {
+    let fixture = makeFixtureDirectory()
+    defer { fixture.cleanUp() }
+    try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: true)
+
+    let backupID = UUID()
+    do {
+      let v2Container = try SippedStoreConfiguration.makeV2Container(at: fixture.store)
+      let can = SippedSchemaV2.Can(
+        name: "Existing V2 can",
+        backupID: backupID,
+        brandIDRaw: BrandID.redBull.rawValue,
+        story: "Preserved story"
+      )
+      v2Container.mainContext.insert(can)
+      try v2Container.mainContext.save()
+    }
+
+    let currentContainer = try SippedStoreConfiguration.makeCurrentContainer(at: fixture.store)
+    let migrated = try XCTUnwrap(
+      currentContainer.mainContext.fetch(FetchDescriptor<SippedSchemaV3.Can>()).first
+    )
+    XCTAssertEqual(migrated.backupID, backupID)
+    XCTAssertEqual(migrated.brandIDRaw, BrandID.redBull.rawValue)
+    XCTAssertEqual(migrated.story, "Preserved story")
+    XCTAssertTrue(migrated.hasStory)
+    XCTAssertFalse(migrated.hasTexture)
+  }
+
   func testCoordinatorMigratesEveryLegacyFieldAndRelationshipLosslessly() async throws {
     let fixture = makeFixtureDirectory()
     defer { fixture.cleanUp() }
@@ -75,12 +104,12 @@ final class SippedMigrationTests: XCTestCase {
     )
     let result = try await coordinator.prepareContainer()
     let context = result.container.mainContext
-    let cans = try context.fetch(FetchDescriptor<SippedSchemaV2.Can>())
-    let tags = try context.fetch(FetchDescriptor<SippedSchemaV2.Tag>())
-    let packs = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionPack>())
-    let items = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionItem>())
+    let cans = try context.fetch(FetchDescriptor<SippedSchemaV3.Can>())
+    let tags = try context.fetch(FetchDescriptor<SippedSchemaV3.Tag>())
+    let packs = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionPack>())
+    let items = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionItem>())
     let associations = try context.fetch(
-      FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>()
+      FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>()
     )
 
     XCTAssertEqual(cans.count, 2)
@@ -94,6 +123,8 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertEqual(primary.buyAgain, .no)
     XCTAssertEqual(primary.notes, "Personal notes")
     XCTAssertEqual(primary.story, "Printed story")
+    XCTAssertTrue(primary.hasStory)
+    XCTAssertFalse(primary.hasTexture)
     XCTAssertEqual(primary.rating, 4.75)
     XCTAssertEqual(primary.tasteRating, 1.25)
     XCTAssertEqual(primary.canDesignRating, 2.5)
@@ -294,8 +325,8 @@ final class SippedMigrationTests: XCTestCase {
       userDefaults: fixture.userDefaults
     ).prepareContainer()
     let context = result.container.mainContext
-    XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV2.Can>()), 0)
-    XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV2.Tag>()), 0)
+    XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV3.Can>()), 0)
+    XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV3.Tag>()), 0)
     let ledger = try XCTUnwrap(
       SippedMigrationLedgerStore(directoryURL: fixture.migration).read()
     )
@@ -315,7 +346,7 @@ final class SippedMigrationTests: XCTestCase {
       migrationDirectoryURL: fixture.migration,
       userDefaults: fixture.userDefaults
     ).prepareContainer()
-    let cans = try result.container.mainContext.fetch(FetchDescriptor<SippedSchemaV2.Can>())
+    let cans = try result.container.mainContext.fetch(FetchDescriptor<SippedSchemaV3.Can>())
     XCTAssertEqual(cans.count, 1_000)
     XCTAssertEqual(Set(cans.map(\.backupID)), expectedIDs)
     XCTAssertTrue(cans.allSatisfy { $0.brandIDRaw == BrandID.monsterEnergy.rawValue })
@@ -359,7 +390,7 @@ final class SippedMigrationTests: XCTestCase {
   }
 
   func testV1ExpeditionImportAndLinksUseStableBrandEvidence() throws {
-    let container = try SippedStoreConfiguration.makeV2Container(isStoredInMemoryOnly: true)
+    let container = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
     let context = container.mainContext
     let document = ExpeditionPackDocument(
       schemaVersion: 1,
@@ -396,7 +427,7 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertEqual(pack.brandIDRaw, BrandID.monsterEnergy.rawValue)
     XCTAssertEqual(pack.items.first?.brandIDRaw, BrandID.monsterEnergy.rawValue)
 
-    let redBullCan = SippedSchemaV2.Can(
+    let redBullCan = SippedSchemaV3.Can(
       name: "Red Bull record",
       brandIDRaw: BrandID.redBull.rawValue
     )
@@ -413,7 +444,7 @@ final class SippedMigrationTests: XCTestCase {
       XCTAssertEqual(error as? ExpeditionStoreError, .crossBrandAssociation)
     }
 
-    let monsterTarget = SippedSchemaV2.Can(
+    let monsterTarget = SippedSchemaV3.Can(
       name: "Monster target",
       brandIDRaw: BrandID.monsterEnergy.rawValue
     )
@@ -438,17 +469,17 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     let association = try XCTUnwrap(
-      context.fetch(FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>()).first
+      context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>()).first
     )
     XCTAssertEqual(association.brandIDRaw, BrandID.redBull.rawValue)
     XCTAssertTrue(association.hasMatchingBrand(with: redBullCan))
 
-    let monsterCan = SippedSchemaV2.Can(
+    let monsterCan = SippedSchemaV3.Can(
       name: "Shared fuzzy name",
       brandIDRaw: BrandID.monsterEnergy.rawValue
     )
     context.insert(monsterCan)
-    let unprovenItem = SippedSchemaV2.ExpeditionItem(
+    let unprovenItem = SippedSchemaV3.ExpeditionItem(
       itemID: "unproven",
       globalDrinkKey: "unproven-key",
       canonicalName: "Shared fuzzy name",
@@ -476,16 +507,16 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     XCTAssertFalse(
-      try context.fetch(FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>())
+      try context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>())
         .contains { $0.globalDrinkKey == unprovenItem.globalDrinkKey }
     )
 
-    let secondRedBullCan = SippedSchemaV2.Can(
+    let secondRedBullCan = SippedSchemaV3.Can(
       name: "Separate Red Bull record",
       brandIDRaw: BrandID.redBull.rawValue
     )
     context.insert(secondRedBullCan)
-    let scopedRedBullItem = SippedSchemaV2.ExpeditionItem(
+    let scopedRedBullItem = SippedSchemaV3.ExpeditionItem(
       itemID: "red-bull-scoped",
       globalDrinkKey: "unstructured-red-bull-key",
       brandIDRaw: BrandID.redBull.rawValue,
@@ -507,7 +538,7 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     let scopedAssociation = try XCTUnwrap(
-      context.fetch(FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>())
+      context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>())
         .first(where: { $0.globalDrinkKey == scopedRedBullItem.globalDrinkKey })
     )
     XCTAssertEqual(scopedAssociation.targetDrinkBackupID, secondRedBullCan.backupID)
@@ -516,14 +547,14 @@ final class SippedMigrationTests: XCTestCase {
 
   func testLegacyTagCreationKeepsOnlySpecialTagsGlobal() {
     XCTAssertEqual(
-      SippedSchemaV2.Tag.legacyCreationBrandIDRaw(for: .flavour),
+      SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .flavour),
       BrandID.monsterEnergy.rawValue
     )
     XCTAssertEqual(
-      SippedSchemaV2.Tag.legacyCreationBrandIDRaw(for: .edition),
+      SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .edition),
       BrandID.monsterEnergy.rawValue
     )
-    XCTAssertNil(SippedSchemaV2.Tag.legacyCreationBrandIDRaw(for: .special))
+    XCTAssertNil(SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .special))
   }
 
   private func assertAddedAttributes(
