@@ -365,6 +365,58 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertTrue(filter.apply(to: [entry]).isEmpty)
   }
 
+  func testTextureAndContextFiltersUseTrackedCanMetadata() {
+    let matchingRecord = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: UUID(),
+      name: "Textured gaming drink",
+      status: .drank,
+      hasStory: true,
+      hasTexture: true,
+      occasionNames: ["Gaming"]
+    )
+    let otherRecord = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: UUID(),
+      name: "Smooth relaxed drink",
+      status: .drank,
+      moodNames: ["Relaxed"]
+    )
+    let entries = [matchingRecord, otherRecord].map { record in
+      BrandCollectionEntry(
+        id: .record(brandID: record.brandID, backupID: record.backupID),
+        brandID: record.brandID,
+        definition: nil,
+        record: record,
+        isAdditionalRecordForCatalogueDrink: false
+      )
+    }
+    var filter = BrandCollectionFilter()
+    filter.textureFilter = .hasValue
+    filter.storyFilter = .hasValue
+    filter.contextTagNames = ["Gaming"]
+
+    XCTAssertEqual(filter.apply(to: entries).map(\.displayName), ["Textured gaming drink"])
+
+    // The inverse choice returns only tracked cans whose saved texture value is false.
+    filter.textureFilter = .hasNoValue
+    filter.storyFilter = .hasNoValue
+    filter.contextTagNames.removeAll()
+    XCTAssertEqual(filter.apply(to: entries).map(\.displayName), ["Smooth relaxed drink"])
+
+    // Scope reconciliation removes selections that are no longer available or supported.
+    let reconciled = filter.reconciled(
+      scope: .brand(.redBull),
+      availableBrandIDs: [.redBull],
+      availableContextTagNames: ["Relaxed"],
+      supportsTextureFilter: false,
+      supportsStoryFilter: false
+    )
+    XCTAssertTrue(reconciled.contextTagNames.isEmpty)
+    XCTAssertEqual(reconciled.textureFilter, .any)
+    XCTAssertEqual(reconciled.storyFilter, .any)
+  }
+
   func testEqualFlavourNamesRemainBrandQualifiedInCombinedFilters() {
     let monsterRecord = BrandCollectionRecordSnapshot(
       brandID: .monsterEnergy,

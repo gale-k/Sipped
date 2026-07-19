@@ -178,6 +178,22 @@ private struct UnifiedBrandCollectionView: View {
 
   private var hasCatalogueEntries: Bool { overlay.entries.contains { $0.definition != nil } }
 
+  private var supportsCanTextureFilter: Bool {
+    // Texture is a brand-level capability, so the filter only appears when at least one brand in
+    // the current collection scope has enabled it.
+    availableBrandIDs.contains {
+      preferences.displaySettings(for: $0).showsCanTexture
+    }
+  }
+
+  private var supportsCanStoryFilter: Bool {
+    // Story filtering follows the same brand-level visibility setting used by can forms and
+    // details, so the choice is hidden when no brand in the current scope supports stories.
+    availableBrandIDs.contains {
+      preferences.displaySettings(for: $0).showsStories
+    }
+  }
+
   private var visibleTrackedCans: [Can] {
     visibleEntries.compactMap(trackedCan(for:))
   }
@@ -301,7 +317,10 @@ private struct UnifiedBrandCollectionView: View {
         flavourOptions: collectionTagOptions(\.flavourNames),
         editionOptions: collectionTagOptions(\.editionNames),
         specialTagOptions: collectionOptions(\.specialTagNames),
+        contextTagOptions: collectionOptions(\.contextTagNames),
         availableAvailabilities: availableAvailabilities,
+        supportsCanTexture: supportsCanTextureFilter,
+        supportsCanStory: supportsCanStoryFilter,
         hasCatalogueEntries: hasCatalogueEntries
       )
     }
@@ -994,6 +1013,7 @@ private struct UnifiedBrandCollectionView: View {
         _ = can.photoData
         _ = can.story
         _ = can.notes
+        _ = can.hasTexture
         _ = can.contextTags
         _ = can.occasionTags
         _ = can.moodTags
@@ -2034,19 +2054,24 @@ private struct CompactBrandCollectionFilterSheet: View {
   let flavourOptions: [BrandCollectionTagToken]
   let editionOptions: [BrandCollectionTagToken]
   let specialTagOptions: [String]
+  let contextTagOptions: [String]
   let availableAvailabilities: Set<DrinkAvailability>
+  let supportsCanTexture: Bool
+  let supportsCanStory: Bool
   let hasCatalogueEntries: Bool
 
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(spacing: 10) {
-          if scope == .allEnabled || scope == .allIncludingDisabled { brandsCard }
+          sortCard
           detailsCard
           if hasTags { tagsCard }
           datesCard
+          if supportsCanTexture || supportsCanStory { canAttributesCard }
+          if !contextTagOptions.isEmpty { contextTagsCard }
+          if scope == .allEnabled || scope == .allIncludingDisabled { brandsCard }
           if !availableAvailabilities.isEmpty { availabilityCard }
-          sortCard
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -2181,6 +2206,74 @@ private struct CompactBrandCollectionFilterSheet: View {
           Label("After must be on or before Before.", systemImage: "exclamationmark.triangle.fill")
             .font(.footnote)
             .foregroundStyle(SippedThemeColor.danger)
+        }
+      }
+    }
+  }
+
+  private var canAttributesCard: some View {
+    card(title: "Can Texture & Story", systemImage: "circle.hexagongrid") {
+      VStack(alignment: .leading, spacing: 8) {
+        if supportsCanTexture {
+          presenceFilterRow(
+            title: "Can Texture",
+            hasLabel: "Has texture",
+            hasNoLabel: "Has no texture",
+            selection: $filter.textureFilter
+          )
+        }
+        if supportsCanTexture && supportsCanStory { Divider().opacity(0.4) }
+        if supportsCanStory {
+          presenceFilterRow(
+            title: "Can Story",
+            hasLabel: "Has story",
+            hasNoLabel: "Has no story",
+            selection: $filter.storyFilter
+          )
+        }
+      }
+    }
+  }
+
+  private func presenceFilterRow(
+    title: String,
+    hasLabel: String,
+    hasNoLabel: String,
+    selection: Binding<BrandCollectionPresenceFilter>
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        // Each chip assigns one enum case, giving both attribute rows radio-button behaviour while
+        // retaining the existing compact chip styling.
+        BrandCollectionFilterChip(label: "Any", isSelected: selection.wrappedValue == .any) {
+          selection.wrappedValue = .any
+        }
+        BrandCollectionFilterChip(
+          label: hasLabel,
+          systemImage: "checkmark.seal",
+          isSelected: selection.wrappedValue == .hasValue
+        ) { selection.wrappedValue = .hasValue }
+        BrandCollectionFilterChip(
+          label: hasNoLabel,
+          systemImage: "circle.slash",
+          isSelected: selection.wrappedValue == .hasNoValue
+        ) { selection.wrappedValue = .hasNoValue }
+      }
+    }
+  }
+
+  private var contextTagsCard: some View {
+    card(title: "Context Tags", systemImage: "message.fill") {
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        BrandCollectionFilterChip(label: "Any", isSelected: filter.contextTagNames.isEmpty) {
+          filter.contextTagNames.removeAll()
+        }
+        ForEach(contextTagOptions, id: \.self) { option in
+          BrandCollectionFilterChip(
+            label: option,
+            isSelected: filter.contextTagNames.contains(option)
+          ) { toggle(option, in: \BrandCollectionFilter.contextTagNames) }
         }
       }
     }

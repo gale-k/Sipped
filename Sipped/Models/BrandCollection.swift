@@ -30,6 +30,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   let hasPhoto: Bool
   let hasStory: Bool
   let hasNotes: Bool
+  let hasTexture: Bool
   // Private text remains only in transient snapshots/search indexes; it is never persisted to a
   // second file or copied into notification payloads.
   let notes: String
@@ -64,6 +65,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     hasPhoto: Bool = false,
     hasStory: Bool = false,
     hasNotes: Bool = false,
+    hasTexture: Bool = false,
     notes: String = "",
     story: String = "",
     occasionNames: [String] = [],
@@ -90,6 +92,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     self.hasPhoto = hasPhoto
     self.hasStory = hasStory
     self.hasNotes = hasNotes
+    self.hasTexture = hasTexture
     self.notes = notes
     self.story = story
     self.occasionNames = occasionNames
@@ -122,6 +125,7 @@ extension BrandCollectionRecordSnapshot {
       hasPhoto: can.photoData != nil,
       hasStory: !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       hasNotes: !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      hasTexture: can.hasTexture,
       notes: can.notes,
       story: can.story,
       occasionNames: can.displayOccasionTags,
@@ -210,6 +214,12 @@ nonisolated struct BrandCollectionEntry: Identifiable, Hashable, Sendable {
   }
 
   var specialTagNames: [String] { Self.unique(record?.specialTagNames ?? []) }
+
+  // Context filtering follows the active Quick Context fields rather than the dormant legacy
+  // contextTags array, matching the can editor and Missing Data behaviour.
+  var contextTagNames: [String] {
+    Self.unique((record?.occasionNames ?? []) + (record?.moodNames ?? []))
+  }
 
   var sizeMillilitres: [Int] {
     if let record, record.sizeMillilitres > 0 { return [record.sizeMillilitres] }
@@ -521,13 +531,21 @@ actor BrandCollectionResultsRepository {
     let availableEditions = Set(entries.flatMap { entry in
       entry.editionNames.map { BrandCollectionTagToken(brandID: entry.brandID, name: $0) }
     })
+    let availableContextTags = Set(entries.flatMap(\.contextTagNames))
     let availableAvailabilities = Set(entries.compactMap(\.availability))
     let reconciled = filter.reconciled(
       scope: scope,
       availableBrandIDs: availableIDs,
       availableFlavourTokens: availableFlavours,
       availableEditionTokens: availableEditions,
+      availableContextTagNames: availableContextTags,
       availableAvailabilities: availableAvailabilities,
+      supportsTextureFilter: brandIDs.contains {
+        preferences.displaySettings(for: $0).showsCanTexture
+      },
+      supportsStoryFilter: brandIDs.contains {
+        preferences.displaySettings(for: $0).showsStories
+      },
       hasCatalogueEntries: entries.contains { $0.definition != nil }
     )
     // Filters run independently from relevance. With no query the existing explicit sort remains
@@ -590,6 +608,14 @@ actor BrandCollectionResultsRepository {
   }
 }
 
+// One shared presence enum keeps each three-way attribute filter mutually exclusive while making
+// its default "Any" state explicit.
+nonisolated enum BrandCollectionPresenceFilter: Hashable, Sendable {
+  case any
+  case hasValue
+  case hasNoValue
+}
+
 nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var brandIDs: Set<BrandID> = []
   var statuses: Set<CanStatus> = []
@@ -598,11 +624,14 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var flavourTokens: Set<BrandCollectionTagToken> = []
   var editionTokens: Set<BrandCollectionTagToken> = []
   var specialTagNames: Set<String> = []
+  var contextTagNames: Set<String> = []
   var minimumRating: Double = 0
   var dateDrankAfter: Date?
   var dateDrankBefore: Date?
   var favouritesOnly = false
   var missingDataOnly = false
+  var textureFilter: BrandCollectionPresenceFilter = .any
+  var storyFilter: BrandCollectionPresenceFilter = .any
   var includesUntracked = true
   var sortField: CollectionSortField = .name
   var sortDirection: CollectionSortDirection = .ascending
@@ -610,8 +639,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var isActive: Bool {
     !brandIDs.isEmpty || !statuses.isEmpty || !availabilities.isEmpty || buyAgainRaw != nil
       || !flavourTokens.isEmpty || !editionTokens.isEmpty || !specialTagNames.isEmpty
+      || !contextTagNames.isEmpty
       || minimumRating > 0 || dateDrankAfter != nil || dateDrankBefore != nil || favouritesOnly
-      || missingDataOnly || !includesUntracked
+      || missingDataOnly || textureFilter != .any || storyFilter != .any || !includesUntracked
   }
 
   var activeFilterCount: Int {
@@ -623,11 +653,14 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     if !flavourTokens.isEmpty { count += 1 }
     if !editionTokens.isEmpty { count += 1 }
     if !specialTagNames.isEmpty { count += 1 }
+    if !contextTagNames.isEmpty { count += 1 }
     if minimumRating > 0 { count += 1 }
     if dateDrankAfter != nil { count += 1 }
     if dateDrankBefore != nil { count += 1 }
     if favouritesOnly { count += 1 }
     if missingDataOnly { count += 1 }
+    if textureFilter != .any { count += 1 }
+    if storyFilter != .any { count += 1 }
     if !includesUntracked { count += 1 }
     return count
   }
@@ -643,7 +676,10 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     availableBrandIDs: Set<BrandID>,
     availableFlavourTokens: Set<BrandCollectionTagToken>? = nil,
     availableEditionTokens: Set<BrandCollectionTagToken>? = nil,
+    availableContextTagNames: Set<String>? = nil,
     availableAvailabilities: Set<DrinkAvailability>? = nil,
+    supportsTextureFilter: Bool? = nil,
+    supportsStoryFilter: Bool? = nil,
     hasCatalogueEntries: Bool? = nil
   ) -> BrandCollectionFilter {
     var copy = self
@@ -657,7 +693,10 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     copy.editionTokens = copy.editionTokens.filter { availableBrandIDs.contains($0.brandID) }
     if let availableFlavourTokens { copy.flavourTokens.formIntersection(availableFlavourTokens) }
     if let availableEditionTokens { copy.editionTokens.formIntersection(availableEditionTokens) }
+    if let availableContextTagNames { copy.contextTagNames.formIntersection(availableContextTagNames) }
     if let availableAvailabilities { copy.availabilities.formIntersection(availableAvailabilities) }
+    if supportsTextureFilter == false { copy.textureFilter = .any }
+    if supportsStoryFilter == false { copy.storyFilter = .any }
     if hasCatalogueEntries == false { copy.includesUntracked = true }
     return copy
   }
@@ -684,6 +723,28 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
       if !editionTokens.isEmpty, editionTokens.isDisjoint(with: entryEditions) { return false }
       if !specialTagNames.isEmpty, specialTagNames.isDisjoint(with: entry.specialTagNames) {
         return false
+      }
+      if !contextTagNames.isEmpty, contextTagNames.isDisjoint(with: entry.contextTagNames) {
+        return false
+      }
+      // Texture choices apply only to tracked cans because catalogue-only entries do not have
+      // a saved per-can texture value to compare.
+      switch textureFilter {
+      case .any:
+        break
+      case .hasValue:
+        if entry.record?.hasTexture != true { return false }
+      case .hasNoValue:
+        if entry.record?.hasTexture != false { return false }
+      }
+      // Story presence comes from trimmed saved text, so whitespace-only stories count as absent.
+      switch storyFilter {
+      case .any:
+        break
+      case .hasValue:
+        if entry.record?.hasStory != true { return false }
+      case .hasNoValue:
+        if entry.record?.hasStory != false { return false }
       }
       if minimumRating > 0, entry.rating < minimumRating { return false }
       if let dateDrankAfter {
