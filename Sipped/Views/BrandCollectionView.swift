@@ -1051,12 +1051,11 @@ private struct UnifiedBrandCollectionView: View {
   private func catalogueNotice(for brandID: BrandID) -> String? {
     guard let state = catalogueLoad.statesByBrand[brandID] else { return nil }
     switch state {
-    case .userManaged:
+    case .userManaged, .unavailable:
+      // Brands without an installed catalogue use their records normally and need no banner.
       return nil
     case .importedNotInstalled:
       return "The imported catalogue for \(brandName(brandID)) is not installed. Tracked records remain visible."
-    case .unavailable:
-      return "No catalogue is available for \(brandName(brandID)). Tracked records remain visible."
     case .failed(let message):
       return "\(brandName(brandID)) catalogue could not be loaded: \(message)"
     case .loaded:
