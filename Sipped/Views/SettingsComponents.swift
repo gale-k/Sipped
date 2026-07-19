@@ -630,7 +630,7 @@ struct BackupRestorePreviewView: View {
             let enabled = brandPreferencesController.document.preference(for: brandID)?.isEnabled == true
             return enabled ? definition.displayName : "\(definition.displayName) (disabled)"
         }
-        return "Unknown brand (\(brandID.rawValue)); kept disabled"
+        return "Unknown brand; kept disabled"
     }
 
     private func conflictDecision(for duplicate: BackupRestoreConflictItem) -> Binding<BackupRestoreConflictDecision> {
@@ -740,7 +740,7 @@ struct BackupRestoreConflictRow: View {
     private func brandName(for rawValue: String?) -> String {
         guard let rawValue else { return "Unknown brand" }
         return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
-            ?? "Unknown brand (\(rawValue))"
+            ?? "Unknown brand"
     }
 
     private var changedFieldLabels: [String] {
@@ -856,7 +856,7 @@ private struct ExpeditionPackRestoreConflictRow: View {
     private var brandName: String {
         guard let rawValue = conflict.incoming.brandIDRaw else { return "Unresolved brand" }
         return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
-            ?? "Unknown brand (\(rawValue))"
+            ?? "Unknown brand"
     }
 
     private var changedFields: [String] {
@@ -972,7 +972,7 @@ struct BackupExportOptionsView: View {
 
     private func brandName(_ brandID: BrandID) -> String {
         BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand (\(brandID.rawValue))"
+            ?? "Unknown brand"
     }
 }
 

@@ -16,7 +16,7 @@ struct AppRouteRecoveryView: View {
   private var brandName: String? {
     guard let brandID = recovery.brandID else { return nil }
     return BrandRegistry.supported.definition(for: brandID)?.displayName
-      ?? "Unknown brand (\(brandID.rawValue))"
+      ?? "Unknown brand"
   }
 
   private var title: String {

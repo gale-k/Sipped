@@ -1393,7 +1393,7 @@ struct MonthlyBreakdownView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.primaryText)
                                 Text(BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-                                    ?? "Unknown brand (\(can.resolvedBrandID.rawValue))")
+                                    ?? "Unknown brand")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.secondaryText)
                                 if let date = can.dateDrank {

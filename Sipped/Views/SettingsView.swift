@@ -468,21 +468,17 @@ struct SettingsView: View {
                 in: cans
             ) {
                 let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
-                if brandID == .monsterEnergy {
-                    let showsStories = brandPreferencesController.document
-                        .displaySettings(for: brandID).showsStories
-                    CanDetailView(
-                        can: can,
-                        cans: activeMissingDataCategory?.matchingCans(
-                            in: scopedCans,
-                            showsStories: showsStories
-                        ) ?? scopedCans,
-                        allCans: scopedCans,
-                        navigationPath: settingsCanNavigationPath
-                    )
-                } else {
-                    TrackedBrandDrinkDetailView(can: can)
-                }
+                let showsStories = brandPreferencesController.document
+                    .displaySettings(for: brandID).showsStories
+                CanDetailView(
+                    can: can,
+                    cans: activeMissingDataCategory?.matchingCans(
+                        in: scopedCans,
+                        showsStories: showsStories
+                    ) ?? scopedCans,
+                    allCans: scopedCans,
+                    navigationPath: settingsCanNavigationPath
+                )
             } else {
                 UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
             }

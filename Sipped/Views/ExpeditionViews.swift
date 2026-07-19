@@ -107,7 +107,7 @@ struct ExpeditionPacksView: View {
 
     private var brandName: String {
         BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand (\(brandID.rawValue))"
+            ?? "Unknown brand"
     }
 
     private var orderedPacks: [ExpeditionPack] {
@@ -417,7 +417,7 @@ private struct ExpeditionImportPreviewView: View {
     private var brandName: String {
         guard let brandID = analysis.resolvedBrandID else { return "Unresolved brand" }
         return BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand (\(brandID.rawValue))"
+            ?? "Unknown brand"
     }
 
     var body: some View {

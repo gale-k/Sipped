@@ -170,16 +170,12 @@ struct DrinkLogView: View {
                             backupID: backupID,
                             in: cans
                         ) {
-                            if brandID == .monsterEnergy {
-                                CanDetailView(
-                                    can: can,
-                                    cans: loggedDrinks,
-                                    allCans: cans.filter { $0.resolvedBrandID == brandID },
-                                    navigationPath: canNavigationPath
-                                )
-                            } else {
-                                TrackedBrandDrinkDetailView(can: can)
-                            }
+                            CanDetailView(
+                                can: can,
+                                cans: loggedDrinks.filter { $0.resolvedBrandID == brandID },
+                                allCans: cans.filter { $0.resolvedBrandID == brandID },
+                                navigationPath: canNavigationPath
+                            )
                         } else {
                             UnsupportedAppRouteView(fallbackMessage: "This logged drink is no longer available.")
                         }
@@ -359,7 +355,7 @@ struct DrinkLogView: View {
 
     private func activitySubtitle(_ event: TrackingActivityEvent) -> String {
         let brand = BrandRegistry.supported.definition(for: event.brandID)?.displayName
-            ?? "Unknown brand (\(event.brandID.rawValue))"
+            ?? "Unknown brand"
         let status = event.statusRaw.map { " • \($0)" } ?? ""
         return "\(event.kind.displayName) • \(brand)\(status)"
     }
@@ -626,7 +622,7 @@ private struct DrinkTimelineEntry: View {
 
     private var brandDisplayName: String {
         BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-            ?? "Unknown brand (\(can.resolvedBrandID.rawValue))"
+            ?? "Unknown brand"
     }
 }
 

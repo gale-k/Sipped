@@ -57,6 +57,8 @@ separation.
 - Bulk select and mass-edit multiple cans at once
 - Build a personal Red Bull collection by adding only the drinks you encounter
 - Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every supported brand
+- Open every tracked drink in one full detail layout with photos, ratings, personal data and
+  catalogue facts shown only when available
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
 - See finite tracked and Drank counts for user-managed brands without an invented catalogue denominator
 

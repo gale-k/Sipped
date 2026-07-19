@@ -140,6 +140,7 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertNil(monster.selectedThemeRawID)
     XCTAssertEqual(future.selectedThemeRawID, "future-theme")
     XCTAssertEqual(repaired.lastOpenedBrandIDRaw, futureID.rawValue)
+    XCTAssertEqual(repaired.displayName(for: futureID), "Unknown brand")
   }
 
   func testRepairDropsAnUnknownLastOpenedReferenceWithoutAddingBuiltInBrands() {

@@ -138,16 +138,12 @@ struct RandomDrinkView: View {
                            backupID: backupID,
                            in: cans
                        ) {
-                        if brandID == .monsterEnergy {
-                            CanDetailView(
-                                can: can,
-                                cans: matches.filter { $0.resolvedBrandID == brandID },
-                                allCans: cans.filter { $0.resolvedBrandID == brandID },
-                                navigationPath: canNavigationPath
-                            )
-                        } else {
-                            TrackedBrandDrinkDetailView(can: can)
-                        }
+                        CanDetailView(
+                            can: can,
+                            cans: matches.filter { $0.resolvedBrandID == brandID },
+                            allCans: cans.filter { $0.resolvedBrandID == brandID },
+                            navigationPath: canNavigationPath
+                        )
                     } else {
                         UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
                     }

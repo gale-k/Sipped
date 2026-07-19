@@ -148,7 +148,7 @@ final class StatsDerivedResults: ObservableObject {
             return tag.name
           }
           let brandName = BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand (\(brandID.rawValue))"
+            ?? "Unknown brand"
           return "\(brandName) · \(tag.name)"
         })
         .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -210,7 +210,7 @@ final class StatsDerivedResults: ObservableObject {
     private static func categoryLabel(_ name: String, can: Can, labelsBrands: Bool) -> String {
       guard labelsBrands else { return name }
       let brandName = BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-        ?? "Unknown brand (\(can.resolvedBrandID.rawValue))"
+        ?? "Unknown brand"
       return "\(brandName) · \(name)"
     }
 
