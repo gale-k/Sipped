@@ -261,6 +261,41 @@ final class BrandTrackingTests: XCTestCase {
   }
 
   @MainActor
+  func testMissingDataTapResolvesExactRecordFromCompleteStore() {
+    let duplicateID = UUID()
+    let listedDrink = Can(
+      name: "Missing notes",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.redBull.rawValue
+    )
+    let legacyDuplicate = Can(
+      name: "Legacy duplicate",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.redBull.rawValue
+    )
+    let otherBrand = Can(
+      name: "Other brand",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let completeStore = [otherBrand, legacyDuplicate, listedDrink]
+
+    // The durable brand-plus-backup route is intentionally ambiguous by itself, but a live
+    // Missing Data tap carries the SwiftData identity needed to select the displayed row.
+    XCTAssertNil(uniqueTrackingRecord(
+      brandID: .redBull,
+      backupID: duplicateID,
+      in: completeStore
+    ))
+    XCTAssertTrue(uniqueTrackingRecord(
+      brandID: .redBull,
+      backupID: duplicateID,
+      selectionHint: TrackingRouteSelectionHint(can: listedDrink),
+      in: completeStore
+    ) === listedDrink)
+  }
+
+  @MainActor
   func testDetailOrderKeepsEveryRecordWhenStableIDsAreDuplicated() {
     let uniqueID = UUID()
     let duplicateID = UUID()

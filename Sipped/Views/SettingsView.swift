@@ -60,6 +60,10 @@ struct SettingsView: View {
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
     @Binding private var navigationPath: [AppRoute]
+    // Missing Data rows are live SwiftData objects. Retaining the tapped store identity lets
+    // the destination resolve that exact record even when malformed legacy data duplicated a
+    // backup UUID; the persisted route itself remains durable and value-only.
+    @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
     @State private var missingDataExpanded: Bool = false
     @State private var expeditionsExpanded: Bool = false
@@ -213,10 +217,16 @@ struct SettingsView: View {
                 // CanDetailView expects a can-only path; the settings stack also contains maintenance routes.
                 navigationPath.compactMap { destination in
                     guard case .drink(let brandID, let backupID) = destination else { return nil }
-                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
+                    return uniqueTrackingRecord(
+                        brandID: brandID,
+                        backupID: backupID,
+                        selectionHint: trackingSelectionHint,
+                        in: cans
+                    )
                 }
             },
             set: { newPath in
+                trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
                 navigationPath.removeAll(where: \AppRoute.isDrink)
                 navigationPath.append(contentsOf: newPath.map {
                     .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
@@ -434,6 +444,9 @@ struct SettingsView: View {
                     drinks: category.matchingCans(in: brandCans),
                     openDrink: { can in
                         SippedHaptics.selection()
+                        // Capture identity before mutating NavigationPath so SwiftUI's destination
+                        // builder can resolve the exact row from the complete store query.
+                        trackingSelectionHint = TrackingRouteSelectionHint(can: can)
                         navigationPath.append(
                             .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
                         )
@@ -446,6 +459,7 @@ struct SettingsView: View {
             if let can = uniqueTrackingRecord(
                 brandID: brandID,
                 backupID: backupID,
+                selectionHint: trackingSelectionHint,
                 in: cans
             ) {
                 let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
