@@ -53,14 +53,6 @@ private struct BrandCollectionAddRequest: Identifiable {
   var id: BrandID { brandID }
 }
 
-// The unified grid needs the live Can only for tracked rows. A stable route key lets one O(n)
-// membership pass serve every lazy card, toolbar count and previous/next report without repeatedly
-// rescanning the complete SwiftData query.
-private struct BrandCollectionRecordIdentity: Hashable {
-  let brandID: BrandID
-  let backupID: UUID
-}
-
 private struct UnifiedBrandCollectionView: View {
   @Environment(\.modelContext) private var modelContext
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
@@ -90,7 +82,7 @@ private struct UnifiedBrandCollectionView: View {
   @State private var visibleEntries: [BrandCollectionEntry] = []
   @State private var searchResponse = BrandSearchResponse.empty
   @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
-  @State private var uniqueTrackedCansByIdentity: [BrandCollectionRecordIdentity: Can] = [:]
+  @State private var liveRecordIndex = BrandCollectionLiveRecordIndex(cans: [])
   @State private var recordsRevision = 0
   @State private var observationGeneration = UUID()
   @State private var editingCan: Can?
@@ -522,16 +514,20 @@ private struct UnifiedBrandCollectionView: View {
     }
     .buttonStyle(.plain)
     .sippedPressableCard()
-    .disabled(entry.hasAmbiguousRecordIdentity)
+    // A local tap can safely carry exact SwiftData identity even when the durable backup ID is
+    // duplicated. Only a detached snapshot with no live match remains non-interactive.
+    .disabled(entry.record != nil && can == nil)
     .contextMenu {
       if !isSelecting, let can {
         trackedRecordActions(for: can)
       }
     }
     .accessibilityHint(
-      isSelecting && can == nil
-        ? "Catalogue-only drinks cannot be selected for personal record actions."
-        : ""
+      entry.record != nil && can == nil
+        ? "This saved record cannot open until its identity is repaired."
+        : isSelecting && can == nil
+          ? "Catalogue-only drinks cannot be selected for personal record actions."
+          : ""
     )
   }
 
@@ -858,23 +854,17 @@ private struct UnifiedBrandCollectionView: View {
     switch entry.id {
     case .catalogue(let key):
       navigationPath.append(.catalogueDrink(key))
-    case .record:
+    case .record, .ambiguousRecord:
       if let can = trackedCan(for: entry) {
-        // The live object hint keeps malformed legacy duplicate IDs individually recoverable while
-        // the durable route itself remains brand plus backup ID for restoration and sharing.
+        // The live object supplies the existing in-session selection hint, while restoration and
+        // sharing continue to fail closed for an ambiguous durable route on its own.
         openTrackedRecord(can)
       }
-    case .ambiguousRecord:
-      // Duplicate stable IDs need recovery; never guess which persisted record a tap should edit.
-      return
     }
   }
 
   private func trackedCan(for entry: BrandCollectionEntry) -> Can? {
-    guard case .record(let brandID, let backupID) = entry.id else { return nil }
-    return uniqueTrackedCansByIdentity[
-      BrandCollectionRecordIdentity(brandID: brandID, backupID: backupID)
-    ]
+    liveRecordIndex.record(for: entry)
   }
 
   @ViewBuilder
@@ -982,15 +972,9 @@ private struct UnifiedBrandCollectionView: View {
     observationGeneration = generation
     let currentCans = scopedCans
     recordSnapshots = currentCans.map(BrandCollectionRecordSnapshot.init(can:))
-    uniqueTrackedCansByIdentity = Dictionary(
-      grouping: currentCans,
-      by: {
-        BrandCollectionRecordIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-      }
-    ).compactMapValues { matches in
-      // Ambiguous durable routes stay visible in the overlay but deliberately have no live target.
-      matches.count == 1 ? matches[0] : nil
-    }
+    // One index supports exact duplicate rendering and ordinary unique-route lookup without
+    // changing or repairing any persisted user identity as a side effect of opening Collection.
+    liveRecordIndex = BrandCollectionLiveRecordIndex(cans: currentCans)
     recordsRevision &+= 1
 
     // Observation makes the expensive snapshot refresh incremental: unrelated SwiftUI updates do

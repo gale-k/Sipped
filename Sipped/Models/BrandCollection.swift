@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // A collection entry can be owned by an immutable catalogue definition or by one user record.
 // Keeping the cases explicit prevents a catalogue row from masquerading as a persisted Can.
@@ -13,6 +14,9 @@ nonisolated enum BrandCollectionEntryID: Hashable, Sendable {
 // The collection pipeline copies only lightweight display and filter values from SwiftData. The
 // snapshot is safe to sort and search away from the main actor and never becomes a second record.
 nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
+  // Store-local identity never becomes a URL or backup key. It only lets the current process map
+  // a value snapshot back to the exact live record when malformed legacy backup IDs collide.
+  let persistentModelID: PersistentIdentifier?
   let brandID: BrandID
   let backupID: UUID
   let catalogueDrinkID: String?
@@ -46,6 +50,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   }
 
   init(
+    persistentModelID: PersistentIdentifier? = nil,
     brandID: BrandID,
     backupID: UUID,
     catalogueDrinkID: String? = nil,
@@ -71,6 +76,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     dateBought: Date? = nil,
     dateDrank: Date? = nil
   ) {
+    self.persistentModelID = persistentModelID
     self.brandID = brandID
     self.backupID = backupID
     self.catalogueDrinkID = catalogueDrinkID
@@ -102,6 +108,7 @@ extension BrandCollectionRecordSnapshot {
   @MainActor
   init(can: Can) {
     self.init(
+      persistentModelID: can.persistentModelID,
       brandID: can.resolvedBrandID,
       backupID: can.backupID,
       catalogueDrinkID: can.catalogueDrinkIDRaw,
@@ -127,6 +134,47 @@ extension BrandCollectionRecordSnapshot {
       dateBought: can.displayDateBought,
       dateDrank: can.dateDrank
     )
+  }
+}
+
+// The live index is rebuilt only when Observation reports a record mutation. Lazy cards therefore
+// resolve exact records in O(1), including duplicate durable IDs, without rescanning SwiftData in
+// every body evaluation or making the store-local identity part of a shareable route.
+@MainActor
+struct BrandCollectionLiveRecordIndex {
+  private struct DurableIdentity: Hashable {
+    let brandID: BrandID
+    let backupID: UUID
+  }
+
+  private let byPersistentID: [PersistentIdentifier: Can]
+  private let uniqueByDurableIdentity: [DurableIdentity: Can]
+
+  init(cans: [Can]) {
+    byPersistentID = Dictionary(uniqueKeysWithValues: cans.map {
+      ($0.persistentModelID, $0)
+    })
+    uniqueByDurableIdentity = Dictionary(
+      grouping: cans,
+      by: { DurableIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID) }
+    ).compactMapValues { matches in
+      // A durable route remains usable only when it identifies exactly one saved record.
+      matches.count == 1 ? matches[0] : nil
+    }
+  }
+
+  func record(for entry: BrandCollectionEntry) -> Can? {
+    if let persistentModelID = entry.record?.persistentModelID,
+      let exactRecord = byPersistentID[persistentModelID],
+      exactRecord.resolvedBrandID == entry.brandID,
+      exactRecord.backupID == entry.record?.backupID
+    {
+      return exactRecord
+    }
+    guard case .record(let brandID, let backupID) = entry.id else { return nil }
+    return uniqueByDurableIdentity[
+      DurableIdentity(brandID: brandID, backupID: backupID)
+    ]
   }
 }
 
@@ -357,7 +405,12 @@ nonisolated enum BrandCollectionOverlayBuilder {
     _ rhs: BrandCollectionRecordSnapshot
   ) -> Bool {
     if lhs.dateAdded != rhs.dateAdded { return lhs.dateAdded < rhs.dateAdded }
-    return lhs.backupID.uuidString < rhs.backupID.uuidString
+    if lhs.backupID != rhs.backupID {
+      return lhs.backupID.uuidString < rhs.backupID.uuidString
+    }
+    // Live duplicate records need deterministic ordering inside one store. Pure fixtures without
+    // SwiftData identity are still kept distinct by the overlay's occurrence discriminator.
+    return String(describing: lhs.persistentModelID) < String(describing: rhs.persistentModelID)
   }
 
   private static func entryID(
