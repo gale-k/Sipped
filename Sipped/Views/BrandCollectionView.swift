@@ -307,7 +307,13 @@ private struct UnifiedBrandCollectionView: View {
       // catalogue overlay/filter work begins.
       try? await Task.sleep(for: .milliseconds(220))
       guard !Task.isCancelled else { return }
+      #if os(macOS)
+      // macOS treats whitespace- or punctuation-only input as no query, matching the search
+      // index while leaving the existing iPhone and iPad text-field behaviour untouched.
+      debouncedSearchText = MacCollectionSearchPresentation.normalizedQuery(searchText)
+      #else
       debouncedSearchText = searchText
+      #endif
     }
     .sheet(isPresented: $showingFilters) {
       CompactBrandCollectionFilterSheet(
@@ -724,7 +730,12 @@ private struct UnifiedBrandCollectionView: View {
             // The collection header reports the same user-owned record totals for every brand.
             Text("\(progress.trackedCount) tracked • \(progress.drankCount) drank")
               .font(.caption)
+              #if os(macOS)
+              // The themed secondary colour failed the macOS contrast audit on this glass card.
+              .foregroundStyle(SippedThemeColor.primaryText)
+              #else
               .foregroundStyle(SippedThemeColor.secondaryText)
+              #endif
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -813,10 +824,10 @@ private struct UnifiedBrandCollectionView: View {
     if filter.hasInvalidDateRange {
       return "The After date must be on or before the Before date. Correct the range in Filter & Sort."
     }
-    if filter.isActive && searchText.isEmpty {
+    if filter.isActive && !hasPresentationSearchQuery {
       return "The current filters exclude every drink. Clear them or adjust Filter & Sort."
     }
-    if !searchText.isEmpty {
+    if hasPresentationSearchQuery {
       return "Try clearing a filter or broadening the search."
     }
     if userManagedBrandID != nil {
@@ -830,11 +841,13 @@ private struct UnifiedBrandCollectionView: View {
       Label(
         hasNoEnabledBrands
           ? "No enabled brands"
-          : (filter.isActive || !searchText.isEmpty ? "No matching drinks" : "No collection entries"),
+          : (filter.isActive || hasPresentationSearchQuery ? "No matching drinks" : "No collection entries"),
         systemImage: "refrigerator"
       )
+      .sippedMacCollectionReadableText()
     } description: {
       Text(emptyStateDescription)
+        .sippedMacCollectionReadableText()
     } actions: {
       if hasNoEnabledBrands {
         Button("Open Brands & Fridge", action: manageBrands)
@@ -842,7 +855,7 @@ private struct UnifiedBrandCollectionView: View {
       } else if filter.isActive {
         Button("Clear filters") { filter = BrandCollectionFilter() }
           .buttonStyle(.borderedProminent)
-      } else if let brandID = userManagedBrandID, searchText.isEmpty {
+      } else if let brandID = userManagedBrandID, !hasPresentationSearchQuery {
         Button("Add \(drinkSingular(for: brandID))") {
           addRequest = BrandCollectionAddRequest(brandID: brandID)
         }
@@ -850,6 +863,16 @@ private struct UnifiedBrandCollectionView: View {
       }
     }
     .frame(maxWidth: .infinity, minHeight: 390)
+  }
+
+  private var hasPresentationSearchQuery: Bool {
+    #if os(macOS)
+    MacCollectionSearchPresentation.isActive(searchText)
+    #else
+    // Preserve the existing iOS presentation contract exactly; only macOS normalises the visible
+    // empty-state decision introduced by issue #127.
+    !searchText.isEmpty
+    #endif
   }
 
   private func open(_ entry: BrandCollectionEntry) {
@@ -2022,6 +2045,34 @@ private struct BrandCollectionFilterSheet: View {
   }
 }
 
+#if os(macOS)
+// Keeping the macOS query rule pure makes the issue #127 empty-state regression testable without
+// changing the shared search index or the existing iOS presentation contract.
+nonisolated enum MacCollectionSearchPresentation {
+  static func normalizedQuery(_ rawQuery: String) -> String {
+    BrandSearchNormaliser.text(rawQuery)
+  }
+
+  static func isActive(_ rawQuery: String) -> Bool {
+    !normalizedQuery(rawQuery).isEmpty
+  }
+}
+#endif
+
+private extension View {
+  @ViewBuilder
+  func sippedMacCollectionReadableText() -> some View {
+    #if os(macOS)
+    // The collection background is theme-controlled, so macOS empty states use the palette's
+    // strongest text role rather than the system's lower-contrast ContentUnavailableView style.
+    foregroundStyle(SippedThemeColor.primaryText)
+    #else
+    // This modifier is intentionally a no-op on iOS so issue #127 cannot alter phone or tablet UI.
+    self
+    #endif
+  }
+}
+
 // The unified collection keeps the full BrandCollectionFilter model, but presents it with the
 // compact chip-and-card controls used by the collection before the full-width Form redesign.
 private struct CompactBrandCollectionFilterSheet: View {
@@ -2056,15 +2107,46 @@ private struct CompactBrandCollectionFilterSheet: View {
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity)
       }
+      #if os(macOS)
+      // The desktop toolbar owns the actions, so no artificial bottom reservation is needed.
+      .sippedScrollableBottomInset()
+      #else
       .sippedScrollableBottomInset(112)
+      #endif
       .sippedScreenBackground()
       .navigationTitle("Filter & Sort")
       .sippedInlineNavigationTitle()
+      #if os(macOS)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Reset") { filter = BrandCollectionFilter() }
+            .disabled(!filter.isActive)
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+            .disabled(filter.hasInvalidDateRange)
+        }
+      }
+      #else
+      // iPhone and iPad retain the established prominent bottom action bar.
       .safeAreaInset(edge: .bottom) { actionBar }
+      #endif
     }
     .sippedThemeTint()
     .sippedThemeResponsive()
     .presentationBackground(SippedThemeColor.background.opacity(0.86))
+    #if os(macOS)
+    // A compressible desktop sheet stays wholly inside short parent windows while its ScrollView
+    // continues to expose every filter section.
+    .frame(
+      minWidth: 520,
+      idealWidth: 620,
+      maxWidth: 720,
+      minHeight: 360,
+      idealHeight: 540,
+      maxHeight: 700
+    )
+    #endif
   }
 
   private var hasTags: Bool {

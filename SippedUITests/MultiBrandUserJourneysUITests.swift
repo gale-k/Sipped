@@ -1,5 +1,8 @@
+#if os(iOS)
 import XCTest
 
+// Existing device journeys keep their exact iOS behaviour while the issue #127 test file supplies
+// independent macOS-only journeys when the target is explicitly built for My Mac.
 final class MultiBrandUserJourneysUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -355,3 +358,4 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         add(attachment)
     }
 }
+#endif

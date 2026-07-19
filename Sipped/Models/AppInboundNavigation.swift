@@ -954,11 +954,19 @@ nonisolated enum AppRouteURLCodec {
 nonisolated enum AppInboundRouteSource: Equatable, Sendable {
   case url(String)
   case notification
+  #if os(macOS)
+  // Native application commands are macOS-only and remain distinguishable from external URLs
+  // and achievement notifications while they use the same focused-window delivery queue.
+  case appCommand
+  #endif
 
   var description: String {
     switch self {
     case .url(let rawURL): rawURL
     case .notification: "achievement notification"
+    #if os(macOS)
+    case .appCommand: "application command"
+    #endif
     }
   }
 }
@@ -1038,6 +1046,21 @@ final class AppRouteInbox: ObservableObject {
   func enqueueNotification(_ request: AppNavigationRequest) {
     enqueue(.request(request), source: .notification, targetConsumerID: nil)
   }
+
+  #if os(macOS)
+  func enqueueAppCommand(
+    _ request: AppNavigationRequest,
+    targetConsumerID: UUID? = nil
+  ) {
+    // SwiftUI commands provide the focused scene ID explicitly. The nil fallback preserves
+    // delivery when macOS invokes a command while no Sipped window currently publishes focus.
+    enqueue(
+      .request(request),
+      source: .appCommand,
+      targetConsumerID: targetConsumerID
+    )
+  }
+  #endif
 
   func enqueueRejectedNotification(reason: AppRouteRecoveryReason) {
     enqueue(

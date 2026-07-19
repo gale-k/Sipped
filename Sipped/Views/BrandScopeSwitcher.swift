@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // A compact toolbar control keeps frequent scope changes in place. Options come from enablement,
 // not fridge visibility, and brand management remains in Settings rather than this quick picker.
@@ -30,6 +33,19 @@ struct BrandScopeSwitcher: View {
 
   var body: some View {
     let activeName = displayName(for: scope)
+    #if os(macOS)
+    // AppKit's native popup button supplies AXPress and menu actions that SwiftUI's toolbar-hosted
+    // menu Picker omits on macOS 26. The iOS Menu below remains entirely unchanged.
+    MacBrandScopePicker(
+      options: macOSOptions,
+      selection: scope,
+      title: displayName,
+      select: select
+    )
+    .frame(minWidth: 144)
+    .frame(minHeight: 44)
+    .layoutPriority(BrandToolbarLayout.brandSelectorPriority)
+    #else
     Menu {
       // The system menu stays anchored to the toolbar on iPhone instead of adapting a popover
       // into a full-height sheet. Selecting an option dismisses it automatically.
@@ -50,28 +66,41 @@ struct BrandScopeSwitcher: View {
         }
       }
     } label: {
-      HStack(spacing: 6) {
-        Text(activeName)
-          .lineLimit(1)
-          // Common names such as Monster Energy retain their intrinsic width. Very long custom
-          // names may scale and then truncate within the system toolbar instead of overlapping
-          // Back or the trailing overflow control.
-          .minimumScaleFactor(0.8)
-          .fixedSize(
-            horizontal: BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
-            vertical: false
-          )
-        Image(systemName: "chevron.down")
-          .font(.caption.weight(.bold))
-          .fixedSize()
-      }
-      .font(.headline)
-      .frame(minHeight: 44)
-      .layoutPriority(BrandToolbarLayout.brandSelectorPriority)
+      scopeLabel(activeName)
     }
     .accessibilityIdentifier("brand-scope.switcher")
     .accessibilityLabel("Active brand: \(displayName(for: scope))")
     .accessibilityHint("Opens the brand menu.")
+    #endif
+  }
+
+  #if os(macOS)
+  private var macOSOptions: [BrandScope] {
+    var options = ordinaryOptions
+    if includesAllIncludingDisabled { options.append(.allIncludingDisabled) }
+    return options
+  }
+  #endif
+
+  private func scopeLabel(_ activeName: String) -> some View {
+    HStack(spacing: 6) {
+      Text(activeName)
+        .lineLimit(1)
+        // Common names such as Monster Energy retain their intrinsic width. Very long custom
+        // names may scale and then truncate within the system toolbar instead of overlapping
+        // Back or the trailing overflow control.
+        .minimumScaleFactor(0.8)
+        .fixedSize(
+          horizontal: BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
+          vertical: false
+        )
+      Image(systemName: "chevron.down")
+        .font(.caption.weight(.bold))
+        .fixedSize()
+    }
+    .font(.headline)
+    .frame(minHeight: 44)
+    .layoutPriority(BrandToolbarLayout.brandSelectorPriority)
   }
 
   private func displayName(for scope: BrandScope) -> String {
@@ -100,6 +129,63 @@ struct BrandScopeSwitcher: View {
     }
   }
 }
+
+#if os(macOS)
+// A small representable preserves native AppKit popup behaviour while adapting its index-based
+// selection back to Sipped's stable BrandScope values and existing navigation callback.
+private struct MacBrandScopePicker: NSViewRepresentable {
+  let options: [BrandScope]
+  let selection: BrandScope
+  let title: (BrandScope) -> String
+  let select: (BrandScope) -> Void
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator(select: select)
+  }
+
+  func makeNSView(context: Context) -> NSPopUpButton {
+    let button = NSPopUpButton(frame: .zero, pullsDown: false)
+    button.controlSize = .large
+    button.target = context.coordinator
+    button.action = #selector(Coordinator.selectionChanged(_:))
+    button.setAccessibilityIdentifier("brand-scope.switcher")
+    button.setAccessibilityLabel("Active brand")
+    button.setAccessibilityHelp("Opens the brand menu.")
+    return button
+  }
+
+  func updateNSView(_ button: NSPopUpButton, context: Context) {
+    context.coordinator.options = options
+    context.coordinator.select = select
+
+    let titles = options.map(title)
+    if button.itemTitles != titles {
+      // Rebuilding only when the enabled-brand list changes avoids closing an open native menu
+      // during unrelated SwiftUI updates.
+      button.removeAllItems()
+      button.addItems(withTitles: titles)
+    }
+    if let index = options.firstIndex(of: selection), button.indexOfSelectedItem != index {
+      button.selectItem(at: index)
+    }
+    button.setAccessibilityValue(title(selection))
+  }
+
+  final class Coordinator: NSObject {
+    var options: [BrandScope] = []
+    var select: (BrandScope) -> Void
+
+    init(select: @escaping (BrandScope) -> Void) {
+      self.select = select
+    }
+
+    @objc func selectionChanged(_ sender: NSPopUpButton) {
+      guard options.indices.contains(sender.indexOfSelectedItem) else { return }
+      select(options[sender.indexOfSelectedItem])
+    }
+  }
+}
+#endif
 
 // Keeping the adaptive decisions pure makes compact-width and accessibility behaviour testable
 // without depending on a particular device orientation or SwiftUI toolbar implementation detail.

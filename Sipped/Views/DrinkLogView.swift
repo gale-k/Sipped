@@ -157,9 +157,20 @@ struct DrinkLogView: View {
 
                     ToolbarItem(placement: sippedLogTrailingToolbarPlacement) {
                         NavigationLink(value: AppRoute.monthlyReport(brandScope)) {
+                            #if os(macOS)
+                            // calendar.badge.clock renders without artwork in the macOS toolbar,
+                            // so use the supported calendar glyph and supply the visible action name.
+                            Label("Monthly report", systemImage: "calendar")
+                                .labelStyle(.iconOnly)
+                                .accessibilityLabel("Monthly report")
+                                // The toolbar applies the accent as its button fill, so the
+                                // macOS glyph uses the matching high-contrast on-accent role.
+                                .foregroundStyle(SippedThemeColor.onAccent)
+                            #else
                             Image(systemName: "calendar.badge.clock")
                                 // Keep the top-right log shortcut within the app's themed accent colour.
                                 .foregroundStyle(SippedThemeColor.accent)
+                            #endif
                         }
                     }
 

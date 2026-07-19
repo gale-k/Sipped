@@ -77,6 +77,10 @@ struct LaunchLoadingView: View {
             }
             .frame(width: 0, height: 0)
         }
+        #if os(macOS)
+        // Focused scene values make application-menu commands deterministic with several windows.
+        .focusedSceneValue(\.sippedRouteConsumerID, routeConsumerID)
+        #endif
         .task {
             AppRouteInbox.shared.registerConsumer(
                 routeConsumerID,
