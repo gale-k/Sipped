@@ -43,19 +43,19 @@ struct SettingsView: View {
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
-    @State private var exportFilename: String = "sipped-collection.zip"
+    @State private var exportFilename: String = "sipped-backup.zip"
     @State private var exportError: String?
     @State private var exportCreatedAt: Date?
     @State private var isGeneratingExport: Bool = false
     @State private var showingExporter: Bool = false
-    @State private var showingImporter: Bool = false
+    @State private var showingBackupPicker: Bool = false
     @State private var showingExportOptions: Bool = false
     @State private var lastExportSelection: BackupExportSelection = .completeApp
-    @State private var pendingImport: ImportAnalysis?
+    @State private var pendingBackupRestore: BackupRestoreAnalysis?
     // Debug UI automation uses this one-shot guard to exercise the real preview without opening
     // the system document picker or touching a normal simulator collection.
-    @State private var hasPreparedUITestImportPreview = false
-    @State private var importMessage: ImportMessage?
+    @State private var hasPreparedUITestBackupRestorePreview = false
+    @State private var backupRestoreMessage: BackupRestoreMessage?
     @State var selectedEditionID: PersistentIdentifier?
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
@@ -70,7 +70,7 @@ struct SettingsView: View {
     @State private var notificationTestMessage: String?
     @State private var showingBrandsAndFridge: Bool = false
     @State private var showingFridgeEditor: Bool = false
-    @State private var startsRedBullOnboardingFromImport: Bool = false
+    @State private var startsRedBullOnboardingFromRestore: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -233,7 +233,7 @@ struct SettingsView: View {
         return editionTags.first
     }
 
-    private enum ImportMessage: Identifiable {
+    private enum BackupRestoreMessage: Identifiable {
         case success(added: Int, replaced: Int, skipped: Int, offersRedBullSetup: Bool)
         case failure(String)
 
@@ -265,7 +265,7 @@ struct SettingsView: View {
             await achievementNotificationService.refreshAuthorisationStatus()
             consumeBrandManagementRoute()
             #if DEBUG
-            prepareUITestImportPreviewIfRequested()
+            prepareUITestBackupRestorePreviewIfRequested()
             #endif
         }
         .onChange(of: navigationPath) { _, _ in consumeBrandManagementRoute() }
@@ -283,14 +283,14 @@ struct SettingsView: View {
         }
         .sheet(
             isPresented: $showingBrandsAndFridge,
-            onDismiss: { startsRedBullOnboardingFromImport = false }
+            onDismiss: { startsRedBullOnboardingFromRestore = false }
         ) {
             // The sheet owns a draft until Done, so swiping it away or choosing Cancel cannot
             // partially persist enablement, visibility or order changes.
             BrandsAndFridgeSettingsView(
                 controller: brandPreferencesController,
                 footprints: brandDataFootprints,
-                initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromImport
+                initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromRestore
             )
         }
         .onChange(of: showingBrandsAndFridge) { _, isPresented in
@@ -334,57 +334,57 @@ struct SettingsView: View {
                         exportError = error.localizedDescription
                     }
                 }
-                .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.sippedZip, .json]) { result in
-                    handleImport(result)
+                .fileImporter(isPresented: $showingBackupPicker, allowedContentTypes: [.sippedZip]) { result in
+                    handleBackupSelection(result)
                 }
                 .sheet(isPresented: $showingExportOptions) {
                     BackupExportOptionsView(brandIDs: backupBrandIDs) { selection in
                         generateExport(selection: selection)
                     }
                 }
-                .sheet(item: $pendingImport) { analysis in
-                    BackupImportPreviewView(
+                .sheet(item: $pendingBackupRestore) { analysis in
+                    BackupRestorePreviewView(
                         analysis: analysis,
                         onCancel: {
-                            pendingImport = nil
+                            pendingBackupRestore = nil
                         },
-                        onImport: {
+                        onRestore: {
                             replacingIDs,
                             replacingExpeditionPackIDs,
-                            importsPersonalisation in
-                            completeImport(
+                            restoresPersonalisation in
+                            completeBackupRestore(
                                 analysis,
                                 replacingIDs: replacingIDs,
                                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
-                                importsPersonalisation: importsPersonalisation
+                                restoresPersonalisation: restoresPersonalisation
                             )
                         }
                     )
                 }
-                .alert(item: $importMessage) { message in
+                .alert(item: $backupRestoreMessage) { message in
                     switch message {
                     case .success(let added, let replaced, let skipped, let offersRedBullSetup):
                         if offersRedBullSetup {
                             return Alert(
-                                title: Text("Import complete"),
+                                title: Text("Restore complete"),
                                 message: Text(
-                                    "\(importSummary(added: added, replaced: replaced, skipped: skipped)) Red Bull data was preserved and remains hidden until you enable the brand."
+                                    "\(restoreSummary(added: added, replaced: replaced, skipped: skipped)) Red Bull data was preserved and remains hidden until you enable the brand."
                                 ),
                                 primaryButton: .default(Text("Set Up Red Bull")) {
-                                    startsRedBullOnboardingFromImport = true
+                                    startsRedBullOnboardingFromRestore = true
                                     showingBrandsAndFridge = true
                                 },
                                 secondaryButton: .cancel(Text("Keep Stored & Hidden"))
                             )
                         }
                         return Alert(
-                            title: Text("Import complete"),
-                            message: Text(importSummary(added: added, replaced: replaced, skipped: skipped)),
+                            title: Text("Restore complete"),
+                            message: Text(restoreSummary(added: added, replaced: replaced, skipped: skipped)),
                             dismissButton: .default(Text("OK"))
                         )
                     case .failure(let detail):
                         return Alert(
-                            title: Text("Import failed"),
+                            title: Text("Restore failed"),
                             message: Text(detail),
                             dismissButton: .default(Text("OK"))
                         )
@@ -955,7 +955,7 @@ struct SettingsView: View {
                 isExpanded: $backupExpanded
             ) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Create a complete, one-brand or preferences-only backup and import it back into Sipped.")
+                    Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped.")
                         .font(.subheadline)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -986,16 +986,16 @@ struct SettingsView: View {
 
                     Button {
                         SippedHaptics.selection()
-                        showingImporter = true
+                        showingBackupPicker = true
                     } label: {
                         SettingsActionLabel(
-                            title: "Import from ZIP",
-                            subtitle: "Select a backup file from Files.",
+                            title: "Restore Backup",
+                            subtitle: "Select a Sipped v13 ZIP backup from Files.",
                             systemImage: "square.and.arrow.down"
                         )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("backup.import.open-picker")
+                    .accessibilityIdentifier("backup.restore.open-picker")
                 }
             }
         )
@@ -1437,61 +1437,69 @@ struct SettingsView: View {
         }
     }
 
-    private func handleImport(_ result: Result<URL, Error>) {
+    private func handleBackupSelection(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
             let accessGranted = url.startAccessingSecurityScopedResource()
             defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
             do {
-                let analysis = try CollectionImporter.analyze(
+                let analysis = try BackupRestorer.analyze(
                     at: url,
                     existingCans: cans,
                     existingExpeditionPacks: expeditionPacks
                 )
-                // Every archive receives a complete preview, including conflict-free imports.
+                // Every archive receives a complete preview, including conflict-free restores.
                 // Nothing mutates until the user confirms this sheet.
-                pendingImport = analysis
+                pendingBackupRestore = analysis
             } catch {
-                importMessage = .failure(error.localizedDescription)
+                backupRestoreMessage = .failure(error.localizedDescription)
             }
         case .failure(let error):
-            importMessage = .failure(error.localizedDescription)
+            backupRestoreMessage = .failure(error.localizedDescription)
         }
     }
 
     #if DEBUG
-    private func prepareUITestImportPreviewIfRequested() {
+    private func prepareUITestBackupRestorePreviewIfRequested() {
         let environment = ProcessInfo.processInfo.environment
         guard environment["SIPPED_UI_TESTING"] == "1",
-              environment["SIPPED_TEST_IMPORT_PREVIEW"] == "1",
-              !hasPreparedUITestImportPreview else { return }
-        hasPreparedUITestImportPreview = true
+              environment["SIPPED_TEST_BACKUP_RESTORE_PREVIEW"] == "1",
+              !hasPreparedUITestBackupRestorePreview else { return }
+        hasPreparedUITestBackupRestorePreview = true
 
         do {
-            // A structurally proven, empty v12 document is enough to exercise parsing and every
-            // preview surface while guaranteeing that confirmation could not add a user record.
-            let json = """
-            {"version":12,"exportDate":"2026-07-18T00:00:00Z","cans":[],"tagNutrition":[]}
-            """
+            // The one-shot fixture uses the real v13 ZIP envelope and explicit scope, while an
+            // empty payload guarantees that UI automation cannot add or replace a user record.
+            let fixture = CollectionExport(
+                version: CollectionExporter.currentVersion,
+                exportDate: .now,
+                cans: [],
+                backupScope: BackupExportScope(kind: .completeApp)
+            )
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let zipData = try StoredZipArchive.makeData(
+                entries: [("collection.json", try encoder.encode(fixture))]
+            )
             let fixtureURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("sipped-ui-test-import.json")
-            try Data(json.utf8).write(to: fixtureURL, options: .atomic)
-            pendingImport = try CollectionImporter.analyze(
+                .appendingPathComponent("sipped-ui-test-backup.zip")
+            try zipData.write(to: fixtureURL, options: .atomic)
+            pendingBackupRestore = try BackupRestorer.analyze(
                 at: fixtureURL,
                 existingCans: cans,
                 existingExpeditionPacks: expeditionPacks
             )
         } catch {
-            importMessage = .failure(error.localizedDescription)
+            backupRestoreMessage = .failure(error.localizedDescription)
         }
     }
     #endif
 
-    private func completeImport(
-        _ analysis: ImportAnalysis,
+    private func completeBackupRestore(
+        _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
-        importsPersonalisation: Bool
+        restoresPersonalisation: Bool
     ) {
         let previousPreferences = brandPreferencesController.document
         let previousLayout = fridgeLayoutController.document
@@ -1504,7 +1512,7 @@ struct SettingsView: View {
         var appliedHistory = false
 
         do {
-            if importsPersonalisation, let personalisation = analysis.export.personalisation {
+            if restoresPersonalisation, let personalisation = analysis.export.personalisation {
                 let mergedPreferences = personalisation.mergingBrandPreferences(
                     into: previousPreferences
                 )
@@ -1516,7 +1524,7 @@ struct SettingsView: View {
                     layout: mergedLayoutDraft
                 )
                 // Preflight both compare-and-swap stores before publishing either one. If a later
-                // stage fails, the catch block restores these exact pre-import documents.
+                // stage fails, the catch block restores these exact pre-restore documents.
                 try brandPreferencesController.preflightCommit(expectedSource: previousPreferences)
                 try fridgeLayoutController.preflightCommit(expectedSource: previousLayout)
                 if mergedPreferences != previousPreferences {
@@ -1543,23 +1551,23 @@ struct SettingsView: View {
                     appliedSettings = true
                 }
             }
-            if let importedHistory = analysis.export.achievementNotificationHistory {
-                try history.mergeBackupDocument(importedHistory)
+            if let restoredHistory = analysis.export.achievementNotificationHistory {
+                try history.mergeBackupDocument(restoredHistory)
                 appliedHistory = true
             }
 
-            _ = try CollectionImporter.execute(
+            _ = try BackupRestorer.restore(
                 analysis,
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
                 context: modelContext,
                 existingTags: tags
             )
-            // Import success is only shown after every new/updated model is durable on disk.
+            // Restore success is shown only after every new or updated model is durable on disk.
             try modelContext.saveWithRollback()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
-            pendingImport = nil
-            importMessage = .success(
+            pendingBackupRestore = nil
+            backupRestoreMessage = .success(
                 added: analysis.newCans.count,
                 replaced: replacingIDs.count + replacingExpeditionPackIDs.count,
                 skipped: analysis.exactDuplicateCount
@@ -1567,8 +1575,8 @@ struct SettingsView: View {
                     + analysis.exactExpeditionPackCount
                     + analysis.expeditionPackConflicts.count
                     - replacingExpeditionPackIDs.count,
-                offersRedBullSetup: RedBullOnboardingPolicy.shouldOfferAfterImport(
-                    importedBrandIDRaws: importedBrandIDRaws(in: analysis.export),
+                offersRedBullSetup: RedBullOnboardingPolicy.shouldOfferAfterRestore(
+                    restoredBrandIDRaws: restoredBrandIDRaws(in: analysis.export),
                     redBullIsEnabled: brandPreferencesController.document
                         .preference(for: .redBull)?.isEnabled == true
                 )
@@ -1624,23 +1632,23 @@ struct SettingsView: View {
             let recoveryDetail = recoveryFailures.isEmpty
                 ? ""
                 : " Sipped could not verify recovery of \(recoveryFailures.joined(separator: ", ")). Relaunch and review those settings before making more changes."
-            importMessage = .failure(error.localizedDescription + recoveryDetail)
+            backupRestoreMessage = .failure(error.localizedDescription + recoveryDetail)
         }
     }
 
-    private func importSummary(added: Int, replaced: Int, skipped: Int) -> String {
+    private func restoreSummary(added: Int, replaced: Int, skipped: Int) -> String {
         let addedText = "Added \(added) new can\(added == 1 ? "" : "s")."
         guard replaced > 0 || skipped > 0 else { return addedText }
         return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
     }
 
-    private func importedBrandIDRaws(in export: CollectionExport) -> [String?] {
+    private func restoredBrandIDRaws(in export: CollectionExport) -> [String?] {
         let expeditionBrands = export.expeditions.map { payload in
             payload.packs.flatMap { pack in
                 [pack.brandIDRaw] + pack.items.map(\.brandIDRaw)
             } + payload.associations.map(\.brandIDRaw)
         } ?? []
-        // Only explicit backup fields are inspected; legacy display names never become identity.
+        // Only explicit backup fields are inspected; display names never become identity.
         return export.cans.map(\.brandIDRaw)
             + export.tagNutrition.map(\.brandIDRaw)
             + expeditionBrands

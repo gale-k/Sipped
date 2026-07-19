@@ -43,7 +43,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
 
             let url = try writeZip(zipData)
             defer { try? FileManager.default.removeItem(at: url) }
-            let sameStoreAnalysis = try CollectionImporter.analyze(
+            let sameStoreAnalysis = try BackupRestorer.analyze(
                 at: url,
                 existingCans: [first, second]
             )
@@ -51,7 +51,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             XCTAssertTrue(sameStoreAnalysis.newCans.isEmpty)
             XCTAssertTrue(sameStoreAnalysis.duplicates.isEmpty)
 
-            let emptyStoreAnalysis = try CollectionImporter.analyze(at: url, existingCans: [])
+            let emptyStoreAnalysis = try BackupRestorer.analyze(at: url, existingCans: [])
             XCTAssertEqual(emptyStoreAnalysis.newCans.count, 2)
         }
 
@@ -223,7 +223,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
 
     func testUnknownBrandPreferenceIsPreservedButForcedDisabledWhenMerged() throws {
         let unknownID = "future-energy"
-        let imported = BackupPersonalisation(
+        let restored = BackupPersonalisation(
             brandPreferences: BrandPreferencesDocument(brands: [
                 BrandPreference(
                     brandIDRaw: unknownID,
@@ -237,7 +237,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             appSettings: nil
         )
 
-        let merged = imported.mergingBrandPreferences(
+        let merged = restored.mergingBrandPreferences(
             into: .defaultDocument(registry: .supported),
             registry: .supported
         )
@@ -333,18 +333,18 @@ final class MultiBrandBackupContractTests: XCTestCase {
         )
         try history.replaceWithBackupDocument(existing)
 
-        let imported = AchievementNotificationHistoryDocument(
+        let restored = AchievementNotificationHistoryDocument(
             version: AchievementNotificationHistoryDocument.currentVersion,
             handledIdentities: [
                 .global(achievementIDRaw: "global-rule"),
                 .brand(achievementIDRaw: "shared-rule", brandID: .redBull),
             ]
         )
-        try history.mergeBackupDocument(imported)
+        try history.mergeBackupDocument(restored)
 
         XCTAssertEqual(
             history.handledIdentities,
-            Set(existing.handledIdentities + imported.handledIdentities)
+            Set(existing.handledIdentities + restored.handledIdentities)
         )
         XCTAssertFalse(history.handledIdentities.contains(
             .global(achievementIDRaw: "shared-rule")
@@ -377,7 +377,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         let container = try makeContainer()
         container.mainContext.insert(incomingFixture.pack)
         try container.mainContext.save()
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             replacingExpeditionPackIDs: [],
@@ -386,7 +386,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         )
         XCTAssertEqual(incomingFixture.pack.sourceNotes, "Keep this local edit")
 
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             replacingExpeditionPackIDs: [incomingFixture.pack.instanceID],
@@ -663,26 +663,32 @@ final class MultiBrandBackupContractTests: XCTestCase {
         snapshot: CollectionExporter.Snapshot,
         existingCans: [Can],
         existingExpeditionPacks: [ExpeditionPack] = []
-    ) throws -> ImportAnalysis {
+    ) throws -> BackupRestoreAnalysis {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("multi-brand-contract-\(UUID().uuidString).zip")
         try CollectionExporter.makeZipData(snapshot: snapshot).write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
-        return try CollectionImporter.analyze(
+        return try BackupRestorer.analyze(
             at: url,
             existingCans: existingCans,
             existingExpeditionPacks: existingExpeditionPacks
         )
     }
 
-    private func analyse(export: CollectionExport) throws -> ImportAnalysis {
+    private func analyse(export source: CollectionExport) throws -> BackupRestoreAnalysis {
+        var export = source
+        export.backupScope = export.backupScope ?? BackupExportScope(kind: .completeApp)
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("multi-brand-export-\(UUID().uuidString).json")
+            .appendingPathComponent("multi-brand-export-\(UUID().uuidString).zip")
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(export).write(to: url, options: .atomic)
+        // Direct model fixtures still pass through the same ZIP envelope as production restore.
+        let data = try StoredZipArchive.makeData(
+            entries: [("collection.json", try encoder.encode(export))]
+        )
+        try data.write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
-        return try CollectionImporter.analyze(at: url, existingCans: [])
+        return try BackupRestorer.analyze(at: url, existingCans: [])
     }
 
     private func writeZip(_ data: Data) throws -> URL {

@@ -3,14 +3,14 @@
   "$id": "https://gale-k.github.io/Sipped/schemas/backup-v13.schema.json",
   "title": "Sipped backup v13 collection.json",
   "type": "object",
-  "required": ["version", "exportDate", "cans"],
+  "required": ["version", "exportDate", "cans", "backupScope"],
   "properties": {
     "version": {"const": 13},
     "exportDate": {"type": "string", "format": "date-time"},
     "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
     "tagNutrition": {"type": "array", "items": {"$ref": "#/$defs/tag"}},
     "expeditions": {"anyOf": [{"$ref": "#/$defs/expeditions"}, {"type": "null"}]},
-    "backupScope": {"anyOf": [{"$ref": "#/$defs/scope"}, {"type": "null"}]},
+    "backupScope": {"$ref": "#/$defs/scope"},
     "personalisation": {"anyOf": [{"$ref": "#/$defs/personalisation"}, {"type": "null"}]},
     "achievementNotificationHistory": {"anyOf": [{"$ref": "#/$defs/achievementHistory"}, {"type": "null"}]}
   },
@@ -26,7 +26,7 @@
       "required": ["formatVersion", "kind"],
       "properties": {
         "formatVersion": {"const": 1},
-        "kind": {"enum": ["complete-app", "selected-brand", "preferences-only", "legacy-collection"]},
+        "kind": {"enum": ["complete-app", "selected-brand", "preferences-only"]},
         "selectedBrandIDRaw": {"type": ["string", "null"], "minLength": 1}
       },
       "allOf": [
@@ -43,17 +43,16 @@
     },
     "can": {
       "type": "object",
-      "required": ["name", "status", "dateAdded"],
+      "required": ["id", "brandIDRaw", "name", "status", "dateAdded"],
       "properties": {
-        "id": {"anyOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
-        "brandIDRaw": {"$ref": "#/$defs/nullableString"},
+        "id": {"$ref": "#/$defs/uuid"},
+        "brandIDRaw": {"type": "string", "minLength": 1},
         "catalogueDrinkIDRaw": {"$ref": "#/$defs/nullableString"},
         "aliases": {"anyOf": [{"$ref": "#/$defs/stringArray"}, {"type": "null"}]},
         "manuallyStoredBarcodes": {"anyOf": [{"$ref": "#/$defs/stringArray"}, {"type": "null"}]},
         "name": {"type": "string", "minLength": 1},
         "flavourTags": {"$ref": "#/$defs/stringArray"},
         "editionTags": {"$ref": "#/$defs/stringArray"},
-        "varietyTags": {"$ref": "#/$defs/stringArray"},
         "specialTags": {"$ref": "#/$defs/stringArray"},
         "status": {"enum": ["Drank", "Bought", "Wishlist"]},
         "buyAgain": {"type": ["string", "null"], "enum": ["Would Buy Again", "Wouldn't Buy Again", "Unsure", null]},
@@ -91,7 +90,7 @@
       "required": ["name", "kind"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
-        "kind": {"enum": ["flavour", "edition", "variety", "special"]},
+        "kind": {"enum": ["flavour", "edition", "special"]},
         "caffeineMilligrams": {"$ref": "#/$defs/nullableInteger"},
         "taurineMilligrams": {"$ref": "#/$defs/nullableInteger"},
         "sugarGrams": {"$ref": "#/$defs/nullableInteger"},

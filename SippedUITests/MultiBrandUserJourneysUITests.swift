@@ -88,21 +88,23 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Manage Brands"].exists)
     }
 
-    func testThemeIconAndImportPreviewSurfacesUseProductionState() {
+    func testThemeIconAndBackupRestorePreviewSurfacesUseProductionState() {
         let sessionID = UUID().uuidString
         var app = launchApp(
-            importPreview: true,
+            backupRestorePreview: true,
             appIconID: "classic-green",
             sessionID: sessionID
         )
         openTab("Settings", in: app)
 
-        // The Debug-only fixture hook feeds a harmless, empty legacy archive through the same
-        // parser and preview sheet as Files, so no mutation or document-picker automation occurs.
-        XCTAssertTrue(app.navigationBars["Import Preview"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Legacy collection backup"].exists)
-        XCTAssertTrue(app.buttons["Import"].exists)
+        // The Debug-only fixture hook feeds a harmless, empty v13 ZIP through the same restorer
+        // and preview sheet as Files, so no mutation or document-picker automation occurs.
+        XCTAssertTrue(app.navigationBars["Restore Preview"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Complete app backup"].exists)
+        XCTAssertTrue(app.buttons["Restore"].exists)
         app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["backup.restore.open-picker"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Import Collection"].exists)
 
         // Appearance now owns a dedicated Settings destination, so the journey verifies both the
         // top-level discovery card and the preserved production theme controls behind it.
@@ -197,7 +199,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
     private func launchApp(
         routeURL: String? = nil,
-        importPreview: Bool = false,
+        backupRestorePreview: Bool = false,
         appIconID: String? = nil,
         sessionID: String = UUID().uuidString
     ) -> XCUIApplication {
@@ -206,7 +208,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         // One UUID owns one fixture store. Tests never reuse or open the simulator's normal store.
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = sessionID
         if let routeURL { app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] = routeURL }
-        if importPreview { app.launchEnvironment["SIPPED_TEST_IMPORT_PREVIEW"] = "1" }
+        if backupRestorePreview { app.launchEnvironment["SIPPED_TEST_BACKUP_RESTORE_PREVIEW"] = "1" }
         if let appIconID { app.launchEnvironment["SIPPED_TEST_APP_ICON_ID"] = appIconID }
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
@@ -225,7 +227,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let tab = mainTabButton(title, in: app)
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
         tab.tap()
-        // The fixture's first tab switch may mount a sheet immediately (for example the import
+        // The fixture's first tab switch may mount a sheet immediately (for example the restore
         // preview), so callers wait for their destination rather than depending on a transient
         // selected trait while that presentation is animating.
         _ = app.navigationBars[title].waitForExistence(timeout: 5)

@@ -109,7 +109,7 @@ Combined rows identify their brand textually, monthly reports consume the same e
 successful user changes enter a local versioned activity ledger only after persistence succeeds.
 Adding a drink creates one explicitly branded record on Save; cancellation creates nothing.
 See [Brand-scoped Personal Tracking](docs/BRAND_TRACKING.md) for identity, safe totals, activity,
-tag taxonomy and import-conflict rules.
+tag taxonomy and restore-conflict rules.
 
 ### Stats
 - Switch between a selected brand, **All Enabled Brands**, and an explicit historical
@@ -130,23 +130,25 @@ completion and disabled-brand rules.
 - Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour
 - Independently unlockable collection and tag milestones for each supported brand
 - Monster-specific edition achievements where only legacy Monster semantics are proven
-- Exact brand-scoped notification identities, with disable/re-enable and import suppression safety
+- Exact brand-scoped notification identities, with disable/re-enable and restore suppression safety
 
 See [Brand-scoped Achievements](docs/BRAND_ACHIEVEMENTS.md) for definition scopes, identity,
 migration, notification and disabled-brand rules.
 
-### Import / Export
+### Backup & Restore
 - Export a complete app, one brand, or preferences-only ZIP backup
-- Preview every import; exact matches skip automatically and changed stable IDs can be skipped or replaced
-- Import summary shows added / replaced / skipped counts
+- Preview every restore; exact matches skip automatically and changed stable IDs can be skipped or replaced
+- Restore summary shows added / replaced / skipped counts
 - Preserve images, expeditions, themes, fridge preferences and scoped notification history while leaving local-only records untouched
 - Keep disabled and unknown-brand data stored without silently enabling it
-- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata while remaining compatible with structurally proven v1-v12 files
+- Restore only explicitly scoped Sipped v13 ZIP backups; raw JSON and versions 1–12 are intentionally unsupported
+- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata
 - Per-device app icons, system permissions and recent activity are intentionally excluded
 
 See [JSON formats](docs/JSON_FORMATS.md) for the complete format inventory and
 [Multi-brand backups](docs/MULTI_BRAND_BACKUPS.md) for the ZIP, scope, field, conflict, and
-compatibility contracts.
+restore contracts. The retired Collection Import implementation is preserved on
+`archive/import-collection`; see [Collection Import archive](docs/COLLECTION_IMPORT_ARCHIVE.md).
 
 Sipped protects the original local collection with a verified v12 safety archive before its
 versioned multi-brand schema migration. See [Multi-brand data migration](docs/MULTI_BRAND_MIGRATION.md)

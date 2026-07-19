@@ -13,9 +13,9 @@ compression/encryption, invalid sizes or checksums, more than 10,000 entries, an
 or an archive over 512 MiB before model mutation.
 
 Exported photos use `images/can-<backup UUID>-<SHA-256>.bin`. The content hash distinguishes
-different photos when damaged legacy data contains duplicate durable IDs and safely reuses one entry
-for identical bytes. `photoFilename` must name an existing safe `images/` entry. Legacy inline
-`photoBase64` remains readable; exporters prefer attachments. See the
+different photos when preserved data contains duplicate durable IDs and safely reuses one entry
+for identical bytes. `photoFilename` must name an existing safe `images/` entry. Inline
+`photoBase64` fields inside a v13 document remain readable; exporters prefer attachments. See the
 [image JSON](examples/backup-v13-with-image.json) and matching
 [Base64 fixture](examples/backup-v13-image-attachment.base64).
 
@@ -28,7 +28,6 @@ for identical bytes. `photoFilename` must name an existing safe `images/` entry.
 | `complete-app` | Every stored brand, including disabled/unknown | All packs, associations, active selections, and exact notification identities | All brand preferences, fridge, portable app settings |
 | `selected-brand` | Exact selected brand plus its scoped and referenced global tags | Selected brand packs/associations/active selection and brand-scoped history | Selected brand preference/theme only; no global app settings |
 | `preferences-only` | None | None | All brand preferences, fridge, portable app settings |
-| `legacy-collection` | Decoded historical collection | Historical payload only | None |
 
 `selectedBrandIDRaw` is required and non-empty only for `selected-brand`; for other scopes it must
 be absent or null. The alternate app icon, system permission state, and recent tracking activity are
@@ -43,7 +42,7 @@ device-local and excluded.
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
 | `expeditions` | object/null | no | Installed pack state and associations. |
-| `backupScope` | object/null | no | Explicit v13 scope; absent early v13 decodes as legacy collection. |
+| `backupScope` | object | yes | Explicit validated v13 scope. |
 | `personalisation` | object/null | no | Portable preferences. |
 | `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
 
@@ -52,13 +51,13 @@ absent. Scope and cross-brand validation happen after decoding.
 
 ## Can records
 
-Only `name`, `status`, and `dateAdded` are required for historical compatibility. Current exports
-write the complete applicable record.
+Every restorable record requires a durable UUID `id`, non-empty `brandIDRaw`, `name`, `status`, and
+`dateAdded`. Current exports write the complete applicable record.
 
 | Group | Keys and values |
 | --- | --- |
-| Identity | optional UUID `id`; optional raw `brandIDRaw`, `catalogueDrinkIDRaw`; optional string arrays `aliases`, `manuallyStoredBarcodes` |
-| Taxonomy | arrays `flavourTags`, `editionTags`, `specialTags`; legacy `varietyTags` is accepted as edition |
+| Identity | UUID `id`; raw `brandIDRaw`; optional `catalogueDrinkIDRaw`; optional string arrays `aliases`, `manuallyStoredBarcodes` |
+| Taxonomy | arrays `flavourTags`, `editionTags`, `specialTags` |
 | State | `status`: `Drank`, `Bought`, `Wishlist`; nullable `buyAgain`: `Would Buy Again`, `Wouldn't Buy Again`, `Unsure`; numeric `rating` 0…5 |
 | Vibe ratings | nullable numbers `tasteRating`, `canDesignRating`, `chaosRating`, `emotionalAttachmentRating` |
 | User content | strings `notes`, `story`; boolean `isFavourite`; arrays `shelfNames`, `contextTags`, `occasionTags`, `moodTags`; legacy nullable singular `occasionTag`, `moodTag` |
@@ -67,7 +66,7 @@ write the complete applicable record.
 | Consumption | nullable `temperature`: `Cold`, `Room Temp`, `Iced`; nullable `size`: `250ml`, `500ml`, `Mega Can` |
 | Photo | nullable safe `photoFilename`; legacy nullable Base64 `photoBase64` |
 
-Tag definitions contain required `name` and `kind` (`flavour`, `edition`, legacy `variety`, or
+Tag definitions contain required `name` and `kind` (`flavour`, `edition`, or
 `special`), optional nutrition/completion integers, and optional `brandIDRaw`. Identity is stable
 `(kind, brand, normalised name)`; special tags may be global.
 
@@ -104,49 +103,33 @@ Portable app settings use required explicit fields. Embedded `dailyAppearanceSta
 scope (`global`, `brand`, `legacy-unscoped`), and optional brand identity. See
 [Local JSON documents](LOCAL_JSON_DOCUMENTS.md) for the nested contracts.
 
-## Import preview and conflict rules
+## Restore preview and conflict rules
 
 Every valid archive is analysed before changes:
 
 1. A stable ID with equivalent complete user data and photo content is an exact match and skips.
 2. Duplicate same-brand IDs are matched one-to-one against exact local records. Unmatched incoming
    records are additions. If a same-brand duplicate ID has changed data but no unambiguous exact
-   counterpart, import requires recovery instead of choosing an arbitrary row.
+   counterpart, restore requires recovery instead of choosing an arbitrary row.
 3. A changed unique same-brand ID is a conflict; Skip is default and Replace is explicit complete-
    record replacement. The preview exposes changed field categories and before/after values.
 4. A stable ID owned by another brand fails closed. Local-only records are never deleted.
 5. Equivalent expedition packs skip; changed packs conflict independently; cross-brand or ambiguous
-   pack identity fails. Active selection applies only to a same-brand imported pack.
-6. Personalisation is opt-in for collection backups and necessary for preferences-only. Unknown or
+   pack identity fails. Active selection applies only to a same-brand restored pack.
+6. Personalisation is opt-in for data-bearing backups and necessary for preferences-only. Unknown or
    disabled brands remain stored and are never silently enabled.
 
 All model changes save together. Preference stores use verified compare-and-swap writes; failure
-restores and rereads exact pre-import documents. If compensation cannot be proven, writes are blocked
+restores and rereads exact pre-restore documents. If compensation cannot be proven, writes are blocked
 in an explicit recovery state. Notification history merges exact identities and is rebaselined so an
-import never replays old achievements.
+restore never replays old achievements.
 
-## Legacy versions 1–12
+## Unsupported historical formats
 
-Historical documents are accepted only after both their version and characteristic Sipped structure
-prove the legacy Monster collection; filenames or display names never establish identity.
-
-| Version | Contract evolution |
-| ---: | --- |
-| 1–3 | Earliest collection envelope. The repository does not retain a finer public distinction; required historical can fields are decoded conservatively. |
-| 4 | Tag nutrition, buy-again, custom price, shelves, context, temperature, and size. |
-| 5 | Four optional vibe ratings. |
-| 6 | Sugar nutrition; special tags also appeared during the v6 era. |
-| 7 | Custom caffeine/taurine/size and favourite state. |
-| 8 | Singular occasion and mood context. |
-| 9 | Stable can UUID identity. |
-| 10 | Expedition state and associations. |
-| 11 | Story text. |
-| 12 | Multi-value occasion and mood arrays. |
-
-Missing newer fields receive documented safe defaults; the importer does not infer a brand for a
-non-Sipped JSON object. The automatic pre-migration safety archive deliberately freezes the portable
-document at v12 and additionally includes a private lossless recovery document. It is not a normal
-v13 export and remains independent of this evolving contract.
+Normal restore accepts only ZIP files whose `collection.json` is version 13 and contains an explicit
+valid scope. Raw JSON, versions 1–12, and scope-less early v13 archives fail safely before model or
+preference mutation. The automatic pre-migration safety archive remains a private recovery artefact;
+it is not a normal user backup and is handled only by the migration recovery system.
 
 ## Examples and verification
 

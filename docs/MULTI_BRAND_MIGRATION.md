@@ -55,7 +55,7 @@ changed it.
 
 Failure never presents a partially verified collection. The recovery screen offers Retry and a
 Share action for the manifest/hash-verified safety ZIP. It does not erase, replace, uninstall or
-automatically import anything.
+automatically restore anything into the live store.
 
 ## Backup formats
 
@@ -63,11 +63,11 @@ automatically import anything.
   the ordinary v12 `collection.json` plus the lossless private recovery document and image bytes.
 - Normal user exports advance to v13 and include Can, tag, expedition and association brand fields,
   catalogue IDs, aliases and manual barcodes.
-- Structurally valid v1-v12 collection archives are the legacy Monster format. V13 requires every
-  Can to carry a non-empty explicit brand ID. Its flavour/edition tags require a brand, special
-  tags remain global, and explicitly scoped packs cannot contradict their item brands. Unknown
-  explicit raw IDs round-trip unchanged.
-- Cross-brand association targets remain stored but unresolved; imports never silently relink them.
+- Normal user restore accepts only explicitly scoped v13 ZIP backups. Every Can requires a durable
+  ID and non-empty brand ID; flavour/edition tags require a brand, special tags remain global, and
+  explicitly scoped packs cannot contradict their item brands. Unknown explicit raw IDs round-trip.
+- The frozen v12 safety archive is private migration-recovery evidence, not a user-restorable backup.
+- Cross-brand association targets remain stored but unresolved; restores never silently relink them.
 
 ## Device rule
 

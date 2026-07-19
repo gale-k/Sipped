@@ -76,4 +76,4 @@ not be treated as portable user backups.
 Unsupported versions are rejected or repaired from a known-safe default according to each store's
 documented role; authoritative preferences never get overwritten after an unresolved read failure.
 Unknown JSON keys may decode but are not round-tripped. Unknown raw identity strings are preserved
-only where explicitly stated. Public restoration must always go through the backup importer.
+only where explicitly stated. Public restoration must always go through `BackupRestorer`.

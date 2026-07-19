@@ -2,15 +2,13 @@
 
 This page is the authoritative index of every JSON document Sipped reads or writes. Public exchange
 formats are stable interoperability contracts. Local documents are implementation-owned persistence
-and must not be edited or distributed as import files. The source audit is pinned to runtime commit
-`8ebaa5a`.
+and must not be edited or distributed as restore or exchange files.
 
 ## Public exchange formats
 
 | Format | Current version | Direction | Canonical contract |
 | --- | ---: | --- | --- |
-| App backup ZIP (`collection.json`) | 13 | Import and export | [Multi-brand backups](MULTI_BRAND_BACKUPS.md), [schema](schemas/backup-v13.schema.json), [examples](examples/) |
-| Legacy collection JSON/ZIP | 1–12 | Import only; v12 safety export | [Legacy backup compatibility](MULTI_BRAND_BACKUPS.md#legacy-versions-1-12) |
+| App backup ZIP (`collection.json`) | 13 | Restore and export | [Multi-brand backups](MULTI_BRAND_BACKUPS.md), [schema](schemas/backup-v13.schema.json), [examples](examples/) |
 | Expedition pack | 2 (v1 compatibility) | Import | [Expedition pack format](EXPEDITION_PACK_FORMAT.md), [schema](schemas/expedition-v2.schema.json) |
 | Catalogue pack | 1 | Decode/validate | [Catalogue pack format](CATALOGUE_PACK_FORMAT.md), [schema](schemas/catalogue-v1.schema.json) |
 
@@ -44,8 +42,9 @@ embedded in backup v13 is part of a public backup contract.
 
 ## Compatibility policy
 
-Readers reject unsupported future envelope versions rather than guessing. Backward compatibility is
-explicit per format: backup v13 reads structurally proven v1–v12 collections, expedition v2 reads
-legacy v1 only when its Monster identity can be proven, and catalogue v1 has no older version.
-Changing an existing meaning requires a version increment; adding an optional key may be compatible
-because unknown keys are ignored, but it will not round-trip through an older writer.
+Readers reject unsupported envelope versions rather than guessing. Backup restore accepts only an
+explicitly scoped v13 ZIP containing `collection.json`; raw JSON, scope-less archives and versions
+1–12 are unsupported. Expedition v2 still reads legacy v1 only when its Monster identity can be
+proven, and catalogue v1 has no older version. Changing an existing meaning requires a version
+increment; adding an optional key may be compatible because unknown keys are ignored, but it will
+not round-trip through an older writer.

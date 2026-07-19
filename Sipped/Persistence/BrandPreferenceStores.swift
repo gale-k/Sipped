@@ -395,7 +395,7 @@ final class BrandPreferencesController: ObservableObject {
     restoring document: BrandPreferencesDocument,
     detail: String
   ) {
-    // A failed compensating write means the on-disk bytes are uncertain. Keep the known pre-import
+    // A failed compensating write means the on-disk bytes are uncertain. Keep the known pre-restore
     // projection visible and block further writes until reload/relaunch reconciles the file.
     objectWillChange.send()
     self.document = document

@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class JSONFormatDocumentationTests: XCTestCase {
-  func testDocumentedBackupExamplesUseTheProductionImporter() throws {
+  func testDocumentedBackupExamplesUseTheProductionRestorer() throws {
     let names = [
       "backup-v13-minimal.json",
       "backup-v13-complete-two-brand.json",
@@ -18,8 +18,10 @@ final class JSONFormatDocumentationTests: XCTestCase {
     ]
 
     for name in names {
-      let analysis = try CollectionImporter.analyze(
-        at: exampleURL(name),
+      let url = try backupURL(for: exampleURL(name))
+      defer { try? FileManager.default.removeItem(at: url) }
+      let analysis = try BackupRestorer.analyze(
+        at: url,
         existingCans: []
       )
       XCTAssertEqual(analysis.export.version, 13, name)
@@ -44,7 +46,7 @@ final class JSONFormatDocumentationTests: XCTestCase {
     let url = try temporaryURL(extension: "zip", data: zip)
     defer { try? FileManager.default.removeItem(at: url) }
 
-    let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+    let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
     XCTAssertEqual(analysis.newCans.count, 1)
     XCTAssertEqual(analysis.newCans.first?.1, attachment)
   }
@@ -70,9 +72,13 @@ final class JSONFormatDocumentationTests: XCTestCase {
   }
 
   func testDocumentedInvalidExamplesFailProductionValidation() throws {
+    let invalidBackupURL = try backupURL(
+      for: invalidExampleURL("backup-v13-cross-brand-selected.json")
+    )
+    defer { try? FileManager.default.removeItem(at: invalidBackupURL) }
     XCTAssertThrowsError(
-      try CollectionImporter.analyze(
-        at: invalidExampleURL("backup-v13-cross-brand-selected.json"),
+      try BackupRestorer.analyze(
+        at: invalidBackupURL,
         existingCans: []
       )
     )
@@ -168,11 +174,20 @@ final class JSONFormatDocumentationTests: XCTestCase {
     try data.write(to: url, options: .atomic)
     return url
   }
+
+  private func backupURL(for collectionJSONURL: URL) throws -> URL {
+    // Documentation keeps collection.json readable beside its schema; production restore still
+    // receives that document only through the required v13 ZIP envelope.
+    let archive = try StoredZipArchive.makeData(entries: [
+      ("collection.json", try Data(contentsOf: collectionJSONURL))
+    ])
+    return try temporaryURL(extension: "zip", data: archive)
+  }
 }
 
 // This deliberately small Draft 2020-12 evaluator supports every assertion used by Sipped's
 // checked-in schemas. It keeps schema verification offline and avoids giving tests a second model
-// decoder that could accidentally mask drift in the production importers above.
+// decoder that could accidentally mask drift in the production validators above.
 private struct DocumentationJSONSchema {
   private let root: [String: Any]
 
