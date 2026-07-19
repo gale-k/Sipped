@@ -158,7 +158,9 @@ struct CanDetailView: View {
 
                 sillyBreakdownSection
 
-                storyCard
+                if can.hasStory {
+                    storyCard
+                }
 
                 if !detail.trimmedNotes.isEmpty {
                     notesCard
@@ -640,6 +642,9 @@ struct CanDetailView: View {
                         )
                         if detail.status != .wishlist, let temperature = detail.temperature {
                             metadataChip(label: "Temp", value: temperature.rawValue)
+                        }
+                        if can.hasTexture {
+                            metadataChip(label: "Can texture", value: "Yes")
                         }
                     }
 

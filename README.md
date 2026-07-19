@@ -2,9 +2,9 @@
 
 Sipped includes Context Insights on the Stats page, summarising the moods, occasions, ratings, and same-log pairings behind consumed drinks. See [Context Insights](docs/CONTEXT_INSIGHTS.md) for calculation and backup details.
 
-A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped preserves the full Monster
-Energy collection and supports a user-managed Red Bull collection through staged setup, with
-stable brand identity, safe data migration, and local brand/fridge preferences.
+A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped is brand-neutral: new users
+create their own local brands, while existing installations keep every migrated brand and drink
+under the same stable identifiers.
 
 The post-verification runtime refactor isolates broad SwiftData observation from the five-tab shell,
 moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
@@ -15,7 +15,11 @@ and before/after evidence.
 ## Features
 
 ### Brands & Fridge
-- Enable supported brands independently without creating or deleting collection records
+- Create any number of brands with a required Unicode name and optional colour, symbol, emoji,
+  description, enabled state, and default fridge appearance
+- Rename, enable, disable, reorder, and restyle brands without changing their stable identifiers
+- Delete an empty brand, move all associated records to another brand, or explicitly confirm
+  deletion of the brand and its associated data; Sipped never silently deletes drink records
 - Choose fridge visibility, logical order, and a preferred theme for each brand
 - Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
@@ -30,12 +34,12 @@ and before/after evidence.
 - Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
-Monster Energy is enabled by default. Red Bull can be enabled through a staged onboarding flow;
-its collection starts empty and contains only records the user creates. Enabling it never adds
-default or placeholder drinks. See [Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md),
-[Red Bull Collection](docs/RED_BULL_COLLECTION.md), and
-[Red Bull Onboarding](docs/RED_BULL_ONBOARDING.md) for the local contracts, sources and
-data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
+New installations contain no predefined real-world brands. The empty fridge offers **Create First
+Brand** and existing two-brand preference files are upgraded in place by copying their display
+metadata into ordinary editable brand records. See
+[User-created brands](docs/USER_CREATED_BRANDS.md) and
+[Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md) for identity, migration, deletion,
+backup, and data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
 accessibility and performance boundaries, and [Fridge Editing](docs/FRIDGE_EDITING.md) for layout
 persistence, staged commits and recovery behaviour. See
 [Brand-aware Navigation](docs/BRAND_NAVIGATION.md) for stable routes, scope switching, startup

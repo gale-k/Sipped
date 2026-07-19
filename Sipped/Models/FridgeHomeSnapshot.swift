@@ -56,15 +56,14 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
     let summaries = orderedIDs.compactMap { brandID -> FridgeBrandSummary? in
       guard let preference = preferenceByID[brandID] else { return nil }
 
-      let resolution = registry.resolve(preference.id)
-      let presentation = resolution.fridgePresentation
+      let visual = preference.resolvedFallbackVisual(registry: registry)
       let matchingDrinks = drinksByBrand[preference.id] ?? []
       return FridgeBrandSummary(
         id: preference.id,
-        displayName: presentation.displayName,
-        shortDisplayName: presentation.shortDisplayName,
-        monogram: presentation.monogram,
-        accentHex: presentation.accentHex,
+        displayName: preference.resolvedDisplayName(registry: registry),
+        shortDisplayName: nil,
+        monogram: visual.monogram,
+        accentHex: visual.accentHex,
         trackedCount: matchingDrinks.count,
         drankCount: matchingDrinks.lazy.filter { $0.status == .drank }.count,
         wishlistCount: matchingDrinks.lazy.filter { $0.status == .wishlist }.count,

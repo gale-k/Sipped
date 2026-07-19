@@ -88,7 +88,7 @@ struct SippedMigrationCoordinator {
       if ledger.state == .verified {
         // Historical before/after hashes must not be rechecked after completion because ordinary
         // user edits legitimately change the current store on later launches.
-        let container = try await makeV2Container()
+        let container = try await makeCurrentContainer()
         return SippedMigrationResult(
           container: container,
           safetyBackupURL: backupURL,
@@ -102,9 +102,9 @@ struct SippedMigrationCoordinator {
       try ledgerStore.write(ledger)
       try Task.checkCancellation()
 
-      // SwiftData migrations are transactional. If a previous launch stopped here, opening V2
+      // SwiftData migrations are transactional. If a previous launch stopped here, opening the current schema
       // either resumes the source migration or opens the already-committed destination store.
-      let container = try await makeV2Container()
+      let container = try await makeCurrentContainer()
       try Task.checkCancellation()
 
       let after = try SippedMigrationIdentitySnapshot.makeAfterMigration(from: container)
@@ -181,13 +181,13 @@ struct SippedMigrationCoordinator {
     return (backup, before)
   }
 
-  private func makeV2Container() async throws -> ModelContainer {
+  private func makeCurrentContainer() async throws -> ModelContainer {
     let destinationStoreURL = storeURL
     return try await Task.detached(priority: .userInitiated) {
       if let destinationStoreURL {
-        return try SippedStoreConfiguration.makeV2Container(at: destinationStoreURL)
+        return try SippedStoreConfiguration.makeCurrentContainer(at: destinationStoreURL)
       }
-      return try SippedStoreConfiguration.makeV2Container()
+      return try SippedStoreConfiguration.makeCurrentContainer()
     }.value
   }
 

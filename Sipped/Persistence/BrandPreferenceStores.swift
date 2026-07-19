@@ -86,7 +86,9 @@ nonisolated struct BrandPreferencesFileStore: Sendable {
     legacyThemeRawID: String? = nil
   ) throws -> BrandPreferencesDocument {
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      return .defaultDocument(registry: registry, legacyThemeRawID: legacyThemeRawID)
+      // No preference file is the authoritative new-install signal. Do not seed third-party brand
+      // names; onboarding will invite the user to create their first local brand instead.
+      return .newInstallDocument()
     }
     let decoded = try LocalPreferenceFileIO.decoder().decode(
       BrandPreferencesDocument.self,

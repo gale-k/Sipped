@@ -249,6 +249,35 @@ final class MultiBrandBackupContractTests: XCTestCase {
         XCTAssertEqual(preserved.selectedThemeRawID, "future-theme")
     }
 
+    func testUserCreatedBrandMetadataRestoresEnabledByStableIdentity() throws {
+        let brandID = BrandID(rawValue: "7a566282-a7d6-49a4-921b-eac21ef0318f")
+        let restored = BackupPersonalisation(
+            brandPreferences: BrandPreferencesDocument(brands: [
+                BrandPreference(
+                    brandIDRaw: brandID.rawValue,
+                    isEnabled: true,
+                    isVisibleInFridge: true,
+                    logicalOrder: 0,
+                    displayName: "Fictional Drinks",
+                    colourHex: "#7A5CFA",
+                    customEmoji: "✨"
+                )
+            ])
+        )
+
+        let merged = restored.mergingBrandPreferences(
+            into: .newInstallDocument(),
+            registry: .supported
+        )
+        let brand = try XCTUnwrap(merged.preference(for: brandID))
+
+        XCTAssertTrue(brand.isEnabled)
+        XCTAssertTrue(brand.isVisibleInFridge)
+        XCTAssertEqual(brand.displayName, "Fictional Drinks")
+        XCTAssertEqual(brand.colourHex, "#7A5CFA")
+        XCTAssertEqual(brand.customEmoji, "✨")
+    }
+
     func testBackupAppSettingsNeverSerialisesOrRestoresPerDeviceAppIcon() throws {
         let suiteName = "MultiBrandBackupContractTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

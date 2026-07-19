@@ -66,7 +66,11 @@ struct BrandScopeSwitcher: View {
   }
 
   private func displayName(for scope: BrandScope) -> String {
-    BrandScopePresentation.displayName(for: scope, registry: registry)
+    BrandScopePresentation.displayName(
+      for: scope,
+      preferences: preferencesController.document,
+      registry: registry
+    )
   }
 }
 
@@ -92,7 +96,7 @@ private struct BrandScopeSelectorSheet: View {
       .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
     guard !foldedQuery.isEmpty else { return allOptions }
     return allOptions.filter {
-      BrandScopePresentation.displayName(for: $0, registry: registry)
+      BrandScopePresentation.displayName(for: $0, preferences: preferences, registry: registry)
         .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
         .contains(foldedQuery)
     }
@@ -108,7 +112,13 @@ private struct BrandScopeSelectorSheet: View {
             } label: {
               HStack(spacing: 12) {
                 scopeIcon(option)
-                Text(BrandScopePresentation.displayName(for: option, registry: registry))
+                Text(
+                  BrandScopePresentation.displayName(
+                    for: option,
+                    preferences: preferences,
+                    registry: registry
+                  )
+                )
                   .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 if option == selectedScope {
@@ -156,7 +166,7 @@ private struct BrandScopeSelectorSheet: View {
   private func scopeIcon(_ scope: BrandScope) -> some View {
     switch scope {
     case .brand(let brandID):
-      let visual = registry.resolve(brandID).fallbackVisualForNavigation
+      let visual = preferences.fallbackVisual(for: brandID, registry: registry)
       Text(visual.monogram)
         .font(.caption.weight(.black))
         .foregroundStyle(.white)
@@ -183,10 +193,12 @@ private struct BrandScopeSelectorSheet: View {
 nonisolated enum BrandScopePresentation {
   static func displayName(
     for scope: BrandScope,
+    preferences: BrandPreferencesDocument? = nil,
     registry: BrandRegistry = .supported
   ) -> String {
     switch scope {
     case .brand(let brandID):
+      if let preferences { return preferences.displayName(for: brandID, registry: registry) }
       if let definition = registry.definition(for: brandID) { return definition.displayName }
       return "Unknown brand (\(brandID.rawValue))"
     case .allEnabled:

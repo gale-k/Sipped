@@ -18,6 +18,9 @@ struct BrandsAndFridgeSettingsView: View {
   @State private var showsRestoreDefaultsConfirmation = false
   @State private var saveErrorMessage: String?
   @State private var showingRedBullOnboarding: Bool
+  @State private var brandEditorTarget: BrandEditorTarget?
+  @State private var pendingDeleteBrandID: BrandID?
+  @State private var pendingMoveBrandID: BrandID?
 
   init(
     controller: BrandPreferencesController,
@@ -51,7 +54,7 @@ struct BrandsAndFridgeSettingsView: View {
       .navigationDestination(for: BrandID.self) { brandID in
         BrandSettingsDetailView(
           preference: draft.preference(for: brandID),
-          resolution: registry.resolve(brandID),
+          resolution: draft.resolution(for: brandID, registry: registry),
           footprint: footprint(for: brandID),
           selectedThemeRawID: themeBinding(for: brandID)
         )
@@ -98,7 +101,7 @@ struct BrandsAndFridgeSettingsView: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "Monster Energy will be enabled and visible. Other supported brands will be disabled and hidden. Saved drink and expedition data will not be changed."
+        "Your saved brands will return to their original order and enabled state. Saved drink and expedition data will not be changed."
       )
     }
     .alert("Couldn’t save brand settings", isPresented: saveErrorBinding) {
@@ -113,6 +116,57 @@ struct BrandsAndFridgeSettingsView: View {
         onComplete: completeRedBullOnboarding
       )
     }
+    .sheet(item: $brandEditorTarget) { target in
+      BrandEditorView(
+        title: target.brandID == nil ? "Add Brand" : "Edit Brand",
+        initialDraft: target.draft,
+        onSave: { editorDraft in
+          if let brandID = target.brandID {
+            try draft.updateBrand(brandID, with: editorDraft)
+          } else {
+            _ = try draft.addBrand(editorDraft)
+          }
+        }
+      )
+    }
+    .sheet(isPresented: moveBrandSheetBinding) {
+      if let sourceBrandID = pendingMoveBrandID {
+        BrandMoveDestinationView(
+          sourceName: draft.displayName(for: sourceBrandID, registry: registry),
+          destinations: draft.orderedBrands.filter { $0.id != sourceBrandID },
+          displayName: { draft.displayName(for: $0, registry: registry) },
+          onMove: { destinationID in
+            try moveBrandData(from: sourceBrandID, to: destinationID)
+          }
+        )
+      }
+    }
+    .confirmationDialog(
+      deleteDialogTitle,
+      isPresented: deleteDialogBinding,
+      titleVisibility: .visible
+    ) {
+      if let brandID = pendingDeleteBrandID {
+        if footprint(for: brandID).hasPreservedData,
+          draft.orderedBrands.contains(where: { $0.id != brandID })
+        {
+          Button("Move Data to Another Brand") {
+            pendingMoveBrandID = brandID
+            pendingDeleteBrandID = nil
+          }
+        }
+        Button(
+          footprint(for: brandID).hasPreservedData
+            ? "Delete Brand and Associated Data" : "Delete Brand",
+          role: .destructive
+        ) {
+          deleteBrand(brandID, deletesAssociatedData: footprint(for: brandID).hasPreservedData)
+        }
+      }
+      Button("Cancel", role: .cancel) { pendingDeleteBrandID = nil }
+    } message: {
+      Text(deleteDialogMessage)
+    }
   }
 
   private var settingsList: some View {
@@ -125,7 +179,25 @@ struct BrandsAndFridgeSettingsView: View {
         .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
-      Section("Supported brands") {
+      Section {
+        Button {
+          brandEditorTarget = BrandEditorTarget(brandID: nil, draft: UserBrandDraft())
+        } label: {
+          Label("Add Brand", systemImage: "plus.circle.fill")
+        }
+        .accessibilityLabel("Add Brand")
+      } footer: {
+        Text("Create as many local brands as you need. Only the name is required.")
+      }
+
+      Section("Your brands") {
+        if draft.orderedBrands.isEmpty {
+          ContentUnavailableView(
+            "No brands yet",
+            systemImage: "shippingbox",
+            description: Text("Create your first brand to start building a fridge.")
+          )
+        }
         ForEach(draft.orderedBrands) { preference in
           brandRow(preference)
         }
@@ -171,20 +243,22 @@ struct BrandsAndFridgeSettingsView: View {
   @ViewBuilder
   private func brandRow(_ preference: BrandPreference) -> some View {
     let brandID = preference.id
-    let resolution = registry.resolve(brandID)
-    let definition = registry.definition(for: brandID)
+    // Resolve through the draft first so locally created brands are presented as supported even
+    // though they intentionally have no entry in the legacy compiled catalogue registry.
+    let resolution = draft.resolution(for: brandID, registry: registry)
+    let definition = preference.userManagedDefinition(registry: registry)
+      ?? registry.definition(for: brandID)
     let footprint = footprint(for: brandID)
-    let canChangeEnablement =
-      definition.map {
-        $0.readiness.isReadyForSelection || preference.isEnabled
-      } ?? false
+    // Every persisted entry is a user-managed brand. Registry presence is legacy metadata only
+    // and never gates whether a person may enable a newly created brand.
+    let canChangeEnablement = true
 
     VStack(alignment: .leading, spacing: 12) {
       NavigationLink(value: brandID) {
         HStack(spacing: 12) {
-          BrandMonogramView(resolution: resolution)
+          BrandPreferenceMonogramView(preference: preference, registry: registry)
           VStack(alignment: .leading, spacing: 3) {
-            Text(resolution.settingsDisplayName)
+            Text(preference.resolvedDisplayName(registry: registry))
               .font(.headline)
               .foregroundStyle(SippedThemeColor.primaryText)
             Text(brandStatusText(preference: preference, resolution: resolution))
@@ -208,19 +282,9 @@ struct BrandsAndFridgeSettingsView: View {
         .accessibilityHint(enablementHint(for: preference, definition: definition))
 
       Toggle("Show in fridge", isOn: visibilityBinding(for: brandID))
-        .disabled(!preference.isEnabled || definition == nil)
+        .disabled(!preference.isEnabled)
         .accessibilityIdentifier("brand-settings.visible.\(brandID.rawValue)")
         .accessibilityHint("Hiding a brand from the fridge does not disable it.")
-
-      if let definition, !definition.readiness.isReadyForSelection, !preference.isEnabled {
-        Label("Available after catalogue setup", systemImage: "shippingbox")
-          .font(.footnote)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      } else if definition == nil {
-        Label("Unavailable in this version of Sipped", systemImage: "questionmark.circle")
-          .font(.footnote)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      }
 
       HStack(spacing: 10) {
         Text("Position \(preference.logicalOrder + 1)")
@@ -244,6 +308,33 @@ struct BrandsAndFridgeSettingsView: View {
         }
         .disabled(preference.logicalOrder == draft.orderedBrands.count - 1)
         .accessibilityLabel("Move \(resolution.settingsDisplayName) down")
+      }
+
+      // Explicit bordered styles give each control its own hit-testing boundary inside a List row.
+      // Without a primitive button style, SwiftUI can treat sibling automatic buttons as one row
+      // action on iPhone and invoke Delete when Edit was the intended target.
+      HStack(spacing: 12) {
+        Button {
+          brandEditorTarget = BrandEditorTarget(
+            brandID: brandID,
+            draft: UserBrandDraft(preference: preference, registry: registry)
+          )
+        } label: {
+          Label("Edit Brand", systemImage: "pencil")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityLabel("Edit \(preference.resolvedDisplayName(registry: registry))")
+
+        Button(role: .destructive) {
+          pendingDeleteBrandID = brandID
+        } label: {
+          Label("Delete Brand", systemImage: "trash")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(.red)
+        .accessibilityLabel("Delete \(preference.resolvedDisplayName(registry: registry))")
       }
     }
     .padding(.vertical, 6)
@@ -274,15 +365,6 @@ struct BrandsAndFridgeSettingsView: View {
       get: { draft.preference(for: brandID)?.isEnabled ?? false },
       set: { requested in
         guard requested == false else {
-          if brandID == .redBull,
-            draft.preference(for: brandID)?.isEnabled != true,
-            registry.definition(for: brandID)?.readiness == .onboardingAvailable
-          {
-            // Red Bull publishes only through the validated staged flow; the toggle itself never
-            // creates a partially enabled preference or catalogue placeholder.
-            showingRedBullOnboarding = true
-            return
-          }
           draft.setEnabled(true, for: brandID)
           return
         }
@@ -379,9 +461,99 @@ struct BrandsAndFridgeSettingsView: View {
     )
   }
 
+  private var deleteDialogBinding: Binding<Bool> {
+    Binding(
+      get: { pendingDeleteBrandID != nil },
+      set: { if !$0 { pendingDeleteBrandID = nil } }
+    )
+  }
+
+  private var moveBrandSheetBinding: Binding<Bool> {
+    Binding(
+      get: { pendingMoveBrandID != nil },
+      set: { if !$0 { pendingMoveBrandID = nil } }
+    )
+  }
+
+  private var deleteDialogTitle: String {
+    guard let brandID = pendingDeleteBrandID else { return "Delete brand?" }
+    return "Delete \(draft.displayName(for: brandID, registry: registry))?"
+  }
+
+  private var deleteDialogMessage: String {
+    guard let brandID = pendingDeleteBrandID else { return "This cannot be undone." }
+    let footprint = footprint(for: brandID)
+    if footprint.hasPreservedData {
+      return "This brand contains \(footprint.retainedDataDescription). Move everything to another brand, delete the brand and its associated data, or cancel."
+    }
+    return "This brand has no associated drink data. Deleting it cannot be undone."
+  }
+
+  private func deleteBrand(_ brandID: BrandID, deletesAssociatedData: Bool) {
+    do {
+      if deletesAssociatedData { try deleteAssociatedData(for: brandID) }
+      var updated = draft
+      updated.removeBrand(brandID)
+      try controller.commit(updated, expectedSource: sourceDocument)
+      sourceDocument = controller.document
+      draft = controller.document
+      pendingDeleteBrandID = nil
+    } catch {
+      saveErrorMessage = error.localizedDescription
+    }
+  }
+
+  private func deleteAssociatedData(for brandID: BrandID) throws {
+    for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == brandID {
+      modelContext.delete(can)
+    }
+    for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == brandID {
+      modelContext.delete(tag)
+    }
+    for pack in try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
+      where pack.resolvedBrandID == brandID
+    {
+      modelContext.delete(pack)
+    }
+    for association in try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+      where association.resolvedBrandID == brandID
+    {
+      modelContext.delete(association)
+    }
+    try modelContext.save()
+  }
+
+  private func moveBrandData(from sourceID: BrandID, to destinationID: BrandID) throws {
+    for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == sourceID {
+      can.brandIDRaw = destinationID.rawValue
+    }
+    for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == sourceID {
+      tag.brandIDRaw = destinationID.rawValue
+    }
+    for pack in try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
+      where pack.resolvedBrandID == sourceID
+    {
+      pack.brandIDRaw = destinationID.rawValue
+      for item in pack.items { item.brandIDRaw = destinationID.rawValue }
+    }
+    for association in try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+      where association.resolvedBrandID == sourceID
+    {
+      association.brandIDRaw = destinationID.rawValue
+    }
+    try modelContext.save()
+
+    var updated = draft
+    updated.removeBrand(sourceID)
+    try controller.commit(updated, expectedSource: sourceDocument)
+    sourceDocument = controller.document
+    draft = controller.document
+    pendingMoveBrandID = nil
+  }
+
   private var disableDialogTitle: String {
     guard let brandID = pendingDisableBrandID else { return "Disable brand?" }
-    return "Disable \(registry.resolve(brandID).settingsDisplayName)?"
+    return "Disable \(draft.displayName(for: brandID, registry: registry))?"
   }
 
   private var disableDialogMessage: String {
@@ -404,7 +576,11 @@ struct BrandsAndFridgeSettingsView: View {
     for preference: BrandPreference,
     definition: BrandDefinition?
   ) -> String {
-    if definition == nil { return "This brand is not supported by the installed version." }
+    // Only a legacy record without saved identity can be unsupported. Every brand created in the
+    // editor has its own portable definition and therefore bypasses catalogue-readiness gates.
+    if definition == nil, !preference.hasUserManagedIdentity {
+      return "This legacy brand is not supported by the installed version."
+    }
     if definition?.readiness.isReadyForSelection == false, !preference.isEnabled {
       return "Complete catalogue setup before enabling this brand."
     }
@@ -412,6 +588,196 @@ struct BrandsAndFridgeSettingsView: View {
       return "Opens a guided setup before enabling this brand."
     }
     return "Disabling preserves all saved collection and expedition data."
+  }
+}
+
+private struct BrandEditorTarget: Identifiable {
+  let brandID: BrandID?
+  let draft: UserBrandDraft
+
+  var id: String { brandID?.rawValue ?? "new-brand" }
+}
+
+private struct BrandEditorView: View {
+  @Environment(\.dismiss) private var dismiss
+  let title: String
+  let onSave: (UserBrandDraft) throws -> Void
+
+  @State private var draft: UserBrandDraft
+  @State private var errorMessage: String?
+
+  init(
+    title: String,
+    initialDraft: UserBrandDraft,
+    onSave: @escaping (UserBrandDraft) throws -> Void
+  ) {
+    self.title = title
+    self.onSave = onSave
+    _draft = State(initialValue: initialDraft)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Identity") {
+          TextField("Brand name", text: $draft.name)
+            .sippedNameInputTraits()
+            .accessibilityLabel("Brand name")
+          TextField("Emoji (optional)", text: optionalBinding(\.customEmoji))
+            .accessibilityLabel("Brand emoji")
+          TextField("SF Symbol name (optional)", text: optionalBinding(\.symbolName))
+            .sippedNumericInputTraits()
+            .accessibilityLabel("Brand symbol")
+          TextField("Colour hex, for example #7A5CFA", text: optionalBinding(\.colourHex))
+            .sippedNumericInputTraits()
+            .accessibilityLabel("Brand display colour")
+        }
+
+        Section("Details") {
+          TextField("Description (optional)", text: optionalBinding(\.brandDescription), axis: .vertical)
+            .lineLimit(3...8)
+          Picker("Default fridge appearance", selection: optionalBinding(\.defaultShelfStyleRaw)) {
+            Text("Automatic").tag("")
+            Text("Standard can").tag("standard-can")
+            Text("Slim can").tag("slim-can")
+          }
+          Toggle("Brand is enabled", isOn: $draft.isEnabled)
+        }
+      }
+      .navigationTitle(title)
+      .sippedInlineNavigationTitle()
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Save") { save() }
+            .fontWeight(.semibold)
+        }
+      }
+      .alert("Couldn’t Save Brand", isPresented: errorBinding) {
+        Button("OK", role: .cancel) { errorMessage = nil }
+      } message: {
+        Text(errorMessage ?? "Please check the brand details.")
+      }
+      .sippedNavBarStyle()
+    }
+    .frame(minWidth: 340, idealWidth: 480, minHeight: 480, idealHeight: 620)
+    .sippedScreenBackground()
+    .sippedThemeTint()
+  }
+
+  private func optionalBinding(_ keyPath: WritableKeyPath<UserBrandDraft, String?>) -> Binding<String> {
+    Binding(
+      get: { draft[keyPath: keyPath] ?? "" },
+      set: { draft[keyPath: keyPath] = $0.isEmpty ? nil : $0 }
+    )
+  }
+
+  private var errorBinding: Binding<Bool> {
+    Binding(
+      get: { errorMessage != nil },
+      set: { if !$0 { errorMessage = nil } }
+    )
+  }
+
+  private func save() {
+    do {
+      try onSave(draft)
+      dismiss()
+    } catch {
+      errorMessage = error.localizedDescription
+    }
+  }
+}
+
+private struct BrandMoveDestinationView: View {
+  @Environment(\.dismiss) private var dismiss
+  let sourceName: String
+  let destinations: [BrandPreference]
+  let displayName: (BrandID) -> String
+  let onMove: (BrandID) throws -> Void
+
+  @State private var errorMessage: String?
+
+  var body: some View {
+    NavigationStack {
+      List(destinations) { destination in
+        Button {
+          do {
+            try onMove(destination.id)
+            dismiss()
+          } catch {
+            errorMessage = error.localizedDescription
+          }
+        } label: {
+          Label(displayName(destination.id), systemImage: "arrow.right.circle.fill")
+            .frame(minHeight: 44)
+        }
+      }
+      .navigationTitle("Move \(sourceName)")
+      .sippedInlineNavigationTitle()
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+      }
+      .alert("Couldn’t Move Brand Data", isPresented: errorBinding) {
+        Button("OK", role: .cancel) { errorMessage = nil }
+      } message: {
+        Text(errorMessage ?? "Please try again.")
+      }
+      .sippedNavBarStyle()
+    }
+    .frame(minWidth: 340, idealWidth: 460, minHeight: 400, idealHeight: 560)
+    .sippedScreenBackground()
+    .sippedThemeTint()
+  }
+
+  private var errorBinding: Binding<Bool> {
+    Binding(
+      get: { errorMessage != nil },
+      set: { if !$0 { errorMessage = nil } }
+    )
+  }
+}
+
+private struct BrandPreferenceMonogramView: View {
+  let preference: BrandPreference
+  let registry: BrandRegistry
+  var size: CGFloat = 42
+
+  var body: some View {
+    let visual = preference.resolvedFallbackVisual(registry: registry)
+    Group {
+      if let symbol = preference.symbolName, !symbol.isEmpty {
+        Image(systemName: symbol)
+      } else {
+        Text(visual.monogram)
+      }
+    }
+    .font(.system(size: size * 0.42, weight: .black, design: .rounded))
+    .foregroundStyle(.white)
+    .frame(width: size, height: size)
+    .background(
+      Color(sippedHex: visual.accentHex) ?? Color.gray,
+      in: RoundedRectangle(cornerRadius: size * 0.28)
+    )
+    .accessibilityHidden(true)
+  }
+}
+
+private extension UserBrandDraft {
+  init(preference: BrandPreference, registry: BrandRegistry) {
+    self.init(
+      name: preference.resolvedDisplayName(registry: registry),
+      colourHex: preference.colourHex,
+      symbolName: preference.symbolName,
+      customEmoji: preference.customEmoji,
+      brandDescription: preference.brandDescription,
+      isEnabled: preference.isEnabled,
+      defaultShelfStyleRaw: preference.defaultShelfStyleRaw
+    )
   }
 }
 

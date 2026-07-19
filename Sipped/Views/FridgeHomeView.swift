@@ -425,10 +425,21 @@ struct FridgeHomeView: View {
     ContentUnavailableView {
       Label("Your fridge is empty", systemImage: "refrigerator")
     } description: {
-      Text("No enabled brands are currently shown. Your saved drinks are still safe.")
+      Text(
+        brandPreferencesController.document.brands.isEmpty
+          ? "Create your first brand to start tracking drinks. Sipped does not add or suggest a real-world brand for you."
+          : "No enabled brands are currently shown. Your saved drinks are still safe."
+      )
     } actions: {
-      Button("Show or Add Brands") {
-        showingFridgeEditor = true
+      Button(
+        brandPreferencesController.document.brands.isEmpty
+          ? "Create First Brand" : "Show or Add Brands"
+      ) {
+        if brandPreferencesController.document.brands.isEmpty {
+          manageBrands()
+        } else {
+          showingFridgeEditor = true
+        }
       }
       .buttonStyle(.borderedProminent)
     }

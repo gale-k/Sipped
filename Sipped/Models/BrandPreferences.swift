@@ -8,21 +8,159 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   var isVisibleInFridge: Bool
   var logicalOrder: Int
   var selectedThemeRawID: String?
+  // User-facing identity belongs to the saved brand, not to a compiled-in registry. These fields
+  // are optional so v1 preference files and v13 backups from the two-brand release still decode.
+  var displayName: String?
+  var colourHex: String?
+  var symbolName: String?
+  var customEmoji: String?
+  var brandDescription: String?
+  var defaultShelfStyleRaw: String?
+  var createdAt: Date?
+  var updatedAt: Date?
 
   var id: BrandID { BrandID(rawValue: brandIDRaw) }
+
+  var hasUserManagedIdentity: Bool {
+    displayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+  }
 
   init(
     brandIDRaw: String,
     isEnabled: Bool,
     isVisibleInFridge: Bool,
     logicalOrder: Int,
-    selectedThemeRawID: String? = nil
+    selectedThemeRawID: String? = nil,
+    displayName: String? = nil,
+    colourHex: String? = nil,
+    symbolName: String? = nil,
+    customEmoji: String? = nil,
+    brandDescription: String? = nil,
+    defaultShelfStyleRaw: String? = nil,
+    createdAt: Date? = nil,
+    updatedAt: Date? = nil
   ) {
     self.brandIDRaw = brandIDRaw
     self.isEnabled = isEnabled
     self.isVisibleInFridge = isVisibleInFridge
     self.logicalOrder = logicalOrder
     self.selectedThemeRawID = selectedThemeRawID
+    self.displayName = displayName
+    self.colourHex = colourHex
+    self.symbolName = symbolName
+    self.customEmoji = customEmoji
+    self.brandDescription = brandDescription
+    self.defaultShelfStyleRaw = defaultShelfStyleRaw
+    self.createdAt = createdAt
+    self.updatedAt = updatedAt
+  }
+
+  func resolvedDisplayName(registry: BrandRegistry = .supported) -> String {
+    let trimmed = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if !trimmed.isEmpty { return trimmed }
+    return registry.definition(for: id)?.displayName ?? "Unknown brand (\(brandIDRaw))"
+  }
+
+  func resolvedFallbackVisual(registry: BrandRegistry = .supported) -> BrandFallbackVisual {
+    let legacy = registry.definition(for: id)?.fallbackVisual ?? .unknown
+    let monogram = customEmoji?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+      ?? displayName?.trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init)
+      ?? legacy.monogram
+    return BrandFallbackVisual(
+      silhouetteToken: legacy.silhouetteToken,
+      monogram: monogram,
+      accentHex: colourHex.flatMap(Self.normalisedHexColour) ?? legacy.accentHex
+    )
+  }
+
+  func userManagedDefinition(registry: BrandRegistry = .supported) -> BrandDefinition? {
+    guard hasUserManagedIdentity else { return nil }
+    let legacy = registry.definition(for: id)
+    return BrandDefinition(
+      id: id,
+      displayName: resolvedDisplayName(registry: registry),
+      defaultOrder: logicalOrder,
+      readiness: .fullySupported,
+      catalogueAvailability: .userManaged,
+      capabilities: legacy?.capabilities ?? [
+        .expeditions,
+        .regionalAvailability,
+        .stories,
+        .achievements,
+        .barcodeLookup,
+        .missingDataTools,
+        .brandSpecificThemes,
+        .customDrinks,
+      ],
+      themeRecommendations: legacy?.themeRecommendations ?? BrandThemeRecommendations(
+        availableThemeIDs: SippedThemeCatalogue.selectableThemeIDs,
+        recommendedThemeID: .classic
+      ),
+      fallbackVisual: resolvedFallbackVisual(registry: registry),
+      terminology: nil
+    )
+  }
+
+  private static func normalisedHexColour(_ value: String) -> String? {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let prefixed = trimmed.hasPrefix("#") ? trimmed : "#\(trimmed)"
+    guard prefixed.range(of: #"^#[0-9A-F]{6}$"#, options: .regularExpression) != nil else {
+      return nil
+    }
+    return prefixed
+  }
+}
+
+nonisolated struct UserBrandDraft: Equatable, Sendable {
+  static let maximumNameLength = 80
+
+  var name: String
+  var colourHex: String?
+  var symbolName: String?
+  var customEmoji: String?
+  var brandDescription: String?
+  var isEnabled: Bool
+  var defaultShelfStyleRaw: String?
+
+  init(
+    name: String = "",
+    colourHex: String? = nil,
+    symbolName: String? = nil,
+    customEmoji: String? = nil,
+    brandDescription: String? = nil,
+    isEnabled: Bool = true,
+    defaultShelfStyleRaw: String? = nil
+  ) {
+    self.name = name
+    self.colourHex = colourHex
+    self.symbolName = symbolName
+    self.customEmoji = customEmoji
+    self.brandDescription = brandDescription
+    self.isEnabled = isEnabled
+    self.defaultShelfStyleRaw = defaultShelfStyleRaw
+  }
+
+  func validatedName() throws -> String {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { throw UserBrandValidationError.emptyName }
+    guard trimmed.count <= Self.maximumNameLength else {
+      throw UserBrandValidationError.nameTooLong(maximum: Self.maximumNameLength)
+    }
+    return trimmed
+  }
+}
+
+nonisolated enum UserBrandValidationError: LocalizedError, Equatable {
+  case emptyName
+  case nameTooLong(maximum: Int)
+  case missingBrand
+
+  var errorDescription: String? {
+    switch self {
+    case .emptyName: "Enter a brand name."
+    case .nameTooLong(let maximum): "Brand names can contain up to \(maximum) characters."
+    case .missingBrand: "This brand is no longer available."
+    }
   }
 }
 
@@ -115,10 +253,23 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         logicalOrder: definition.defaultOrder,
         // Nil always means inherit the global theme. The legacy global value remains in AppStorage
         // and is not copied into a per-brand override during preference creation or repair.
-        selectedThemeRawID: nil
+        selectedThemeRawID: nil,
+        displayName: definition.displayName,
+        colourHex: definition.fallbackVisual.accentHex,
+        symbolName: nil,
+        customEmoji: nil,
+        brandDescription: nil,
+        createdAt: nil,
+        updatedAt: nil
       )
     }
     return BrandPreferencesDocument(brands: entries)
+  }
+
+  // A brand-new installation starts neutral. Legacy fixtures and migrations can still request
+  // defaultDocument(), but production file creation uses this explicitly empty document.
+  static func newInstallDocument() -> BrandPreferencesDocument {
+    BrandPreferencesDocument(brands: [])
   }
 
   var orderedBrands: [BrandPreference] {
@@ -128,8 +279,81 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     }
   }
 
+  // Counts deliberately include every saved user-created brand. The legacy registry only supplies
+  // migration metadata and must not make a custom brand disappear from the Settings summary.
+  var enabledBrandCount: Int {
+    brands.count(where: \.isEnabled)
+  }
+
+  var visibleBrandCount: Int {
+    brands.count { $0.isEnabled && $0.isVisibleInFridge }
+  }
+
   func preference(for brandID: BrandID) -> BrandPreference? {
     brands.first { $0.brandIDRaw == brandID.rawValue }
+  }
+
+  func displayName(for brandID: BrandID, registry: BrandRegistry = .supported) -> String {
+    preference(for: brandID)?.resolvedDisplayName(registry: registry)
+      ?? registry.definition(for: brandID)?.displayName
+      ?? "Unknown brand (\(brandID.rawValue))"
+  }
+
+  func fallbackVisual(for brandID: BrandID, registry: BrandRegistry = .supported)
+    -> BrandFallbackVisual
+  {
+    preference(for: brandID)?.resolvedFallbackVisual(registry: registry)
+      ?? registry.definition(for: brandID)?.fallbackVisual
+      ?? .unknown
+  }
+
+  func resolution(for brandID: BrandID, registry: BrandRegistry = .supported) -> BrandResolution {
+    if let definition = preference(for: brandID)?.userManagedDefinition(registry: registry) {
+      return .known(definition)
+    }
+    return registry.resolve(brandID)
+  }
+
+  @discardableResult
+  mutating func addBrand(_ draft: UserBrandDraft, now: Date = .now) throws -> BrandID {
+    let name = try draft.validatedName()
+    let id = BrandID(rawValue: UUID().uuidString.lowercased())
+    brands.append(
+      BrandPreference(
+        brandIDRaw: id.rawValue,
+        isEnabled: draft.isEnabled,
+        isVisibleInFridge: draft.isEnabled,
+        logicalOrder: brands.count,
+        displayName: name,
+        colourHex: draft.colourHex,
+        symbolName: draft.symbolName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+        customEmoji: draft.customEmoji?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+        brandDescription: draft.brandDescription?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+        defaultShelfStyleRaw: draft.defaultShelfStyleRaw,
+        createdAt: now,
+        updatedAt: now
+      )
+    )
+    return id
+  }
+
+  mutating func updateBrand(_ brandID: BrandID, with draft: UserBrandDraft, now: Date = .now) throws {
+    guard let index = index(for: brandID) else { throw UserBrandValidationError.missingBrand }
+    brands[index].displayName = try draft.validatedName()
+    brands[index].colourHex = draft.colourHex
+    brands[index].symbolName = draft.symbolName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    brands[index].customEmoji = draft.customEmoji?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    brands[index].brandDescription = draft.brandDescription?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    brands[index].defaultShelfStyleRaw = draft.defaultShelfStyleRaw
+    brands[index].updatedAt = now
+    setEnabled(draft.isEnabled, for: brandID)
+  }
+
+  mutating func removeBrand(_ brandID: BrandID) {
+    brands.removeAll { $0.id == brandID }
+    setLogicalOrder(orderedBrands.map(\.id))
+    if lastOpenedBrandIDRaw == brandID.rawValue { lastOpenedBrandIDRaw = nil }
+    if lastNavigationSnapshot?.scope.brandID == brandID { lastNavigationSnapshot = nil }
   }
 
   mutating func setEnabled(_ enabled: Bool, for brandID: BrandID) {
@@ -191,7 +415,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     )
     // Unknown entries remain byte-identifiable and follow known brands. Restoring app-owned
     // defaults must not silently discard future or retired identifiers.
-    let unknown = orderedBrands.filter { registry.definition(for: $0.id) == nil }
+    let legacyIDs = Set(registry.allBrands.map(\.id))
+    let unknown = orderedBrands.filter { !legacyIDs.contains($0.id) }
     var restored = BrandPreferencesDocument(
       brands: defaults.brands + unknown,
       lastOpenedBrandIDRaw: lastOpenedBrandIDRaw,
@@ -217,16 +442,15 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
       guard seen.insert(preference.brandIDRaw).inserted else { continue }
       if !preference.isEnabled { preference.isVisibleInFridge = false }
       if preference.selectedThemeRawID?.isEmpty == true { preference.selectedThemeRawID = nil }
+      // Old preference files stored presentation only in BrandRegistry. Copy it into the durable
+      // entry exactly once so the historical brands become ordinary editable user brands.
+      if preference.displayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
+        let legacy = registry.definition(for: preference.id)
+      {
+        preference.displayName = legacy.displayName
+        preference.colourHex = preference.colourHex ?? legacy.fallbackVisual.accentHex
+      }
       retained.append((sourceIndex, preference))
-    }
-
-    let defaults = Self.defaultDocument(
-      registry: registry,
-      legacyThemeRawID: legacyThemeRawID
-    )
-    for preference in defaults.brands where !seen.contains(preference.brandIDRaw) {
-      seen.insert(preference.brandIDRaw)
-      retained.append((Int.max, preference))
     }
 
     retained.sort { lhs, rhs in
@@ -259,6 +483,10 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
   private func index(for brandID: BrandID) -> Int? {
     brands.firstIndex { $0.brandIDRaw == brandID.rawValue }
   }
+}
+
+private extension String {
+  nonisolated var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 nonisolated enum BrandPreferencesDocumentError: LocalizedError, Equatable {

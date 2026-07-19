@@ -1,0 +1,74 @@
+import Foundation
+import SwiftData
+
+// V3 adds explicit per-can applicability switches without changing the frozen V1 or V2 schemas.
+nonisolated enum SippedSchemaV3: VersionedSchema {
+  static let versionIdentifier = Schema.Version(3, 0, 0)
+
+  static var models: [any PersistentModel.Type] {
+    [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self]
+  }
+}
+
+// The additive Boolean defaults make V2 to V3 a lightweight migration. Existing cans continue to
+// participate in Story completeness and begin with Texture off until the user explicitly enables it.
+nonisolated enum SippedMigrationPlan: SchemaMigrationPlan {
+  static var schemas: [any VersionedSchema.Type] {
+    [SippedSchemaV1.self, SippedSchemaV2.self, SippedSchemaV3.self]
+  }
+
+  static var stages: [MigrationStage] {
+    [v1ToV2, v2ToV3]
+  }
+
+  private static let v1ToV2 = MigrationStage.custom(
+    fromVersion: SippedSchemaV1.self,
+    toVersion: SippedSchemaV2.self,
+    willMigrate: nil,
+    didMigrate: { context in
+      try SippedV1ToV2Migration.assignProvenBrandMetadata(in: context)
+    }
+  )
+
+  private static let v2ToV3 = MigrationStage.lightweight(
+    fromVersion: SippedSchemaV2.self,
+    toVersion: SippedSchemaV3.self
+  )
+}
+
+extension SippedStoreConfiguration {
+  nonisolated static var currentSchema: Schema {
+    Schema(versionedSchema: SippedSchemaV3.self)
+  }
+
+  nonisolated static func makeCurrentContainer(
+    isStoredInMemoryOnly: Bool = false
+  ) throws -> ModelContainer {
+    let schema = currentSchema
+    let configuration = ModelConfiguration(
+      schema: schema,
+      isStoredInMemoryOnly: isStoredInMemoryOnly
+    )
+    return try ModelContainer(
+      for: schema,
+      migrationPlan: SippedMigrationPlan.self,
+      configurations: [configuration]
+    )
+  }
+
+  nonisolated static func makeCurrentContainer(at url: URL) throws -> ModelContainer {
+    let schema = currentSchema
+    let configuration = ModelConfiguration(
+      nil,
+      schema: schema,
+      url: url,
+      allowsSave: true,
+      cloudKitDatabase: .none
+    )
+    return try ModelContainer(
+      for: schema,
+      migrationPlan: SippedMigrationPlan.self,
+      configurations: [configuration]
+    )
+  }
+}

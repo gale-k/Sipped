@@ -59,9 +59,9 @@ final class BrandPreferencesTests: XCTestCase {
     let monster = try XCTUnwrap(repaired.preference(for: .monsterEnergy))
     let future = try XCTUnwrap(repaired.preference(for: futureID))
 
-    XCTAssertEqual(repaired.brands.count, 3)
-    XCTAssertEqual(repaired.orderedBrands.map(\.id), [futureID, .redBull, .monsterEnergy])
-    XCTAssertEqual(repaired.orderedBrands.map(\.logicalOrder), [0, 1, 2])
+    XCTAssertEqual(repaired.brands.count, 2)
+    XCTAssertEqual(repaired.orderedBrands.map(\.id), [futureID, .monsterEnergy])
+    XCTAssertEqual(repaired.orderedBrands.map(\.logicalOrder), [0, 1])
     XCTAssertFalse(monster.isEnabled)
     XCTAssertFalse(monster.isVisibleInFridge)
     XCTAssertNil(monster.selectedThemeRawID)
@@ -69,13 +69,13 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(repaired.lastOpenedBrandIDRaw, futureID.rawValue)
   }
 
-  func testRepairDropsAnUnknownLastOpenedReferenceButAddsMissingKnownBrands() {
+  func testRepairDropsAnUnknownLastOpenedReferenceWithoutAddingBuiltInBrands() {
     let document = BrandPreferencesDocument(
       brands: [],
       lastOpenedBrandIDRaw: "missing-brand"
     ).repaired()
 
-    XCTAssertEqual(document.orderedBrands.map(\.id), [.monsterEnergy, .redBull])
+    XCTAssertTrue(document.orderedBrands.isEmpty)
     XCTAssertNil(document.lastOpenedBrandIDRaw)
   }
 
@@ -157,13 +157,114 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: store.fileURL), futureData)
   }
 
-  func testMissingFileLoadsDefaultsWithoutCreatingAFile() throws {
+  func testMissingFileLoadsNeutralEmptyStateWithoutCreatingAFile() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = BrandPreferencesFileStore(directoryURL: directory)
 
-    XCTAssertEqual(try store.load(), BrandPreferencesDocument.defaultDocument())
+    XCTAssertEqual(try store.load(), BrandPreferencesDocument.newInstallDocument())
     XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+  }
+
+  func testUserCanCreateRenameReorderDisableAndDeleteArbitraryBrands() throws {
+    let createdAt = Date(timeIntervalSince1970: 1_800_000_000)
+    var document = BrandPreferencesDocument.newInstallDocument()
+
+    let firstID = try document.addBrand(
+      UserBrandDraft(
+        name: "  Mønster Café  ",
+        colourHex: "7a5cfa",
+        customEmoji: "☕️",
+        brandDescription: "Unicode is preserved.",
+        isEnabled: true
+      ),
+      now: createdAt
+    )
+    let secondID = try document.addBrand(UserBrandDraft(name: "Local Energy"), now: createdAt)
+
+    XCTAssertEqual(document.orderedBrands.map(\.id), [firstID, secondID])
+    XCTAssertEqual(document.displayName(for: firstID), "Mønster Café")
+    XCTAssertEqual(document.fallbackVisual(for: firstID).accentHex, "#7A5CFA")
+    XCTAssertEqual(document.fallbackVisual(for: firstID).monogram, "☕️")
+    XCTAssertEqual(document.preference(for: firstID)?.createdAt, createdAt)
+
+    try document.updateBrand(
+      firstID,
+      with: UserBrandDraft(
+        name: "Renamed Brand",
+        colourHex: "#123ABC",
+        symbolName: "flame.fill",
+        customEmoji: "🔥",
+        brandDescription: "Edited after creation.",
+        isEnabled: false,
+        defaultShelfStyleRaw: "slim-can"
+      ),
+      now: createdAt.addingTimeInterval(10)
+    )
+    document.move(secondID, by: -1)
+
+    XCTAssertEqual(document.orderedBrands.map(\.id), [secondID, firstID])
+    XCTAssertEqual(document.displayName(for: firstID), "Renamed Brand")
+    let edited = try XCTUnwrap(document.preference(for: firstID))
+    XCTAssertEqual(edited.colourHex, "#123ABC")
+    XCTAssertEqual(edited.symbolName, "flame.fill")
+    XCTAssertEqual(edited.customEmoji, "🔥")
+    XCTAssertEqual(edited.brandDescription, "Edited after creation.")
+    XCTAssertEqual(edited.defaultShelfStyleRaw, "slim-can")
+    XCTAssertFalse(edited.isEnabled)
+    XCTAssertFalse(edited.isVisibleInFridge)
+    XCTAssertEqual(document.enabledBrandCount, 1)
+    XCTAssertEqual(document.visibleBrandCount, 1)
+
+    document.removeBrand(firstID)
+    XCTAssertEqual(document.orderedBrands.map(\.id), [secondID])
+  }
+
+  func testBrandNameValidationTrimsUnicodeAndRejectsEmptyOrOverlongNames() throws {
+    var document = BrandPreferencesDocument.newInstallDocument()
+    XCTAssertThrowsError(try document.addBrand(UserBrandDraft(name: "  \n "))) { error in
+      XCTAssertEqual(error as? UserBrandValidationError, .emptyName)
+    }
+    XCTAssertThrowsError(
+      try document.addBrand(
+        UserBrandDraft(name: String(repeating: "é", count: UserBrandDraft.maximumNameLength + 1))
+      )
+    ) { error in
+      XCTAssertEqual(
+        error as? UserBrandValidationError,
+        .nameTooLong(maximum: UserBrandDraft.maximumNameLength)
+      )
+    }
+  }
+
+  func testPreferenceMetadataRoundTripsThroughLegacyFormatVersion() throws {
+    var document = BrandPreferencesDocument.newInstallDocument()
+    let id = try document.addBrand(
+      UserBrandDraft(
+        name: "Fictional Drinks",
+        symbolName: "sparkles",
+        customEmoji: "✨",
+        defaultShelfStyleRaw: "slim-can"
+      )
+    )
+
+    let data = try JSONEncoder().encode(document)
+    let decoded = try JSONDecoder().decode(BrandPreferencesDocument.self, from: data)
+
+    XCTAssertEqual(decoded, document)
+    XCTAssertEqual(decoded.preference(for: id)?.symbolName, "sparkles")
+    XCTAssertEqual(decoded.preference(for: id)?.defaultShelfStyleRaw, "slim-can")
+  }
+
+  func testCreatingManyBrandsHasNoArbitraryApplicationLimit() throws {
+    var document = BrandPreferencesDocument.newInstallDocument()
+    for index in 0..<250 {
+      _ = try document.addBrand(UserBrandDraft(name: "Brand \(index)"))
+    }
+
+    XCTAssertEqual(document.brands.count, 250)
+    XCTAssertEqual(document.orderedBrands.map(\.logicalOrder), Array(0..<250))
+    XCTAssertEqual(Set(document.brands.map(\.id)).count, 250)
   }
 
   @MainActor

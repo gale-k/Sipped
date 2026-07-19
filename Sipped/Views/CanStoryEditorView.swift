@@ -163,6 +163,8 @@ struct CanStoryEditorView: View {
 
     private func save() {
         can.story = story
+        // Saving through the dedicated editor proves that Story applies to this can.
+        can.hasStory = true
         do {
             try modelContext.saveWithRollback()
             let event = TrackingActivityEvent(

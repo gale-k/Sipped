@@ -161,8 +161,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .story:
-            // Empty and whitespace-only values are both incomplete, including the model's default story value.
-            return can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // Story is missing only when the can declares that the optional printed feature applies.
+            return can.hasStory
+                && can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 }
@@ -760,7 +761,10 @@ struct BackupRestoreConflictRow: View {
             labels.append("ratings")
         }
         if existing.notes != incoming.notes { labels.append("notes") }
-        if existing.story != incoming.story { labels.append("story") }
+        if existing.story != incoming.story || existing.hasStory != incoming.hasStory {
+            labels.append("story")
+        }
+        if existing.hasTexture != incoming.hasTexture { labels.append("can texture") }
         if existing.photoData.map({ Data($0) }) != duplicate.photoData { labels.append("photo") }
         if Set(existing.flavourTags.map(\.name)) != Set(incoming.flavourTags)
             || Set(existing.editionTags.map(\.name)) != Set(incoming.editionTags)

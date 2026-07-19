@@ -163,12 +163,12 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
   @MainActor
   static func makeAfterMigration(from container: ModelContainer) throws -> Self {
     let context = container.mainContext
-    let cans = try context.fetch(FetchDescriptor<SippedSchemaV2.Can>())
-    let tags = try context.fetch(FetchDescriptor<SippedSchemaV2.Tag>())
-    let packs = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionPack>())
-    let items = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionItem>())
+    let cans = try context.fetch(FetchDescriptor<SippedSchemaV3.Can>())
+    let tags = try context.fetch(FetchDescriptor<SippedSchemaV3.Tag>())
+    let packs = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionPack>())
+    let items = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionItem>())
     let associations = try context.fetch(
-      FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>()
+      FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>()
     )
 
     let photos = cans.compactMap { can -> PhotoIdentity? in
@@ -180,7 +180,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
       )
     }
     let canTagLinks = cans.flatMap { can -> [CanTagLink] in
-      let groups: [(String, [SippedSchemaV2.Tag])] = [
+      let groups: [(String, [SippedSchemaV3.Tag])] = [
         ("flavour", can.flavourTags),
         ("edition", can.editionTags),
         ("special", can.specialTags),
@@ -234,7 +234,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
     let context = container.mainContext
     let monsterRaw = BrandID.monsterEnergy.rawValue
 
-    let cans = try context.fetch(FetchDescriptor<SippedSchemaV2.Can>())
+    let cans = try context.fetch(FetchDescriptor<SippedSchemaV3.Can>())
     guard cans.allSatisfy({ can in
       can.brandIDRaw == monsterRaw
         && can.catalogueDrinkIDRaw == nil
@@ -244,14 +244,14 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
       throw SippedMigrationVerificationError.invalidCanBrandMetadata
     }
 
-    let tags = try context.fetch(FetchDescriptor<SippedSchemaV2.Tag>())
+    let tags = try context.fetch(FetchDescriptor<SippedSchemaV3.Tag>())
     guard tags.allSatisfy({ tag in
       tag.brandIDRaw == (tag.kind == .special ? nil : monsterRaw)
     }) else {
       throw SippedMigrationVerificationError.invalidTagBrandMetadata
     }
 
-    let items = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionItem>())
+    let items = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionItem>())
     guard items.allSatisfy({ item in
       item.brandIDRaw
         == LegacyBrandCompatibility.provenBrandID(
@@ -261,7 +261,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
       throw SippedMigrationVerificationError.invalidExpeditionBrandMetadata
     }
 
-    let packs = try context.fetch(FetchDescriptor<SippedSchemaV2.ExpeditionPack>())
+    let packs = try context.fetch(FetchDescriptor<SippedSchemaV3.ExpeditionPack>())
     guard packs.allSatisfy({ pack in
       let proven = Set(pack.items.compactMap(\.brandIDRaw))
       let expected = !pack.items.isEmpty
@@ -275,7 +275,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
     }
 
     let associations = try context.fetch(
-      FetchDescriptor<SippedSchemaV2.GlobalDrinkAssociation>()
+      FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>()
     )
     guard associations.allSatisfy({ association in
       association.brandIDRaw
@@ -384,7 +384,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
 
   @MainActor
   private static func relationshipIdentity(
-    _ can: SippedSchemaV2.Can
+    _ can: SippedSchemaV3.Can
   ) -> CanRelationshipIdentity {
     CanRelationshipIdentity(
       backupID: can.backupID,
@@ -433,7 +433,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
   }
 
   @MainActor
-  private static func legacyTagPayload(_ tag: SippedSchemaV2.Tag) -> LegacyTagPayload {
+  private static func legacyTagPayload(_ tag: SippedSchemaV3.Tag) -> LegacyTagPayload {
     LegacyTagPayload(
       name: tag.name,
       kindRaw: tag.kind.rawValue,
@@ -478,7 +478,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
   }
 
   @MainActor
-  private static func legacyCanPayload(_ can: SippedSchemaV2.Can) throws -> LegacyCanPayload {
+  private static func legacyCanPayload(_ can: SippedSchemaV3.Can) throws -> LegacyCanPayload {
     LegacyCanPayload(
       can: relationshipIdentity(can),
       photoContentSHA256: can.photoData.map { sha256Hex(Data($0)) },
@@ -509,7 +509,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
   }
 
   @MainActor
-  private static func legacyPackPayload(_ pack: SippedSchemaV2.ExpeditionPack) -> LegacyPackPayload {
+  private static func legacyPackPayload(_ pack: SippedSchemaV3.ExpeditionPack) -> LegacyPackPayload {
     LegacyPackPayload(
       instanceID: pack.instanceID,
       packID: pack.packID,
@@ -546,7 +546,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
   }
 
   @MainActor
-  private static func legacyItemPayload(_ item: SippedSchemaV2.ExpeditionItem) -> LegacyItemPayload {
+  private static func legacyItemPayload(_ item: SippedSchemaV3.ExpeditionItem) -> LegacyItemPayload {
     LegacyItemPayload(
       storageID: item.storageID,
       itemID: item.itemID,
@@ -579,7 +579,7 @@ nonisolated struct SippedMigrationIdentitySnapshot: Codable, Equatable, Sendable
 
   @MainActor
   private static func legacyAssociationPayload(
-    _ association: SippedSchemaV2.GlobalDrinkAssociation
+    _ association: SippedSchemaV3.GlobalDrinkAssociation
   ) -> LegacyAssociationPayload {
     LegacyAssociationPayload(
       globalDrinkKey: association.globalDrinkKey,
