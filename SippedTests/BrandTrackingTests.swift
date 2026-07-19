@@ -37,6 +37,42 @@ final class BrandTrackingTests: XCTestCase {
     XCTAssertNil(BrandTrackingPolicy.tagBrandIDRaw(kind: .special, context: context))
   }
 
+  @MainActor
+  func testTagPickerSpecialInventoryTracksOnlyManagedGlobalTags() {
+    let discontinued = Tag(name: "Discontinued", kind: .special)
+    let imported = Tag(name: "Import", kind: .special)
+    let souvenir = Tag(name: "Souvenir", kind: .special)
+    let wrongKind = Tag(name: "Limited", kind: .edition, brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let malformedScopedSpecial = Tag(name: "Special", kind: .special, brandIDRaw: BrandID.redBull.rawValue)
+    var managedTags = [discontinued, imported, souvenir, wrongKind, malformedScopedSpecial]
+
+    // The editor begins with exactly the global Special taxonomy managed in Settings;
+    // it must not inject the former editor-only "Special" or "Limited" suggestions.
+    XCTAssertEqual(
+      TagPickerManagedTagSource.tags(for: .special, brandIDRaw: nil, from: managedTags).map(\.name),
+      ["Discontinued", "Import", "Souvenir"]
+    )
+
+    let seasonal = Tag(name: "Seasonal", kind: .special)
+    managedTags.append(seasonal)
+    XCTAssertTrue(
+      TagPickerManagedTagSource.tags(for: .special, brandIDRaw: nil, from: managedTags)
+        .contains { $0 === seasonal }
+    )
+
+    seasonal.name = "Holiday"
+    XCTAssertTrue(
+      TagPickerManagedTagSource.tags(for: .special, brandIDRaw: nil, from: managedTags)
+        .contains { $0.name == "Holiday" }
+    )
+
+    managedTags.removeAll { $0 === seasonal }
+    XCTAssertFalse(
+      TagPickerManagedTagSource.tags(for: .special, brandIDRaw: nil, from: managedTags)
+        .contains { $0.name == "Holiday" }
+    )
+  }
+
   func testEditionRequirementPreservesMonsterAndAcceptsCatalogueFacts() {
     XCTAssertTrue(BrandTrackingPolicy.requiresEditionTag(context: .monsterUserManaged))
     XCTAssertFalse(BrandTrackingPolicy.requiresEditionTag(context: TrackingRecordContext(

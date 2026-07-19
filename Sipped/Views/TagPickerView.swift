@@ -1,6 +1,19 @@
 import SwiftUI
 import SwiftData
 
+// The picker and Settings both consume the same persisted Tag records. Keeping this
+// filtering in one named seam prevents editor-only defaults from drifting away from
+// the taxonomy the user manages in Settings.
+enum TagPickerManagedTagSource {
+    static func tags(
+        for kind: TagKind,
+        brandIDRaw: String?,
+        from allTags: [Tag]
+    ) -> [Tag] {
+        allTags.filter { $0.kind == kind && $0.brandIDRaw == brandIDRaw }
+    }
+}
+
 struct TagPickerView: View {
     let kind: TagKind
     @Binding var selectedTags: [Tag]
@@ -20,21 +33,16 @@ struct TagPickerView: View {
     }
 
     private var availableTags: [Tag] {
-        allTags.filter { $0.kind == kind && $0.brandIDRaw == expectedBrandIDRaw }
+        TagPickerManagedTagSource.tags(
+            for: kind,
+            brandIDRaw: expectedBrandIDRaw,
+            from: allTags
+        )
     }
 
     private var unselectedTags: [Tag] {
         let selectedIDs = Set(selectedTags.map(\.persistentModelID))
         return availableTags.filter { !selectedIDs.contains($0.persistentModelID) }
-    }
-
-    private var suggestedTagNames: [String] {
-        kind == .special ? ["Special", "Limited", "Discontinued"] : []
-    }
-
-    private var uncreatedSuggestedTagNames: [String] {
-        let knownNames = Set((availableTags + selectedTags).map { $0.name.lowercased() })
-        return suggestedTagNames.filter { !knownNames.contains($0.lowercased()) }
     }
 
     var body: some View {
@@ -76,7 +84,7 @@ struct TagPickerView: View {
                     .disabled(newTagName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
-            if !unselectedTags.isEmpty || !uncreatedSuggestedTagNames.isEmpty {
+            if !unselectedTags.isEmpty {
                 Text("Tap to add")
                     .font(.caption)
                     .foregroundStyle(SippedThemeColor.secondaryText)
@@ -89,14 +97,6 @@ struct TagPickerView: View {
                             }
                         }
                         .matchedGeometryEffect(id: tag.persistentModelID, in: tagSelectionNamespace)
-                        .transition(.scale(scale: 0.72).combined(with: .opacity))
-                    }
-                    ForEach(uncreatedSuggestedTagNames, id: \.self) { name in
-                        TagChip(name: name, tint: kind.tint, isSelected: false, showsRemove: false) {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                                addTag(named: name)
-                            }
-                        }
                         .transition(.scale(scale: 0.72).combined(with: .opacity))
                     }
                 }
