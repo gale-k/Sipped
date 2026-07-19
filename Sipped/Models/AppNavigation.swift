@@ -1,8 +1,8 @@
 import Combine
 import Foundation
 
-// Stable tab identifiers replace integer tags at the root while retaining the familiar five-tab
-// order. Raw values are persisted, so future visual reordering cannot change restored identity.
+// Stable navigation identifiers preserve old stored and external values. Log and Random remain
+// compatibility destinations only; `rootTabs` is the authoritative three-item tab-bar model.
 nonisolated enum AppTab: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
   case home
   case log
@@ -10,11 +10,16 @@ nonisolated enum AppTab: String, Codable, CaseIterable, Hashable, Sendable, Iden
   case stats
   case settings
 
+  static let rootTabs: [AppTab] = [.home, .stats, .settings]
+  static let allCases = rootTabs
+
+  var isRootTab: Bool { Self.rootTabs.contains(self) }
+
   var id: String { rawValue }
 
   var title: String {
     switch self {
-    case .home: "Home"
+    case .home: "Fridge"
     case .log: "Log"
     case .random: "Random"
     case .stats: "Stats"
@@ -31,6 +36,15 @@ nonisolated enum AppTab: String, Codable, CaseIterable, Hashable, Sendable, Iden
     case .settings: "gearshape.fill"
     }
   }
+}
+
+// Removed root destinations are presented from the Fridge. Keeping presentation separate from
+// tab selection lets old deep links retain their intent without recreating hidden tab items.
+nonisolated enum FridgeFeaturePresentation: String, Codable, Hashable, Sendable, Identifiable {
+  case log
+  case random
+
+  var id: String { rawValue }
 }
 
 // Startup behaviour is stored by stable raw value inside BrandPreferencesDocument. Nil or an
@@ -52,7 +66,7 @@ nonisolated enum AppStartupMode: String, Codable, CaseIterable, Hashable, Sendab
 
   var explanation: String {
     switch self {
-    case .alwaysFridge: "Start on the Home fridge every time."
+    case .alwaysFridge: "Start on the Fridge every time."
     case .lastBrand: "Open the last enabled brand at its collection."
     case .lastDestination: "Restore the last valid tab and destination."
     }
@@ -431,12 +445,25 @@ final class AppRouter: ObservableObject {
 
 nonisolated struct AppRouteApplicationResult: Equatable, Sendable {
   let selectedTab: AppTab
+  let presentedFridgeFeature: FridgeFeaturePresentation?
   let replaysStatsTimeline: Bool
   let presentsExactAchievement: Bool
+
+  init(
+    selectedTab: AppTab,
+    presentedFridgeFeature: FridgeFeaturePresentation? = nil,
+    replaysStatsTimeline: Bool,
+    presentsExactAchievement: Bool
+  ) {
+    self.selectedTab = selectedTab
+    self.presentedFridgeFeature = presentedFridgeFeature
+    self.replaysStatsTimeline = replaysStatsTimeline
+    self.presentsExactAchievement = presentsExactAchievement
+  }
 }
 
-// RootView delegates the mutation itself to this small coordinator so target-tab preservation and
-// repeated exact-focus behaviour are deterministic unit-testable contracts rather than view glue.
+// RootView delegates mutation to this coordinator so target-tab preservation, compatibility-sheet
+// presentation, and repeated exact focus remain deterministic unit-testable contracts.
 @MainActor
 enum AppRouteApplicationCoordinator {
   static func apply(
@@ -457,8 +484,16 @@ enum AppRouteApplicationCoordinator {
     }
     targetRouter.apply(scope: request.scope, path: request.path)
 
+    let presentedFeature: FridgeFeaturePresentation? = switch request.selectedTab {
+    case .log: .log
+    case .random: .random
+    case .home, .stats, .settings: nil
+    }
+
     return AppRouteApplicationResult(
-      selectedTab: request.selectedTab,
+      // Compatibility routes select Fridge before presenting their complete reusable flow.
+      selectedTab: presentedFeature == nil ? request.selectedTab : .home,
+      presentedFridgeFeature: presentedFeature,
       replaysStatsTimeline: request.selectedTab == .stats && currentSelectedTab != .stats,
       // This remains true even when the stable path is identical. Root converts the event into a
       // fresh nonce so a repeated notification reopens a detail sheet without duplicate pushes.
@@ -628,6 +663,11 @@ nonisolated enum AppNavigationPolicy {
     expeditionPacks: [ExpeditionPackRouteIdentity],
     registry: BrandRegistry
   ) -> AppStartupResolution {
+    // Log and Random used to be persisted root tabs. Restoration must migrate those values to the
+    // Fridge without unexpectedly opening a sheet merely because the previous app was closed there.
+    guard snapshot.selectedTab.isRootTab else {
+      return fridgeResolution(preferences: preferences)
+    }
     let request = AppNavigationRequest(
       selectedTab: snapshot.selectedTab,
       scope: snapshot.scope,

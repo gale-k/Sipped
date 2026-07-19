@@ -6,7 +6,7 @@ A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped is brand-neut
 create their own local brands, while existing installations keep every migrated brand and drink
 under the same stable identifiers.
 
-The post-verification runtime refactor isolates broad SwiftData observation from the five-tab shell,
+The post-verification runtime refactor isolates broad SwiftData observation from the three-tab shell,
 moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
 without changing features or storage semantics. See
 [Multi-brand Runtime Refactor](docs/MULTI_BRAND_RUNTIME_REFACTOR.md) for its boundaries, exclusions
@@ -23,11 +23,12 @@ and before/after evidence.
 - Choose fridge visibility, logical order, and a preferred theme for each brand
 - Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
-- Open the glass-front **Home** fridge to see enabled, visible brands in saved order
-- Switch to an equivalent textual brand list and use quick actions for Log, Random, or Edit Fridge
-- Switch brands from Home, Log, Random, or Stats with a compact searchable control; hidden enabled
+- Open the glass-front **Fridge** to see enabled, visible brands in saved order
+- Use the three root tabs—**Fridge**, **Stats**, and **Settings**—while opening Log and Random as
+  complete Fridge-owned flows from their labelled quick actions
+- Switch brands from Fridge, Log, Random, or Stats with a compact searchable control; hidden enabled
   brands remain available and **All Enabled Brands** is an explicit scope rather than a fake brand
-- Preserve an independent typed navigation history for each tab and choose **Always Fridge**,
+- Preserve an independent typed navigation history for each root or presented surface and choose **Always Fridge**,
   **Last Brand**, or **Last Destination** startup behaviour
 - Open versioned `sipped://v1` routes and exact achievement notifications through one cold-launch
   safe queue, with explicit recovery for disabled, unknown, missing or ambiguous destinations
@@ -45,6 +46,8 @@ persistence, staged commits and recovery behaviour. See
 [Brand-aware Navigation](docs/BRAND_NAVIGATION.md) for stable routes, scope switching, startup
 validation and fallback rules, and [Brand-aware Routing](docs/BRAND_ROUTING.md) for URLs,
 notifications, consume-once delivery and recovery states.
+The [Simplified Main Tabs](docs/SIMPLIFIED_MAIN_TABS.md) note documents the three-tab shell,
+Fridge-owned feature sheets, and compatibility behaviour for old state and deep links.
 
 Sipped also retains a generic definition format for explicitly imported data and future optional
 catalogues. It does not make either currently supported brand catalogue-backed. See

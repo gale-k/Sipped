@@ -1,14 +1,15 @@
 # Brand-aware Navigation
 
-Sipped uses one `AppRouter` for each of its five tabs: Home, Log, Random, Stats and Settings. Each
-router owns an independent `[AppRoute]` path, so switching tabs preserves history while reselecting
-the active tab deliberately returns that tab to its root. Routes contain only stable `BrandID`,
+Sipped's root tabs are Fridge, Stats and Settings. Fridge also presents Log and Random as reusable
+flows, and every root or presented surface owns an independent `AppRouter` path. Switching tabs or
+opening a feature preserves history, while reselecting an active root tab returns it to its root.
+Routes contain only stable `BrandID`,
 `backupID`, expedition `instanceID`, `BrandScope` and version-safe category values. SwiftData model
 objects and display names are never persisted as navigation identity.
 
 ## Brand switching
 
-Home, Log, Random and Stats expose the same compact textual brand control. It opens a searchable,
+Fridge collections, Log, Random and Stats expose the same compact textual brand control. It opens a searchable,
 keyboard-accessible list derived from brand enablement rather than fridge visibility. This means an
 enabled brand hidden from the fridge remains reachable, while disabled brands remain excluded from
 ordinary navigation. Unknown enabled identifiers are preserved and displayed neutrally instead of
@@ -19,7 +20,7 @@ as a `BrandID`, so global scope cannot collide with a real or future catalogue b
 single-brand destination because opening a brand pushes that brand's collection from the fridge.
 
 When a user switches brands, supported feature destinations retain their meaning with the new
-scope. Reports, silly stats and achievements retarget directly. Home retains expeditions only when
+scope. Reports, silly stats and achievements retarget directly. Fridge retains expeditions only when
 the new brand advertises that capability. Brand-local drinks and expedition pack records never map
 by name; those paths safely fall back to the selected brand's collection or tab root.
 
@@ -27,9 +28,10 @@ by name; those paths safely fall back to the selected brand's collection or tab 
 
 The staged Brands & Fridge editor stores one of three local choices:
 
-- **Always Fridge** opens Home with no pushed route and remains the default for old documents.
+- **Always Fridge** opens Fridge with no pushed route and remains the default for old documents.
 - **Last Brand** opens the last enabled brand at its collection.
-- **Last Destination** restores the last tab, explicit scope and validated stable route path.
+- **Last Destination** restores the last valid root tab, explicit scope and validated stable route
+  path. Historical Log or Random root snapshots safely fall back to Fridge without opening a sheet.
 
 The last-navigation snapshot is versioned and written through the existing verified local
 preferences store. Restoration verifies current enablement, tab support, brand capability and exact

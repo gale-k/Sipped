@@ -11,19 +11,22 @@ struct DrinkLogView: View {
     let selectScope: (BrandScope) -> Void
     let manageBrands: () -> Void
     let showsNavigationChrome: Bool
+    let dismiss: (() -> Void)?
 
     init(
         navigationPath: Binding<[AppRoute]>,
         brandScope: BrandScope = .allEnabled,
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
-        showsNavigationChrome: Bool = true
+        showsNavigationChrome: Bool = true,
+        dismiss: (() -> Void)? = nil
     ) {
         self._navigationPath = navigationPath
         self.brandScope = brandScope
         self.selectScope = selectScope
         self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
+        self.dismiss = dismiss
     }
 
     private var cans: [Can] {
@@ -138,6 +141,14 @@ struct DrinkLogView: View {
                 .navigationTitle("Drink Log")
                 .sippedInlineNavigationTitle()
                 .toolbar {
+                    if let dismiss {
+                        // The reusable Log destination supplies its own close control only when it
+                        // is presented from Fridge; embedded previews and other hosts stay unchanged.
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", action: dismiss)
+                        }
+                    }
+
                     ToolbarItem(placement: sippedLogLeadingToolbarPlacement) {
                         NavigationLink(value: AppRoute.yearInReview(brandScope)) {
                             Label("Year in Review", systemImage: "rosette")

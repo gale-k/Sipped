@@ -1,12 +1,12 @@
 # Fridge Home
 
-The first Sipped tab is **Home**. It presents the user's enabled, fridge-visible brands as a
-glass-front drinks cooler and opens a brand-scoped collection when a bay is selected. The five
-tabs remain Home, Log, Random, Stats and Settings.
+The first Sipped tab is **Fridge**. It presents the user's enabled, fridge-visible brands as a
+glass-front drinks cooler and opens a brand-scoped collection when a bay is selected. The permanent
+root tabs are Fridge, Stats and Settings; Log and Random open from labelled Fridge actions.
 
 ## Source of truth
 
-Home reads brand choices from `BrandPreferencesDocument` and orders visible brands using the
+Fridge reads brand choices from `BrandPreferencesDocument` and orders visible brands using the
 logical shelf/slot values in `FridgeLayoutDocument`. A brand is shown only when both `isEnabled`
 and `isVisibleInFridge` are true. Hiding or disabling a brand never deletes its drinks, tags,
 expeditions or associations.
@@ -22,7 +22,7 @@ come from `BrandRegistry`; an unknown identifier stays visible with neutral Sipp
 tokens and is never inferred to be Monster Energy.
 
 Every brand opens the same data-driven Collection screen, preserving add, search, filter,
-expedition, mass-edit and full-detail behaviour whenever the available data supports it. Home and each
+expedition, mass-edit and full-detail behaviour whenever the available data supports it. Fridge and each
 collection share one native navigation stack, preserving platform back, swipe and keyboard
 semantics. Opening a brand never creates placeholder records.
 
@@ -47,7 +47,7 @@ Bull has no bundled collection catalogue for Home to load or summarise.
   and macOS.
 - A no-visible-brand state explains that data is safe and opens the staged Brands & Fridge editor.
 - Fridge magnets open Log, Random and the staged Edit Fridge flow.
-- Reselecting the Home tab clears its brand navigation path, matching the other tabs' pop-to-root
+- Reselecting the Fridge tab clears its brand navigation path, matching the other tabs' pop-to-root
   behaviour.
 
 Native interactive Liquid Glass is limited to brand bays. The cooler reflection is a static
