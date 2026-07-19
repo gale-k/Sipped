@@ -9,7 +9,6 @@ struct FilterSortSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query(sort: \Tag.name) private var allTags: [Tag]
-    @Query private var allCans: [Can]
 
     @State private var workingFilter: CollectionFilter
     @State private var flavourExpanded: Bool
@@ -30,16 +29,6 @@ struct FilterSortSheet: View {
         self.brandScope = brandScope
     }
 
-    private var cans: [Can] {
-        guard let brandScope else { return allCans }
-        return allCans.filter {
-            brandScope.includes(
-                brandID: $0.resolvedBrandID,
-                preferences: brandPreferencesController.document
-            )
-        }
-    }
-
     private var scopedTags: [Tag] {
         guard let brandScope else { return allTags }
         return allTags.filter { tag in
@@ -57,8 +46,6 @@ struct FilterSortSheet: View {
     private var editionTags: [Tag] { scopedTags.filter { $0.kind == .edition } }
     private var specialTags: [Tag] { scopedTags.filter { $0.kind == .special } }
     private var hasTags: Bool { !flavourTags.isEmpty || !editionTags.isEmpty || !specialTags.isEmpty }
-    private var workingMatchesCount: Int { workingFilter.apply(to: cans).count }
-    private var hasWorkingChanges: Bool { workingFilter != filter }
     private var hasInvalidDateRange: Bool {
         guard let after = workingFilter.dateDrankAfter,
               let before = workingFilter.dateDrankBefore else { return false }
@@ -67,144 +54,45 @@ struct FilterSortSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 10) {
-                    filterSummaryCard
-                    if hasTags { matchModeCard }
-                    if showsSort { sortCard }
-                    detailsCard
-                    if hasTags { tagsCard }
-                    datesCard
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: 600)
-                .frame(maxWidth: .infinity)
+            // Keep the original dense, grouped-sheet layout: all controls remain available, but
+            // no longer sit inside the oversized dashboard-style cards.
+            List {
+                if hasTags { matchModeCard }
+                if showsSort { sortCard }
+                detailsCard
+                if hasTags { tagsCard }
+                datesCard
             }
-            .sippedScrollableBottomInset(132)
-            // Keep the sheet's scroll area aligned with the selected theme instead of the default surface.
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .sippedScreenBackground()
             .navigationTitle("Filter & Sort")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Reset") {
+                        SippedHaptics.selection()
+                        workingFilter = CollectionFilter()
+                    }
+                    .foregroundStyle(SippedThemeColor.accent)
+                    .disabled(!workingFilter.hasAppliedCriteria)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        SippedHaptics.notification(.success)
+                        // Applying only here preserves the existing draft-filter behaviour.
+                        filter = workingFilter
                         dismiss()
                     }
                     .foregroundStyle(SippedThemeColor.accent)
+                    .fontWeight(.bold)
+                    .disabled(hasInvalidDateRange)
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                sheetActionBar
             }
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
         .presentationBackground(SippedThemeColor.background.opacity(0.86))
-    }
-
-    private var filterSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Label("\(workingMatchesCount) match\(workingMatchesCount == 1 ? "" : "es")", systemImage: "line.3.horizontal.decrease.circle.fill")
-                    .font(.headline)
-                    .foregroundStyle(SippedThemeColor.accent)
-                Spacer()
-                if workingFilter.isActive {
-                    Text("\(workingFilter.activeFilterCount) active")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.onAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(SippedThemeColor.accent, in: Capsule())
-                }
-            }
-
-            if activeSummaryItems.isEmpty {
-                Text("No filters yet. Sorting still applies when you tap Apply.")
-                    .font(.subheadline)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-            } else {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(activeSummaryItems, id: \.self) { item in
-                        FilterSummaryPill(title: item)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(SippedThemeColor.card.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
-        )
-        .animation(.snappy(duration: 0.22), value: workingFilter)
-    }
-
-    private var sheetActionBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                SippedHaptics.selection()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    workingFilter = CollectionFilter()
-                }
-            } label: {
-                Label("Reset", systemImage: "arrow.counterclockwise")
-                    .frame(maxWidth: .infinity)
-            }
-            .sippedSecondaryAction()
-            .disabled(!workingFilter.hasAppliedCriteria)
-
-            Button {
-                SippedHaptics.notification(.success)
-                // Apply the new filter set with the same spring the collection grid uses so the
-                // cards animate as one rearranging surface instead of snapping to a new state.
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                    filter = workingFilter
-                }
-                dismiss()
-            } label: {
-                Label("Apply", systemImage: hasWorkingChanges ? "checkmark.circle.fill" : "checkmark")
-                    .frame(maxWidth: .infinity)
-            }
-            .sippedPrimaryAction()
-            .disabled(hasInvalidDateRange)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
-        .background(.regularMaterial)
-        .overlay(Rectangle().fill(SippedThemeColor.surfaceStroke).frame(height: 1), alignment: .top)
-    }
-
-    private var activeSummaryItems: [String] {
-        var items: [String] = []
-        items.append(contentsOf: workingFilter.statuses.map(\.rawValue).sorted())
-        if let buyAgain = workingFilter.buyAgain {
-            items.append("Buy again: \(buyAgain.shortLabel)")
-        }
-        if workingFilter.minimumRating > 0 {
-            items.append(String(format: "%.1f★ and up", workingFilter.minimumRating))
-        }
-        if workingFilter.favouritesOnly {
-            items.append("Favourites")
-        }
-        if let date = workingFilter.dateDrankAfter {
-            items.append("After \(date.formatted(date: .abbreviated, time: .omitted))")
-        }
-        if let date = workingFilter.dateDrankBefore {
-            items.append("Before \(date.formatted(date: .abbreviated, time: .omitted))")
-        }
-        items.append(contentsOf: selectedTagNames(in: workingFilter.editionTagIDs, from: editionTags))
-        items.append(contentsOf: selectedTagNames(in: workingFilter.specialTagIDs, from: specialTags))
-        items.append(contentsOf: selectedTagNames(in: workingFilter.flavourTagIDs, from: flavourTags))
-        return items
-    }
-
-    private func selectedTagNames(in ids: Set<PersistentIdentifier>, from tags: [Tag]) -> [String] {
-        // Summary pills resolve stored SwiftData IDs back to names without changing the filter model.
-        tags.filter { ids.contains($0.persistentModelID) }.map(\.name).sorted()
     }
 
     // MARK: - Match Mode
@@ -553,12 +441,7 @@ struct FilterSortSheet: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-        )
+        .padding(.vertical, 4)
     }
 
     private func filterSection<Content: View>(
@@ -663,24 +546,5 @@ private struct OptionChip: View {
         if let semanticSelectedStroke { return AnyShapeStyle(semanticSelectedStroke) }
         if let selectedForegroundColor { return AnyShapeStyle(selectedForegroundColor.opacity(0.4)) }
         return AnyShapeStyle(semanticSelectedForeground.opacity(0.4))
-    }
-}
-
-private struct FilterSummaryPill: View {
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.caption2.weight(.bold))
-            Text(title)
-                .lineLimit(1)
-        }
-        .font(.caption.weight(.bold))
-        .foregroundStyle(SippedThemeColor.accent)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(SippedThemeColor.accent.opacity(0.14), in: Capsule())
-        .overlay(Capsule().stroke(SippedThemeColor.accent.opacity(0.42), lineWidth: 1))
     }
 }

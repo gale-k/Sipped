@@ -1,7 +1,7 @@
 import SwiftUI
 
-// A compact toolbar control opens a searchable presentation instead of trying to keep every brand
-// visible in a narrow row. Options come from enablement, not fridge visibility.
+// A compact toolbar control keeps frequent scope changes in place. Options come from enablement,
+// not fridge visibility, and brand management remains in Settings rather than this quick picker.
 struct BrandScopeSwitcher: View {
   @EnvironmentObject private var preferencesController: BrandPreferencesController
   @State private var showsSelector = false
@@ -56,9 +56,9 @@ struct BrandScopeSwitcher: View {
     .buttonStyle(.plain)
     .accessibilityIdentifier("brand-scope.switcher")
     .accessibilityLabel("Active brand: \(displayName(for: scope))")
-    .accessibilityHint("Opens the searchable brand switcher.")
-    .sheet(isPresented: $showsSelector) {
-      BrandScopeSelectorSheet(
+    .accessibilityHint("Opens the brand selector.")
+    .popover(isPresented: $showsSelector, arrowEdge: .top) {
+      BrandScopeQuickSelector(
         selectedScope: scope,
         includesAllEnabled: includesAllEnabled,
         includesAllIncludingDisabled: includesAllIncludingDisabled,
@@ -67,10 +67,6 @@ struct BrandScopeSwitcher: View {
         select: { selectedScope in
           select(selectedScope)
           showsSelector = false
-        },
-        manageBrands: {
-          showsSelector = false
-          manageBrands()
         }
       )
     }
@@ -101,10 +97,15 @@ nonisolated enum BrandToolbarLayout {
   static func preservesIntrinsicWidth(for displayName: String) -> Bool {
     displayName.count <= intrinsicNameLimit
   }
+
+  // Search adds visual weight, so the quick selector only exposes it once a short menu stops
+  // being practical to scan at a glance.
+  static func quickSelectorUsesSearch(optionCount: Int) -> Bool {
+    optionCount > 8
+  }
 }
 
-private struct BrandScopeSelectorSheet: View {
-  @Environment(\.dismiss) private var dismiss
+private struct BrandScopeQuickSelector: View {
   @State private var query = ""
 
   let selectedScope: BrandScope
@@ -113,18 +114,24 @@ private struct BrandScopeSelectorSheet: View {
   let registry: BrandRegistry
   let preferences: BrandPreferencesDocument
   let select: (BrandScope) -> Void
-  let manageBrands: () -> Void
 
-  private var options: [BrandScope] {
-    let allOptions = AppNavigationPolicy.selectorScopes(
+  private var shouldShowSearch: Bool {
+    BrandToolbarLayout.quickSelectorUsesSearch(optionCount: ordinaryOptions.count)
+  }
+
+  private var ordinaryOptions: [BrandScope] {
+    AppNavigationPolicy.selectorScopes(
       preferences: preferences,
       includesAllEnabled: includesAllEnabled,
-      includesAllIncludingDisabled: includesAllIncludingDisabled
+      includesAllIncludingDisabled: false
     )
+  }
+
+  private var options: [BrandScope] {
     let foldedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
       .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-    guard !foldedQuery.isEmpty else { return allOptions }
-    return allOptions.filter {
+    guard !foldedQuery.isEmpty else { return ordinaryOptions }
+    return ordinaryOptions.filter {
       BrandScopePresentation.displayName(for: $0, preferences: preferences, registry: registry)
         .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
         .contains(foldedQuery)
@@ -132,63 +139,57 @@ private struct BrandScopeSelectorSheet: View {
   }
 
   var body: some View {
-    NavigationStack {
-      List {
-        Section {
-          ForEach(options, id: \.self) { option in
-            Button {
-              select(option)
-            } label: {
-              HStack(spacing: 12) {
-                scopeIcon(option)
-                Text(
-                  BrandScopePresentation.displayName(
-                    for: option,
-                    preferences: preferences,
-                    registry: registry
-                  )
-                )
-                  .foregroundStyle(SippedThemeColor.primaryText)
-                Spacer()
-                if option == selectedScope {
-                  Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(SippedThemeColor.accent)
-                    .accessibilityHidden(true)
-                }
-              }
-              .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(option == selectedScope ? .isSelected : [])
-          }
-        } footer: {
-          Text(includesAllIncludingDisabled
-            ? "Use All Brands Including Disabled only when you deliberately need preserved tracking data. It returns to All Enabled Brands after relaunch."
-            : "Enabled brands hidden from the fridge are included. Disabled brands stay out of ordinary navigation.")
-        }
+    VStack(alignment: .leading, spacing: 0) {
+      if shouldShowSearch {
+        TextField("Search enabled brands", text: $query)
+          .textFieldStyle(.roundedBorder)
+          .padding(12)
+      }
 
-        Section {
-          Button {
-            manageBrands()
-          } label: {
-            Label("Manage Brands & Fridge", systemImage: "slider.horizontal.3")
-              .frame(minHeight: 44)
+      ScrollView {
+        VStack(spacing: 2) {
+          ForEach(options, id: \.self) { option in
+            optionButton(option)
+          }
+
+          // Historical disabled-brand data remains reachable, but stays distinct from the
+          // everyday enabled-brand choices so accidental scope changes are less likely.
+          if includesAllIncludingDisabled {
+            Divider().padding(.vertical, 6)
+            optionButton(.allIncludingDisabled)
           }
         }
+        .padding(8)
       }
-      .navigationTitle("Switch Brand")
-      .sippedInlineNavigationTitle()
-      .searchable(text: $query, prompt: "Search enabled brands")
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { dismiss() }
-        }
-      }
-      .sippedNavBarStyle()
     }
-    .frame(minWidth: 340, idealWidth: 460, minHeight: 440, idealHeight: 620)
+    .frame(width: 320, height: min(max(CGFloat(options.count) * 52 + (shouldShowSearch ? 68 : 16), 120), 430))
     .sippedScreenBackground()
     .sippedThemeTint()
+  }
+
+  private func optionButton(_ option: BrandScope) -> some View {
+    Button {
+      select(option)
+    } label: {
+      HStack(spacing: 12) {
+        scopeIcon(option)
+        Text(BrandScopePresentation.displayName(for: option, preferences: preferences, registry: registry))
+          .foregroundStyle(SippedThemeColor.primaryText)
+          .lineLimit(1)
+        Spacer()
+        if option == selectedScope {
+          Image(systemName: "checkmark")
+            .font(.body.weight(.bold))
+            .foregroundStyle(SippedThemeColor.accent)
+            .accessibilityHidden(true)
+        }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(.horizontal, 8)
+    .accessibilityAddTraits(option == selectedScope ? .isSelected : [])
   }
 
   @ViewBuilder
