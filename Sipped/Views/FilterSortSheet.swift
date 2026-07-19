@@ -63,7 +63,13 @@ struct FilterSortSheet: View {
                 if hasTags { tagsCard }
                 datesCard
             }
+            // macOS does not expose the iOS inset-grouped style, so use its native inset list
+            // while leaving the existing iPhone and iPad presentation unchanged.
+            #if os(macOS)
+            .listStyle(.inset)
+            #else
             .listStyle(.insetGrouped)
+            #endif
             .scrollContentBackground(.hidden)
             .sippedScreenBackground()
             .navigationTitle("Filter & Sort")

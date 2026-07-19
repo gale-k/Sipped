@@ -108,6 +108,12 @@ struct SippedApp: App {
                 #endif
             }
         }
+        #if os(macOS)
+        .commands {
+            // The macOS command reads the focused WindowGroup's route consumer at invocation time.
+            SippedMacOSAppCommands()
+        }
+        #endif
     }
 
     private var launchRoot: some View {

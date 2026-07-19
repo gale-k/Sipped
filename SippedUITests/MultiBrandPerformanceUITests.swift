@@ -1,5 +1,8 @@
+#if os(iOS)
 import XCTest
 
+// These existing performance journeys remain iOS-only. The issue #127 macOS harness overrides
+// the UI-test target platform without compiling simulator-specific test behaviour on the Mac.
 final class MultiBrandPerformanceUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -31,3 +34,4 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         }
     }
 }
+#endif
