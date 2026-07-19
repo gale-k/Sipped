@@ -245,18 +245,6 @@ extension StatsView {
         .font(.caption2)
         .foregroundStyle(SippedThemeColor.secondaryText)
 
-      HStack(spacing: 6) {
-        Image(systemName: "chart.bar.doc.horizontal")
-          .accessibilityHidden(true)
-        switch summary.completion {
-        case .finite(let collected, let total):
-          Text("Catalogue: \(collected) of \(total)")
-        case .unavailable:
-          Text("Catalogue completion unavailable — user-managed collection")
-        }
-      }
-      .font(.caption2.weight(.semibold))
-      .foregroundStyle(SippedThemeColor.secondaryText)
     }
     .padding(12)
     .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))

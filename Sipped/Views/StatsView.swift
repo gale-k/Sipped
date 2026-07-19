@@ -305,8 +305,8 @@ struct StatsView: View {
                 statusChartCard
             }
             if brandScope == .brand(.monsterEnergy) {
-                // This legacy card uses Monster's saved edition totals. User-managed Red Bull and
-                // combined scope must not invent a finite catalogue denominator.
+                // This legacy card stays Monster-scoped because its saved edition taxonomy is
+                // brand-specific and does not describe the combined collection.
                 editionCompletionCard
             }
             flavourChartCard

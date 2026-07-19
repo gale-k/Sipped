@@ -255,7 +255,7 @@ Owners: #42 and #51, with consumers in #43, #44, #48, #49 and #50.
 | Add/edit/detail | Implicit brand and cross-collection comparisons | Explicit brand context for every mutation, route and comparison population |
 | Mass edit/delete | Global IDs and unscoped association invalidation | Scoped selections and brand-safe expedition-link invalidation |
 | Log and Random | One global record population | Concrete-brand or explicit all-enabled populations with textual brand identity |
-| Statistics | Global totals and caches | Scope/time/filter/revision cache partitions and honest per-brand completion |
+| Statistics | Global totals and caches | Scope/time/filter/revision cache partitions and record-based per-brand totals |
 | Context insights and flavour cloud | Unqualified global aggregation | Already-scoped consumed populations and brand-qualified combined labels |
 | Achievements | One lifetime snapshot with no reusable brand dimension | Lifetime-global, reusable per-brand and Monster-specific instances |
 | Expeditions | Display-brand identity and global active selection | Schema v2 identity, brand-safe matching and one independently active pack per brand |
@@ -430,7 +430,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | 12 | #45 | Stable theme IDs, global/per-brand modes and environment resolver | #38, #42 |
 | 13 | #46 | Ten accessible semantic themes | #45 |
 | 14 | #47 | Eight per-device alternate icons | #38, #46 |
-| 15 | #48 | Scope-partitioned stats and completion presentation | #43, #44 |
+| 15 | #48 | Scope-partitioned stats and per-brand comparison presentation | #43, #44 |
 | 16 | #49 | Global/reusable-per-brand/brand-specific achievements with composite notification identity | #43, #44, #48 |
 | 17 | #50 | Expedition schema v2, branded matching and Red Bull UK pack | #36, #39, #43 |
 | 18 | #51 | Central URL/notification route parsing and exact destinations | #42, #49, #50 |

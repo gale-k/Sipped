@@ -112,7 +112,6 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertEqual(overlay.entries.count, 2)
     XCTAssertEqual(Set(overlay.entries.compactMap(\.record?.backupID)), [first.backupID, second.backupID])
     XCTAssertEqual(overlay.entries.filter(\.isAdditionalRecordForCatalogueDrink).count, 1)
-    XCTAssertEqual(overlay.progress.first?.completedCatalogueCount, 1)
   }
 
   func testDuplicateBackupIDsRemainVisibleWithDistinctNonRoutableEntryIDs() {
@@ -256,7 +255,7 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertTrue(overlay.entries.contains { $0.record?.backupID == custom.backupID })
   }
 
-  func testCompletionCountsDistinctDrankKeysAndExcludesDiscontinuedDefinitions() {
+  func testCatalogueBackedProgressKeepsTrackedAndDrankRecordTotals() {
     let current = drink(id: "current", name: "Current")
     let discontinued = drink(id: "old", name: "Old", availability: .discontinued)
     let pack = catalogue(brandID: .redBull, drinks: [current, discontinued])
@@ -274,13 +273,13 @@ final class BrandCollectionTests: XCTestCase {
       cataloguePacks: [.redBull: pack]
     ).progress.first
 
-    XCTAssertEqual(progress?.eligibleCatalogueCount, 1)
-    XCTAssertEqual(progress?.completedCatalogueCount, 1)
-    XCTAssertEqual(progress?.completionFraction, 1)
+    // Installed definitions do not change the user-owned record totals shown in Collection.
+    XCTAssertEqual(progress?.trackedCount, 4)
+    XCTAssertEqual(progress?.drankCount, 4)
     XCTAssertEqual(progress?.customRecordCount, 1)
   }
 
-  func testUserManagedBrandHasFiniteTrackedProgressWithoutInventedDenominator() {
+  func testUserManagedBrandProgressUsesTrackedAndDrankRecordTotals() {
     let records = [
       record(brandID: .monsterEnergy, name: "One", status: .drank),
       record(brandID: .monsterEnergy, name: "Two", status: .wishlist),
@@ -294,8 +293,6 @@ final class BrandCollectionTests: XCTestCase {
 
     XCTAssertEqual(progress?.trackedCount, 2)
     XCTAssertEqual(progress?.drankCount, 1)
-    XCTAssertNil(progress?.eligibleCatalogueCount)
-    XCTAssertNil(progress?.completionFraction)
   }
 
   func testFiltersReconcileScopeAndApplyCatalogueAwareCriteria() {

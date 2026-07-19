@@ -74,8 +74,7 @@ extension StatsView {
                 .font(.system(size: 56, weight: .heavy, design: .rounded))
                 .foregroundStyle(SippedThemeColor.accent)
 
-            // Status is not catalogue completion. Both shipped brands are currently user-managed,
-            // so presenting Drank / tracked as a percentage would imply a finite missing-drink list.
+            // This headline stays record-based so it remains meaningful for every brand scope.
             if isShowingAllStats && knownTotal > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill")

@@ -29,11 +29,8 @@ occurrence identity and remains visible, but no tap guesses which record should 
 records share one optional catalogue identity, both cards remain visible. Custom records, dangling
 legacy catalogue references and unknown brands remain visible intentionally.
 
-## Completion
-
-User-managed brands show finite tracked and Drank counts instead of a misleading percentage against
-an invented catalogue denominator. The combined screen presents separate per-brand counts rather
-than one blended completion percentage.
+Collection headers show each brand's tracked and Drank record totals. Combined scope keeps those
+totals separate by brand so the source of every count remains clear.
 
 ## Search and filters
 

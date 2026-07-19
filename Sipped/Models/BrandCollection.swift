@@ -247,14 +247,7 @@ nonisolated struct BrandCollectionProgress: Identifiable, Equatable, Sendable {
   let id: BrandID
   let trackedCount: Int
   let drankCount: Int
-  let eligibleCatalogueCount: Int?
-  let completedCatalogueCount: Int
   let customRecordCount: Int
-
-  var completionFraction: Double? {
-    guard let eligibleCatalogueCount, eligibleCatalogueCount > 0 else { return nil }
-    return min(Double(completedCatalogueCount) / Double(eligibleCatalogueCount), 1)
-  }
 }
 
 // Flavour and edition names are brand-local catalogue semantics. Qualifying their filter token by
@@ -303,7 +296,6 @@ nonisolated enum BrandCollectionOverlayBuilder {
       let backupIDCounts = Dictionary(grouping: indexedRecords, by: { $0.element.backupID })
         .mapValues(\.count)
       var consumedRecordIndexes: Set<Int> = []
-      var completedCatalogueKeys: Set<DrinkKey> = []
 
       if let pack {
         for definition in pack.drinks {
@@ -322,11 +314,6 @@ nonisolated enum BrandCollectionOverlayBuilder {
               )
             )
           } else {
-            if definition.availability != .discontinued,
-              matches.contains(where: { $0.1.status == .drank })
-            {
-              completedCatalogueKeys.insert(key)
-            }
             // Every Can remains a separate collection/tracking row. A shared DrinkKey attaches
             // the same immutable facts but never merges histories or stable backup IDs.
             for (catalogueIndex, indexedRecord) in matches.enumerated() {
@@ -370,14 +357,11 @@ nonisolated enum BrandCollectionOverlayBuilder {
         )
       }
 
-      let eligibleCount = pack?.drinks.lazy.filter { $0.availability != .discontinued }.count
       progress.append(
         BrandCollectionProgress(
           id: brandID,
           trackedCount: brandRecords.count,
           drankCount: brandRecords.lazy.filter { $0.status == .drank }.count,
-          eligibleCatalogueCount: eligibleCount,
-          completedCatalogueCount: completedCatalogueKeys.count,
           customRecordCount: brandRecords.lazy.filter { record in
             guard let pack, let catalogueID = record.catalogueDrinkID else { return true }
             return !pack.drinks.contains { $0.id == catalogueID }

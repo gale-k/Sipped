@@ -63,10 +63,10 @@ separation.
 - Open every tracked drink in one full detail layout with photos, ratings, personal data and
   catalogue facts shown only when available
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
-- See finite tracked and Drank counts for user-managed brands without an invented catalogue denominator
+- See tracked and Drank record totals for every brand
 
-See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, completion,
-filtering and route behaviour.
+See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, filtering and route
+behaviour.
 
 ### Appearance
 - Open a dedicated Appearance page from Settings for theme, app appearance, can-header, collection,
@@ -125,15 +125,15 @@ tag taxonomy and restore-conflict rules.
   **All Brands Including Disabled** scope
 - Summary cards: counts by status, unique tags, total caffeine/taurine/sugar and brand comparisons
 - Preserve equal drink names as separate brand records and identify combined results with text
-- Show tracked and Drank totals for user-managed brands without an invented completion percentage
+- Show tracked and Drank totals for every brand
 - Rating histograms, flavour breakdowns, and rating-per-flavour charts
 - Drinking calendar, growth timeline, monthly reports, and a Year in Review
 - Edition completion tracking
 - Head-to-head drink comparison
 - **Silly Stats** page with vibe rating charts, scatter plots, and silly awards
 
-See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache, time-range,
-completion and disabled-brand rules.
+See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache, time-range and
+disabled-brand rules.
 
 ### Achievements
 - Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour

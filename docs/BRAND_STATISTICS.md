@@ -21,11 +21,7 @@ Lifetime collection figures include tracked, Drank, Bought, Wishlist, favourite,
 records. Consumption figures use Drank records and their drinking date for an active time range.
 Default nutrition and price remain valid for legacy Monster records. Other and unknown brands use
 only explicit values or verified brand-local facts; they never inherit Monster defaults.
-
-Catalogue completion is available only for a finite, validated catalogue. Monster Energy and Red
-Bull are currently user-managed, so Sipped presents their tracked and Drank totals without an
-invented denominator. Combined scope presents per-brand availability instead of one blended
-completion percentage.
+Brand comparison cards keep tracked and logged totals visible for every brand.
 
 ## Time ranges and cache identity
 
@@ -50,11 +46,10 @@ consumption-only totals.
 Disabling a brand never deletes or rewrites its records. Default combined statistics omit it;
 re-enabling it restores the same records without duplication. The explicit historical scope can
 include disabled and unknown brands. Unknown brands use neutral textual labels, contribute valid
-record-based totals and never receive a catalogue-completion percentage.
+record-based totals and never inherit another brand's defaults.
 
 ## Accessibility
 
 The current scope and time range are exposed as text. Brand comparisons include names and sample
 sizes, charts retain text summaries, and unavailable values are distinguished from numeric zero.
 Layouts remain readable with Dynamic Type and macOS keyboard navigation.
-

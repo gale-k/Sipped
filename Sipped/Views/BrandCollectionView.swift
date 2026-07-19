@@ -719,30 +719,14 @@ private struct UnifiedBrandCollectionView: View {
     if !overlay.progress.isEmpty {
       VStack(spacing: 10) {
         ForEach(overlay.progress) { progress in
-          HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-              Text(brandName(progress.id)).font(.subheadline.bold())
-              if let total = progress.eligibleCatalogueCount {
-                Text("\(progress.completedCatalogueCount) of \(total) catalogue drinks completed")
-                  .font(.caption)
-                  .foregroundStyle(SippedThemeColor.secondaryText)
-              } else {
-                Text("\(progress.trackedCount) tracked • \(progress.drankCount) drank")
-                  .font(.caption)
-                  .foregroundStyle(SippedThemeColor.secondaryText)
-              }
-            }
-            Spacer()
-            if let fraction = progress.completionFraction {
-              Text(fraction, format: .percent.precision(.fractionLength(0)))
-                .font(.headline.monospacedDigit())
-                .accessibilityLabel("\(Int((fraction * 100).rounded())) percent complete")
-            }
+          VStack(alignment: .leading, spacing: 2) {
+            Text(brandName(progress.id)).font(.subheadline.bold())
+            // The collection header reports the same user-owned record totals for every brand.
+            Text("\(progress.trackedCount) tracked • \(progress.drankCount) drank")
+              .font(.caption)
+              .foregroundStyle(SippedThemeColor.secondaryText)
           }
-          if let fraction = progress.completionFraction {
-            ProgressView(value: fraction)
-              .tint(accent(for: progress.id))
-          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
       .padding(14)
@@ -1064,16 +1048,11 @@ private struct UnifiedBrandCollectionView: View {
     }
   }
 
-  private func accent(for brandID: BrandID) -> Color {
-    let hex = preferences.fallbackVisual(for: brandID, registry: registry).accentHex
-    return Color(sippedHex: hex) ?? .gray
-  }
-
   private func catalogueNotice(for brandID: BrandID) -> String? {
     guard let state = catalogueLoad.statesByBrand[brandID] else { return nil }
     switch state {
     case .userManaged:
-      return "\(brandName(brandID)) is a user-managed collection, so completion uses tracked records rather than a catalogue percentage."
+      return nil
     case .importedNotInstalled:
       return "The imported catalogue for \(brandName(brandID)) is not installed. Tracked records remain visible."
     case .unavailable:

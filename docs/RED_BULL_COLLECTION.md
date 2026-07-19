@@ -19,9 +19,8 @@ or removes a record.
 ## Collection behaviour
 
 Red Bull uses the same searchable Collection and Shelf layouts as Monster Energy. Because both
-brands are user-managed, completion is expressed as finite tracked and Drank counts rather than a
-percentage against an invented current-range denominator. Duplicate visible names remain distinct
-records and brand identity is never inferred from a name or image.
+brands are user-managed, their headers show tracked and Drank record totals. Duplicate visible
+names remain distinct records and brand identity is never inferred from a name or image.
 
 ## Optional expedition checklist
 

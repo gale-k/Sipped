@@ -182,20 +182,17 @@ nonisolated struct BrandStatisticsDataRevision: Hashable, Sendable {
   let records: Int
   let brandRecords: [BrandStatisticsBrandRevision]
   let preferences: Int
-  let catalogues: Int
   let expeditions: Int
 
   init(
     records: Int,
     brandRecords: [BrandStatisticsBrandRevision] = [],
     preferences: Int,
-    catalogues: Int = 0,
     expeditions: Int = 0
   ) {
     self.records = records
     self.brandRecords = brandRecords.sorted { $0.brandID.rawValue < $1.brandID.rawValue }
     self.preferences = preferences
-    self.catalogues = catalogues
     self.expeditions = expeditions
   }
 
@@ -227,24 +224,12 @@ private nonisolated struct BrandStatisticsBrandCacheKey: Hashable, Sendable {
   let timeRange: BrandStatisticsTimeRange
   let filter: BrandStatisticsFilter
   let recordsRevision: Int
-  let catalogueRevision: Int
   let expeditionRevision: Int
-  let completion: BrandStatisticsCompletion
   let expeditionProgress: BrandStatisticsProgress?
   let calendarIdentifier: String
   let timeZoneIdentifier: String
   let firstWeekday: Int
   let minimumDaysInFirstWeek: Int
-}
-
-nonisolated enum BrandStatisticsCompletion: Hashable, Sendable {
-  case finite(collected: Int, total: Int)
-  case unavailable
-
-  var fraction: Double? {
-    guard case .finite(let collected, let total) = self, total > 0 else { return nil }
-    return min(max(Double(collected) / Double(total), 0), 1)
-  }
 }
 
 nonisolated struct BrandStatisticsProgress: Hashable, Sendable {
@@ -283,7 +268,6 @@ nonisolated struct BrandStatisticsBrandSummary: Hashable, Sendable, Identifiable
   let topMoodName: String?
   let topOccasionName: String?
   let missingNutritionOrPriceCount: Int
-  let completion: BrandStatisticsCompletion
   let expeditionProgress: BrandStatisticsProgress?
 
   var id: BrandID { brandID }
@@ -300,10 +284,6 @@ nonisolated struct BrandStatisticsResult: Hashable, Sendable {
   var knownCaffeineMilligrams: Int {
     brandSummaries.reduce(0) { $0 + $1.knownCaffeineMilligrams }
   }
-
-  // Combined scope intentionally exposes no completion fraction. Callers must render each brand's
-  // finite or unavailable result separately rather than averaging incompatible catalogue models.
-  var combinedCompletionFraction: Double? { nil }
 }
 
 nonisolated enum BrandStatisticsCalculator {
@@ -312,7 +292,6 @@ nonisolated enum BrandStatisticsCalculator {
     records: [BrandStatisticsRecordSnapshot],
     calendar: Calendar,
     now: Date,
-    collectionProgress: [BrandID: BrandStatisticsCompletion],
     expeditionProgress: [BrandID: BrandStatisticsProgress]
   ) -> BrandStatisticsResult {
     let included = Set(key.includedBrandIDs)
@@ -327,7 +306,6 @@ nonisolated enum BrandStatisticsCalculator {
         timeRange: key.timeRange,
         calendar: calendar,
         now: now,
-        completion: collectionProgress[brandID] ?? .unavailable,
         expeditionProgress: expeditionProgress[brandID]
       )
     }
@@ -340,7 +318,6 @@ nonisolated enum BrandStatisticsCalculator {
     timeRange: BrandStatisticsTimeRange,
     calendar: Calendar,
     now: Date,
-    completion: BrandStatisticsCompletion,
     expeditionProgress: BrandStatisticsProgress?
   ) -> BrandStatisticsBrandSummary {
     let consumed = records.filter {
@@ -401,7 +378,6 @@ nonisolated enum BrandStatisticsCalculator {
         $0.price == nil || $0.caffeineMilligrams == nil || $0.taurineMilligrams == nil
           || $0.sugarGrams == nil
       },
-      completion: completion,
       expeditionProgress: expeditionProgress
     )
   }
@@ -451,7 +427,6 @@ actor BrandStatisticsRepository {
     revision: BrandStatisticsDataRevision,
     calendar: Calendar = .current,
     now: Date = .now,
-    collectionProgress: [BrandID: BrandStatisticsCompletion] = [:],
     expeditionProgress: [BrandID: BrandStatisticsProgress] = [:]
   ) -> BrandStatisticsResult {
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
@@ -473,16 +448,13 @@ actor BrandStatisticsRepository {
 
     let groupedRecords = Dictionary(grouping: records.filter { brandIDs.contains($0.brandID) }, by: \.brandID)
     let summaries = brandIDs.map { brandID in
-      let completion = collectionProgress[brandID] ?? .unavailable
       let progress = expeditionProgress[brandID]
       let brandKey = BrandStatisticsBrandCacheKey(
         brandID: brandID,
         timeRange: timeRange,
         filter: filter,
         recordsRevision: revision.recordsRevision(for: brandID),
-        catalogueRevision: revision.catalogues,
         expeditionRevision: revision.expeditions,
-        completion: completion,
         expeditionProgress: progress,
         calendarIdentifier: key.calendarIdentifier,
         timeZoneIdentifier: key.timeZoneIdentifier,
@@ -498,7 +470,6 @@ actor BrandStatisticsRepository {
         timeRange: timeRange,
         calendar: calendar,
         now: now,
-        completion: completion,
         expeditionProgress: progress
       )
       removeSupersededBrandEntries(matching: brandKey)
@@ -540,9 +511,7 @@ actor BrandStatisticsRepository {
       existing.brandID != key.brandID
         || existing.timeRange != key.timeRange
         || existing.filter != key.filter
-        || existing.catalogueRevision != key.catalogueRevision
         || existing.expeditionRevision != key.expeditionRevision
-        || existing.completion != key.completion
         || existing.expeditionProgress != key.expeditionProgress
         || existing.calendarIdentifier != key.calendarIdentifier
         || existing.timeZoneIdentifier != key.timeZoneIdentifier

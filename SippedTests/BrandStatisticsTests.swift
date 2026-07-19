@@ -191,28 +191,6 @@ final class BrandStatisticsTests: XCTestCase {
     XCTAssertNil(redBullSnapshot.sugarGrams)
   }
 
-  func testCombinedCompletionIsUnavailableWhilePerBrandValuesRemainExplicit() async throws {
-    let result = await BrandStatisticsRepository().statistics(
-      scope: .allEnabled,
-      preferences: enabledPreferences(),
-      records: [record(brandID: .monsterEnergy, name: "One")],
-      timeRange: .allTime,
-      filter: .all,
-      revision: .init(records: 1, preferences: 1),
-      collectionProgress: [
-        .monsterEnergy: .finite(collected: 1, total: 2),
-        .redBull: .unavailable
-      ]
-    )
-
-    XCTAssertNil(result.combinedCompletionFraction)
-    XCTAssertEqual(
-      try XCTUnwrap(result.brandSummaries.first { $0.brandID == .monsterEnergy }).completion.fraction,
-      0.5
-    )
-    XCTAssertNil(result.brandSummaries.first { $0.brandID == .redBull }?.completion.fraction)
-  }
-
   func testCachePartitionsByScopeRangeFilterAndRevisionAndInvalidatesOneBrand() async {
     let repository = BrandStatisticsRepository()
     let records = [record(brandID: .monsterEnergy, name: "One")]
