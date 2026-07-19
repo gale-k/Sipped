@@ -23,7 +23,7 @@ PR and squash commit are therefore the authoritative immutable identity for this
 | --- | --- | --- |
 | Complete macOS app-hosted suite | **Pass:** 337 executed, 0 failed, 0 skipped | `/private/tmp/SippedIssue54FinalMacTests337B.xcresult` |
 | Migration and V1 safety tests | **Pass** as part of the 337-test suite | Empty/1,000-record stores, every legacy field and relationship, external images, malformed state, interrupted ledger, missing/tampered safety ZIP and idempotent retry |
-| Backup v1–v13 tests | **Pass** as part of the 337-test suite | Complete, selected-brand and preferences-only v13; v1–v12 compatibility; images, expeditions, history, exact duplicates and explicit conflicts |
+| Archived pre-#83 backup v1–v13 tests | **Pass** as part of the historical 337-test suite | The retired compatibility implementation remains on `archive/import-collection`; active restore is v13 ZIP only |
 | Release performance algorithms | **Pass:** 4/4 | Collection 32.617 ms p95; search 10.284 ms; statistics 7.356 ms; fridge aggregation 0.045 ms |
 | Final Simulator UI suite | **Pass:** 5/5 | `/private/tmp/SippedIssue54FinalFullUIB.xcresult`; four strengthened journeys plus Debug warm launch-to-verified-ready diagnostic |
 | Git whitespace validation | **Pass** | `git diff --check` after final source and report edits |
@@ -81,7 +81,7 @@ app first.
 | Brand-scoped tracking, Random, statistics and achievements | **Pass:** scoped repositories/engines and cache-partition tests |
 | One independently active expedition pack per brand | **Pass:** schema-v1/v2 compatibility and cross-brand rejection tests |
 | Scoped search and explicit barcode conflicts | **Pass:** ranking/conflict/cancellation tests; Release search p95 10.284 ms |
-| Complete, selected-brand and preferences-only backup previews | **Pass:** v13 contract tests and production-parser preview UI journey |
+| Complete, selected-brand and preferences-only backup previews | **Pass:** v13 contract tests and production-restorer preview UI journey |
 | Can and expedition stable-ID conflict choices | **Pass:** exact duplicates skip; changed IDs require explicit Skip/Replace; cross-brand conflicts fail closed |
 | Ten themes and eight per-device icons | **Pass:** catalogue/contrast/state tests; High Contrast and successful Classic Green adapter state exercised in UI |
 

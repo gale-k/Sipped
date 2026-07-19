@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
-// Reusable settings and import views are separate so SettingsView focuses on app state and actions.
+// Reusable settings and restore views are separate so SettingsView focuses on app state and actions.
 struct SettingsMetricTile: View {
     let label: String
     let value: Int
@@ -413,43 +413,44 @@ private struct MissingDataEmptyState: View {
     }
 }
 
-enum ImportDuplicateDecision: String, CaseIterable, Identifiable {
+enum BackupRestoreConflictDecision: String, CaseIterable, Identifiable {
     case skip = "Skip"
     case replace = "Replace"
 
     var id: String { rawValue }
 }
 
-struct BackupImportPreviewView: View {
+struct BackupRestorePreviewView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
-    let analysis: ImportAnalysis
+    let analysis: BackupRestoreAnalysis
     let onCancel: () -> Void
-    let onImport: (Set<UUID>, Set<UUID>, Bool) -> Void
+    let onRestore: (Set<UUID>, Set<UUID>, Bool) -> Void
 
     @State private var replacingIDs: Set<UUID> = []
     @State private var replacingExpeditionPackIDs: Set<UUID> = []
-    @State private var importsPersonalisation: Bool
-
-    init(
-        analysis: ImportAnalysis,
-        onCancel: @escaping () -> Void,
-        onImport: @escaping (Set<UUID>, Set<UUID>, Bool) -> Void
-    ) {
-        self.analysis = analysis
-        self.onCancel = onCancel
-        self.onImport = onImport
-        // A preferences-only archive has no useful action without its settings. Collection
-        // archives keep personalisation opt-in so importing drinks never surprises the user.
-        _importsPersonalisation = State(
-            initialValue: analysis.scope.kind == .preferencesOnly
-        )
-    }
+    @State private var restoresPersonalisation: Bool
 
     private var replacementCount: Int {
         replacingIDs.count + replacingExpeditionPackIDs.count
     }
+
     private var skippedCount: Int {
         analysis.duplicates.count + analysis.expeditionPackConflicts.count - replacementCount
+    }
+
+    init(
+        analysis: BackupRestoreAnalysis,
+        onCancel: @escaping () -> Void,
+        onRestore: @escaping (Set<UUID>, Set<UUID>, Bool) -> Void
+    ) {
+        self.analysis = analysis
+        self.onCancel = onCancel
+        self.onRestore = onRestore
+        // A preferences-only archive has no useful action without its settings. Other backups
+        // keep personalisation opt-in so restoring drinks never surprises the user.
+        _restoresPersonalisation = State(
+            initialValue: analysis.scope.kind == .preferencesOnly
+        )
     }
 
     var body: some View {
@@ -462,7 +463,7 @@ struct BackupImportPreviewView: View {
                         Text("Backup v\(analysis.export.version), created \(analysis.export.exportDate.formatted(date: .abbreviated, time: .shortened)).")
                             .font(.subheadline)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                        Text("Import merges into Sipped and never deletes local-only records.")
+                        Text("Restore merges into Sipped and never deletes local-only records.")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(SippedThemeColor.primaryText)
                     }
@@ -474,37 +475,26 @@ struct BackupImportPreviewView: View {
                         columns: [GridItem(.adaptive(minimum: 132), spacing: 10)],
                         spacing: 10
                     ) {
-                        ImportPreviewMetric(label: "New drinks", value: analysis.newCans.count)
-                        ImportPreviewMetric(
+                        BackupRestorePreviewMetric(label: "New drinks", value: analysis.newCans.count)
+                        BackupRestorePreviewMetric(
                             label: "Exact matches skipped",
                             value: analysis.exactDuplicateCount
                         )
-                        ImportPreviewMetric(label: "Drink conflicts", value: analysis.duplicates.count)
-                        ImportPreviewMetric(label: "Tags", value: analysis.export.tagNutrition.count)
-                        ImportPreviewMetric(
+                        BackupRestorePreviewMetric(label: "Drink conflicts", value: analysis.duplicates.count)
+                        BackupRestorePreviewMetric(label: "Tags", value: analysis.export.tagNutrition.count)
+                        BackupRestorePreviewMetric(
                             label: "Expedition packs",
                             value: analysis.export.expeditions?.packs.count ?? 0
                         )
-                        ImportPreviewMetric(
+                        BackupRestorePreviewMetric(
                             label: "Pack conflicts",
                             value: analysis.expeditionPackConflicts.count
                         )
-                        ImportPreviewMetric(
+                        BackupRestorePreviewMetric(
                             label: "Notification history",
                             value: analysis.export.achievementNotificationHistory?
                                 .handledIdentities.count ?? 0
                         )
-                    }
-
-                    if analysis.scope.kind == .legacyCollection {
-                        Label(
-                            "This older collection backup has no portable preferences. Its proven records will merge without changing brand settings.",
-                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90"
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .padding(14)
-                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
                     }
 
                     if !analysis.includedBrandIDs.isEmpty {
@@ -522,10 +512,10 @@ struct BackupImportPreviewView: View {
                     }
 
                     if analysis.export.personalisation != nil {
-                        Toggle("Import themes, fridge and preferences", isOn: $importsPersonalisation)
+                        Toggle("Restore themes, fridge and preferences", isOn: $restoresPersonalisation)
                             .disabled(analysis.scope.kind == .preferencesOnly)
-                            .accessibilityIdentifier("backup.import.personalisation")
-                        Text("Per-device app icon selection and system notification permission are never imported.")
+                            .accessibilityIdentifier("backup.restore.personalisation")
+                        Text("Per-device app icon selection and system notification permission are never restored.")
                             .font(.caption)
                             .foregroundStyle(SippedThemeColor.secondaryText)
                     }
@@ -547,13 +537,13 @@ struct BackupImportPreviewView: View {
                         }
 
                         ForEach(analysis.duplicates) { duplicate in
-                            ImportDuplicateRow(
+                            BackupRestoreConflictRow(
                                 duplicate: duplicate,
-                                decision: duplicateDecision(for: duplicate)
+                                decision: conflictDecision(for: duplicate)
                             )
                         }
                         ForEach(analysis.expeditionPackConflicts) { conflict in
-                            ExpeditionPackImportConflictRow(
+                            ExpeditionPackRestoreConflictRow(
                                 conflict: conflict,
                                 replacesExisting: replacingExpeditionPackIDs.contains(conflict.id),
                                 setReplacesExisting: { replaces in
@@ -572,23 +562,23 @@ struct BackupImportPreviewView: View {
                 .frame(maxWidth: .infinity)
             }
             .sippedScreenBackground()
-            .navigationTitle("Import Preview")
-            .accessibilityIdentifier("backup.import.preview")
+            .navigationTitle("Restore Preview")
+            .accessibilityIdentifier("backup.restore.preview")
             .sippedInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Import") {
-                        onImport(
+                    Button("Restore") {
+                        onRestore(
                             replacingIDs,
                             replacingExpeditionPackIDs,
-                            importsPersonalisation
+                            restoresPersonalisation
                         )
                     }
                     .fontWeight(.semibold)
-                    .accessibilityIdentifier("backup.import.confirm")
+                    .accessibilityIdentifier("backup.restore.confirm")
                 }
             }
         }
@@ -601,7 +591,6 @@ struct BackupImportPreviewView: View {
         case .completeApp: "Complete app backup"
         case .selectedBrand: "One-brand backup"
         case .preferencesOnly: "Preferences-only backup"
-        case .legacyCollection: "Legacy collection backup"
         }
     }
 
@@ -634,7 +623,7 @@ struct BackupImportPreviewView: View {
         return "Unknown brand (\(brandID.rawValue)); kept disabled"
     }
 
-    private func duplicateDecision(for duplicate: ImportDuplicateItem) -> Binding<ImportDuplicateDecision> {
+    private func conflictDecision(for duplicate: BackupRestoreConflictItem) -> Binding<BackupRestoreConflictDecision> {
         Binding(
             get: {
                 replacingIDs.contains(duplicate.id) ? .replace : .skip
@@ -651,7 +640,7 @@ struct BackupImportPreviewView: View {
     }
 }
 
-private struct ImportPreviewMetric: View {
+private struct BackupRestorePreviewMetric: View {
     let label: String
     let value: Int
 
@@ -668,9 +657,9 @@ private struct ImportPreviewMetric: View {
     }
 }
 
-struct ImportDuplicateRow: View {
-    let duplicate: ImportDuplicateItem
-    @Binding var decision: ImportDuplicateDecision
+struct BackupRestoreConflictRow: View {
+    let duplicate: BackupRestoreConflictItem
+    @Binding var decision: BackupRestoreConflictDecision
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -704,7 +693,7 @@ struct ImportDuplicateRow: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Picker("Duplicate Action", selection: $decision) {
-                ForEach(ImportDuplicateDecision.allCases) { option in
+                ForEach(BackupRestoreConflictDecision.allCases) { option in
                     Text(option.rawValue).tag(option)
                 }
             }
@@ -720,7 +709,7 @@ struct ImportDuplicateRow: View {
 
     @ViewBuilder
     private var comparisonCards: some View {
-        ImportCanSummary(
+        BackupRestoreCanSummary(
             title: "Existing",
             status: duplicate.existing.status.rawValue,
             rating: duplicate.existing.rating,
@@ -728,8 +717,8 @@ struct ImportDuplicateRow: View {
             tags: (duplicate.existing.editionTags + duplicate.existing.specialTags
                 + duplicate.existing.flavourTags).map(\.name)
         )
-        ImportCanSummary(
-            title: "Imported",
+        BackupRestoreCanSummary(
+            title: "From backup",
             status: duplicate.incoming.status,
             rating: duplicate.incoming.rating,
             size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
@@ -802,8 +791,8 @@ struct ImportDuplicateRow: View {
     }
 }
 
-private struct ExpeditionPackImportConflictRow: View {
-    let conflict: ExpeditionPackImportConflict
+private struct ExpeditionPackRestoreConflictRow: View {
+    let conflict: ExpeditionPackRestoreConflict
     let replacesExisting: Bool
     let setReplacesExisting: (Bool) -> Void
 
@@ -828,11 +817,11 @@ private struct ExpeditionPackImportConflictRow: View {
             Picker(
                 "Expedition Pack Action",
                 selection: Binding(
-                    get: { replacesExisting ? ImportDuplicateDecision.replace : .skip },
+                    get: { replacesExisting ? BackupRestoreConflictDecision.replace : .skip },
                     set: { setReplacesExisting($0 == .replace) }
                 )
             ) {
-                ForEach(ImportDuplicateDecision.allCases) { option in
+                ForEach(BackupRestoreConflictDecision.allCases) { option in
                     Text(option.rawValue).tag(option)
                 }
             }
@@ -974,7 +963,7 @@ struct BackupExportOptionsView: View {
     }
 }
 
-struct ImportCanSummary: View {
+struct BackupRestoreCanSummary: View {
     let title: String
     let status: String
     let rating: Double

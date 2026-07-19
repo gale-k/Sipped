@@ -136,7 +136,7 @@ Owners: #35, #36, #50 and #53.
 | Recommendations | `OccasionRecommendationEngine` | Eligibility starts from an explicit brand scope; repeated-pick state cannot cross scopes. |
 | Achievements | `AchievementID`, `AchievementEngine`, computed snapshots | Introduce global, reusable per-brand and brand-specific definitions without changing stable existing IDs. Persist/compare a composite achievement-instance key. |
 | Notifications | Notification service, delegate, history and unlock tracker | Replace achievement-only payload and generic tap event with a versioned exact route. Migrate handled `AchievementID` values to global/Monster-compatible instance keys without replaying unlocks. |
-| Collection backup | `CollectionExport`, `CanExport`, importer/exporter and ZIP archive | V13 provides complete-app, selected-brand and preferences-only scopes with brand identity, preview-first conflict handling and merge-only restore. |
+| Collection backup | `CollectionExport`, `CanExport`, `BackupRestorer`, exporter and ZIP archive | V13 provides complete-app, selected-brand and preferences-only scopes with brand identity, preview-first conflict handling and merge-only restore. |
 | Expedition documents | v1 parser, matching engine and backup payload | Add v2 identity while retaining strict v1 compatibility and evidence-based Monster migration. |
 | Geography | Offline expedition location catalogue and Home Base preference | Remain global, local and offline. |
 | Image storage | `photoData` external storage and `photoRevision` | Preserve bytes and revision through migration and v13 backups. |
@@ -326,14 +326,14 @@ marketing data are bundled.
 
 Issues #35–#53 added unit coverage for identity, registry validation, catalogue validation,
 preferences, fridge-layout repair, migration, themes, icons, typed routes, notifications, search,
-scoped statistics, achievements, expeditions and backup v1–v13 compatibility. Migration tests use
+scoped statistics, achievements, expeditions and explicitly scoped backup v13 restore. Migration tests use
 isolated stores and cover external images, relationships, malformed states and interrupted ledgers.
 
 The final macOS app-hosted gate executed 337 tests with zero failures and zero skips. Platform,
 fixture and UI evidence is recorded in [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md).
 
 The final gate must also record UI evidence for onboarding, fridge editing, switching, disabled
-routes, theme/icon selection and import previews. If an isolated UI-test target is not delivered,
+routes, theme/icon selection and restore previews. If an isolated UI-test target is not delivered,
 that gap must remain explicit in the verification report rather than being represented as automated
 coverage.
 
@@ -352,7 +352,7 @@ memory thresholds remain explicit uninstrumented limitations instead of fabricat
 ## Red Bull user-managed collection boundary
 
 Red Bull has no bundled/default Collection listings. Enabling the brand starts with an empty
-collection, and each visible drink is a `Can` the user creates or explicitly imports. Existing Red
+collection, and each visible drink is a `Can` the user creates or restores from a Sipped backup. Existing Red
 Bull records and optional catalogue-local IDs already stored on them are preserved losslessly.
 
 The separately versioned `red-bull:uk-current-range` expedition may retain its 25 checklist items.
@@ -374,7 +374,7 @@ This appendix makes the audit exhaustive at file level. A later issue may split 
 | `Models/CanMetadata.swift` | Occasion and mood preset contracts | #44, #48, #52 |
 | `Models/DrinkTemperature.swift` | Temperature and size contracts | #39, #44, #53 |
 | `Models/CollectionFilter.swift` | Collection sort/filter value state | #43, #52 |
-| `Models/CollectionExportFormat.swift` | v1–v12 collection archive, validation, duplicate preview and restore | #35, #36, #53 |
+| `Models/CollectionExportFormat.swift` | v13 ZIP backup export, validation, conflict preview and restore | #35, #36, #53, #83 |
 | `Models/StoredZipArchive.swift` | Local ZIP read/write and CRC implementation | #35, #53 |
 | `Models/ModelContextPersistence.swift` | Save-with-rollback transaction boundary | #35, #36, #44, #50, #53 |
 | `Models/Achievement.swift` | Stable achievement IDs, scopes-to-add and computed truth | #36, #48, #49 |

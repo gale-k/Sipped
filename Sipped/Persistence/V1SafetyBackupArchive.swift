@@ -530,7 +530,7 @@ nonisolated enum V1SafetyBackupArchive {
   private static func makeRecoveryEncoder() -> JSONEncoder {
     let encoder = JSONEncoder()
     // Double reference-date seconds preserve dormant V1 timestamps more faithfully than the
-    // whole-second ISO-8601 representation required by legacy collection.json.
+    // whole-second ISO-8601 representation required by the frozen recovery collection.json.
     encoder.dateEncodingStrategy = .custom { date, encoder in
       var container = encoder.singleValueContainer()
       try container.encode(date.timeIntervalSinceReferenceDate)

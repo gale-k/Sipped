@@ -1,6 +1,6 @@
 import Foundation
 
-// Minimal stored ZIP support keeps collection import/export independent of third-party packages.
+// Minimal stored ZIP support keeps backup export and restore independent of third-party packages.
 enum StoredZipArchive {
     // Backups are local and photos are downsampled before export, so these caps are generous for
     // real collections while preventing a malformed import from exhausting memory or looping forever.

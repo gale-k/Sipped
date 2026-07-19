@@ -1,13 +1,11 @@
 import Foundation
 
 // V13 has one schema version but several explicit privacy scopes. A selected brand is carried as
-// data rather than encoded into a filename, so import validation never guesses scope from copy.
+// data rather than encoded into a filename, so restore validation never guesses scope from copy.
 nonisolated enum BackupExportKind: String, Codable, CaseIterable, Hashable, Sendable {
   case completeApp = "complete-app"
   case selectedBrand = "selected-brand"
   case preferencesOnly = "preferences-only"
-  // Early V13 builds exported collection data before explicit scope metadata existed.
-  case legacyCollection = "legacy-collection"
 }
 
 nonisolated struct BackupExportScope: Codable, Equatable, Hashable, Sendable {
@@ -31,7 +29,7 @@ nonisolated struct BackupExportScope: Codable, Equatable, Hashable, Sendable {
       guard let selectedBrandIDRaw,
         !selectedBrandIDRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { throw BackupV13AppStateError.missingSelectedBrand }
-    case .completeApp, .preferencesOnly, .legacyCollection:
+    case .completeApp, .preferencesOnly:
       guard selectedBrandIDRaw == nil else {
         throw BackupV13AppStateError.unexpectedSelectedBrand
       }

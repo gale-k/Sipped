@@ -667,7 +667,7 @@ enum ExpeditionStore {
                   let selectedID = selectedPackIDsByBrand[brandIDRaw] else { continue }
             pack.isActive = pack.instanceID == selectedID
         }
-        // Collection import owns this transaction and performs one durable save after every
+        // Backup restore owns this transaction and performs one durable save after every
         // collection and expedition mutation has completed successfully.
     }
 

@@ -54,41 +54,43 @@ final class PersistenceTransactionTests: XCTestCase {
         XCTAssertTrue(storedAssociation.requiresResolution)
     }
 
-    func testCollectionImportRemainsRollbackableUntilCallerSaves() throws {
+    func testBackupRestoreRemainsRollbackableUntilCallerSaves() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let original = Can(name: "Original", backupID: UUID(), status: .drank)
         context.insert(original)
         try context.save()
 
-        let incoming = makeExport(id: original.backupID, name: "Imported")
-        let duplicate = ImportDuplicateItem(existing: original, incoming: incoming, photoData: nil)
-        let analysis = ImportAnalysis(
+        let incoming = makeExport(id: original.backupID, name: "Restored")
+        let duplicate = BackupRestoreConflictItem(existing: original, incoming: incoming, photoData: nil)
+        let analysis = BackupRestoreAnalysis(
             export: CollectionExport(
                 version: CollectionExporter.currentVersion,
                 exportDate: .now,
                 cans: [incoming],
-                expeditions: ExpeditionBackupPayload(packs: [], activePackInstanceID: nil, associations: [])
+                expeditions: ExpeditionBackupPayload(packs: [], activePackInstanceID: nil, associations: []),
+                backupScope: BackupExportScope(kind: .completeApp)
             ),
+            scope: BackupExportScope(kind: .completeApp),
             newCans: [],
             duplicates: [duplicate]
         )
 
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [duplicate.id],
             context: context,
             existingTags: []
         )
-        XCTAssertEqual(original.name, "Imported")
+        XCTAssertEqual(original.name, "Restored")
 
-        // A failed outer import can now restore the pre-import store because no nested save commits early.
+        // A failed outer restore can recover the original store because no nested save commits early.
         context.rollback()
         let restored = try XCTUnwrap(context.fetch(FetchDescriptor<Can>()).first)
         XCTAssertEqual(restored.name, "Original")
     }
 
-    func testWishlistImportPreservesDormantConsumptionHistory() throws {
+    func testWishlistRestorePreservesDormantConsumptionHistory() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
@@ -101,17 +103,19 @@ final class PersistenceTransactionTests: XCTestCase {
             buyAgain: .yes,
             contextTags: ["late-night"]
         )
-        let analysis = ImportAnalysis(
+        let analysis = BackupRestoreAnalysis(
             export: CollectionExport(
                 version: CollectionExporter.currentVersion,
                 exportDate: .now,
-                cans: [incoming]
+                cans: [incoming],
+                backupScope: BackupExportScope(kind: .completeApp)
             ),
+            scope: BackupExportScope(kind: .completeApp),
             newCans: [(incoming, nil)],
             duplicates: []
         )
 
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             context: context,

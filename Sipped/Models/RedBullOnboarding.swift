@@ -43,14 +43,14 @@ nonisolated enum RedBullOnboardingPhase: Equatable, Sendable {
 }
 
 nonisolated enum RedBullOnboardingPolicy {
-  static func shouldOfferAfterImport(
-    importedBrandIDRaws: [String?],
+  static func shouldOfferAfterRestore(
+    restoredBrandIDRaws: [String?],
     redBullIsEnabled: Bool
   ) -> Bool {
-    // Only explicit stable identity triggers the offer. Legacy display names and unknown brands
+    // Only explicit stable identity triggers the offer. Display names and unknown brands
     // remain stored without being guessed, reassigned or silently enabled.
     !redBullIsEnabled
-      && importedBrandIDRaws.contains(BrandID.redBull.rawValue)
+      && restoredBrandIDRaws.contains(BrandID.redBull.rawValue)
   }
 }
 

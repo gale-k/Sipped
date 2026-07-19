@@ -157,22 +157,22 @@ final class RedBullOnboardingModelTests: XCTestCase {
     XCTAssertEqual(validModel.draft.themeChoice, .specific("midnight"))
   }
 
-  func testImportOfferRequiresExplicitDisabledRedBullIdentity() {
+  func testRestoreOfferRequiresExplicitDisabledRedBullIdentity() {
     XCTAssertTrue(
-      RedBullOnboardingPolicy.shouldOfferAfterImport(
-        importedBrandIDRaws: [nil, BrandID.redBull.rawValue],
+      RedBullOnboardingPolicy.shouldOfferAfterRestore(
+        restoredBrandIDRaws: [nil, BrandID.redBull.rawValue],
         redBullIsEnabled: false
       )
     )
     XCTAssertFalse(
-      RedBullOnboardingPolicy.shouldOfferAfterImport(
-        importedBrandIDRaws: ["Red Bull", "future-brand"],
+      RedBullOnboardingPolicy.shouldOfferAfterRestore(
+        restoredBrandIDRaws: ["Red Bull", "future-brand"],
         redBullIsEnabled: false
       )
     )
     XCTAssertFalse(
-      RedBullOnboardingPolicy.shouldOfferAfterImport(
-        importedBrandIDRaws: [BrandID.redBull.rawValue],
+      RedBullOnboardingPolicy.shouldOfferAfterRestore(
+        restoredBrandIDRaws: [BrandID.redBull.rawValue],
         redBullIsEnabled: true
       )
     )

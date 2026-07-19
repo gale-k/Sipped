@@ -66,13 +66,13 @@ are kept untouched as recovery evidence and make new activity writes fail closed
 The activity document remains local. Complete-app backup integration is owned by issue #53 so the
 backup schema can version it together with the rest of the multi-brand payload.
 
-## Import protection
+## Restore protection
 
-Legacy v1-v12 identity is applied only after structural validation. Duplicate matching then compares
-modern stable IDs with brand identity. An incoming record whose backup ID collides with an existing
-record in another brand fails analysis instead of replacing it.
+Backup restore compares v13 stable IDs with explicit brand identity. An incoming record whose backup
+ID collides with an existing record in another brand fails analysis instead of replacing it. Names
+and dates are never used as identity fallbacks.
 
-Replacement and new-record imports preserve dormant ratings, drank dates, buy-again values,
+Replacement and new-record restores preserve dormant ratings, drank dates, buy-again values,
 temperature, context, mood and occasion data even when the current shelf is Bought or Wishlist.
 Status changes remain reversible and do not destroy historical metadata.
 

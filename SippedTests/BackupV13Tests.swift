@@ -28,7 +28,7 @@ final class BackupV13Tests: XCTestCase {
         let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
         let exported = try XCTUnwrap(analysis.export.cans.first)
         XCTAssertEqual(analysis.export.cans.count, 1)
         XCTAssertEqual(exported.id, backupID)
@@ -37,7 +37,7 @@ final class BackupV13Tests: XCTestCase {
         XCTAssertEqual(analysis.export.tagNutrition.first?.brandIDRaw, BrandID.redBull.rawValue)
 
         let destination = try makeContainer()
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             context: destination.mainContext,
@@ -75,9 +75,9 @@ final class BackupV13Tests: XCTestCase {
         let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
         let destination = try makeContainer()
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             context: destination.mainContext,
@@ -155,7 +155,7 @@ final class BackupV13Tests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let destination = try makeContainer()
-        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
         XCTAssertEqual(analysis.export.version, 13)
         XCTAssertEqual(analysis.export.cans.first?.brandIDRaw, unknownBrand)
         XCTAssertEqual(analysis.export.tagNutrition.first?.brandIDRaw, unknownBrand)
@@ -163,7 +163,7 @@ final class BackupV13Tests: XCTestCase {
         XCTAssertEqual(analysis.export.expeditions?.packs.first?.items.first?.brandIDRaw, unknownBrand)
         XCTAssertEqual(analysis.export.expeditions?.associations.first?.brandIDRaw, unknownBrand)
 
-        _ = try CollectionImporter.execute(
+        _ = try BackupRestorer.restore(
             analysis,
             replacingIDs: [],
             context: destination.mainContext,
@@ -188,127 +188,16 @@ final class BackupV13Tests: XCTestCase {
         XCTAssertFalse(restoredAssociation.requiresResolution)
     }
 
-    func testValidatedV12BackupAssignsOnlyStructurallyProvenLegacyBrands() throws {
-        let monsterCan = makeCanExport(name: "Legacy Monster", brandIDRaw: nil)
-        let explicitUnknownCan = makeCanExport(name: "Future Import", brandIDRaw: "future-brand")
-        let unknownItem = ExpeditionItemBackup(
-            itemID: "unknown",
-            globalDrinkKey: "third-party:unknown",
-            canonicalName: "Unknown",
-            brand: "Monster Energy",
-            aliases: [],
-            availability: "current",
-            rarity: "common",
-            priority: 0,
-            bestStores: [],
-            notes: "",
-            originalOrder: 0
-        )
-        let provenMonsterItem = ExpeditionItemBackup(
-            itemID: "proven",
-            globalDrinkKey: "monster-energy:proven",
-            canonicalName: "Proven",
-            brand: "Not Monster",
-            aliases: [],
-            availability: "current",
-            rarity: "common",
-            priority: 1,
-            bestStores: [],
-            notes: "",
-            originalOrder: 1
-        )
-        let payload = ExpeditionBackupPayload(
-            packs: [ExpeditionPackBackup(
-                instanceID: UUID(),
-                packID: "mixed-pack",
-                packType: .custom,
-                title: "Monster Display Name Is Not Evidence",
-                countryOrRegion: nil,
-                lastUpdated: .now,
-                sourceNotes: "",
-                customIcon: nil,
-                importedAt: .now,
-                items: [unknownItem, provenMonsterItem]
-            )],
-            activePackInstanceID: nil,
-            associations: [ExpeditionAssociationBackup(
-                globalDrinkKey: "third-party:unknown",
-                targetDrinkBackupID: monsterCan.id,
-                lastKnownDrinkName: "Monster Display Name Is Not Evidence",
-                source: .restored,
-                requiresResolution: false,
-                updatedAt: .now
-            )]
-        )
-        let export = CollectionExport(
-            version: 12,
-            exportDate: .now,
-            cans: [monsterCan, explicitUnknownCan],
-            tagNutrition: [
-                TagNutritionExport(
-                    name: "Legacy Flavour",
-                    kind: TagKind.flavour.rawValue,
-                    caffeineMilligrams: nil,
-                    taurineMilligrams: nil,
-                    sugarGrams: nil,
-                    completionTotal: nil
-                ),
-                TagNutritionExport(
-                    name: "Global Special",
-                    kind: TagKind.special.rawValue,
-                    caffeineMilligrams: nil,
-                    taurineMilligrams: nil,
-                    sugarGrams: nil,
-                    completionTotal: nil
-                )
-            ],
-            expeditions: payload
-        )
-        let url = try writeJSON(export)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
-        XCTAssertEqual(analysis.export.cans[0].brandIDRaw, BrandID.monsterEnergy.rawValue)
-        XCTAssertEqual(analysis.export.cans[1].brandIDRaw, "future-brand")
-        XCTAssertEqual(analysis.export.tagNutrition[0].brandIDRaw, BrandID.monsterEnergy.rawValue)
-        XCTAssertNil(analysis.export.tagNutrition[1].brandIDRaw)
-
-        let restoredPack = try XCTUnwrap(analysis.export.expeditions?.packs.first)
-        XCTAssertNil(restoredPack.brandIDRaw)
-        XCTAssertNil(restoredPack.items[0].brandIDRaw)
-        XCTAssertEqual(restoredPack.items[1].brandIDRaw, BrandID.monsterEnergy.rawValue)
-        XCTAssertNil(analysis.export.expeditions?.associations.first?.brandIDRaw)
-    }
-
-    func testVersionsOneThroughTwelveRemainReadableAsLegacyMonsterCollections() throws {
-        for version in 1...CollectionExporter.lastBrandlessVersion {
-            let export = CollectionExport(
-                version: version,
-                exportDate: .now,
-                cans: [makeCanExport(name: "Legacy V\(version)", brandIDRaw: nil)]
-            )
-            let url = try writeJSON(export)
-            defer { try? FileManager.default.removeItem(at: url) }
-
-            let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
-            XCTAssertEqual(
-                analysis.export.cans.first?.brandIDRaw,
-                BrandID.monsterEnergy.rawValue,
-                "Version \(version) should use the proven legacy collection identity."
-            )
-        }
-    }
-
     func testV13RejectsCanWithoutStableBrandIdentity() throws {
         let export = CollectionExport(
             version: 13,
             exportDate: .now,
             cans: [makeCanExport(name: "Missing Brand", brandIDRaw: nil)]
         )
-        let url = try writeJSON(export)
+        let url = try writeBackupZIP(export)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        XCTAssertThrowsError(try CollectionImporter.analyze(at: url, existingCans: [])) { error in
+        XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("stable brand ID"))
         }
     }
@@ -336,10 +225,10 @@ final class BackupV13Tests: XCTestCase {
             cans: [can],
             expeditions: payload
         )
-        let url = try writeJSON(export)
+        let url = try writeBackupZIP(export)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        XCTAssertThrowsError(try CollectionImporter.analyze(at: url, existingCans: [])) { error in
+        XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("does not match its global drink key"))
         }
     }
@@ -377,10 +266,10 @@ final class BackupV13Tests: XCTestCase {
             associations: []
         )
         let export = CollectionExport(version: 13, exportDate: .now, cans: [], expeditions: payload)
-        let url = try writeJSON(export)
+        let url = try writeBackupZIP(export)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        XCTAssertThrowsError(try CollectionImporter.analyze(at: url, existingCans: [])) { error in
+        XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("does not match one of its item brands"))
         }
     }
@@ -415,10 +304,10 @@ final class BackupV13Tests: XCTestCase {
                 cans: [],
                 tagNutrition: [tag]
             )
-            let url = try writeJSON(export)
+            let url = try writeBackupZIP(export)
             defer { try? FileManager.default.removeItem(at: url) }
 
-            XCTAssertThrowsError(try CollectionImporter.analyze(at: url, existingCans: [])) { error in
+            XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
                 XCTAssertTrue(error.localizedDescription.contains(expectedMessage))
             }
         }
@@ -504,13 +393,18 @@ final class BackupV13Tests: XCTestCase {
         )
     }
 
-    private func writeJSON(_ export: CollectionExport) throws -> URL {
+    private func writeBackupZIP(_ source: CollectionExport) throws -> URL {
+        var export = source
+        // Validation tests construct focused payloads directly, so the helper supplies the normal
+        // explicit v13 scope unless the test is exercising a different scope itself.
+        export.backupScope = export.backupScope ?? BackupExportScope(kind: .completeApp)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("backup-v13-\(UUID().uuidString).json")
-        try encoder.encode(export).write(to: url, options: .atomic)
-        return url
+        return try writeZip(
+            StoredZipArchive.makeData(
+                entries: [("collection.json", try encoder.encode(export))]
+            )
+        )
     }
 
     private func writeZip(_ data: Data) throws -> URL {

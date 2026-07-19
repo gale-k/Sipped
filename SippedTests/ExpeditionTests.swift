@@ -609,8 +609,8 @@ final class ExpeditionPersistenceTests: XCTestCase {
 
         let destination = try makeContainer()
         let context = destination.mainContext
-        let analysis = try CollectionImporter.analyze(at: url, existingCans: [])
-        _ = try CollectionImporter.execute(analysis, replacingIDs: [], context: context, existingTags: [])
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
+        _ = try BackupRestorer.restore(analysis, replacingIDs: [], context: context, existingTags: [])
         try context.save()
 
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Can>()), 1)
