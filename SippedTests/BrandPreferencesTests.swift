@@ -26,6 +26,11 @@ final class BrandPreferencesTests: XCTestCase {
     ))
   }
 
+  func testQuickBrandSelectorOnlyAddsSearchForLongBrandLists() {
+    XCTAssertFalse(BrandToolbarLayout.quickSelectorUsesSearch(optionCount: 8))
+    XCTAssertTrue(BrandToolbarLayout.quickSelectorUsesSearch(optionCount: 9))
+  }
+
   func testDefaultsKeepLegacyMonsterThemeAndLeaveRedBullDisabledAndHidden() throws {
     let document = BrandPreferencesDocument.defaultDocument(legacyThemeRawID: "berry")
     let monster = try XCTUnwrap(document.preference(for: .monsterEnergy))
