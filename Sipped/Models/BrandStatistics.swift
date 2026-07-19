@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // Time filtering applies to consumption logs, not to the lifetime collection footprint. Each
 // relative case resolves through the caller's calendar so locale, time zone and week rules match
@@ -102,6 +103,9 @@ nonisolated struct BrandStatisticsFilter: Hashable, Sendable {
 // The snapshot contains only scalars and arrays. SwiftData objects are never retained by the
 // repository actor, which keeps model isolation and background calculation boundaries explicit.
 nonisolated struct BrandStatisticsRecordSnapshot: Hashable, Sendable {
+  // Store identity distinguishes malformed migrated rows whose portable backup IDs collide. It is
+  // used only for live analytics and never exported or substituted for backup identity.
+  let persistentModelID: PersistentIdentifier?
   let brandID: BrandID
   let backupID: UUID
   let catalogueDrinkID: String?
@@ -123,12 +127,22 @@ nonisolated struct BrandStatisticsRecordSnapshot: Hashable, Sendable {
   let moodNames: [String]
   let occasionNames: [String]
 
-  var uniqueDrinkIdentity: String {
-    if let catalogueDrinkID, !catalogueDrinkID.isEmpty {
-      return "catalogue:\(brandID.rawValue):\(catalogueDrinkID)"
+  var uniqueDrinkIdentity: BrandStatisticsDrinkIdentity {
+    if let persistentModelID {
+      // SwiftData's record ID is the only non-mutating discriminator when an older migration gave
+      // several real rows the same backup UUID. Brand remains explicit for scoped identity.
+      return .storedRecord(brandID: brandID, persistentModelID: persistentModelID)
     }
-    return "record:\(brandID.rawValue):\(backupID.uuidString.lowercased())"
+    // Value-only fixtures and records outside a store retain the portable brand + backup fallback.
+    return .portableRecord(brandID: brandID, backupID: backupID)
   }
+}
+
+// Stats prefer exact store rows but retain a portable fallback for value-only calculations. Neither
+// case relies on editable names or shared catalogue identifiers.
+nonisolated enum BrandStatisticsDrinkIdentity: Hashable, Sendable {
+  case storedRecord(brandID: BrandID, persistentModelID: PersistentIdentifier)
+  case portableRecord(brandID: BrandID, backupID: UUID)
 }
 
 #if !BRAND_STATISTICS_STANDALONE
@@ -143,6 +157,7 @@ extension BrandStatisticsRecordSnapshot {
     let usesLegacyMonsterDefaults = brandID == .monsterEnergy
 
     self.init(
+      persistentModelID: can.persistentModelID,
       brandID: brandID,
       backupID: can.backupID,
       catalogueDrinkID: can.catalogueDrinkIDRaw,
@@ -204,6 +219,25 @@ nonisolated struct BrandStatisticsDataRevision: Hashable, Sendable {
 nonisolated struct BrandStatisticsBrandRevision: Hashable, Sendable {
   let brandID: BrandID
   let records: Int
+}
+
+// Preference changes that affect which comparison cards exist, their order, or their visible names
+// form a dedicated revision. Appearance-only and navigation-only settings remain outside Stats.
+nonisolated enum BrandStatisticsPreferencesRevision {
+  static func value(for preferences: BrandPreferencesDocument) -> Int {
+    var hasher = Hasher()
+    let brands = preferences.orderedBrands
+    hasher.combine(brands.count)
+    for preference in brands {
+      hasher.combine(preference.brandIDRaw)
+      hasher.combine(preference.isEnabled)
+      hasher.combine(preference.logicalOrder)
+      // Hash the resolved name so custom names and future registry fallbacks refresh every Stats
+      // label, while nil and an explicit identical fallback do not cause needless recalculation.
+      hasher.combine(preference.resolvedDisplayName())
+    }
+    return hasher.finalize()
+  }
 }
 
 nonisolated struct BrandStatisticsCacheKey: Hashable, Sendable {

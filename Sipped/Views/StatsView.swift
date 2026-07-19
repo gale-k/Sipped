@@ -142,6 +142,13 @@ struct StatsView: View {
             // Scope-specific selections cannot leak into another brand's filter vocabulary.
             resetScopedSelections()
         }
+        .onChange(of: brandStatisticsPreferencesRevision) { _, _ in
+            // Combined filter labels contain configured brand names. Clear only those name-backed
+            // selections after a create, rename, enablement, or reorder so an old label cannot hide
+            // every refreshed row while status and global-special filters remain valid.
+            selectedEditionName = Self.allTagSelection
+            selectedFlavourName = Self.allTagSelection
+        }
         .task(id: brandStatisticsRequestIdentity) {
             await updateBrandStatistics()
         }

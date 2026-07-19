@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import Sipped
 
@@ -57,6 +58,108 @@ final class BrandStatisticsTests: XCTestCase {
 
     XCTAssertEqual(result.brandSummaries.count, 2)
     XCTAssertEqual(result.brandSummaries.reduce(0) { $0 + $1.uniqueConsumedCount }, 2)
+  }
+
+  @MainActor
+  func testDistinctStoredRecordsDoNotCollapseWhenMigratedIdentifiersAreShared() async throws {
+    let container = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
+    let context = ModelContext(container)
+    let sharedMigratedBackupID = UUID()
+    // This mirrors the device data: 31 separate SwiftData rows share both one migrated backup UUID
+    // and four catalogue fallback values, but their store record identities remain distinct.
+    let cans = (0..<31).map { index in
+      Can(
+        name: "Monster \(index)",
+        backupID: sharedMigratedBackupID,
+        brandIDRaw: BrandID.monsterEnergy.rawValue,
+        catalogueDrinkIDRaw: "legacy-fallback-\(index % 4)",
+        status: index < 27 ? .drank : .bought,
+        dateDrank: index < 27 ? Date(timeIntervalSince1970: 1_720_000_000) : nil
+      )
+    }
+    cans.forEach(context.insert)
+    try context.save()
+    let records = cans.map(BrandStatisticsRecordSnapshot.init(can:))
+
+    let result = await BrandStatisticsRepository().statistics(
+      scope: .brand(.monsterEnergy),
+      preferences: enabledPreferences(),
+      records: records,
+      timeRange: .allTime,
+      filter: .all,
+      revision: .init(records: 1, preferences: 1)
+    )
+    let summary = try XCTUnwrap(result.brandSummaries.first)
+
+    XCTAssertEqual(summary.trackedCount, 31)
+    XCTAssertEqual(summary.drankCount, 27)
+    XCTAssertEqual(summary.uniqueCollectedCount, 31)
+    XCTAssertEqual(summary.uniqueConsumedCount, 27)
+  }
+
+  func testConfiguredCustomBrandsKeepSeparateNamesAndUnknownOnlyForMissingAssociations() async {
+    let configuredRedBull = BrandID(rawValue: "configured-red-bull")
+    let configuredRubicon = BrandID(rawValue: "configured-rubicon")
+    let unresolved = BrandID(rawValue: "missing-brand")
+    let preferences = BrandPreferencesDocument(brands: [
+      configuredPreference(id: configuredRedBull, displayName: "Red Bull", order: 0),
+      configuredPreference(id: configuredRubicon, displayName: "Rubicon", order: 1)
+    ])
+
+    let result = await BrandStatisticsRepository().statistics(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: [
+        record(brandID: configuredRedBull, name: "Red Bull Original"),
+        record(brandID: configuredRubicon, name: "Rubicon Raw")
+      ],
+      timeRange: .allTime,
+      filter: .all,
+      revision: .init(records: 1, preferences: 1)
+    )
+
+    // Comparison identity stays keyed by BrandID while presentation reads the saved brand names.
+    XCTAssertEqual(result.brandSummaries.map(\.brandID), [configuredRedBull, configuredRubicon])
+    XCTAssertEqual(
+      BrandScopePresentation.displayName(
+        for: .brand(configuredRedBull),
+        preferences: preferences
+      ),
+      "Red Bull"
+    )
+    XCTAssertEqual(
+      BrandScopePresentation.displayName(
+        for: .brand(configuredRubicon),
+        preferences: preferences
+      ),
+      "Rubicon"
+    )
+    XCTAssertEqual(
+      BrandScopePresentation.displayName(for: .brand(unresolved), preferences: preferences),
+      "Unknown brand"
+    )
+  }
+
+  func testValueOnlyLegacyRecordsUseBrandAwareBackupIdentityWithoutRewritingData() {
+    let sharedLegacyBackupID = UUID()
+    let monster = record(
+      brandID: .monsterEnergy,
+      backupID: sharedLegacyBackupID,
+      name: "Legacy Monster",
+      catalogueDrinkID: nil
+    )
+    let redBull = record(
+      brandID: .redBull,
+      backupID: sharedLegacyBackupID,
+      name: "Legacy Red Bull",
+      catalogueDrinkID: nil
+    )
+
+    // A restored UUID cannot merge two brands, and deriving the identity does not mutate either
+    // historical snapshot or any of its ratings, prices, or dates.
+    XCTAssertNotEqual(monster.uniqueDrinkIdentity, redBull.uniqueDrinkIdentity)
+    XCTAssertEqual(monster.backupID, sharedLegacyBackupID)
+    XCTAssertEqual(redBull.backupID, sharedLegacyBackupID)
   }
 
   func testCombinedTagFilterRetainsBrandIdentityForEqualNames() async throws {
@@ -231,6 +334,47 @@ final class BrandStatisticsTests: XCTestCase {
     XCTAssertEqual(countAfterInvalidation, 0)
   }
 
+  func testBrandRenameChangesPreferenceRevisionAndRefreshesStatsResult() async throws {
+    let repository = BrandStatisticsRepository()
+    let brandID = BrandID(rawValue: "configured-brand")
+    var preferences = BrandPreferencesDocument(brands: [
+      configuredPreference(id: brandID, displayName: "Before", order: 0)
+    ])
+    let records = [record(brandID: brandID, name: "Drink")]
+    let originalRevision = BrandStatisticsPreferencesRevision.value(for: preferences)
+
+    _ = await repository.statistics(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: records,
+      timeRange: .allTime,
+      filter: .all,
+      revision: .init(records: 1, preferences: originalRevision)
+    )
+    try preferences.updateBrand(brandID, with: UserBrandDraft(name: "After"))
+    let renamedRevision = BrandStatisticsPreferencesRevision.value(for: preferences)
+    _ = await repository.statistics(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: records,
+      timeRange: .allTime,
+      filter: .all,
+      revision: .init(records: 1, preferences: renamedRevision)
+    )
+
+    // The outer result refreshes for the new configured name while the unchanged numeric brand
+    // summary remains reusable, avoiding a stale card without recalculating historical data.
+    XCTAssertNotEqual(originalRevision, renamedRevision)
+    XCTAssertEqual(
+      BrandScopePresentation.displayName(for: .brand(brandID), preferences: preferences),
+      "After"
+    )
+    let cachedResults = await repository.cachedEntryCount()
+    let calculations = await repository.brandCalculationCount()
+    XCTAssertEqual(cachedResults, 2)
+    XCTAssertEqual(calculations, 1)
+  }
+
   func testCachePartitionsCalendarAndTimeZoneBoundaries() async {
     let repository = BrandStatisticsRepository()
     let records = [record(brandID: .monsterEnergy, name: "One")]
@@ -346,19 +490,38 @@ final class BrandStatisticsTests: XCTestCase {
     ])
   }
 
+  private func configuredPreference(
+    id: BrandID,
+    displayName: String,
+    order: Int
+  ) -> BrandPreference {
+    // Tests create registry-independent brands to prove Stats does not depend on hardcoded names.
+    BrandPreference(
+      brandIDRaw: id.rawValue,
+      isEnabled: true,
+      isVisibleInFridge: true,
+      logicalOrder: order,
+      displayName: displayName
+    )
+  }
+
   private func record(
+    persistentModelID: PersistentIdentifier? = nil,
     brandID: BrandID,
+    backupID: UUID = UUID(),
     name: String,
     status: CanStatus = .drank,
     drankAt: Date = Date(timeIntervalSince1970: 1_720_000_000),
     price: Double? = 2,
     caffeine: Int? = 100,
+    catalogueDrinkID: String? = nil,
     editionNames: [String] = []
   ) -> BrandStatisticsRecordSnapshot {
     BrandStatisticsRecordSnapshot(
+      persistentModelID: persistentModelID,
       brandID: brandID,
-      backupID: UUID(),
-      catalogueDrinkID: nil,
+      backupID: backupID,
+      catalogueDrinkID: catalogueDrinkID,
       name: name,
       status: status,
       rating: 4,

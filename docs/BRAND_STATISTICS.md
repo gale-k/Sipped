@@ -11,9 +11,13 @@ One persisted `Can` remains one collection and tracking record. When its status 
 same record contributes one consumption log; statistics do not invent a separate history entity or
 count catalogue definitions as consumption.
 
-User-managed drinks use `backupID` as their unique record identity. A catalogue-backed record may
-also expose a `DrinkKey`, but identical names in different brands are never merged. Combined views
-label drinks and comparison rows with the brand name so colour is not the only distinction.
+Every live drink uses its exact SwiftData record ID plus `brandID` as its Stats identity. This is
+deliberately store-local: older migrations can leave several preserved rows with the same `backupID`,
+and a catalogue-backed record may expose a shared `DrinkKey`. Neither portable field is therefore a
+safe discriminator for live aggregation. Value-only calculations without a store ID fall back to
+`brandID` + `backupID`. Identical names, migrated UUIDs, or catalogue fallback values cannot merge
+separate live records. Combined views label drinks and comparison rows with the current configured
+brand name so colour is not the only distinction.
 
 ## Collection and consumption
 
@@ -34,7 +38,11 @@ The value-only statistics repository partitions cached results by:
 - explicit scope and concrete brand where applicable;
 - resolved time interval;
 - filter state;
-- data revision.
+- record and brand-preference revisions.
+
+Brand preference revisions include enabled membership, saved order, and resolved display names.
+Creating, enabling, removing, reordering, or renaming a brand therefore refreshes the affected Stats
+result immediately, while unchanged per-brand numeric summaries remain reusable.
 
 Theme identity is deliberately absent from the key, so changing appearance cannot recalculate data.
 SwiftData models are converted to immutable scalar snapshots on the main actor before calculation,

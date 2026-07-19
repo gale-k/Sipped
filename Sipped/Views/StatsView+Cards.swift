@@ -57,7 +57,11 @@ extension StatsView {
     var summaryCard: some View {
         let total = filteredCans.count
         let knownTotal = drankCount + boughtCount + wishlistCount
-        let scopeName = BrandScopePresentation.displayName(for: brandScope)
+        // The scope caption follows the same saved identity as the selector and comparison rows.
+        let scopeName = BrandScopePresentation.displayName(
+            for: brandScope,
+            preferences: brandPreferencesController.document
+        )
 
         return VStack(spacing: 14) {
             Text(scopeName)

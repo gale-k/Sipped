@@ -53,13 +53,8 @@ extension StatsView {
   }
 
   var brandStatisticsPreferencesRevision: Int {
-    var hasher = Hasher()
-    for preference in brandPreferencesController.document.orderedBrands {
-      hasher.combine(preference.brandIDRaw)
-      hasher.combine(preference.isEnabled)
-      hasher.combine(preference.logicalOrder)
-    }
-    return hasher.finalize()
+    // The shared revision includes every preference field that can alter Stats membership or copy.
+    BrandStatisticsPreferencesRevision.value(for: brandPreferencesController.document)
   }
 
   var brandStatisticsRequestIdentity: BrandStatisticsRequestIdentity {
@@ -213,7 +208,12 @@ extension StatsView {
   }
 
   private func brandStatisticsRow(_ summary: BrandStatisticsBrandSummary) -> some View {
-    let brandName = BrandScopePresentation.displayName(for: .brand(summary.brandID))
+    // Resolve through the live preferences document so user-created and renamed brands never fall
+    // back to the immutable registry while they still have a valid configured association.
+    let brandName = BrandScopePresentation.displayName(
+      for: .brand(summary.brandID),
+      preferences: brandPreferencesController.document
+    )
     let rating = summary.averageRating.map { String(format: "%.1f stars from %d", $0, summary.ratedCount) }
       ?? "No ratings"
     let spend = summary.spendSampleCount > 0
