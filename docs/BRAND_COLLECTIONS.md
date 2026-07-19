@@ -77,6 +77,10 @@ Every supported brand exposes the same searchable collection surface and reads t
 dimensions, tried/untried treatment, rating state, favourite-colour wash, badges and press feedback.
 Tracked rows retain photographs and record actions. Selection and mass editing apply only to real
 user records; catalogue-only rows remain visible but cannot be selected for personal mutations.
+On compact-width iPhones and at accessibility text sizes, secondary collection actions move into
+one 44-point overflow menu so the centred brand selector can keep common names such as
+**Monster Energy** intact. Wider iPad and Mac layouts retain individually visible toolbar actions;
+very long custom names scale modestly before truncating and never hide the dropdown chevron.
 
 ## Performance
 

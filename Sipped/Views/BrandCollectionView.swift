@@ -66,6 +66,8 @@ private struct UnifiedBrandCollectionView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Environment(\.dailyAppearance) private var dailyAppearance
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var allCans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
   @Query private var expeditionAssociations: [GlobalDrinkAssociation]
@@ -119,6 +121,13 @@ private struct UnifiedBrandCollectionView: View {
     CollectionShelfFavouriteColour.resolve(
       dailyAppearance.effectiveFavouriteColourRaw(manual: collectionShelfFavouriteColourRaw)
     ).style(for: colorScheme)
+  }
+
+  private var usesCompactToolbar: Bool {
+    BrandToolbarLayout.usesOverflowMenu(
+      hasCompactHorizontalSizeClass: horizontalSizeClass == .compact,
+      usesAccessibilityTextSize: dynamicTypeSize.isAccessibilitySize
+    )
   }
 
   init(
@@ -281,61 +290,7 @@ private struct UnifiedBrandCollectionView: View {
         )
       }
       ToolbarItemGroup(placement: .primaryAction) {
-        if isSelecting {
-          Menu {
-            Button {
-              showingMassEdit = true
-            } label: {
-              Label("Mass Edit…", systemImage: "slider.horizontal.3")
-            }
-            .disabled(selectedCanIDs.isEmpty)
-
-            Divider()
-
-            ForEach(CanStatus.allCases) { status in
-              Button {
-                bulkChangeStatus(to: status)
-              } label: {
-                Label("Set \(status.rawValue)", systemImage: status.systemImage)
-              }
-            }
-          } label: {
-            Label("Actions", systemImage: "ellipsis.circle")
-          }
-          .disabled(selectedCanIDs.isEmpty)
-
-          Button("Done", action: endSelection)
-        } else if let brandID = userManagedBrandID {
-          Button {
-            addRequest = BrandCollectionAddRequest(brandID: brandID)
-          } label: {
-            Label("Add \(drinkSingular(for: brandID))", systemImage: "plus.circle.fill")
-          }
-        }
-        if !isSelecting, let brandID = selectedBrandID,
-          BrandRegistry.supported.supports(.expeditions, for: brandID)
-        {
-          Button {
-            navigationPath.append(.expeditions(brandID))
-          } label: {
-            Label("Expedition packs", systemImage: "person.text.rectangle.fill")
-          }
-        }
-        if !isSelecting {
-          Button { showingFilters = true } label: {
-            Label("Filter and sort", systemImage: filter.isActive
-              ? "line.3.horizontal.decrease.circle.fill"
-              : "line.3.horizontal.decrease.circle")
-          }
-          .accessibilityLabel("Filter and sort")
-          .accessibilityValue("\(filter.activeFilterCount) active filters")
-
-          if !visibleTrackedCans.isEmpty {
-            Button(action: beginSelection) {
-              Label("Select drinks", systemImage: "checkmark.circle")
-            }
-          }
-        }
+        collectionToolbarActions
       }
     }
     .searchable(text: $searchText, prompt: searchPrompt)
@@ -426,6 +381,136 @@ private struct UnifiedBrandCollectionView: View {
   private var selectedBrandID: BrandID? {
     guard case .brand(let brandID) = scope else { return nil }
     return brandID
+  }
+
+  @ViewBuilder
+  private var collectionToolbarActions: some View {
+    if usesCompactToolbar {
+      compactToolbarMenu
+    } else {
+      regularToolbarActions
+    }
+  }
+
+  private var compactToolbarMenu: some View {
+    Menu {
+      if isSelecting {
+        Button {
+          showingMassEdit = true
+        } label: {
+          Label("Mass Edit…", systemImage: "slider.horizontal.3")
+        }
+        .disabled(selectedCanIDs.isEmpty)
+
+        ForEach(CanStatus.allCases) { status in
+          Button {
+            bulkChangeStatus(to: status)
+          } label: {
+            Label("Set \(status.rawValue)", systemImage: status.systemImage)
+          }
+        }
+
+        Divider()
+        Button("Finish Selecting", action: endSelection)
+      } else {
+        if let brandID = userManagedBrandID {
+          Button {
+            addRequest = BrandCollectionAddRequest(brandID: brandID)
+          } label: {
+            Label("Add \(drinkSingular(for: brandID))", systemImage: "plus.circle.fill")
+          }
+        }
+
+        if let brandID = selectedBrandID,
+          BrandRegistry.supported.supports(.expeditions, for: brandID)
+        {
+          Button {
+            navigationPath.append(.expeditions(brandID))
+          } label: {
+            Label("Expedition Packs", systemImage: "person.text.rectangle.fill")
+          }
+        }
+
+        Button { showingFilters = true } label: {
+          Label("Filter and Sort", systemImage: filter.isActive
+            ? "line.3.horizontal.decrease.circle.fill"
+            : "line.3.horizontal.decrease.circle")
+        }
+
+        if !visibleTrackedCans.isEmpty {
+          Button(action: beginSelection) {
+            Label("Select Drinks", systemImage: "checkmark.circle")
+          }
+        }
+      }
+    } label: {
+      Label("Collection actions", systemImage: "ellipsis.circle")
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: 44)
+    }
+    .accessibilityLabel(isSelecting ? "Selection actions" : "Collection actions")
+    .accessibilityValue(isSelecting ? "\(selectedCanIDs.count) selected" : "")
+    .accessibilityIdentifier("collection-toolbar.overflow")
+  }
+
+  @ViewBuilder
+  private var regularToolbarActions: some View {
+    if isSelecting {
+      Menu {
+        Button {
+          showingMassEdit = true
+        } label: {
+          Label("Mass Edit…", systemImage: "slider.horizontal.3")
+        }
+        .disabled(selectedCanIDs.isEmpty)
+
+        Divider()
+        ForEach(CanStatus.allCases) { status in
+          Button {
+            bulkChangeStatus(to: status)
+          } label: {
+            Label("Set \(status.rawValue)", systemImage: status.systemImage)
+          }
+        }
+      } label: {
+        Label("Actions", systemImage: "ellipsis.circle")
+      }
+      .disabled(selectedCanIDs.isEmpty)
+
+      Button("Done", action: endSelection)
+    } else {
+      if let brandID = userManagedBrandID {
+        Button {
+          addRequest = BrandCollectionAddRequest(brandID: brandID)
+        } label: {
+          Label("Add \(drinkSingular(for: brandID))", systemImage: "plus.circle.fill")
+        }
+      }
+
+      if let brandID = selectedBrandID,
+        BrandRegistry.supported.supports(.expeditions, for: brandID)
+      {
+        Button {
+          navigationPath.append(.expeditions(brandID))
+        } label: {
+          Label("Expedition packs", systemImage: "person.text.rectangle.fill")
+        }
+      }
+
+      Button { showingFilters = true } label: {
+        Label("Filter and sort", systemImage: filter.isActive
+          ? "line.3.horizontal.decrease.circle.fill"
+          : "line.3.horizontal.decrease.circle")
+      }
+      .accessibilityLabel("Filter and sort")
+      .accessibilityValue("\(filter.activeFilterCount) active filters")
+
+      if !visibleTrackedCans.isEmpty {
+        Button(action: beginSelection) {
+          Label("Select drinks", systemImage: "checkmark.circle")
+        }
+      }
+    }
   }
 
   private func collectionEntryButton(for entry: BrandCollectionEntry) -> some View {

@@ -30,17 +30,28 @@ struct BrandScopeSwitcher: View {
   }
 
   var body: some View {
+    let activeName = displayName(for: scope)
     Button {
       showsSelector = true
     } label: {
       HStack(spacing: 6) {
-        Text(displayName(for: scope))
+        Text(activeName)
           .lineLimit(1)
+          // Common names such as Monster Energy retain their intrinsic width. Very long custom
+          // names may scale and then truncate within the system toolbar instead of overlapping
+          // Back or the trailing overflow control.
+          .minimumScaleFactor(0.8)
+          .fixedSize(
+            horizontal: BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
+            vertical: false
+          )
         Image(systemName: "chevron.down")
           .font(.caption.weight(.bold))
+          .fixedSize()
       }
       .font(.headline)
       .frame(minHeight: 44)
+      .layoutPriority(BrandToolbarLayout.brandSelectorPriority)
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("brand-scope.switcher")
@@ -71,6 +82,24 @@ struct BrandScopeSwitcher: View {
       preferences: preferencesController.document,
       registry: registry
     )
+  }
+}
+
+// Keeping the adaptive decisions pure makes compact-width and accessibility behaviour testable
+// without depending on a particular device orientation or SwiftUI toolbar implementation detail.
+nonisolated enum BrandToolbarLayout {
+  static let brandSelectorPriority = 2.0
+  static let intrinsicNameLimit = 24
+
+  static func usesOverflowMenu(
+    hasCompactHorizontalSizeClass: Bool,
+    usesAccessibilityTextSize: Bool
+  ) -> Bool {
+    hasCompactHorizontalSizeClass || usesAccessibilityTextSize
+  }
+
+  static func preservesIntrinsicWidth(for displayName: String) -> Bool {
+    displayName.count <= intrinsicNameLimit
   }
 }
 

@@ -246,6 +246,14 @@ enum SippedUITestConfiguration {
         do {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
+            if ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"] == "supported-defaults" {
+                // Visual journeys can request the historical supported-brand document without
+                // touching personal preferences or weakening neutral production first launch.
+                return BrandPreferencesController(
+                    document: .defaultDocument(),
+                    store: store
+                )
+            }
             return BrandPreferencesController(
                 document: try store.load(),
                 store: store

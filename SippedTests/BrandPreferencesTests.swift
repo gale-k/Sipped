@@ -3,6 +3,29 @@ import XCTest
 @testable import Sipped
 
 final class BrandPreferencesTests: XCTestCase {
+  func testBrandToolbarUsesOverflowForCompactAndAccessibilityLayouts() {
+    XCTAssertTrue(BrandToolbarLayout.usesOverflowMenu(
+      hasCompactHorizontalSizeClass: true,
+      usesAccessibilityTextSize: false
+    ))
+    XCTAssertTrue(BrandToolbarLayout.usesOverflowMenu(
+      hasCompactHorizontalSizeClass: false,
+      usesAccessibilityTextSize: true
+    ))
+    XCTAssertFalse(BrandToolbarLayout.usesOverflowMenu(
+      hasCompactHorizontalSizeClass: false,
+      usesAccessibilityTextSize: false
+    ))
+  }
+
+  func testBrandToolbarPreservesCommonNamesAndBoundsLongCustomNames() {
+    XCTAssertTrue(BrandToolbarLayout.preservesIntrinsicWidth(for: "Monster Energy"))
+    XCTAssertTrue(BrandToolbarLayout.preservesIntrinsicWidth(for: "Red Bull"))
+    XCTAssertFalse(BrandToolbarLayout.preservesIntrinsicWidth(
+      for: "A Very Long Custom Energy Drink Brand Name"
+    ))
+  }
+
   func testDefaultsKeepLegacyMonsterThemeAndLeaveRedBullDisabledAndHidden() throws {
     let document = BrandPreferencesDocument.defaultDocument(legacyThemeRawID: "berry")
     let monster = try XCTUnwrap(document.preference(for: .monsterEnergy))
