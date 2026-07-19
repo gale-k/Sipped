@@ -1151,8 +1151,10 @@ struct TrackedBrandDrinkDetailView: View {
 
   private var brandID: BrandID { can.resolvedBrandID }
   private var brandName: String {
-    BrandRegistry.supported.definition(for: brandID)?.displayName
-      ?? "Unknown brand (\(brandID.rawValue))"
+    brandPreferencesController.document.displayName(for: brandID)
+  }
+  private var brandDisplaySettings: BrandDisplaySettings {
+    brandPreferencesController.document.displaySettings(for: brandID)
   }
   private var accent: Color {
     let hex = BrandRegistry.supported.definition(for: brandID)?.fallbackVisual.accentHex
@@ -1200,6 +1202,9 @@ struct TrackedBrandDrinkDetailView: View {
             if can.rating > 0 { factRow("Rating", "\(can.rating.formatted()) out of 5") }
             factRow("Size", selectedSize.map { "\($0) ml" } ?? "Not recorded")
             factRow("Price", can.customPrice.map { String(format: "£%.2f", $0) } ?? "Not recorded")
+            if brandDisplaySettings.showsCanTexture {
+              factRow("Can texture", "Shown for this brand")
+            }
 
             Divider()
             statusActions
@@ -1253,7 +1258,9 @@ struct TrackedBrandDrinkDetailView: View {
           if !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             detailSection("Notes") { Text(can.notes) }
           }
-          if !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          if brandDisplaySettings.showsStories,
+            !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          {
             detailSection("Story") { Text(can.story) }
           }
         }

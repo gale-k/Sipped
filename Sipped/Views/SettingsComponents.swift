@@ -134,14 +134,14 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    func matchingCans(in cans: [Can]) -> [Can] {
+    func matchingCans(in cans: [Can], showsStories: Bool = true) -> [Can] {
         // The maintenance list is intentionally sorted by name so cleanup feels predictable.
         cans
-            .filter(matches)
+            .filter { matches($0, showsStories: showsStories) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func matches(_ can: Can) -> Bool {
+    private func matches(_ can: Can, showsStories: Bool) -> Bool {
         // Missing-data cleanup only applies to drinks that have actually been tried.
         guard can.status == .drank else { return false }
 
@@ -161,8 +161,9 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .story:
-            // Story is missing only when the can declares that the optional printed feature applies.
-            return can.hasStory
+            // Story cleanup follows the brand-wide display choice. Historical per-can switches
+            // remain backup compatibility data and cannot make one drink diverge from its brand.
+            return showsStories
                 && can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
@@ -172,6 +173,7 @@ struct MissingDataSettingsSection: View {
     // Keep the query beside the count UI so SwiftData invalidates this section whenever
     // any persisted drink detail changes, rather than relying on a parent array snapshot.
     @Query private var cans: [Can]
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let brandID: BrandID
     let onSelect: (MissingDataCategory) -> Void
 
@@ -182,7 +184,14 @@ struct MissingDataSettingsSection: View {
     private var rows: [(category: MissingDataCategory, count: Int)] {
         // Counts are derived live from the collection so the card updates after edits without extra state.
         MissingDataCategory.allCases.map { category in
-            (category, category.matchingCans(in: brandCans).count)
+            (
+                category,
+                category.matchingCans(
+                    in: brandCans,
+                    showsStories: brandPreferencesController.document
+                        .displaySettings(for: brandID).showsStories
+                ).count
+            )
         }
     }
 
