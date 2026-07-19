@@ -420,6 +420,24 @@ final class BrandPreferencesController: ObservableObject {
     }
     document = updated
   }
+
+  func migrateLegacyDisplaySettingsIfNeeded(
+    from records: [LegacyBrandDisplayRecord]
+  ) {
+    guard loadErrorMessage == nil else { return }
+    let migrated = document.migratingLegacyDisplaySettings(from: records)
+    guard migrated != document else { return }
+
+    do {
+      // The same verified compare-and-swap used by explicit edits makes this migration safe when
+      // another app window changes brand settings during launch.
+      try commit(migrated, expectedSource: document)
+    } catch {
+      // Keep the readable in-memory source and block later writes until Reload reconciles the
+      // file. Rendering still has safe Story-on and Texture-off fallbacks for nil values.
+      loadErrorMessage = error.localizedDescription
+    }
+  }
 }
 
 @MainActor

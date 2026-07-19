@@ -35,14 +35,16 @@ final class CanStoryTests: XCTestCase {
     }
 
     @MainActor
-    func testCanWithoutStoryFeatureIsExcludedFromMissingData() {
-        let can = Can(name: "No printed story", story: "", hasStory: false)
+    func testBrandWithStoriesHiddenIsExcludedFromMissingData() {
+        let can = Can(name: "Stories hidden", story: "", hasStory: true)
 
-        XCTAssertTrue(MissingDataCategory.story.matchingCans(in: [can]).isEmpty)
+        XCTAssertTrue(
+            MissingDataCategory.story.matchingCans(in: [can], showsStories: false).isEmpty
+        )
     }
 
     @MainActor
-    func testCanTextureIsAnIndependentBooleanField() {
+    func testLegacyPerCanFlagsRemainAvailableForBackupCompatibility() {
         let can = Can(name: "Textured can", hasTexture: true)
 
         XCTAssertTrue(can.hasTexture)

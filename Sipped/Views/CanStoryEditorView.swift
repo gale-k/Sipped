@@ -163,8 +163,8 @@ struct CanStoryEditorView: View {
 
     private func save() {
         can.story = story
-        // Saving through the dedicated editor proves that Story applies to this can.
-        can.hasStory = true
+        // Story visibility belongs to the brand. Saving text must not rewrite the retained
+        // compatibility flag that older backups and app versions may still inspect.
         do {
             try modelContext.saveWithRollback()
             let event = TrackingActivityEvent(

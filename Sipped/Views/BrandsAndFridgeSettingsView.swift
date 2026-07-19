@@ -56,7 +56,9 @@ struct BrandsAndFridgeSettingsView: View {
           preference: draft.preference(for: brandID),
           resolution: draft.resolution(for: brandID, registry: registry),
           footprint: footprint(for: brandID),
-          selectedThemeRawID: themeBinding(for: brandID)
+          selectedThemeRawID: themeBinding(for: brandID),
+          showsCanTexture: showsCanTextureBinding(for: brandID),
+          showsStories: showsStoriesBinding(for: brandID)
         )
       }
       .toolbar {
@@ -389,6 +391,20 @@ struct BrandsAndFridgeSettingsView: View {
     Binding(
       get: { draft.preference(for: brandID)?.selectedThemeRawID },
       set: { draft.setSelectedThemeRawID($0, for: brandID) }
+    )
+  }
+
+  private func showsCanTextureBinding(for brandID: BrandID) -> Binding<Bool> {
+    Binding(
+      get: { draft.displaySettings(for: brandID).showsCanTexture },
+      set: { draft.setShowsCanTexture($0, for: brandID) }
+    )
+  }
+
+  private func showsStoriesBinding(for brandID: BrandID) -> Binding<Bool> {
+    Binding(
+      get: { draft.displaySettings(for: brandID).showsStories },
+      set: { draft.setShowsStories($0, for: brandID) }
     )
   }
 
@@ -786,6 +802,8 @@ private struct BrandSettingsDetailView: View {
   let resolution: BrandResolution
   let footprint: BrandDataFootprint
   @Binding var selectedThemeRawID: String?
+  @Binding var showsCanTexture: Bool
+  @Binding var showsStories: Bool
 
   var body: some View {
     List {
@@ -827,6 +845,16 @@ private struct BrandSettingsDetailView: View {
           )
           .font(.footnote)
           .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+
+        Section("Drink display") {
+          Toggle("Show can texture", isOn: $showsCanTexture)
+            .accessibilityHint("Applies the can texture treatment to every drink in this brand.")
+          Toggle("Show drink stories", isOn: $showsStories)
+            .accessibilityHint("Shows or hides stories for every drink in this brand.")
+          Text("These choices apply to the whole brand and can be different for each brand.")
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
 
         Section("Catalogue") {

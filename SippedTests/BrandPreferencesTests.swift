@@ -17,6 +17,79 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertFalse(redBull.isEnabled)
     XCTAssertFalse(redBull.isVisibleInFridge)
     XCTAssertNil(redBull.selectedThemeRawID)
+    XCTAssertEqual(
+      document.displaySettings(for: .monsterEnergy),
+      BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+    )
+    XCTAssertEqual(
+      document.displaySettings(for: .redBull),
+      BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+    )
+  }
+
+  func testLegacyPerCanDisplayFlagsMigrateOncePerBrand() throws {
+    var legacy = BrandPreferencesDocument.defaultDocument()
+    for index in legacy.brands.indices {
+      // Nil reproduces a preference entry written before brand display settings existed.
+      legacy.brands[index].showsCanTexture = nil
+      legacy.brands[index].showsStories = nil
+    }
+    let records = [
+      LegacyBrandDisplayRecord(
+        brandID: .monsterEnergy,
+        hadCanTextureEnabled: false,
+        hadStoriesEnabled: false
+      ),
+      LegacyBrandDisplayRecord(
+        brandID: .monsterEnergy,
+        hadCanTextureEnabled: true,
+        hadStoriesEnabled: true
+      ),
+      LegacyBrandDisplayRecord(
+        brandID: .redBull,
+        hadCanTextureEnabled: false,
+        hadStoriesEnabled: false
+      ),
+    ]
+
+    let migrated = legacy.migratingLegacyDisplaySettings(from: records)
+
+    // Any previously enabled record preserves the visible feature for the complete brand.
+    XCTAssertEqual(
+      migrated.displaySettings(for: .monsterEnergy),
+      BrandDisplaySettings(showsCanTexture: true, showsStories: true)
+    )
+    XCTAssertEqual(
+      migrated.displaySettings(for: .redBull),
+      BrandDisplaySettings(showsCanTexture: false, showsStories: false)
+    )
+    XCTAssertEqual(migrated.migratingLegacyDisplaySettings(from: []), migrated)
+  }
+
+  func testDisplayMigrationPreservesExplicitChoicesAndDefaultsEmptyBrandsSafely() throws {
+    var document = BrandPreferencesDocument.defaultDocument()
+    document.setShowsCanTexture(false, for: .monsterEnergy)
+    document.setShowsStories(false, for: .monsterEnergy)
+    let redBullIndex = try XCTUnwrap(document.brands.firstIndex { $0.id == .redBull })
+    document.brands[redBullIndex].showsCanTexture = nil
+    document.brands[redBullIndex].showsStories = nil
+
+    let migrated = document.migratingLegacyDisplaySettings(from: [
+      LegacyBrandDisplayRecord(
+        brandID: .monsterEnergy,
+        hadCanTextureEnabled: true,
+        hadStoriesEnabled: true
+      )
+    ])
+
+    XCTAssertEqual(
+      migrated.displaySettings(for: .monsterEnergy),
+      BrandDisplaySettings(showsCanTexture: false, showsStories: false)
+    )
+    XCTAssertEqual(
+      migrated.displaySettings(for: .redBull),
+      BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+    )
   }
 
   func testRepairRetainsUnknownBrandsAndDeterministicallyRepairsMalformedEntries() throws {

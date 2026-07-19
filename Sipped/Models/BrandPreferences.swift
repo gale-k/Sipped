@@ -8,6 +8,10 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   var isVisibleInFridge: Bool
   var logicalOrder: Int
   var selectedThemeRawID: String?
+  // Optional storage keeps existing version-one preference files decodable. The launch migration
+  // fills nil values from the historical per-can switches before these become authoritative.
+  var showsCanTexture: Bool?
+  var showsStories: Bool?
   // User-facing identity belongs to the saved brand, not to a compiled-in registry. These fields
   // are optional so v1 preference files and v13 backups from the two-brand release still decode.
   var displayName: String?
@@ -31,6 +35,8 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     isVisibleInFridge: Bool,
     logicalOrder: Int,
     selectedThemeRawID: String? = nil,
+    showsCanTexture: Bool? = nil,
+    showsStories: Bool? = nil,
     displayName: String? = nil,
     colourHex: String? = nil,
     symbolName: String? = nil,
@@ -45,6 +51,8 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     self.isVisibleInFridge = isVisibleInFridge
     self.logicalOrder = logicalOrder
     self.selectedThemeRawID = selectedThemeRawID
+    self.showsCanTexture = showsCanTexture
+    self.showsStories = showsStories
     self.displayName = displayName
     self.colourHex = colourHex
     self.symbolName = symbolName
@@ -53,6 +61,13 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     self.defaultShelfStyleRaw = defaultShelfStyleRaw
     self.createdAt = createdAt
     self.updatedAt = updatedAt
+  }
+
+  var resolvedDisplaySettings: BrandDisplaySettings {
+    BrandDisplaySettings(
+      showsCanTexture: showsCanTexture ?? false,
+      showsStories: showsStories ?? true
+    )
   }
 
   func resolvedDisplayName(registry: BrandRegistry = .supported) -> String {
@@ -109,6 +124,20 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     }
     return prefixed
   }
+}
+
+// These values describe presentation for a complete brand, never physical facts about one can.
+nonisolated struct BrandDisplaySettings: Equatable, Sendable {
+  let showsCanTexture: Bool
+  let showsStories: Bool
+}
+
+// Migration snapshots detach the old SwiftData values from the preferences model. This keeps the
+// JSON document Sendable and makes the one-time merge deterministic and directly testable.
+nonisolated struct LegacyBrandDisplayRecord: Equatable, Sendable {
+  let brandID: BrandID
+  let hadCanTextureEnabled: Bool
+  let hadStoriesEnabled: Bool
 }
 
 nonisolated struct UserBrandDraft: Equatable, Sendable {
@@ -254,6 +283,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         // Nil always means inherit the global theme. The legacy global value remains in AppStorage
         // and is not copied into a per-brand override during preference creation or repair.
         selectedThemeRawID: nil,
+        showsCanTexture: false,
+        showsStories: true,
         displayName: definition.displayName,
         colourHex: definition.fallbackVisual.accentHex,
         symbolName: nil,
@@ -307,6 +338,15 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
       ?? .unknown
   }
 
+  func displaySettings(for brandID: BrandID) -> BrandDisplaySettings {
+    preference(for: brandID)?.resolvedDisplaySettings
+      ?? BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+  }
+
+  var needsLegacyDisplaySettingsMigration: Bool {
+    brands.contains { $0.showsCanTexture == nil || $0.showsStories == nil }
+  }
+
   func resolution(for brandID: BrandID, registry: BrandRegistry = .supported) -> BrandResolution {
     if let definition = preference(for: brandID)?.userManagedDefinition(registry: registry) {
       return .known(definition)
@@ -324,6 +364,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         isEnabled: draft.isEnabled,
         isVisibleInFridge: draft.isEnabled,
         logicalOrder: brands.count,
+        showsCanTexture: false,
+        showsStories: true,
         displayName: name,
         colourHex: draft.colourHex,
         symbolName: draft.symbolName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
@@ -376,6 +418,41 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     // Nil means follow the global theme. Unknown non-empty IDs are preserved so a
     // preference written by a newer Sipped version survives a temporary downgrade.
     brands[index].selectedThemeRawID = themeRawID?.isEmpty == true ? nil : themeRawID
+  }
+
+  mutating func setShowsCanTexture(_ isShown: Bool, for brandID: BrandID) {
+    guard let index = index(for: brandID) else { return }
+    brands[index].showsCanTexture = isShown
+  }
+
+  mutating func setShowsStories(_ isShown: Bool, for brandID: BrandID) {
+    guard let index = index(for: brandID) else { return }
+    brands[index].showsStories = isShown
+  }
+
+  func migratingLegacyDisplaySettings(
+    from records: [LegacyBrandDisplayRecord]
+  ) -> BrandPreferencesDocument {
+    var migrated = self
+    let recordsByBrand = Dictionary(grouping: records, by: \.brandID)
+
+    for index in migrated.brands.indices {
+      let brandRecords = recordsByBrand[migrated.brands[index].id] ?? []
+      if migrated.brands[index].showsCanTexture == nil {
+        // If any can previously showed the texture marker, keeping it visible at brand level
+        // preserves that information while making the result consistent across the collection.
+        migrated.brands[index].showsCanTexture = brandRecords.contains(
+          where: \.hadCanTextureEnabled
+        )
+      }
+      if migrated.brands[index].showsStories == nil {
+        // An empty brand follows the historical Story-on default. Otherwise, one enabled record
+        // is enough to preserve access to the brand's existing story content.
+        migrated.brands[index].showsStories = brandRecords.isEmpty
+          || brandRecords.contains(where: \.hadStoriesEnabled)
+      }
+    }
+    return migrated
   }
 
   mutating func setLogicalOrder(_ orderedBrandIDs: [BrandID]) {

@@ -20,6 +20,7 @@ struct CanDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dailyAppearance) private var dailyAppearance
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
     @State private var showingStoryEditor: Bool = false
@@ -49,6 +50,10 @@ struct CanDetailView: View {
         DrinkDetailHeaderLayout(
             rawValue: dailyAppearance.effectiveDetailHeaderRaw(manual: detailHeaderLayoutRaw)
         ) ?? .fullHero
+    }
+
+    private var brandDisplaySettings: BrandDisplaySettings {
+        brandPreferencesController.document.displaySettings(for: can.resolvedBrandID)
     }
 
     private var usesCompactHeader: Bool {
@@ -158,7 +163,7 @@ struct CanDetailView: View {
 
                 sillyBreakdownSection
 
-                if can.hasStory {
+                if brandDisplaySettings.showsStories {
                     storyCard
                 }
 
@@ -643,7 +648,7 @@ struct CanDetailView: View {
                         if detail.status != .wishlist, let temperature = detail.temperature {
                             metadataChip(label: "Temp", value: temperature.rawValue)
                         }
-                        if can.hasTexture {
+                        if brandDisplaySettings.showsCanTexture {
                             metadataChip(label: "Can texture", value: "Yes")
                         }
                     }

@@ -439,9 +439,14 @@ struct SettingsView: View {
         case .missingData(let brandID, let categoryRaw):
             if let category = MissingDataCategory(rawValue: categoryRaw) {
                 let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+                let showsStories = brandPreferencesController.document
+                    .displaySettings(for: brandID).showsStories
                 MissingDataDrinkListView(
                     category: category,
-                    drinks: category.matchingCans(in: brandCans),
+                    drinks: category.matchingCans(
+                        in: brandCans,
+                        showsStories: showsStories
+                    ),
                     openDrink: { can in
                         SippedHaptics.selection()
                         // Capture identity before mutating NavigationPath so SwiftUI's destination
@@ -464,9 +469,14 @@ struct SettingsView: View {
             ) {
                 let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
                 if brandID == .monsterEnergy {
+                    let showsStories = brandPreferencesController.document
+                        .displaySettings(for: brandID).showsStories
                     CanDetailView(
                         can: can,
-                        cans: activeMissingDataCategory?.matchingCans(in: scopedCans) ?? scopedCans,
+                        cans: activeMissingDataCategory?.matchingCans(
+                            in: scopedCans,
+                            showsStories: showsStories
+                        ) ?? scopedCans,
                         allCans: scopedCans,
                         navigationPath: settingsCanNavigationPath
                     )

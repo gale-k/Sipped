@@ -1,16 +1,19 @@
 # Optional Can Features
 
-Each tracking record stores two independent packaging switches:
+Each brand stores two independent display switches under **Settings → Brands & Fridge → Brand**:
 
-- **Can Story** (`hasStory`) says that the physical can includes a printed story. Existing records
-  default to on so their previous story and Missing Data behaviour are preserved. Turning it off
-  preserves any story text, hides the story card, and removes the record from missing-story checks.
-- **Can Texture** (`hasTexture`) is a Boolean describing whether the physical can has a textured
-  finish. Existing records default to off. Enabled records show a Can texture marker in Can Info.
+- **Show drink stories** controls story presentation and Missing Data checks for every drink in
+  the selected brand. Turning it off preserves all saved story text.
+- **Show can texture** controls the texture marker for every drink in the selected brand.
 
-Both switches are edited in the can add/edit form. They are persisted in SwiftData schema V3 and
-included in current ZIP backups. Older version 13 backups remain compatible and receive the same
-Story-on and Texture-off defaults when their optional keys are absent.
+Different brands keep independent values. New brands start with Stories on and Can Texture off.
+The can add/edit form no longer exposes per-can controls.
 
-V3 is an additive lightweight migration from V2. V1 and V2 model declarations remain frozen so an
-existing store can be identified and migrated without changing either historical schema checksum.
+The settings are optional fields in the existing version-one brand-preferences document, so older
+files and version 13 complete-app backups continue to decode. On first launch, Sipped derives a
+missing brand value from its historical per-can flags: if any record enabled a feature, the brand
+keeps it enabled; an empty brand uses the new-brand defaults. The migration is idempotent and never
+rewrites story text or drink records.
+
+SwiftData schema V3 and `CanExport` retain `hasStory` and `hasTexture` only for backup and downgrade
+compatibility. Current presentation always resolves through `BrandPreferencesDocument`.

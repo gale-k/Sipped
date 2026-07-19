@@ -52,6 +52,7 @@ struct RootView: View {
             sipLogAnimator.updateLandingFrame(frame)
         }
         .task {
+            migrateLegacyBrandDisplaySettingsIfNeeded()
             await restoreStartupIfNeeded()
         }
         .task {
@@ -104,6 +105,28 @@ struct RootView: View {
         DailyAppearanceAccessibilityProfile(
             increasedContrast: colorSchemeContrast == .increased
         )
+    }
+
+    private func migrateLegacyBrandDisplaySettingsIfNeeded() {
+        guard brandPreferencesController.loadErrorMessage == nil,
+              brandPreferencesController.document.needsLegacyDisplaySettingsMigration else {
+            return
+        }
+        do {
+            let records = try modelContext.fetch(FetchDescriptor<Can>()).map { can in
+                // Historical per-can flags are read once and never mutated. Brand preferences
+                // become authoritative after the controller's verified idempotent commit.
+                LegacyBrandDisplayRecord(
+                    brandID: can.resolvedBrandID,
+                    hadCanTextureEnabled: can.hasTexture,
+                    hadStoriesEnabled: can.hasStory
+                )
+            }
+            brandPreferencesController.migrateLegacyDisplaySettingsIfNeeded(from: records)
+        } catch {
+            // A failed optional-settings scan must not turn a readable collection into a launch
+            // failure. Existing nil preferences retain their documented safe display defaults.
+        }
     }
 
     private func presentingRouteRecovery<Content: View>(_ content: Content) -> some View {
