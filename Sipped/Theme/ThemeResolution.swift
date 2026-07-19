@@ -149,6 +149,17 @@ nonisolated enum ThemePresentationContext: Hashable, Sendable {
   case allEnabledBrands
   case brand(BrandID)
 
+  static func loading(preferences: BrandPreferencesDocument) -> Self {
+    // The last recorded brand is the only durable active-brand signal available before RootView
+    // restores navigation. Invalid, removed, and disabled entries deliberately fall back global.
+    guard
+      let rawBrandID = preferences.lastOpenedBrandIDRaw,
+      let preference = preferences.preference(for: BrandID(rawValue: rawBrandID)),
+      preference.isEnabled
+    else { return .global }
+    return .brand(BrandID(rawValue: rawBrandID))
+  }
+
   static func routeAware(tab: AppTab, scope: BrandScope, path: [AppRoute]) -> Self {
     if let routeScope = path.last?.scope {
       switch routeScope {

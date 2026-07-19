@@ -147,6 +147,19 @@ final class ThemeResolutionTests: XCTestCase {
     )
   }
 
+  func testLoadingContextUsesOnlyAnEnabledSavedActiveBrand() {
+    var preferences = BrandPreferencesDocument.defaultDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.lastOpenedBrandIDRaw = BrandID.redBull.rawValue
+
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .brand(.redBull))
+
+    preferences.setEnabled(false, for: .redBull)
+
+    // A disabled former brand cannot tint a new launch; the global theme is the safe fallback.
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .global)
+  }
+
   func testUnknownThemeModeFallsBackToConstantWithoutChangingRawValue() {
     let unknownRawValue = "future-contextual-mode"
 

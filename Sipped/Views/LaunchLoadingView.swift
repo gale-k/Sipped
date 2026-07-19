@@ -4,6 +4,7 @@ import Observation
 
 struct LaunchLoadingView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Reuse an exponentially smoothed real launch duration so future launches have an evidence-based prediction.
     @AppStorage("launchLoading.estimatedDuration") private var estimatedLaunchDuration: Double = 2.5
@@ -67,6 +68,9 @@ struct LaunchLoadingView: View {
         .accessibilityIdentifier(launchState.isReady ? "sipped.ready" : "sipped.loading")
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
+        // Scope the first loading frame to the saved active brand, so its fridge colour is already
+        // correct before navigation restoration mounts the brand-specific destination.
+        .sippedThemeScope(launchThemeContext)
         .background {
             SippedSceneFocusReporter {
                 AppRouteInbox.shared.markConsumerFocused(routeConsumerID)
@@ -99,6 +103,10 @@ struct LaunchLoadingView: View {
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    private var launchThemeContext: ThemePresentationContext {
+        ThemePresentationContext.loading(preferences: brandPreferencesController.document)
     }
 
     private func prepareApp() async {
