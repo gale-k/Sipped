@@ -14,9 +14,14 @@ enum ThumbnailCache {
     nonisolated(unsafe) private static let fileManager = FileManager.default
     nonisolated private static let diskFolderName = "DrinkThumbnails"
 
+    nonisolated private static func memoryImage(forKey key: String) -> PlatformImage? {
+        // NSCache lookups are thread-safe and do no file or bitmap work, so an existing thumbnail
+        // can be returned immediately without scheduling and awaiting a detached utility task.
+        memoryCache.object(forKey: key as NSString)
+    }
+
     nonisolated static func cachedImage(forKey key: String) -> PlatformImage? {
-        let cacheKey = key as NSString
-        if let image = memoryCache.object(forKey: cacheKey) {
+        if let image = memoryImage(forKey: key) {
             return image
         }
 
@@ -25,13 +30,19 @@ enum ThumbnailCache {
               let image = PlatformImage(data: data) else {
             return nil
         }
-        memoryCache.setObject(image, forKey: cacheKey)
+        memoryCache.setObject(image, forKey: key as NSString)
         return image
     }
 
     nonisolated static func image(for data: Data, key: String, maxPixelSize: CGFloat) async -> PlatformImage? {
-        // A memory miss can fall through to disk read and image decoding. Keep that complete cache
-        // lookup off MainActor so the first visible thumbnail cannot stall scrolling or typing.
+        // Preserve an exact in-memory representation before crossing an async boundary. This is
+        // especially important for staged previews that intentionally have no disk copy yet.
+        if let memoryImage = memoryImage(forKey: key) {
+            return memoryImage
+        }
+
+        // Only the remaining disk read and bitmap decoding need a utility task; keeping those off
+        // MainActor prevents the first visible persisted thumbnail from stalling scrolling.
         let lookupWorker = Task.detached(priority: .utility) {
             cachedImage(forKey: key).map {
                 ThumbnailGenerationResult(image: $0, decodeMs: 0, resizeMs: 0)
