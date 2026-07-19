@@ -21,8 +21,8 @@ Each navigation value is a stable `BrandID`. Display names, monograms and access
 come from `BrandRegistry`; an unknown identifier stays visible with neutral Sipped-owned fallback
 tokens and is never inferred to be Monster Energy.
 
-Monster Energy and Red Bull open the same complete user-managed Collection screen, preserving add,
-search, filter, expedition, mass-edit and detail behaviour within the selected brand. Home and each
+Every brand opens the same data-driven Collection screen, preserving add, search, filter,
+expedition, mass-edit and full-detail behaviour whenever the available data supports it. Home and each
 collection share one native navigation stack, preserving platform back, swipe and keyboard
 semantics. Opening a brand never creates placeholder records.
 

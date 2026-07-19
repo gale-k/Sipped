@@ -61,7 +61,7 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     let brand = try! XCTUnwrap(snapshot.brands.first)
 
     XCTAssertEqual(brand.id, BrandID(rawValue: "future-brand"))
-    XCTAssertEqual(brand.displayName, "Unknown brand (future-brand)")
+    XCTAssertEqual(brand.displayName, "Unknown brand")
     XCTAssertEqual(brand.monogram, "?")
   }
 

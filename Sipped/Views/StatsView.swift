@@ -224,16 +224,12 @@ struct StatsView: View {
                         backupID: backupID,
                         in: allCans
                     ) {
-                        if brandID == .monsterEnergy {
-                            CanDetailView(
-                                can: can,
-                                cans: filteredCans.filter { $0.resolvedBrandID == brandID },
-                                allCans: allCans.filter { $0.resolvedBrandID == brandID },
-                                navigationPath: canNavigationPath
-                            )
-                        } else {
-                            TrackedBrandDrinkDetailView(can: can)
-                        }
+                        CanDetailView(
+                            can: can,
+                            cans: filteredCans.filter { $0.resolvedBrandID == brandID },
+                            allCans: allCans.filter { $0.resolvedBrandID == brandID },
+                            navigationPath: canNavigationPath
+                        )
                     } else {
                         UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
                     }

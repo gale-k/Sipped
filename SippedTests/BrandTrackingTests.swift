@@ -316,6 +316,72 @@ final class BrandTrackingTests: XCTestCase {
     XCTAssertEqual(resolved.map(\.name), ["Tap target", "Duplicate one", "Duplicate two"])
   }
 
+  @MainActor
+  func testSharedDetailDoesNotLeakMonsterDefaultsIntoAnotherBrand() throws {
+    let can = Can(
+      name: "Unlinked personal drink",
+      brandIDRaw: BrandID.redBull.rawValue,
+      size: .ml250
+    )
+    let cache = CanDetailCache()
+
+    cache.refresh(can: can, cans: [can], allCans: [can])
+    let display = try XCTUnwrap(cache.display)
+
+    XCTAssertEqual(display.displaySizeDescription, "250ml")
+    XCTAssertNil(display.estimatedPrice)
+    XCTAssertNil(display.caffeineMilligrams)
+    XCTAssertNil(display.taurineMilligrams)
+    XCTAssertNil(display.sugarGrams)
+  }
+
+  @MainActor
+  func testSharedDetailUsesPersonalValuesBeforeExactCatalogueNutrition() throws {
+    let can = Can(
+      name: "Catalogue-linked drink",
+      brandIDRaw: BrandID.redBull.rawValue,
+      customPrice: 2.25,
+      customCaffeineMilligrams: 90,
+      customSizeMilliliters: 250,
+      size: .ml250
+    )
+    let verified = VerifiedNutrition(
+      sizeMillilitres: 250,
+      caffeineMilligrams: 80,
+      taurineMilligrams: 1_000,
+      sugarGrams: 27,
+      verifiedOn: "2026-07-19"
+    )
+    let cache = CanDetailCache()
+
+    cache.refresh(
+      can: can,
+      cans: [can],
+      allCans: [can],
+      verifiedNutrition: verified
+    )
+    let display = try XCTUnwrap(cache.display)
+
+    XCTAssertEqual(display.estimatedPrice, 2.25)
+    XCTAssertEqual(display.caffeineMilligrams, 90)
+    XCTAssertEqual(display.taurineMilligrams, 1_000)
+    XCTAssertEqual(display.sugarGrams, 27)
+  }
+
+  @MainActor
+  func testSharedDetailPreservesLegacyMonsterFallbacks() throws {
+    let can = Can(name: "Legacy Monster", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let cache = CanDetailCache()
+
+    cache.refresh(can: can, cans: [can], allCans: [can])
+    let display = try XCTUnwrap(cache.display)
+
+    XCTAssertEqual(display.estimatedPrice, can.estimatedPrice)
+    XCTAssertEqual(display.caffeineMilligrams, can.caffeineMilligrams)
+    XCTAssertEqual(display.taurineMilligrams, can.taurineMilligrams)
+    XCTAssertEqual(display.sugarGrams, can.sugarGrams)
+  }
+
   private func snapshot(
     brandID: BrandID,
     status: CanStatus,

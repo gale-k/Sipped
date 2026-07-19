@@ -20,7 +20,7 @@ struct FridgeHomeView: View {
     FridgeHomePresentation.fridge.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
-  @State private var monsterVisibleRecordOrder: [PersistentIdentifier] = []
+  @State private var visibleRecordOrder: [PersistentIdentifier] = []
   @State private var trackingSelectionHint: TrackingRouteSelectionHint?
 
   let activeScope: BrandScope
@@ -88,7 +88,7 @@ struct FridgeHomeView: View {
             selectScope: selectScope,
             manageBrands: manageBrands,
             openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
+            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 }
           )
         case .allEnabledCollection:
           BrandCollectionHostView(
@@ -98,7 +98,7 @@ struct FridgeHomeView: View {
             selectScope: selectScope,
             manageBrands: manageBrands,
             openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 }
+            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 }
           )
         case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
           BrandCollectionHostView(
@@ -108,7 +108,7 @@ struct FridgeHomeView: View {
             selectScope: selectScope,
             manageBrands: manageBrands,
             openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { monsterVisibleRecordOrder = $0 },
+            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 },
             initialStatus: .wishlist
           )
         case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
@@ -118,20 +118,15 @@ struct FridgeHomeView: View {
             selectionHint: trackingSelectionHint,
             in: cans
           ) {
-            if brandID == .monsterEnergy {
-              CanDetailView(
-                can: can,
-                cans: monsterDetailCans,
-                allCans: cans.filter { $0.resolvedBrandID == brandID },
-                navigationPath: canNavigationPath,
-                // The collection is already nested inside Home's typed stack. A second cross-route
-                // zoom transition can leave an orphaned source and crash on physical navigation.
-                heroNamespace: nil
-              )
-            } else {
-              // Non-Monster records must not inherit Monster's 500 ml, price or nutrition defaults.
-              TrackedBrandDrinkDetailView(can: can)
-            }
+            CanDetailView(
+              can: can,
+              cans: detailCans(for: brandID),
+              allCans: cans.filter { $0.resolvedBrandID == brandID },
+              navigationPath: canNavigationPath,
+              // The collection is already nested inside Home's typed stack. A second cross-route
+              // zoom transition can leave an orphaned source and crash on physical navigation.
+              heroNamespace: nil
+            )
           } else {
             UnsupportedAppRouteView(
               fallbackMessage: "This tracked drink is unavailable in its brand.")
@@ -211,14 +206,12 @@ struct FridgeHomeView: View {
     )
   }
 
-  private var monsterDetailCans: [Can] {
-    // Store-local ordering keeps every visible legacy duplicate individually navigable without
-    // changing the durable backup IDs used by imports, expeditions and saved routes.
+  private func detailCans(for brandID: BrandID) -> [Can] {
+    // Store-local ordering keeps every visible legacy duplicate individually navigable for every
+    // brand without changing the durable backup IDs used by imports, expeditions and saved routes.
     return uniqueTrackingRecords(
-      brandID: .monsterEnergy,
-      preferredPersistentIDOrder: activeScope == .brand(.monsterEnergy)
-        ? monsterVisibleRecordOrder
-        : [],
+      brandID: brandID,
+      preferredPersistentIDOrder: visibleRecordOrder,
       in: cans
     )
   }

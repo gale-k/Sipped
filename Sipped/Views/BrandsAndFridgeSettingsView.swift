@@ -880,7 +880,7 @@ private struct BrandSettingsDetailView: View {
       } else {
         Section("Unavailable brand") {
           Text(
-            "Sipped has preserved the stable identifier ‘\(resolution.id.rawValue)’ and its saved position. Unsupported controls are hidden, and associated data remains untouched."
+            "Sipped has preserved this brand's internal identity and saved position. Unsupported controls are hidden, and associated data remains untouched."
           )
         }
       }
@@ -916,7 +916,7 @@ extension BrandResolution {
   fileprivate var settingsDisplayName: String {
     switch self {
     case .known(let definition): definition.displayName
-    case .unknown(let unknown): "\(unknown.displayName) (\(unknown.id.rawValue))"
+    case .unknown(let unknown): unknown.displayName
     }
   }
 

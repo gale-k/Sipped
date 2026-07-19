@@ -1326,7 +1326,9 @@ private struct CanCardPreview: View {
     }
 }
 
-private struct QuickNoteSheet: View {
+// The unified brand collection reuses this focused editor so a tracked record offers the same
+// quick-note action regardless of whether its brand has a catalogue.
+struct QuickNoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 

@@ -97,7 +97,7 @@ private extension BrandResolution {
       )
     case .unknown(let definition):
       FridgeBrandPresentation(
-        displayName: "Unknown brand (\(definition.id.rawValue))",
+        displayName: "Unknown brand",
         shortDisplayName: nil,
         monogram: definition.fallbackVisual.monogram,
         accentHex: definition.fallbackVisual.accentHex

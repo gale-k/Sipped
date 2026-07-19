@@ -73,7 +73,9 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   func resolvedDisplayName(registry: BrandRegistry = .supported) -> String {
     let trimmed = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     if !trimmed.isEmpty { return trimmed }
-    return registry.definition(for: id)?.displayName ?? "Unknown brand (\(brandIDRaw))"
+    // Stable IDs remain available to persistence and recovery tools, but they are implementation
+    // details and must never become a user-facing substitute for a missing display name.
+    return registry.definition(for: id)?.displayName ?? "Unknown brand"
   }
 
   func resolvedFallbackVisual(registry: BrandRegistry = .supported) -> BrandFallbackVisual {
@@ -327,7 +329,7 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
   func displayName(for brandID: BrandID, registry: BrandRegistry = .supported) -> String {
     preference(for: brandID)?.resolvedDisplayName(registry: registry)
       ?? registry.definition(for: brandID)?.displayName
-      ?? "Unknown brand (\(brandID.rawValue))"
+      ?? "Unknown brand"
   }
 
   func fallbackVisual(for brandID: BrandID, registry: BrandRegistry = .supported)

@@ -29,6 +29,8 @@ struct CanDetailView: View {
     @State private var saveError: String?
     @State private var heroGlobalFrame: CGRect?
     @State private var headerScrollProgress: CGFloat = 0
+    @State private var catalogueDefinition: DrinkDefinition?
+    @State private var hasFinishedCatalogueLookup = false
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     private let detailScrollCoordinateSpace = "canDetailScroll"
 
@@ -56,6 +58,16 @@ struct CanDetailView: View {
         brandPreferencesController.document.displaySettings(for: can.resolvedBrandID)
     }
 
+    private var brandDisplayName: String {
+        brandPreferencesController.document.displayName(for: can.resolvedBrandID)
+    }
+
+    private var exactVerifiedNutrition: VerifiedNutrition? {
+        let selectedSize = can.customSizeMilliliters ?? can.size?.volumeMilliliters
+        guard let selectedSize else { return nil }
+        return catalogueDefinition?.nutrition.first { $0.sizeMillilitres == selectedSize }
+    }
+
     private var usesCompactHeader: Bool {
         detailHeaderLayout == .compact
     }
@@ -78,19 +90,24 @@ struct CanDetailView: View {
             hasher.combine(item.name)
             hasher.combine(item.status.rawValue)
             hasher.combine(item.rating)
-            hasher.combine(item.estimatedPrice)
-            hasher.combine(item.caffeineMilligrams)
-            hasher.combine(item.sugarGrams)
+            hasher.combine(item.customPrice)
+            hasher.combine(item.customCaffeineMilligrams)
+            hasher.combine(item.customTaurineMilligrams)
+            hasher.combine(item.customSugarGrams)
             hasher.combine(item.editionTags.map(\.persistentModelID))
             hasher.combine(item.specialTags.map(\.persistentModelID))
             hasher.combine(item.flavourTags.map(\.persistentModelID))
         }
+        hasher.combine(catalogueDefinition?.id)
         return hasher.finalize()
     }
 
     private var hasCompactInfoContent: Bool {
-        // Every Monster has effective price and nutrition values, including records using defaults.
-        true
+        detail.estimatedPrice != nil
+            || detail.caffeineMilligrams != nil
+            || detail.taurineMilligrams != nil
+            || detail.sugarGrams != nil
+            || brandDisplaySettings.showsCanTexture
     }
 
     private var detail: CanDetailDisplayData {
@@ -115,10 +132,16 @@ struct CanDetailView: View {
             dateDrank: can.dateDrank,
             temperature: can.temperature,
             displaySizeDescription: can.displaySizeDescription,
-            estimatedPrice: can.estimatedPrice,
-            caffeineMilligrams: can.caffeineMilligrams,
-            taurineMilligrams: can.taurineMilligrams,
-            sugarGrams: can.sugarGrams,
+            estimatedPrice: can.resolvedBrandID == .monsterEnergy ? can.estimatedPrice : can.customPrice,
+            caffeineMilligrams: can.resolvedBrandID == .monsterEnergy
+                ? can.caffeineMilligrams
+                : can.customCaffeineMilligrams ?? exactVerifiedNutrition?.caffeineMilligrams,
+            taurineMilligrams: can.resolvedBrandID == .monsterEnergy
+                ? can.taurineMilligrams
+                : can.customTaurineMilligrams ?? exactVerifiedNutrition?.taurineMilligrams,
+            sugarGrams: can.resolvedBrandID == .monsterEnergy
+                ? can.sugarGrams
+                : can.customSugarGrams ?? exactVerifiedNutrition?.sugarGrams.map { Int($0.rounded()) },
             notes: can.notes,
             story: can.story
         )
@@ -161,6 +184,8 @@ struct CanDetailView: View {
 
                 infoSection
 
+                catalogueFactsSection
+
                 sillyBreakdownSection
 
                 if brandDisplaySettings.showsStories {
@@ -190,6 +215,19 @@ struct CanDetailView: View {
         .heroNavigationTransition(sourceID: can.persistentModelID, namespace: heroNamespace)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Button {
+                    toggleFavourite()
+                } label: {
+                    Label(
+                        can.isFavourite ? "Remove favourite" : "Add favourite",
+                        systemImage: can.isFavourite ? "heart.fill" : "heart"
+                    )
+                }
+                .foregroundStyle(
+                    can.isFavourite ? SippedThemeColor.danger : SippedThemeColor.accent
+                )
+            }
+            ToolbarItem(placement: .primaryAction) {
                 // Transferable renders the large card only after Share is tapped, keeping ordinary
                 // detail navigation and scrolling free of ImageRenderer work.
                 ShareLink(
@@ -213,6 +251,9 @@ struct CanDetailView: View {
             // When navigation swaps to a different can, SwiftUI can keep this view alive, so we
             // rerun the cache refresh whenever the current can or its surrounding list changes.
             await refreshDetailContent()
+        }
+        .task(id: can.catalogueDrinkKey) {
+            await loadCatalogueDefinition()
         }
         .onAppear {
             playDetailEntrance()
@@ -336,6 +377,9 @@ struct CanDetailView: View {
             case .compact:
                 CompactDrinkHeader(
                     can: can,
+                    brandName: brandDisplayName,
+                    displaySizeDescription: detail.displaySizeDescription,
+                    estimatedPrice: detail.estimatedPrice,
                     scrollProgress: visibleHeaderScrollProgress,
                     onPhotoFrameChange: { heroGlobalFrame = $0 }
                 )
@@ -347,6 +391,12 @@ struct CanDetailView: View {
 
     private var titleSection: some View {
         VStack(spacing: 12) {
+            Text(brandDisplayName.uppercased())
+                .font(.caption.weight(.bold))
+                .foregroundStyle(SippedThemeColor.accent)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
             Text(detail.name)
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -637,14 +687,20 @@ struct CanDetailView: View {
                         if !usesCompactHeader {
                             metadataChip(label: "Size", value: detail.displaySizeDescription)
                         }
-                        // Price belongs in Info for every layout, even when the compact header also surfaces it.
-                        metadataChip(
-                            label: "Price",
-                            value: String(format: "£%.2f", detail.estimatedPrice),
-                            numericValue: detail.estimatedPrice,
-                            numericStyle: .currency(code: "GBP"),
-                            isRecord: detail.estimatedPrice == detailCache.highestPrice && detailCache.highestPrice > 0
-                        )
+                        // Non-Monster records do not inherit the legacy price fallback. An absent
+                        // personal price remains explicit instead of silently displaying £1.69.
+                        if let estimatedPrice = detail.estimatedPrice {
+                            metadataChip(
+                                label: "Price",
+                                value: String(format: "£%.2f", estimatedPrice),
+                                numericValue: estimatedPrice,
+                                numericStyle: .currency(code: "GBP"),
+                                isRecord: estimatedPrice == detailCache.highestPrice
+                                    && detailCache.highestPrice > 0
+                            )
+                        } else {
+                            metadataChip(label: "Price", value: "Not available")
+                        }
                         if detail.status != .wishlist, let temperature = detail.temperature {
                             metadataChip(label: "Temp", value: temperature.rawValue)
                         }
@@ -653,34 +709,50 @@ struct CanDetailView: View {
                         }
                     }
 
-                    // Effective nutrition values include edition or app defaults, so they apply to every status.
+                    // Values are personal or exact-size verified catalogue facts. Only legacy
+                    // Monster records retain the historical edition/app fallback hierarchy.
                     FlowLayout(spacing: 8, lineSpacing: 8) {
-                        metadataChip(
+                        nutritionMetadataChip(
                             label: "Caffeine",
-                            value: "\(detail.caffeineMilligrams)mg",
-                            numericValue: Double(detail.caffeineMilligrams),
-                            numericStyle: .integer,
+                            value: detail.caffeineMilligrams,
                             unit: "mg",
-                            isRecord: detail.caffeineMilligrams == detailCache.highestCaffeine && detailCache.highestCaffeine > 0
+                            highest: detailCache.highestCaffeine
                         )
-                        metadataChip(
+                        nutritionMetadataChip(
                             label: "Taurine",
-                            value: "\(detail.taurineMilligrams)mg",
-                            numericValue: Double(detail.taurineMilligrams),
-                            numericStyle: .integer,
+                            value: detail.taurineMilligrams,
                             unit: "mg"
                         )
-                        metadataChip(
+                        nutritionMetadataChip(
                             label: "Sugar",
-                            value: "\(detail.sugarGrams)g",
-                            numericValue: Double(detail.sugarGrams),
-                            numericStyle: .integer,
+                            value: detail.sugarGrams,
                             unit: "g",
-                            isRecord: detail.sugarGrams == detailCache.highestSugar && detailCache.highestSugar > 0
+                            highest: detailCache.highestSugar
                         )
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func nutritionMetadataChip(
+        label: String,
+        value: Int?,
+        unit: String,
+        highest: Int = 0
+    ) -> some View {
+        if let value {
+            metadataChip(
+                label: label,
+                value: "\(value)\(unit)",
+                numericValue: Double(value),
+                numericStyle: .integer,
+                unit: unit,
+                isRecord: value == highest && highest > 0
+            )
+        } else {
+            metadataChip(label: label, value: "Not available")
         }
     }
 
@@ -699,6 +771,45 @@ struct CanDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
+    }
+
+    @ViewBuilder
+    private var catalogueFactsSection: some View {
+        if let catalogueDefinition {
+            compactSection(title: "Catalogue Facts", systemImage: "books.vertical.fill") {
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    metadataChip(label: "Name", value: catalogueDefinition.factualName)
+                    metadataChip(
+                        label: "Availability",
+                        value: catalogueDefinition.availability.collectionLabel
+                    )
+                    if let edition = catalogueDefinition.edition {
+                        metadataChip(label: "Edition", value: edition)
+                    }
+                    if let flavour = catalogueDefinition.flavour {
+                        metadataChip(label: "Flavour", value: flavour)
+                    }
+                    if !catalogueDefinition.supportedSizesMillilitres.isEmpty {
+                        metadataChip(
+                            label: "Sizes",
+                            value: catalogueDefinition.supportedSizesMillilitres
+                                .map { "\($0)ml" }
+                                .joined(separator: ", ")
+                        )
+                    }
+                }
+            }
+        } else if hasFinishedCatalogueLookup, can.catalogueDrinkIDRaw != nil {
+            Label(
+                "The linked catalogue entry is unavailable. Your personal tracking data remains unchanged.",
+                systemImage: "info.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
+        }
     }
 
     private func metadataChip(
@@ -867,7 +978,45 @@ struct CanDetailView: View {
     }
 
     private func refreshDetailCache() {
-        detailCache.refresh(can: can, cans: cans, allCans: allCans)
+        detailCache.refresh(
+            can: can,
+            cans: cans,
+            allCans: allCans,
+            verifiedNutrition: exactVerifiedNutrition
+        )
+    }
+
+    @MainActor
+    private func loadCatalogueDefinition() async {
+        catalogueDefinition = nil
+        hasFinishedCatalogueLookup = false
+
+        guard let key = can.catalogueDrinkKey else {
+            hasFinishedCatalogueLookup = true
+            refreshDetailCache()
+            return
+        }
+
+        let load = await CatalogueRepository.shared.load(
+            scope: .brand(key.brandID),
+            preferences: brandPreferencesController.document
+        )
+        guard !Task.isCancelled else { return }
+        catalogueDefinition = load.packsByBrand[key.brandID]?.drinks.first {
+            $0.id == key.catalogueDrinkID
+        }
+        hasFinishedCatalogueLookup = true
+        refreshDetailCache()
+    }
+
+    private func toggleFavourite() {
+        can.isFavourite.toggle()
+        guard saveChanges() else { return }
+        recordTrackingActivity(kind: .favouriteChanged)
+        saveToast = SaveToastPayload(
+            message: can.isFavourite ? "favourite canned" : "favourite cleared",
+            systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
+        )
     }
 
     private func saveChanges() -> Bool {

@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-// Monster keeps its mature user-managed collection UI. Other brands and combined scopes use the
-// value-only layer below, which supports personal records with or without an installed catalogue.
+// Every brand enters the same collection screen. Catalogue availability changes the entries shown
+// inside that screen, but never swaps the navigation, toolbar, spacing or empty-state hierarchy.
 struct BrandCollectionHostView: View {
   let scope: BrandScope
   @Binding var navigationPath: [AppRoute]
@@ -34,31 +34,16 @@ struct BrandCollectionHostView: View {
   }
 
   var body: some View {
-    if scope == .brand(.monsterEnergy) {
-      CollectionView(
-        navigationPath: $navigationPath,
-        brandID: .monsterEnergy,
-        activeScope: activeScope,
-        selectScope: selectScope,
-        manageBrands: manageBrands,
-        embedsNavigationStack: false,
-        // Home owns this navigation stack. Cross-destination zoom sources proved unstable when a
-        // collection was itself a pushed route, so embedded collections use ordinary navigation.
-        externalHeroNamespace: nil,
-        openTrackedDrink: openMonsterRecord,
-        reportVisibleRecordOrder: reportMonsterVisibleRecordOrder,
-        initialStatus: initialStatus
-      )
-    } else {
-      CatalogueBrandCollectionView(
-        navigationPath: $navigationPath,
-        scope: scope,
-        activeScope: activeScope,
-        selectScope: selectScope,
-        manageBrands: manageBrands,
-        initialStatus: initialStatus
-      )
-    }
+    UnifiedBrandCollectionView(
+      navigationPath: $navigationPath,
+      scope: scope,
+      activeScope: activeScope,
+      selectScope: selectScope,
+      manageBrands: manageBrands,
+      openTrackedRecord: openMonsterRecord,
+      reportVisibleRecordOrder: reportMonsterVisibleRecordOrder,
+      initialStatus: initialStatus
+    )
   }
 }
 
@@ -68,11 +53,25 @@ private struct BrandCollectionAddRequest: Identifiable {
   var id: BrandID { brandID }
 }
 
-private struct CatalogueBrandCollectionView: View {
+// The unified grid needs the live Can only for tracked rows. A stable route key lets one O(n)
+// membership pass serve every lazy card, toolbar count and previous/next report without repeatedly
+// rescanning the complete SwiftData query.
+private struct BrandCollectionRecordIdentity: Hashable {
+  let brandID: BrandID
+  let backupID: UUID
+}
+
+private struct UnifiedBrandCollectionView: View {
+  @Environment(\.modelContext) private var modelContext
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Environment(\.dailyAppearance) private var dailyAppearance
+  @Environment(\.colorScheme) private var colorScheme
   @Query private var allCans: [Can]
+  @Query private var expeditionPacks: [ExpeditionPack]
+  @Query private var expeditionAssociations: [GlobalDrinkAssociation]
   @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
+  @AppStorage(CollectionShelfFavouriteColour.storageKey)
+  private var collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var catalogueLoad = CollectionCatalogueLoad(packsByBrand: [:], statesByBrand: [:])
   @State private var isLoadingCatalogue = true
@@ -89,13 +88,23 @@ private struct CatalogueBrandCollectionView: View {
   @State private var visibleEntries: [BrandCollectionEntry] = []
   @State private var searchResponse = BrandSearchResponse.empty
   @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
+  @State private var uniqueTrackedCansByIdentity: [BrandCollectionRecordIdentity: Can] = [:]
   @State private var recordsRevision = 0
   @State private var observationGeneration = UUID()
+  @State private var editingCan: Can?
+  @State private var noteCan: Can?
+  @State private var isSelecting = false
+  @State private var selectedCanIDs: Set<PersistentIdentifier> = []
+  @State private var showingMassEdit = false
+  @State private var saveToast: SaveToastPayload?
+  @State private var saveError: String?
 
   let scope: BrandScope
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
+  let openTrackedRecord: (Can) -> Void
+  let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
   let initialStatus: CanStatus?
 
   private let registry = BrandRegistry.supported
@@ -106,12 +115,20 @@ private struct CatalogueBrandCollectionView: View {
     dailyAppearance.effectiveShelfEnabled(manual: collectionShelfViewEnabled)
   }
 
+  private var collectionShelfFavouriteStyle: CollectionShelfFavouriteStyle {
+    CollectionShelfFavouriteColour.resolve(
+      dailyAppearance.effectiveFavouriteColourRaw(manual: collectionShelfFavouriteColourRaw)
+    ).style(for: colorScheme)
+  }
+
   init(
     navigationPath: Binding<[AppRoute]>,
     scope: BrandScope,
     activeScope: BrandScope,
     selectScope: @escaping (BrandScope) -> Void,
     manageBrands: @escaping () -> Void,
+    openTrackedRecord: @escaping (Can) -> Void,
+    reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void,
     initialStatus: CanStatus? = nil
   ) {
     _navigationPath = navigationPath
@@ -119,6 +136,8 @@ private struct CatalogueBrandCollectionView: View {
     self.activeScope = activeScope
     self.selectScope = selectScope
     self.manageBrands = manageBrands
+    self.openTrackedRecord = openTrackedRecord
+    self.reportVisibleRecordOrder = reportVisibleRecordOrder
     self.initialStatus = initialStatus
     // URL wishlist destinations enter the ordinary collection with the same user-editable filter
     // state as a manual selection; no separate or duplicated record surface is introduced.
@@ -157,6 +176,10 @@ private struct CatalogueBrandCollectionView: View {
   }
 
   private var hasCatalogueEntries: Bool { overlay.entries.contains { $0.definition != nil } }
+
+  private var visibleTrackedCans: [Can] {
+    visibleEntries.compactMap(trackedCan(for:))
+  }
 
   private var hasNoEnabledBrands: Bool {
     scope == .allEnabled && !preferences.orderedBrands.contains(where: \.isEnabled)
@@ -219,6 +242,7 @@ private struct CatalogueBrandCollectionView: View {
       ScrollView {
         VStack(spacing: 14) {
           progressSummary
+          activeExpeditionSummary
           catalogueNotices
           barcodeConflictNotice
 
@@ -233,24 +257,7 @@ private struct CatalogueBrandCollectionView: View {
               spacing: usesCollectionShelf ? 14 : 16
             ) {
               ForEach(visibleEntries) { entry in
-                Button { open(entry) } label: {
-                  if usesCollectionShelf {
-                    BrandCollectionShelfCard(
-                      entry: entry,
-                      brandName: brandName(entry.brandID),
-                      alwaysShowsBrand: scope != .brand(entry.brandID)
-                    )
-                  } else {
-                    BrandCollectionCard(
-                      entry: entry,
-                      brandName: brandName(entry.brandID),
-                      alwaysShowsBrand: scope != .brand(entry.brandID)
-                    )
-                  }
-                }
-                .buttonStyle(.plain)
-                .sippedPressableCard()
-                .disabled(entry.hasAmbiguousRecordIdentity)
+                collectionEntryButton(for: entry)
               }
             }
             .padding(.horizontal)
@@ -274,20 +281,61 @@ private struct CatalogueBrandCollectionView: View {
         )
       }
       ToolbarItemGroup(placement: .primaryAction) {
-        if let brandID = userManagedBrandID {
+        if isSelecting {
+          Menu {
+            Button {
+              showingMassEdit = true
+            } label: {
+              Label("Mass Edit…", systemImage: "slider.horizontal.3")
+            }
+            .disabled(selectedCanIDs.isEmpty)
+
+            Divider()
+
+            ForEach(CanStatus.allCases) { status in
+              Button {
+                bulkChangeStatus(to: status)
+              } label: {
+                Label("Set \(status.rawValue)", systemImage: status.systemImage)
+              }
+            }
+          } label: {
+            Label("Actions", systemImage: "ellipsis.circle")
+          }
+          .disabled(selectedCanIDs.isEmpty)
+
+          Button("Done", action: endSelection)
+        } else if let brandID = userManagedBrandID {
           Button {
             addRequest = BrandCollectionAddRequest(brandID: brandID)
           } label: {
             Label("Add \(drinkSingular(for: brandID))", systemImage: "plus.circle.fill")
           }
         }
-        Button { showingFilters = true } label: {
-          Label("Filter and sort", systemImage: filter.isActive
-            ? "line.3.horizontal.decrease.circle.fill"
-            : "line.3.horizontal.decrease.circle")
+        if !isSelecting, let brandID = selectedBrandID,
+          BrandRegistry.supported.supports(.expeditions, for: brandID)
+        {
+          Button {
+            navigationPath.append(.expeditions(brandID))
+          } label: {
+            Label("Expedition packs", systemImage: "person.text.rectangle.fill")
+          }
         }
-        .accessibilityLabel("Filter and sort")
-        .accessibilityValue("\(filter.activeFilterCount) active filters")
+        if !isSelecting {
+          Button { showingFilters = true } label: {
+            Label("Filter and sort", systemImage: filter.isActive
+              ? "line.3.horizontal.decrease.circle.fill"
+              : "line.3.horizontal.decrease.circle")
+          }
+          .accessibilityLabel("Filter and sort")
+          .accessibilityValue("\(filter.activeFilterCount) active filters")
+
+          if !visibleTrackedCans.isEmpty {
+            Button(action: beginSelection) {
+              Label("Select drinks", systemImage: "checkmark.circle")
+            }
+          }
+        }
       }
     }
     .searchable(text: $searchText, prompt: searchPrompt)
@@ -313,7 +361,28 @@ private struct CatalogueBrandCollectionView: View {
     .sheet(item: $addRequest) { request in
       // A concrete brand context is captured before presentation, so a scope switch cannot create
       // the record under a different brand while the form is open.
-      CanFormView(trackingContext: TrackingRecordContext(brandID: request.brandID))
+      CanFormView(
+        trackingContext: TrackingRecordContext(brandID: request.brandID),
+        onSave: { saveToast = $0 }
+      )
+    }
+    .sheet(item: $editingCan) { can in
+      CanFormView(
+        can: can,
+        trackingContext: TrackingRecordContext(can: can),
+        onSave: { saveToast = $0 }
+      )
+    }
+    .sheet(item: $noteCan) { can in
+      QuickNoteSheet(can: can) {
+        saveToast = SaveToastPayload(message: "note tucked away", systemImage: "note.text")
+      }
+    }
+    .sheet(isPresented: $showingMassEdit, onDismiss: endSelection) {
+      MassEditSheet(
+        selectedCans: allCans.filter { selectedCanIDs.contains($0.persistentModelID) },
+        onDelete: endSelection
+      )
     }
     .task(id: loadIdentity) {
       isLoadingCatalogue = true
@@ -337,7 +406,212 @@ private struct CatalogueBrandCollectionView: View {
       debouncedSearchText = ""
       searchResponse = .empty
     }
+    .saveToast($saveToast)
+    .alert("Could not save changes", isPresented: Binding(
+      get: { saveError != nil },
+      set: { if !$0 { saveError = nil } }
+    )) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(saveError ?? "Please try again.")
+    }
+    .safeAreaInset(edge: .bottom) {
+      if isSelecting, !selectedCanIDs.isEmpty {
+        selectionBottomBar
+      }
+    }
     .sippedNavBarStyle()
+  }
+
+  private var selectedBrandID: BrandID? {
+    guard case .brand(let brandID) = scope else { return nil }
+    return brandID
+  }
+
+  private func collectionEntryButton(for entry: BrandCollectionEntry) -> some View {
+    let can = trackedCan(for: entry)
+    return Button {
+      handleCollectionEntryTap(entry, trackedCan: can)
+    } label: {
+      collectionCardWithSelection(for: entry, trackedCan: can)
+    }
+    .buttonStyle(.plain)
+    .sippedPressableCard()
+    .disabled(entry.hasAmbiguousRecordIdentity)
+    .contextMenu {
+      if !isSelecting, let can {
+        trackedRecordActions(for: can)
+      }
+    }
+    .accessibilityHint(
+      isSelecting && can == nil
+        ? "Catalogue-only drinks cannot be selected for personal record actions."
+        : ""
+    )
+  }
+
+  private func handleCollectionEntryTap(
+    _ entry: BrandCollectionEntry,
+    trackedCan: Can?
+  ) {
+    if isSelecting {
+      if let trackedCan { toggleSelection(for: trackedCan) }
+    } else {
+      open(entry)
+    }
+  }
+
+  private func collectionCardWithSelection(
+    for entry: BrandCollectionEntry,
+    trackedCan: Can?
+  ) -> some View {
+    let isSelected = trackedCan.map { selectedCanIDs.contains($0.persistentModelID) } ?? false
+    let cornerRadius: CGFloat = usesCollectionShelf ? 8 : 16
+    return collectionCard(for: entry)
+      .overlay {
+        if isSelecting, trackedCan != nil {
+          RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(
+              isSelected
+                ? AnyShapeStyle(SippedThemeColor.success.opacity(0.12))
+                : AnyShapeStyle(Color.clear)
+            )
+          RoundedRectangle(cornerRadius: cornerRadius)
+            .stroke(
+              isSelected ? SippedThemeColor.success : SippedThemeColor.surfaceStroke,
+              lineWidth: isSelected ? 3 : 1
+            )
+        }
+      }
+      .overlay(alignment: .topLeading) {
+        if isSelecting, trackedCan != nil {
+          Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.title2.weight(.bold))
+            .foregroundStyle(
+              isSelected ? SippedThemeColor.success : SippedThemeColor.secondaryText
+            )
+            .padding(8)
+        }
+      }
+  }
+
+  private var selectionBottomBar: some View {
+    HStack(spacing: 10) {
+      Button {
+        showingMassEdit = true
+      } label: {
+        Label("Mass Edit", systemImage: "slider.horizontal.3")
+          .frame(maxWidth: .infinity)
+      }
+      .sippedPrimaryAction()
+
+      Menu {
+        ForEach(CanStatus.allCases) { status in
+          Button {
+            bulkChangeStatus(to: status)
+          } label: {
+            Label(status.rawValue, systemImage: status.systemImage)
+          }
+        }
+      } label: {
+        Label("Status", systemImage: "tag")
+          .frame(maxWidth: .infinity)
+      }
+      .sippedSecondaryAction()
+    }
+    .padding(.horizontal, 16)
+    .padding(.top, 12)
+    .padding(.bottom, 10)
+    .background(.regularMaterial)
+    .overlay(Rectangle().fill(SippedThemeColor.surfaceStroke).frame(height: 1), alignment: .top)
+  }
+
+  private func beginSelection() {
+    SippedHaptics.selection()
+    isSelecting = true
+  }
+
+  private func endSelection() {
+    isSelecting = false
+    selectedCanIDs.removeAll()
+  }
+
+  private func toggleSelection(for can: Can) {
+    SippedHaptics.selection()
+    if selectedCanIDs.contains(can.persistentModelID) {
+      selectedCanIDs.remove(can.persistentModelID)
+    } else {
+      selectedCanIDs.insert(can.persistentModelID)
+    }
+  }
+
+  private func bulkChangeStatus(to status: CanStatus) {
+    let selected = allCans.filter { selectedCanIDs.contains($0.persistentModelID) }
+    selected.forEach { $0.transition(to: status, recordsDrankNow: status == .drank) }
+
+    do {
+      try modelContext.saveWithRollback()
+      for can in selected {
+        let event = TrackingActivityEvent(
+          brandID: can.resolvedBrandID,
+          backupID: can.backupID,
+          kind: .statusChanged,
+          drinkNameSnapshot: can.name,
+          statusRaw: can.status.rawValue
+        )
+        Task { try? await TrackingActivityStore.shared.record(event) }
+      }
+      SippedHaptics.notification(.success)
+      endSelection()
+    } catch {
+      saveError = error.localizedDescription
+    }
+  }
+
+  @ViewBuilder
+  private func collectionCard(for entry: BrandCollectionEntry) -> some View {
+    if let can = trackedCan(for: entry) {
+      // Persisted records keep the established photo, rating, favourite and status presentation;
+      // catalogue-only entries use the same grid slot with factual Sipped-owned artwork.
+      if usesCollectionShelf {
+        CollectionShelfCard(can: can, favouriteStyle: collectionShelfFavouriteStyle)
+      } else {
+        CanGridItem(can: can)
+      }
+    } else if usesCollectionShelf {
+      BrandCollectionShelfCard(
+        entry: entry,
+        brandName: brandName(entry.brandID),
+        alwaysShowsBrand: scope != .brand(entry.brandID)
+      )
+    } else {
+      BrandCollectionCard(
+        entry: entry,
+        brandName: brandName(entry.brandID),
+        alwaysShowsBrand: scope != .brand(entry.brandID)
+      )
+    }
+  }
+
+  @ViewBuilder
+  private var activeExpeditionSummary: some View {
+    if let brandID = selectedBrandID,
+      let activePack = ExpeditionStore.activePack(for: brandID, among: expeditionPacks)
+    {
+      Button {
+        navigationPath.append(
+          .expeditionPack(brandID: brandID, instanceID: activePack.instanceID)
+        )
+      } label: {
+        ActiveExpeditionCard(
+          pack: activePack,
+          cans: scopedCans,
+          associations: expeditionAssociations
+        )
+      }
+      .buttonStyle(.plain)
+      .padding(.horizontal)
+    }
   }
 
   @ViewBuilder
@@ -439,7 +713,13 @@ private struct CatalogueBrandCollectionView: View {
   private func openSearchConflict(_ result: BrandSearchResult) {
     guard let route = result.route else { return }
     SippedHaptics.selection()
-    navigationPath.append(route)
+    if case .record(let brandID, let backupID) = result.id,
+      let can = uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: allCans)
+    {
+      openTrackedRecord(can)
+    } else {
+      navigationPath.append(route)
+    }
   }
 
   private var emptyStateDescription: String {
@@ -493,11 +773,90 @@ private struct CatalogueBrandCollectionView: View {
     switch entry.id {
     case .catalogue(let key):
       navigationPath.append(.catalogueDrink(key))
-    case .record(let brandID, let backupID):
-      navigationPath.append(.drink(brandID: brandID, backupID: backupID))
+    case .record:
+      if let can = trackedCan(for: entry) {
+        // The live object hint keeps malformed legacy duplicate IDs individually recoverable while
+        // the durable route itself remains brand plus backup ID for restoration and sharing.
+        openTrackedRecord(can)
+      }
     case .ambiguousRecord:
       // Duplicate stable IDs need recovery; never guess which persisted record a tap should edit.
       return
+    }
+  }
+
+  private func trackedCan(for entry: BrandCollectionEntry) -> Can? {
+    guard case .record(let brandID, let backupID) = entry.id else { return nil }
+    return uniqueTrackedCansByIdentity[
+      BrandCollectionRecordIdentity(brandID: brandID, backupID: backupID)
+    ]
+  }
+
+  @ViewBuilder
+  private func trackedRecordActions(for can: Can) -> some View {
+    Button {
+      updateStatus(.drank, for: can)
+    } label: {
+      Label(can.status == .drank ? "Already Drank" : "Mark Drank", systemImage: "checkmark.seal.fill")
+    }
+    .disabled(can.status == .drank)
+
+    Button {
+      editingCan = can
+    } label: {
+      Label("Edit", systemImage: "pencil")
+    }
+
+    Button {
+      toggleFavourite(for: can)
+    } label: {
+      Label(
+        can.isFavourite ? "Unfavourite" : "Favourite",
+        systemImage: can.isFavourite ? "heart.slash" : "heart.fill"
+      )
+    }
+
+    Button {
+      noteCan = can
+    } label: {
+      Label(
+        can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          ? "Add Note" : "Edit Note",
+        systemImage: "note.text"
+      )
+    }
+
+    Button {
+      openTrackedRecord(can)
+    } label: {
+      Label("Open Detail", systemImage: "arrow.up.forward.app")
+    }
+  }
+
+  private func updateStatus(_ status: CanStatus, for can: Can) {
+    can.transition(to: status, recordsDrankNow: status == .drank)
+    persist(can: can, activity: .statusChanged)
+  }
+
+  private func toggleFavourite(for can: Can) {
+    can.isFavourite.toggle()
+    persist(can: can, activity: .favouriteChanged)
+  }
+
+  private func persist(can: Can, activity: TrackingActivityKind) {
+    do {
+      try modelContext.saveWithRollback()
+      let event = TrackingActivityEvent(
+        brandID: can.resolvedBrandID,
+        backupID: can.backupID,
+        kind: activity,
+        drinkNameSnapshot: can.name,
+        statusRaw: can.status.rawValue
+      )
+      Task { try? await TrackingActivityStore.shared.record(event) }
+      SippedHaptics.notification(.success)
+    } catch {
+      saveError = error.localizedDescription
     }
   }
 
@@ -524,6 +883,11 @@ private struct CatalogueBrandCollectionView: View {
     overlay = result.overlay
     visibleEntries = result.visibleEntries
     searchResponse = result.searchResponse
+    // Previous/next detail navigation follows the exact filtered and sorted order of real records;
+    // untracked catalogue rows have no Can identity and are intentionally omitted.
+    reportVisibleRecordOrder(
+      result.visibleEntries.compactMap { trackedCan(for: $0)?.persistentModelID }
+    )
     if filter != result.reconciledFilter { filter = result.reconciledFilter }
   }
 
@@ -531,7 +895,17 @@ private struct CatalogueBrandCollectionView: View {
   private func installRecordObservation() {
     let generation = UUID()
     observationGeneration = generation
-    recordSnapshots = scopedCans.map(BrandCollectionRecordSnapshot.init(can:))
+    let currentCans = scopedCans
+    recordSnapshots = currentCans.map(BrandCollectionRecordSnapshot.init(can:))
+    uniqueTrackedCansByIdentity = Dictionary(
+      grouping: currentCans,
+      by: {
+        BrandCollectionRecordIdentity(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+      }
+    ).compactMapValues { matches in
+      // Ambiguous durable routes stay visible in the overlay but deliberately have no live target.
+      matches.count == 1 ? matches[0] : nil
+    }
     recordsRevision &+= 1
 
     // Observation makes the expensive snapshot refresh incremental: unrelated SwiftUI updates do
@@ -1118,8 +1492,7 @@ struct CatalogueRouteDestinationView: View {
   }
 
   private var brandName: String {
-    BrandRegistry.supported.definition(for: key.brandID)?.displayName
-      ?? "Unknown brand (\(key.brandID.rawValue))"
+    brandPreferencesController.document.displayName(for: key.brandID)
   }
 
   private var accent: Color {
@@ -1576,7 +1949,7 @@ private struct BrandCollectionFilterSheet: View {
   }
 }
 
-private extension DrinkAvailability {
+extension DrinkAvailability {
   var collectionLabel: String {
     switch self {
     case .current: "Current"

@@ -1,7 +1,7 @@
 # Brand-scoped Collections
 
-Issue #43 makes collection identity explicit without replacing Sipped's established rule that one
-`Can` is one tracking record and, when Drank, one consumption log.
+Issues #43 and #103 make collection identity explicit while keeping one shared collection and
+detail presentation. One `Can` remains one tracking record and, when Drank, one consumption log.
 
 ## Scopes
 
@@ -10,9 +10,11 @@ Issue #43 makes collection identity explicit without replacing Sipped's establis
 - Disabled brands are excluded from ordinary collection scopes while their stored data remains intact.
 - Include-disabled scope is reserved for recovery and import tooling and is not exposed as normal UI.
 
-Monster Energy and Red Bull are both user-managed and use the complete collection screen, filtered
-by stable brand identity. Red Bull starts with no default listings; its Collection and Shelf show
-only records the user creates or explicitly imports.
+Every brand enters `UnifiedBrandCollectionView`; the host never checks for Monster Energy. The same
+screen overlays tracked records onto any installed catalogue, shows catalogue-only entries without
+creating records, and remains the collection surface for custom or empty brands. Monster Energy and
+Red Bull are user-managed, so Red Bull starts with no default listings and shows only records the
+user creates or explicitly imports.
 
 ## Record identity
 
@@ -55,20 +57,26 @@ Startup restoration validates record IDs before opening them. A missing entity, 
 unavailable capability or invalid stack falls back to the appropriate enabled brand collection or
 Home fridge. No missing bundled data can prevent a user-managed collection from opening.
 
-Home owns a single route resolver and checks each destination against the active enabled scope. The
-Monster detail path retains the filtered/sorted record order. Embedded collection routes use
+Home owns a single route resolver and checks each destination against the active enabled scope. Each
+brand's detail path retains the filtered/sorted record order. Embedded collection routes use
 ordinary typed navigation rather than a cross-route zoom transition, preventing an orphaned hero
 source when a brand collection is itself pushed from Home. Detail order groups legacy durable IDs
-and omits ambiguous duplicates instead of constructing a duplicate-key dictionary. Non-Monster tracked
-details never use Monster's size, price or nutrition defaults: only the Red Bull record's personal
-values are used, otherwise the value is shown as unavailable.
+and omits ambiguous duplicates instead of constructing a duplicate-key dictionary.
+
+Every tracked route from Collection, search, Log, Random, Stats and Missing Data opens
+`CanDetailView`. The shared shell preserves photo, previous/next, rating, favourite, sharing,
+status, edit, tag, context, date, story and notes behaviour. Exact catalogue facts appear as an
+additional section. Legacy Monster records retain their documented default hierarchy; every other
+brand uses personal values first, then exact-size verified catalogue nutrition, and otherwise shows
+the value as unavailable. Missing display metadata uses `Unknown brand` without exposing raw IDs.
 
 ## Visual and accessibility contract
 
 Every supported brand exposes the same searchable collection surface and reads the same global
 **Collection** or **Shelf** preference as Monster. Red Bull shelves match Monster's adaptive card
 dimensions, tried/untried treatment, rating state, favourite-colour wash, badges and press feedback.
-Selection and mass editing apply only to real user records.
+Tracked rows retain photographs and record actions. Selection and mass editing apply only to real
+user records; catalogue-only rows remain visible but cannot be selected for personal mutations.
 
 ## Performance
 

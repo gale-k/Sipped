@@ -24,10 +24,10 @@ struct CanDetailDisplayData {
     let dateDrank: Date?
     let temperature: DrinkTemperature?
     let displaySizeDescription: String
-    let estimatedPrice: Double
-    let caffeineMilligrams: Int
-    let taurineMilligrams: Int
-    let sugarGrams: Int
+    let estimatedPrice: Double?
+    let caffeineMilligrams: Int?
+    let taurineMilligrams: Int?
+    let sugarGrams: Int?
     let notes: String
     let story: String
 
@@ -70,12 +70,17 @@ final class CanDetailCache: ObservableObject {
     var highestCaffeine: Int { state.highestCaffeine }
     var highestSugar: Int { state.highestSugar }
 
-    func refresh(can: Can, cans: [Can], allCans: [Can]) {
+    func refresh(
+        can: Can,
+        cans: [Can],
+        allCans: [Can],
+        verifiedNutrition: VerifiedNutrition? = nil
+    ) {
         let currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
         let collectionSummary = Self.collectionSummary(for: can, allCans: allCans)
 
         state = State(
-            display: Self.makeDisplayData(for: can),
+            display: Self.makeDisplayData(for: can, verifiedNutrition: verifiedNutrition),
             similarDrinks: collectionSummary.similarDrinks,
             currentIndex: currentIndex,
             hasContextNavigation: cans.count > 1,
@@ -88,8 +93,15 @@ final class CanDetailCache: ObservableObject {
         )
     }
 
-    private static func makeDisplayData(for can: Can) -> CanDetailDisplayData {
-        CanDetailDisplayData(
+    private static func makeDisplayData(
+        for can: Can,
+        verifiedNutrition: VerifiedNutrition?
+    ) -> CanDetailDisplayData {
+        // Legacy Monster records keep their established fallback hierarchy. Every other brand
+        // exposes only personal values or an exact-size verified catalogue fact, never Monster's
+        // historical app-wide defaults.
+        let usesLegacyDefaults = can.resolvedBrandID == .monsterEnergy
+        return CanDetailDisplayData(
             name: can.name,
             status: can.status,
             buyAgain: can.buyAgain,
@@ -110,10 +122,16 @@ final class CanDetailCache: ObservableObject {
             dateDrank: can.dateDrank,
             temperature: can.temperature,
             displaySizeDescription: can.displaySizeDescription,
-            estimatedPrice: can.estimatedPrice,
-            caffeineMilligrams: can.caffeineMilligrams,
-            taurineMilligrams: can.taurineMilligrams,
-            sugarGrams: can.sugarGrams,
+            estimatedPrice: usesLegacyDefaults ? can.estimatedPrice : can.customPrice,
+            caffeineMilligrams: usesLegacyDefaults
+                ? can.caffeineMilligrams
+                : can.customCaffeineMilligrams ?? verifiedNutrition?.caffeineMilligrams,
+            taurineMilligrams: usesLegacyDefaults
+                ? can.taurineMilligrams
+                : can.customTaurineMilligrams ?? verifiedNutrition?.taurineMilligrams,
+            sugarGrams: usesLegacyDefaults
+                ? can.sugarGrams
+                : can.customSugarGrams ?? verifiedNutrition?.sugarGrams.map { Int($0.rounded()) },
             notes: can.notes,
             story: can.story
         )
@@ -134,9 +152,19 @@ final class CanDetailCache: ObservableObject {
                highestRatedDrink.map({ Can.topRatedPrecedes(other, $0) }) ?? true {
                 highestRatedDrink = other
             }
-            highestPrice = max(highestPrice, other.estimatedPrice)
-            highestCaffeine = max(highestCaffeine, other.caffeineMilligrams)
-            highestSugar = max(highestSugar, other.sugarGrams)
+            let usesLegacyDefaults = other.resolvedBrandID == .monsterEnergy
+            highestPrice = max(
+                highestPrice,
+                usesLegacyDefaults ? other.estimatedPrice : other.customPrice ?? 0
+            )
+            highestCaffeine = max(
+                highestCaffeine,
+                usesLegacyDefaults ? other.caffeineMilligrams : other.customCaffeineMilligrams ?? 0
+            )
+            highestSugar = max(
+                highestSugar,
+                usesLegacyDefaults ? other.sugarGrams : other.customSugarGrams ?? 0
+            )
 
             guard !tagIDs.isEmpty, other.persistentModelID != can.persistentModelID else { continue }
             let overlap = (other.editionTags + other.specialTags + other.flavourTags)

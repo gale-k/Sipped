@@ -67,11 +67,24 @@ struct FullHeroDrinkHeader: View {
 
 struct CompactDrinkHeader: View {
     let can: Can
+    let brandName: String
+    let displaySizeDescription: String
+    let estimatedPrice: Double?
     let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
 
-    init(can: Can, scrollProgress: CGFloat = 0, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+    init(
+        can: Can,
+        brandName: String,
+        displaySizeDescription: String,
+        estimatedPrice: Double?,
+        scrollProgress: CGFloat = 0,
+        onPhotoFrameChange: ((CGRect) -> Void)? = nil
+    ) {
         self.can = can
+        self.brandName = brandName
+        self.displaySizeDescription = displaySizeDescription
+        self.estimatedPrice = estimatedPrice
         self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
     }
@@ -99,6 +112,11 @@ struct CompactDrinkHeader: View {
             .frame(width: 96)
 
             VStack(alignment: .leading, spacing: 10) {
+                Text(brandName.uppercased())
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text(can.name)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(SippedThemeColor.primaryText)
@@ -136,8 +154,11 @@ struct CompactDrinkHeader: View {
                 }
 
                 FlowLayout(spacing: 8, lineSpacing: 8) {
-                    DrinkDetailMetadataBadge(label: "Size", value: can.displaySizeDescription)
-                    DrinkDetailMetadataBadge(label: "Price", value: String(format: "£%.2f", can.estimatedPrice))
+                    DrinkDetailMetadataBadge(label: "Size", value: displaySizeDescription)
+                    DrinkDetailMetadataBadge(
+                        label: "Price",
+                        value: estimatedPrice.map { String(format: "£%.2f", $0) } ?? "Not available"
+                    )
                 }
             }
 

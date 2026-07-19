@@ -200,7 +200,7 @@ nonisolated enum BrandScopePresentation {
     case .brand(let brandID):
       if let preferences { return preferences.displayName(for: brandID, registry: registry) }
       if let definition = registry.definition(for: brandID) { return definition.displayName }
-      return "Unknown brand (\(brandID.rawValue))"
+      return "Unknown brand"
     case .allEnabled:
       return "All Enabled Brands"
     case .allIncludingDisabled:
