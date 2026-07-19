@@ -146,6 +146,42 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertEqual(Set(overlay.entries.compactMap(\.record?.name)), ["Linked duplicate", "Custom duplicate"])
   }
 
+  @MainActor
+  func testLiveRecordIndexResolvesExactDuplicateWithoutMakingDurableRouteUnique() throws {
+    let duplicateID = UUID()
+    let first = Can(
+      name: "First duplicate",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let second = Can(
+      name: "Second duplicate",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let index = BrandCollectionLiveRecordIndex(cans: [first, second])
+    let snapshot = BrandCollectionRecordSnapshot(can: second)
+    let entry = BrandCollectionEntry(
+      id: .ambiguousRecord(
+        brandID: .monsterEnergy,
+        backupID: duplicateID,
+        occurrence: 1
+      ),
+      brandID: .monsterEnergy,
+      definition: nil,
+      record: snapshot,
+      isAdditionalRecordForCatalogueDrink: false
+    )
+
+    XCTAssertTrue(try XCTUnwrap(index.record(for: entry)) === second)
+    // Deep links still carry only brand plus backup ID, so duplicate durable routes remain closed.
+    XCTAssertNil(uniqueTrackingRecord(
+      brandID: .monsterEnergy,
+      backupID: duplicateID,
+      in: [first, second]
+    ))
+  }
+
   func testSameNameAcrossBrandsNeverCrossMatches() {
     let monster = record(
       brandID: .monsterEnergy,
