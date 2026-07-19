@@ -24,6 +24,57 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.buttons["All Enabled Brands"].exists)
     }
 
+    func testCompactCollectionToolbarKeepsBrandSelectorAndReflowsActions() {
+        let sessionID = UUID().uuidString
+        // This explicit Debug-only fixture supplies Monster's supported preference row while the
+        // unique session still isolates every file and SwiftData record from the simulator user.
+        var app = launchApp(
+            routeURL: "sipped://v1/brand/monster-energy/collection",
+            usesSupportedBrandFixture: true,
+            sessionID: sessionID
+        )
+
+        let switcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 8))
+        XCTAssertEqual(switcher.label, "Active brand: Monster Energy")
+        XCTAssertTrue(app.buttons["collection-toolbar.overflow"].exists)
+        keepScreenshot(named: "Issue 100 - Compact portrait toolbar", from: app)
+
+        // Relaunching the same isolated session preserves the explicit brand enablement while the
+        // system's largest accessibility category exercises the Dynamic Type overflow policy.
+        app.terminate()
+        app = launchApp(
+            routeURL: "sipped://v1/brand/monster-energy/collection",
+            usesSupportedBrandFixture: true,
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
+            sessionID: sessionID
+        )
+        let accessibilitySwitcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(accessibilitySwitcher.waitForExistence(timeout: 8))
+        XCTAssertEqual(accessibilitySwitcher.label, "Active brand: Monster Energy")
+        XCTAssertTrue(app.buttons["collection-toolbar.overflow"].isHittable)
+        keepScreenshot(named: "Issue 100 - Largest Dynamic Type toolbar", from: app)
+    }
+
+    func testRegularCollectionToolbarKeepsBrandSelectorInLandscape() {
+        // iPhone intentionally supports portrait only. iPad supplies the app's supported landscape
+        // layout and protects the regular-width toolbar from unnecessary action collapsing.
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/monster-energy/collection",
+            usesSupportedBrandFixture: true
+        )
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitForWindow(in: app, toUseLandscapeLayout: true)
+
+        let switcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 8))
+        XCTAssertEqual(switcher.label, "Active brand: Monster Energy")
+        XCTAssertFalse(app.buttons["collection-toolbar.overflow"].exists)
+        XCTAssertTrue(app.buttons["Filter and sort"].isHittable)
+        keepScreenshot(named: "Issue 100 - Regular iPad landscape toolbar", from: app)
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     func testRedBullOnboardingPublishesOnceAndFridgeEditingIsStaged() {
         let app = launchApp()
         openTab("Settings", in: app)
@@ -201,6 +252,8 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         routeURL: String? = nil,
         backupRestorePreview: Bool = false,
         appIconID: String? = nil,
+        usesSupportedBrandFixture: Bool = false,
+        preferredContentSizeCategory: String? = nil,
         sessionID: String = UUID().uuidString
     ) -> XCUIApplication {
         let app = XCUIApplication()
@@ -210,6 +263,13 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         if let routeURL { app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] = routeURL }
         if backupRestorePreview { app.launchEnvironment["SIPPED_TEST_BACKUP_RESTORE_PREVIEW"] = "1" }
         if let appIconID { app.launchEnvironment["SIPPED_TEST_APP_ICON_ID"] = appIconID }
+        if usesSupportedBrandFixture {
+            app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "supported-defaults"
+        }
+        if let preferredContentSizeCategory {
+            // UIKit consumes this documented testing default before SwiftUI builds the first view.
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", preferredContentSizeCategory]
+        }
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app
@@ -221,6 +281,22 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(element.waitForExistence(timeout: 5))
         XCTAssertTrue(element.isHittable)
+    }
+
+    private func waitForWindow(in app: XCUIApplication, toUseLandscapeLayout: Bool) {
+        let window = app.windows.firstMatch
+        // Waiting on the actual window bounds avoids capturing a transitional portrait frame
+        // merely because stable toolbar elements continued to exist during device rotation.
+        let settledBounds = NSPredicate { object, _ in
+            guard let element = object as? XCUIElement else { return false }
+            let isLandscape = element.frame.width > element.frame.height
+            return isLandscape == toUseLandscapeLayout
+        }
+        let result = XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: settledBounds, object: window)],
+            timeout: 8
+        )
+        XCTAssertEqual(result, .completed)
     }
 
     private func openTab(_ title: String, in app: XCUIApplication) {
