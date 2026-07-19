@@ -33,8 +33,8 @@ final class ThumbnailCacheTests: XCTestCase {
         )
         let cached = try XCTUnwrap(cachedValue)
 
-        // A memory hit should preserve the stored representation instead of regenerating it at
-        // the requested miss-only size. The lookup itself now executes away from MainActor.
+        // A memory hit should preserve the staged representation instead of regenerating it at
+        // the requested miss-only size merely because there is intentionally no disk copy.
         XCTAssertEqual(cached.size.width, source.size.width, accuracy: 0.5)
         XCTAssertEqual(cached.size.height, source.size.height, accuracy: 0.5)
     }
