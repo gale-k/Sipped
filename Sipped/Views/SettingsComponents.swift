@@ -12,7 +12,7 @@ struct SettingsMetricTile: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .frame(width: 34, height: 34)
                 .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
@@ -350,7 +350,7 @@ private struct MissingDataDrinkRow: View {
                 AnyView(
                     Image(systemName: category.systemImage)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(SippedThemeColor.accent.opacity(0.12))
                 )
@@ -401,7 +401,7 @@ private struct MissingDataEmptyState: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.largeTitle.weight(.bold))
-                .foregroundStyle(SippedThemeColor.success)
+                .foregroundStyle(SippedThemeColor.successText)
 
             Text(category.emptyMessage)
                 .font(.headline)
@@ -689,7 +689,7 @@ struct BackupRestoreConflictRow: View {
                     .font(.headline)
                 Text(brandName)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 Text("Added \(duplicate.incoming.dateAdded.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
                     .foregroundStyle(SippedThemeColor.secondaryText)
@@ -820,7 +820,7 @@ private struct ExpeditionPackRestoreConflictRow: View {
                 .font(.headline)
             Text(brandName)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text("Stable pack ID: \(conflict.id.uuidString.lowercased())")
                 .font(.caption2.monospaced())
                 .foregroundStyle(SippedThemeColor.secondaryText)
@@ -994,7 +994,7 @@ struct BackupRestoreCanSummary: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text(status)
                 .font(.subheadline.weight(.semibold))
             Text(size)

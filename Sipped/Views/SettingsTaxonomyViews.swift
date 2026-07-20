@@ -129,7 +129,7 @@ struct ContextTagsSettingsView: View {
       if let message {
         Label(message, systemImage: "exclamationmark.triangle.fill")
           .font(.footnote)
-          .foregroundStyle(SippedThemeColor.danger)
+          .foregroundStyle(SippedThemeColor.dangerText)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -155,7 +155,7 @@ struct ContextTagsSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       Label(kind.pluralDisplayName, systemImage: kind == .mood ? "face.smiling" : "calendar.badge.clock")
         .font(.headline)
-        .foregroundStyle(SippedThemeColor.accent)
+        .foregroundStyle(SippedThemeColor.accentText)
 
       HStack(spacing: 8) {
         TextField("New \(kind.displayName.lowercased())", text: newName)
@@ -201,7 +201,7 @@ struct ContextTagsSettingsView: View {
         .accessibilityLabel("Rename \(preset.name)")
         Button(role: .destructive) { requestDeletion(preset) } label: {
           Image(systemName: "trash")
-            .foregroundStyle(SippedThemeColor.danger)
+            .foregroundStyle(SippedThemeColor.dangerText)
         }
         .accessibilityLabel("Delete \(preset.name)")
       }
@@ -327,7 +327,7 @@ struct DrinkTagsSettingsView: View {
       drinkTagSection(kind: .special, newName: $newSpecialName)
 
       if let message {
-        Text(message).font(.footnote).foregroundStyle(SippedThemeColor.danger)
+        Text(message).font(.footnote).foregroundStyle(SippedThemeColor.dangerText)
       }
     }
     .confirmationDialog(
@@ -401,7 +401,7 @@ struct DrinkTagsSettingsView: View {
         } label: { Image(systemName: "pencil") }
           .accessibilityLabel("Rename \(tag.name)")
         Button(role: .destructive) { pendingDeletion = tag } label: {
-          Image(systemName: "trash").foregroundStyle(SippedThemeColor.danger)
+          Image(systemName: "trash").foregroundStyle(SippedThemeColor.dangerText)
         }
         .accessibilityLabel("Delete \(tag.name)")
       }

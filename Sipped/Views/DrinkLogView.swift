@@ -169,7 +169,8 @@ struct DrinkLogView: View {
                             #else
                             Image(systemName: "calendar.badge.clock")
                                 // Keep the top-right log shortcut within the app's themed accent colour.
-                                .foregroundStyle(SippedThemeColor.accent)
+                                .foregroundStyle(SippedThemeColor.accentText)
+                                .accessibilityLabel("Monthly report")
                             #endif
                         }
                     }
@@ -278,7 +279,7 @@ struct DrinkLogView: View {
         VStack(spacing: 16) {
             Image(systemName: "calendar.badge.clock")
                 .font(.system(size: 64))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text("No drink log yet")
                 .font(.title2.weight(.bold))
             Text(emptyStateDescription)
@@ -338,7 +339,7 @@ struct DrinkLogView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: event.kind.systemImage)
-                                    .foregroundStyle(SippedThemeColor.accent)
+                                    .foregroundStyle(SippedThemeColor.accentText)
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(event.drinkNameSnapshot)
@@ -415,7 +416,7 @@ struct DrinkLogView: View {
     private var sipLandingTarget: some View {
         Image(systemName: "calendar.badge.clock")
             .font(.caption.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(SippedThemeColor.elevatedCard.opacity(0.82), in: Capsule())
@@ -487,7 +488,7 @@ private struct DrinkTimelineEntry: View {
                 systemImage: "calendar"
             )
             .font(.headline)
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
 
             entryCard
         }
@@ -607,7 +608,7 @@ private struct DrinkTimelineEntry: View {
                 AnyView(
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 )
             }
         }

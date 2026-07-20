@@ -113,6 +113,40 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    func accentText(for colorScheme: ColorScheme) -> Color {
+        // Decorative accents are tuned for fills, strokes, and charts, so the same color is not
+        // always legible when it is used for text on a themed surface. These closely related
+        // variants preserve each theme's identity while meeting text contrast on its background
+        // and card in both appearances.
+        if colorScheme == .dark {
+            switch self {
+            case .classic: Color(red: 0.42, green: 0.94, blue: 0.55)
+            case .citrus: Color(red: 0.98, green: 0.71, blue: 0.28)
+            case .berry: Color(red: 0.98, green: 0.55, blue: 0.73)
+            case .ocean: Color(red: 1.00, green: 0.58, blue: 0.43)
+            case .grape: Color(red: 0.80, green: 0.68, blue: 1.00)
+            case .midnight: Color(red: 0.48, green: 0.80, blue: 1.00)
+            case .cleanGlass: Color(red: 0.35, green: 0.86, blue: 0.90)
+            case .monochrome: Color(red: 0.82, green: 0.83, blue: 0.84)
+            case .retroCooler: Color(red: 0.42, green: 0.88, blue: 0.82)
+            case .highContrast: Color(red: 1.00, green: 0.84, blue: 0.20)
+            }
+        }
+
+        switch self {
+        case .classic: Color(red: 0.00, green: 0.34, blue: 0.12)
+        case .citrus: Color(red: 0.43, green: 0.23, blue: 0.00)
+        case .berry: Color(red: 0.53, green: 0.05, blue: 0.20)
+        case .ocean: Color(red: 0.56, green: 0.07, blue: 0.03)
+        case .grape: Color(red: 0.38, green: 0.15, blue: 0.66)
+        case .midnight: Color(red: 0.00, green: 0.31, blue: 0.61)
+        case .cleanGlass: Color(red: 0.00, green: 0.32, blue: 0.35)
+        case .monochrome: Color(red: 0.23, green: 0.25, blue: 0.27)
+        case .retroCooler: Color(red: 0.00, green: 0.31, blue: 0.28)
+        case .highContrast: Color(red: 0.30, green: 0.23, blue: 0.00)
+        }
+    }
+
     var lightPalette: SippedThemePalette {
         // Each theme supplies the same semantic colors so app views stay theme-agnostic.
         switch self {
@@ -745,6 +779,13 @@ struct SippedThemePalette {
         colorScheme == .dark
             ? Color(red: 0.97, green: 0.98, blue: 0.99)
             : Color(red: 0.07, green: 0.08, blue: 0.08)
+    }
+    var accessibleSecondaryText: Color {
+        // Supporting copy must remain readable on every themed surface. The existing semantic
+        // colors remain available for decorative marks; text uses this deliberately neutral ink.
+        colorScheme == .dark
+            ? Color(red: 0.82, green: 0.83, blue: 0.84)
+            : Color(red: 0.24, green: 0.25, blue: 0.25)
     }
     var border: Color { divider }
     var wishlist: Color { rating }

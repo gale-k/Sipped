@@ -87,9 +87,46 @@ final class BaseThemeTests: XCTestCase {
   }
 
   @MainActor
+  func testSupportingAndAccentTextMeetNormalTextContrastOnThemedSurfaces() throws {
+    for theme in SippedAppTheme.allCases {
+      for scheme in [ColorScheme.light, .dark] {
+        let palette = theme.palette(for: scheme)
+        let surfaces = [
+          ("background", palette.background),
+          ("card", palette.card),
+          ("elevated card", palette.elevatedCard),
+        ]
+        let foregrounds: [(String, Color)] = [
+          ("secondary", palette.accessibleSecondaryText),
+          ("accent", theme.accentText(for: scheme)),
+          ("success", SippedThemeColor.successText.resolvedColor(theme: theme, scheme: scheme)),
+          ("warning", SippedThemeColor.warningText.resolvedColor(theme: theme, scheme: scheme)),
+          ("danger", SippedThemeColor.dangerText.resolvedColor(theme: theme, scheme: scheme)),
+          ("rating", SippedThemeColor.ratingText.resolvedColor(theme: theme, scheme: scheme)),
+          ("flavour tag", SippedThemeColor.flavourTagText.resolvedColor(theme: theme, scheme: scheme)),
+          ("edition tag", SippedThemeColor.editionTagText.resolvedColor(theme: theme, scheme: scheme)),
+        ]
+
+        // These semantic roles are used for normal-sized labels and supporting copy throughout
+        // the app, so every combination must meet the WCAG normal-text threshold.
+        for (foregroundName, foreground) in foregrounds {
+          for (surfaceName, surface) in surfaces {
+            XCTAssertGreaterThanOrEqual(
+              try contrast(foreground, surface),
+              4.5,
+              "\(theme.title) \(foregroundName) text on \(surfaceName) in \(scheme)"
+            )
+          }
+        }
+      }
+    }
+  }
+
+  @MainActor
   func testEverySemanticRoleResolvesForEveryPalette() throws {
     let roles: [SippedThemeColor.Role] = [
-      .accent, .secondaryAccent, .primaryText, .secondaryText, .background,
+      .accent, .accentText, .successText, .warningText, .dangerText, .ratingText,
+      .flavourTagText, .editionTagText, .secondaryAccent, .primaryText, .secondaryText, .background,
       .groupedBackground, .card, .elevatedCard, .border, .favourite, .wishlist,
       .selected, .selectedForeground, .disabled, .disabledBackground, .focusIndicator,
       .fridgeFrame, .fridgeInterior, .fridgeGlass, .fridgeShelf, .fridgeReflection,

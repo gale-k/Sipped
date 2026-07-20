@@ -56,7 +56,7 @@ struct AppRouteRecoveryView: View {
         VStack(spacing: 20) {
           Image(systemName: symbolName)
             .font(.system(size: 48, weight: .bold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityHidden(true)
 
           VStack(spacing: 8) {
@@ -73,7 +73,7 @@ struct AppRouteRecoveryView: View {
           if let errorMessage {
             Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
               .font(.subheadline)
-              .foregroundStyle(SippedThemeColor.danger)
+              .foregroundStyle(SippedThemeColor.dangerText)
               .padding(14)
               .frame(maxWidth: .infinity, alignment: .leading)
               .background(

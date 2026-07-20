@@ -236,14 +236,14 @@ struct CanDetailView: View {
                 ) {
                     Image(systemName: "square.and.arrow.up")
                         // The share action should match the theme accent used elsewhere in the app.
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") {
                     showingEdit = true
                 }
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .fontWeight(.semibold)
             }
         }
@@ -393,7 +393,7 @@ struct CanDetailView: View {
         VStack(spacing: 12) {
             Text(brandDisplayName.uppercased())
                 .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -458,7 +458,7 @@ struct CanDetailView: View {
         if let average = detail.averageCatalogueRating, average > 0 {
             Text(String(format: "Avg %.1f", average))
                 .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.rating)
+                .foregroundStyle(SippedThemeColor.ratingText)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(SippedThemeColor.rating.opacity(0.14), in: Capsule())
@@ -520,7 +520,7 @@ struct CanDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Notes")
                 .font(.headline)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text(detail.trimmedNotes)
                 .foregroundStyle(SippedThemeColor.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -557,7 +557,7 @@ struct CanDetailView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
 
             if detail.trimmedStory.isEmpty {
                 Text("Add the story printed on the back of this can")
@@ -647,7 +647,7 @@ struct CanDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .foregroundStyle(SippedThemeColor(tag.kind.tint))
+            .foregroundStyle(SippedThemeColor.text(for: tag.kind.tint))
             .background(SippedThemeColor(tag.kind.tint).opacity(0.16), in: Capsule())
             .overlay(Capsule().stroke(SippedThemeColor(tag.kind.tint).opacity(0.45), lineWidth: 1))
     }
@@ -764,7 +764,7 @@ struct CanDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: systemImage)
                 .font(.headline.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
 
             content()
         }
@@ -851,8 +851,8 @@ struct CanDetailView: View {
                     }
             }
         }
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -914,7 +914,7 @@ struct CanDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Similar Drinks")
                     .font(.headline)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -1203,7 +1203,7 @@ private struct SimilarDrinkCard: View {
                     AnyView(
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     )
                 }
             }
@@ -1280,7 +1280,7 @@ private struct SimilarDrinkCard: View {
         Text(tag.name)
             .font(.caption2.weight(.semibold))
             .lineLimit(1)
-            .foregroundStyle(SippedThemeColor(tag.kind.tint))
+            .foregroundStyle(SippedThemeColor.text(for: tag.kind.tint))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(SippedThemeColor(tag.kind.tint).opacity(0.16), in: Capsule())

@@ -285,6 +285,9 @@ private struct UnifiedBrandCollectionView: View {
         }
         .padding(.top, 10)
       }
+      // The custom floating tab bar overlays the scroll view on iPhone. Reserve enough space for
+      // the largest empty-state action to remain visible and tappable on its initial presentation.
+      .sippedScrollableBottomInset(112)
     }
     .navigationTitle(title)
     .sippedInlineNavigationTitle()
@@ -852,17 +855,23 @@ private struct UnifiedBrandCollectionView: View {
       if hasNoEnabledBrands {
         Button("Open Brands & Fridge", action: manageBrands)
           .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("collection.empty.primary-action")
       } else if filter.isActive {
         Button("Clear filters") { filter = BrandCollectionFilter() }
           .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("collection.empty.primary-action")
       } else if let brandID = userManagedBrandID, !hasPresentationSearchQuery {
         Button("Add \(drinkSingular(for: brandID))") {
           addRequest = BrandCollectionAddRequest(brandID: brandID)
         }
         .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("collection.empty.primary-action")
       }
     }
-    .frame(maxWidth: .infinity, minHeight: 390)
+    // Fixed empty-state heights push a multi-line Accessibility XXXL action underneath the tab
+    // bar. Intrinsic sizing keeps the action near its explanation while preserving airy defaults.
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 24 : 80)
   }
 
   private var hasPresentationSearchQuery: Bool {
@@ -1088,6 +1097,7 @@ private struct UnifiedBrandCollectionView: View {
 }
 
 private struct BrandCollectionCard: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   let entry: BrandCollectionEntry
   let brandName: String
   let alwaysShowsBrand: Bool
@@ -1135,23 +1145,29 @@ private struct BrandCollectionCard: View {
         if alwaysShowsBrand {
           Text(brandName.uppercased())
             .font(.caption2.bold())
-            .foregroundStyle(accent)
+            .foregroundStyle(SippedThemeColor.accentText)
         }
         Text(entry.displayName)
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(SippedThemeColor.primaryText)
-          .lineLimit(2)
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
         Text(metadata)
           .font(.caption)
           .foregroundStyle(SippedThemeColor.secondaryText)
-          .lineLimit(1)
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
       }
-      .frame(height: alwaysShowsBrand ? 84 : 64, alignment: .topLeading)
+      .frame(
+        minHeight: alwaysShowsBrand ? 84 : 64,
+        alignment: .topLeading
+      )
       .padding(.horizontal, 4)
       HStack {
         Label(statusText, systemImage: entry.status?.systemImage ?? "circle.dashed")
           .font(.caption.bold())
-          .foregroundStyle(entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent))
+          .foregroundStyle(
+            entry.status.map { AnyShapeStyle(SippedThemeColor.text(for: $0.tintRole)) }
+              ?? AnyShapeStyle(SippedThemeColor.accentText)
+          )
         Spacer()
         if entry.rating > 0 {
           Label(entry.rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
@@ -1198,6 +1214,7 @@ private struct BrandCollectionCard: View {
 // square artwork, compact metadata block and tried/untried treatment intentionally mirror the
 // established Pokédex shelf while retaining factual catalogue identity.
 private struct BrandCollectionShelfCard: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dailyAppearance) private var dailyAppearance
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
@@ -1297,18 +1314,18 @@ private struct BrandCollectionShelfCard: View {
         if alwaysShowsBrand {
           Text(brandName.uppercased())
             .font(.caption2.bold())
-            .foregroundStyle(accent)
+            .foregroundStyle(SippedThemeColor.accentText)
         }
         Text(entry.displayName)
           .font(.subheadline.weight(.bold))
           .foregroundStyle(SippedThemeColor.primaryText)
-          .lineLimit(2)
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
         if isTried, entry.rating > 0 {
           StarRatingDisplay(rating: entry.rating, size: 11, spacing: 2)
         } else {
           Text(entry.record == nil ? "Untracked" : (isTried ? "Tried" : "Untried"))
             .font(.caption.weight(.bold))
-            .foregroundStyle(isTried ? SippedThemeColor.success : SippedThemeColor.secondaryText)
+            .foregroundStyle(isTried ? SippedThemeColor.successText : SippedThemeColor.secondaryText)
         }
 
         if !badges.isEmpty {
@@ -1328,7 +1345,10 @@ private struct BrandCollectionShelfCard: View {
           Color.clear.frame(height: 20)
         }
       }
-      .frame(height: alwaysShowsBrand ? 118 : 96, alignment: .topLeading)
+      .frame(
+        minHeight: alwaysShowsBrand ? 118 : 96,
+        alignment: .topLeading
+      )
     }
     .padding(10)
     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1413,11 +1433,11 @@ struct CatalogueDrinkDetailView: View {
             )
             .scaleEffect(1.35, anchor: .top)
             VStack(alignment: .leading, spacing: 6) {
-              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(accent)
+              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(SippedThemeColor.accentText)
               Text(definition.factualName).font(.title.bold())
               Label("Not tracked", systemImage: "circle.dashed")
                 .font(.subheadline.bold())
-                .foregroundStyle(accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             }
           }
           .padding(.bottom, 20)
@@ -1647,7 +1667,7 @@ struct TrackedBrandDrinkDetailView: View {
               secondaryAccent: Color(sippedHex: definition?.visualTokens.secondaryAccentHex ?? "")
             )
             VStack(alignment: .leading, spacing: 5) {
-              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(accent)
+              Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(SippedThemeColor.accentText)
               Text(can.name).font(.title.bold())
               Label(can.status.rawValue, systemImage: can.status.systemImage)
                 .font(.subheadline.bold())
@@ -1655,7 +1675,7 @@ struct TrackedBrandDrinkDetailView: View {
               if can.isFavourite {
                 Label("Favourite", systemImage: "heart.fill")
                   .font(.caption.bold())
-                  .foregroundStyle(SippedThemeColor.danger)
+                  .foregroundStyle(SippedThemeColor.dangerText)
               }
             }
           }
@@ -1933,7 +1953,7 @@ private struct BrandCollectionFilterSheet: View {
               systemImage: "exclamationmark.triangle.fill"
             )
             .font(.footnote)
-            .foregroundStyle(SippedThemeColor.danger)
+            .foregroundStyle(SippedThemeColor.dangerText)
           }
         }
         if !availableAvailabilities.isEmpty {
@@ -2265,7 +2285,7 @@ private struct CompactBrandCollectionFilterSheet: View {
         if filter.hasInvalidDateRange {
           Label("After must be on or before Before.", systemImage: "exclamationmark.triangle.fill")
             .font(.footnote)
-            .foregroundStyle(SippedThemeColor.danger)
+            .foregroundStyle(SippedThemeColor.dangerText)
         }
       }
     }
@@ -2412,7 +2432,7 @@ private struct CompactBrandCollectionFilterSheet: View {
     VStack(alignment: .leading, spacing: 10) {
       Label(title, systemImage: systemImage)
         .font(.headline)
-        .foregroundStyle(SippedThemeColor.accent)
+        .foregroundStyle(SippedThemeColor.accentText)
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)

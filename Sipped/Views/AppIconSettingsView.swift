@@ -43,7 +43,7 @@ struct AppIconSettingsView: View {
             if let errorMessage = controller.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundStyle(SippedThemeColor.danger)
+                    .foregroundStyle(SippedThemeColor.dangerText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("app-icon-error")
             }
@@ -144,7 +144,7 @@ private struct AppIconChoiceCard: View {
             if isSelected {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
         }
     }

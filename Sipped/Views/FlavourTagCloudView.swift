@@ -590,7 +590,7 @@ private struct FlavourMatchingCanRow: View {
                     if can.isFavourite {
                         Image(systemName: "heart.fill")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(SippedThemeColor.danger)
+                            .foregroundStyle(SippedThemeColor.dangerText)
                     }
                 }
 

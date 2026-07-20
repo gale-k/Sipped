@@ -35,6 +35,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) var colorSchemeContrast
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
@@ -713,7 +714,7 @@ struct SettingsView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "paintpalette.fill")
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 42, height: 42)
                         .background(
                             SippedThemeColor.accent.opacity(0.14),
@@ -865,7 +866,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "sterlingsign.circle.fill")
                         .font(.headline.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 34, height: 34)
                         .background(
                             SippedThemeColor.accent.opacity(0.14),
@@ -956,7 +957,7 @@ struct SettingsView: View {
             HStack(spacing: 14) {
                 Image(systemName: systemImage)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .frame(width: 42, height: 42)
                     .background(
                         SippedThemeColor.accent.opacity(0.14),
@@ -1048,7 +1049,7 @@ struct SettingsView: View {
         return AnyView(
             settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
                 Text(exportError)
-                    .foregroundStyle(SippedThemeColor.danger)
+                    .foregroundStyle(SippedThemeColor.dangerText)
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1133,7 +1134,7 @@ struct SettingsView: View {
         case .denied:
             VStack(alignment: .leading, spacing: 10) {
                 Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
-                    .foregroundStyle(SippedThemeColor.danger)
+                    .foregroundStyle(SippedThemeColor.dangerText)
                 Button("Open System Settings") {
                     openNotificationSystemSettings()
                 }
@@ -1143,7 +1144,7 @@ struct SettingsView: View {
         case .authorised, .provisional, .ephemeral:
             Label("System notifications are allowed.", systemImage: "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
         case .notDetermined:
             Text("Permission will be requested when you enable either option.")
                 .font(.footnote)
@@ -1169,7 +1170,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
 
             content()
         }
@@ -1199,7 +1200,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
 
                     Spacer()
 
@@ -1307,7 +1308,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label("Danger Zone", systemImage: "exclamationmark.triangle.fill")
                         .font(.headline)
-                        .foregroundStyle(SippedThemeColor.danger)
+                        .foregroundStyle(SippedThemeColor.dangerText)
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))

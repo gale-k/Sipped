@@ -426,7 +426,7 @@ private struct SippedLoadingScreen: View {
                     Text("Monster fact")
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
 
                     Text(fact.text)
                         .font(.callout)
