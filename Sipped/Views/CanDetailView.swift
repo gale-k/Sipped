@@ -21,6 +21,7 @@ struct CanDetailView: View {
     @Environment(\.dailyAppearance) private var dailyAppearance
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Namespace private var photoViewerNamespace
     @StateObject private var detailCache = CanDetailCache()
     @State private var showingEdit: Bool = false
     @State private var showingStoryEditor: Bool = false
@@ -31,6 +32,7 @@ struct CanDetailView: View {
     @State private var headerScrollProgress: CGFloat = 0
     @State private var catalogueDefinition: DrinkDefinition?
     @State private var hasFinishedCatalogueLookup = false
+    @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     private let detailScrollCoordinateSpace = "canDetailScroll"
 
@@ -74,6 +76,17 @@ struct CanDetailView: View {
 
     private var visibleHeaderScrollProgress: CGFloat {
         reduceMotion ? 0 : headerScrollProgress
+    }
+
+    private var photoViewerCacheKey: String? {
+        ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            // Including the pixel ceiling in the variant prevents a future quality change from
+            // silently reusing a smaller persisted viewer bitmap.
+            variant: "viewer-4096"
+        )
     }
 
     private var adjacentDetailPhotoCans: [Can] {
@@ -329,6 +342,10 @@ struct CanDetailView: View {
         }) {
             CanStoryEditorView(can: can)
         }
+        .canPhotoViewerPresentation(
+            item: $presentedPhotoViewer,
+            namespace: photoViewerNamespace
+        )
         .saveToast($saveToast)
         .alert("Could not save changes", isPresented: Binding(
             get: { saveError != nil },
@@ -417,7 +434,10 @@ struct CanDetailView: View {
                 FullHeroDrinkHeader(
                     can: can,
                     scrollProgress: visibleHeaderScrollProgress,
-                    onPhotoFrameChange: { heroGlobalFrame = $0 }
+                    onPhotoFrameChange: { heroGlobalFrame = $0 },
+                    onPhotoTap: presentPhotoViewer,
+                    photoTransitionID: photoViewerCacheKey,
+                    photoTransitionNamespace: photoViewerNamespace
                 )
             case .compact:
                 CompactDrinkHeader(
@@ -426,12 +446,30 @@ struct CanDetailView: View {
                     displaySizeDescription: detail.displaySizeDescription,
                     estimatedPrice: detail.estimatedPrice,
                     scrollProgress: visibleHeaderScrollProgress,
-                    onPhotoFrameChange: { heroGlobalFrame = $0 }
+                    onPhotoFrameChange: { heroGlobalFrame = $0 },
+                    onPhotoTap: presentPhotoViewer,
+                    photoTransitionID: photoViewerCacheKey,
+                    photoTransitionNamespace: photoViewerNamespace
                 )
             }
         }
         .scaleEffect(sipLogAnimator.isAnimating(can.persistentModelID) ? 1.02 : 1)
         .offset(y: sipLogAnimator.isAnimating(can.persistentModelID) ? -8 : 0)
+    }
+
+    private func presentPhotoViewer(preview: LoadedDrinkDetailPhoto) {
+        guard let photoData = can.photoData, let photoViewerCacheKey else { return }
+        presentedPhotoViewer = CanPhotoViewerPresentation(
+            request: DrinkDetailPhotoRequest(
+                photoData: photoData,
+                cacheKey: photoViewerCacheKey,
+                // A 4096-pixel ceiling retains useful detail from high-resolution imports while
+                // bounding decoded memory. Normal iOS photos remain at their stored 1800px source.
+                maxPixelSize: 4_096,
+                accessibilityLabel: "Full-screen photo of \(can.name)"
+            ),
+            previewImage: preview.image
+        )
     }
 
     private var titleSection: some View {
@@ -1206,6 +1244,33 @@ private struct PoppingStarRatingDisplay: View {
 }
 
 private extension View {
+    @ViewBuilder
+    func canPhotoViewerPresentation(
+        item: Binding<CanPhotoViewerPresentation?>,
+        namespace: Namespace.ID
+    ) -> some View {
+        #if os(iOS)
+        // The iOS cover removes the floating tab bar and unrelated detail controls from the
+        // presented hierarchy while leaving their exact navigation and scroll state mounted below.
+        self.fullScreenCover(item: item) { presentation in
+            CanPhotoViewer(
+                presentation: presentation,
+                transitionNamespace: namespace
+            )
+        }
+        #else
+        // macOS does not expose SwiftUI's fullScreenCover for this app target. A large modal keeps
+        // the viewer focused and blocks the underlying detail controls until Close or Escape.
+        self.sheet(item: item) { presentation in
+            CanPhotoViewer(
+                presentation: presentation,
+                transitionNamespace: namespace
+            )
+            .frame(minWidth: 720, minHeight: 600)
+        }
+        #endif
+    }
+
     @ViewBuilder
     func heroNavigationTransition(sourceID: PersistentIdentifier, namespace: Namespace.ID?) -> some View {
         #if os(iOS)

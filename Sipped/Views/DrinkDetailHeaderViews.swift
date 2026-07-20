@@ -62,11 +62,24 @@ struct FullHeroDrinkHeader: View {
     let can: Can
     let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
+    let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let photoTransitionID: String?
+    let photoTransitionNamespace: Namespace.ID?
 
-    init(can: Can, scrollProgress: CGFloat = 0, onPhotoFrameChange: ((CGRect) -> Void)? = nil) {
+    init(
+        can: Can,
+        scrollProgress: CGFloat = 0,
+        onPhotoFrameChange: ((CGRect) -> Void)? = nil,
+        onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        photoTransitionID: String? = nil,
+        photoTransitionNamespace: Namespace.ID? = nil
+    ) {
         self.can = can
         self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
+        self.onPhotoTap = onPhotoTap
+        self.photoTransitionID = photoTransitionID
+        self.photoTransitionNamespace = photoTransitionNamespace
     }
 
     var body: some View {
@@ -74,7 +87,10 @@ struct FullHeroDrinkHeader: View {
             can: can,
             style: .fullHero,
             scrollProgress: scrollProgress,
-            onFrameChange: onPhotoFrameChange
+            onFrameChange: onPhotoFrameChange,
+            onPhotoTap: onPhotoTap,
+            photoTransitionID: photoTransitionID,
+            photoTransitionNamespace: photoTransitionNamespace
         )
     }
 }
@@ -86,6 +102,9 @@ struct CompactDrinkHeader: View {
     let estimatedPrice: Double?
     let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
+    let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let photoTransitionID: String?
+    let photoTransitionNamespace: Namespace.ID?
 
     init(
         can: Can,
@@ -93,7 +112,10 @@ struct CompactDrinkHeader: View {
         displaySizeDescription: String,
         estimatedPrice: Double?,
         scrollProgress: CGFloat = 0,
-        onPhotoFrameChange: ((CGRect) -> Void)? = nil
+        onPhotoFrameChange: ((CGRect) -> Void)? = nil,
+        onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        photoTransitionID: String? = nil,
+        photoTransitionNamespace: Namespace.ID? = nil
     ) {
         self.can = can
         self.brandName = brandName
@@ -101,6 +123,9 @@ struct CompactDrinkHeader: View {
         self.estimatedPrice = estimatedPrice
         self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
+        self.onPhotoTap = onPhotoTap
+        self.photoTransitionID = photoTransitionID
+        self.photoTransitionNamespace = photoTransitionNamespace
     }
 
     private var headerTags: [Tag] {
@@ -121,7 +146,10 @@ struct CompactDrinkHeader: View {
                 can: can,
                 style: .compactThumb,
                 scrollProgress: scrollProgress,
-                onFrameChange: onPhotoFrameChange
+                onFrameChange: onPhotoFrameChange,
+                onPhotoTap: onPhotoTap,
+                photoTransitionID: photoTransitionID,
+                photoTransitionNamespace: photoTransitionNamespace
             )
             // Keep the compact artwork visually secondary to the can's name and status details.
             .frame(width: 88)
@@ -211,13 +239,27 @@ private struct DrinkHeaderArtwork: View {
     let style: DrinkHeaderArtworkStyle
     let scrollProgress: CGFloat
     let onFrameChange: ((CGRect) -> Void)?
+    let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let photoTransitionID: String?
+    let photoTransitionNamespace: Namespace.ID?
     @StateObject private var photoLoader = DrinkDetailPhotoLoader()
 
-    init(can: Can, style: DrinkHeaderArtworkStyle, scrollProgress: CGFloat = 0, onFrameChange: ((CGRect) -> Void)? = nil) {
+    init(
+        can: Can,
+        style: DrinkHeaderArtworkStyle,
+        scrollProgress: CGFloat = 0,
+        onFrameChange: ((CGRect) -> Void)? = nil,
+        onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        photoTransitionID: String? = nil,
+        photoTransitionNamespace: Namespace.ID? = nil
+    ) {
         self.can = can
         self.style = style
         self.scrollProgress = scrollProgress
         self.onFrameChange = onFrameChange
+        self.onPhotoTap = onPhotoTap
+        self.photoTransitionID = photoTransitionID
+        self.photoTransitionNamespace = photoTransitionNamespace
     }
 
     private var hasPhoto: Bool {
@@ -235,6 +277,10 @@ private struct DrinkHeaderArtwork: View {
             .opacity(headerDepthOpacity)
             .offset(y: headerDepthOffset)
             .background(frameReporter)
+            .photoViewerTransitionSource(
+                id: photoTransitionID,
+                namespace: photoTransitionNamespace
+            )
             .task(id: cacheKey) {
                 await photoLoader.load(photoRequest)
             }
@@ -257,11 +303,7 @@ private struct DrinkHeaderArtwork: View {
             SippedThemeColor.elevatedCard
 
             if let loadedPhoto = photoLoader.displayedPhoto(for: photoRequest) {
-                platformImageView(loadedPhoto.image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel(loadedPhoto.accessibilityLabel)
+                loadedPhotoView(loadedPhoto)
             } else if hasPhoto {
                 photoLoadingPlaceholder
             } else {
@@ -354,17 +396,38 @@ private struct DrinkHeaderArtwork: View {
         #endif
     }
 
+    @ViewBuilder
+    private func loadedPhotoView(_ loadedPhoto: LoadedDrinkDetailPhoto) -> some View {
+        if let onPhotoTap {
+            Button {
+                onPhotoTap(loadedPhoto)
+            } label: {
+                renderedPhoto(loadedPhoto)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(loadedPhoto.accessibilityLabel)
+            .accessibilityHint("Opens the full-screen photo viewer.")
+            .accessibilityIdentifier("can-photo.open-viewer")
+        } else {
+            renderedPhoto(loadedPhoto)
+                .accessibilityLabel(loadedPhoto.accessibilityLabel)
+        }
+    }
+
+    private func renderedPhoto(_ loadedPhoto: LoadedDrinkDetailPhoto) -> some View {
+        platformImageView(loadedPhoto.image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var compactArtwork: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(SippedThemeColor.elevatedCard)
 
             if let loadedPhoto = photoLoader.displayedPhoto(for: photoRequest) {
-                platformImageView(loadedPhoto.image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel(loadedPhoto.accessibilityLabel)
+                loadedPhotoView(loadedPhoto)
             } else if hasPhoto {
                 photoLoadingPlaceholder
             } else {
@@ -387,6 +450,9 @@ private struct DrinkHeaderArtwork: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+            // This treatment is decorative; letting it participate in hit testing would cover the
+            // photo button and prevent compact headers from opening the full-screen viewer.
+            .allowsHitTesting(false)
         }
         .frame(width: 88, height: 88)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -421,6 +487,17 @@ private struct DrinkHeaderArtwork: View {
                 .onChange(of: proxy.frame(in: .global)) { _, newFrame in
                     onFrameChange?(newFrame)
                 }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func photoViewerTransitionSource(id: String?, namespace: Namespace.ID?) -> some View {
+        if let id, let namespace {
+            self.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
         }
     }
 }
