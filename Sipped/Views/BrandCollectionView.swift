@@ -957,10 +957,13 @@ private struct UnifiedBrandCollectionView: View {
 
   private func toggleFavourite(for can: Can) {
     can.isFavourite.toggle()
-    persist(can: can, activity: .favouriteChanged)
+    guard persist(can: can, activity: .favouriteChanged) else { return }
+    // A single successful mutation produces one confirmation payload for the shared toast host.
+    saveToast = .favouriteConfirmation(isFavourite: can.isFavourite)
   }
 
-  private func persist(can: Can, activity: TrackingActivityKind) {
+  @discardableResult
+  private func persist(can: Can, activity: TrackingActivityKind) -> Bool {
     do {
       try modelContext.saveWithRollback()
       let event = TrackingActivityEvent(
@@ -972,8 +975,10 @@ private struct UnifiedBrandCollectionView: View {
       )
       Task { try? await TrackingActivityStore.shared.record(event) }
       SippedHaptics.notification(.success)
+      return true
     } catch {
       saveError = error.localizedDescription
+      return false
     }
   }
 
@@ -1635,6 +1640,7 @@ struct TrackedBrandDrinkDetailView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @State private var load: CollectionCatalogueLoad?
   @State private var showingEdit = false
+  @State private var saveToast: SaveToastPayload?
   @State private var saveError: String?
   let can: Can
 
@@ -1788,6 +1794,8 @@ struct TrackedBrandDrinkDetailView: View {
     } message: {
       Text(saveError ?? "Please try again.")
     }
+    // The detail owns this toast so it remains available on iPhone, iPad and Mac navigation stacks.
+    .saveToast($saveToast)
     .task(id: can.catalogueDrinkIDRaw) {
       load = await CatalogueRepository.shared.load(
         scope: .brand(brandID),
@@ -1859,10 +1867,13 @@ struct TrackedBrandDrinkDetailView: View {
 
   private func toggleFavourite() {
     can.isFavourite.toggle()
-    persistMutation(kind: .favouriteChanged)
+    guard persistMutation(kind: .favouriteChanged) else { return }
+    // A single successful mutation produces one confirmation payload on this detail screen.
+    saveToast = .favouriteConfirmation(isFavourite: can.isFavourite)
   }
 
-  private func persistMutation(kind: TrackingActivityKind) {
+  @discardableResult
+  private func persistMutation(kind: TrackingActivityKind) -> Bool {
     do {
       try modelContext.saveWithRollback()
       let event = TrackingActivityEvent(
@@ -1874,8 +1885,10 @@ struct TrackedBrandDrinkDetailView: View {
       )
       Task { try? await TrackingActivityStore.shared.record(event) }
       SippedHaptics.notification(.success)
+      return true
     } catch {
       saveError = error.localizedDescription
+      return false
     }
   }
 }

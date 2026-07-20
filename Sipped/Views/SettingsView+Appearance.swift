@@ -406,7 +406,8 @@ extension SettingsView {
                     Text("Favourite Colour")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.primaryText)
-                    Text("Choose the colour used to highlight favourited cans in your collection.")
+                    // Describe the resulting state without retaining the outdated confirmation wording.
+                    Text("Choose the colour used to highlight favourite cans in your collection.")
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
