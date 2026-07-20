@@ -332,6 +332,68 @@ final class AppNavigationTests: XCTestCase {
     withExtendedLifetime(observation) {}
   }
 
+  @MainActor
+  func testRouterIgnoresAnIdenticalCombinedNavigationState() {
+    let path: [AppRoute] = [.allEnabledCollection]
+    let router = AppRouter(tab: .home, path: path, scope: .allEnabled)
+    var publicationCount = 0
+    let observation = router.objectWillChange.sink { publicationCount += 1 }
+
+    // Route restoration and an inbound request can legitimately resolve to the same destination.
+    // Treating that as a no-op avoids a redundant NavigationStack update in the same frame.
+    router.apply(scope: .allEnabled, path: path)
+
+    XCTAssertEqual(publicationCount, 0)
+    XCTAssertEqual(router.scope, .allEnabled)
+    XCTAssertEqual(router.path, path)
+    withExtendedLifetime(observation) {}
+  }
+
+  @MainActor
+  func testRapidRouteApplicationsLeaveEachRouterAtItsLatestCompleteState() {
+    let home = AppRouter(tab: .home)
+    let log = AppRouter(tab: .log)
+    let random = AppRouter(tab: .random)
+    let stats = AppRouter(tab: .stats)
+    let settings = AppRouter(tab: .settings)
+    let firstStatsPath: [AppRoute] = [.monthlyReport(.brand(.monsterEnergy))]
+    let finalStatsPath: [AppRoute] = [.yearInReview(.allEnabled)]
+
+    // These requests model a URL and notification arriving in adjacent update cycles. Every
+    // application publishes one complete scope/path pair, and the newest valid route wins.
+    _ = AppRouteApplicationCoordinator.apply(
+      AppNavigationRequest(
+        selectedTab: .stats,
+        scope: .brand(.monsterEnergy),
+        path: firstStatsPath
+      ),
+      currentSelectedTab: .home,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    let finalResult = AppRouteApplicationCoordinator.apply(
+      AppNavigationRequest(
+        selectedTab: .stats,
+        scope: .allEnabled,
+        path: finalStatsPath
+      ),
+      currentSelectedTab: .stats,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+
+    XCTAssertEqual(stats.scope, .allEnabled)
+    XCTAssertEqual(stats.path, finalStatsPath)
+    XCTAssertEqual(finalResult.selectedTab, .stats)
+    XCTAssertFalse(finalResult.replaysStatsTimeline)
+  }
+
   func testLegacyPreferencesDecodeWithAlwaysFridgeDefaults() throws {
     let legacyJSON = """
       {

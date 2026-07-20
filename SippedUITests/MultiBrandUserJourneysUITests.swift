@@ -30,10 +30,12 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(switcher.waitForExistence(timeout: 5))
         switcher.tap()
 
-        XCTAssertTrue(app.navigationBars["Switch Brand"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Monster Energy"].exists)
+        // The current iPhone control is an anchored system Menu rather than the retired
+        // navigation sheet. Selecting the already-active brand dismisses it without changing scope.
+        let monsterOption = app.buttons["Monster Energy"]
+        XCTAssertTrue(monsterOption.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["All Enabled Brands"].exists)
-        app.buttons["Cancel"].tap()
+        monsterOption.tap()
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
 
@@ -108,7 +110,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
     }
 
     func testRedBullOnboardingPublishesOnceAndFridgeEditingIsStaged() {
-        let app = launchApp()
+        // Production first launch is intentionally brand-neutral. This journey explicitly requests
+        // the supported-brand fixture so Monster exists and Red Bull can exercise onboarding.
+        let app = launchApp(usesSupportedBrandFixture: true)
         openTab("Settings", in: app)
         app.buttons["settings.brands-fridge.manage"].tap()
 
@@ -240,6 +244,74 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let persistedTheme = app.buttons["theme.high-contrast"]
         scrollToElement(persistedTheme, in: app)
         XCTAssertEqual(persistedTheme.value as? String, "Selected")
+    }
+
+    func testRestoreCompletionAppearsOnceAfterPreviewDismissal() {
+        let app = launchApp(backupRestorePreview: true)
+        openTab("Settings", in: app)
+
+        XCTAssertTrue(app.navigationBars["Restore Preview"].waitForExistence(timeout: 15))
+        app.buttons["backup.restore.confirm"].tap()
+
+        // The completion alert belongs to Settings, so it must not race the preview sheet's
+        // dismissal. Its single visible instance proves the queued result was consumed once.
+        let completionAlert = app.alerts["Restore complete"]
+        XCTAssertTrue(completionAlert.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Restore Preview"].exists)
+        XCTAssertEqual(app.alerts.matching(identifier: "Restore complete").count, 1)
+        keepScreenshot(named: "Issue 126 - Restore completion after dismissal", from: app)
+
+        completionAlert.buttons["OK"].tap()
+        let alertDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: completionAlert
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [alertDismissed], timeout: 5), .completed)
+        XCTAssertEqual(app.alerts.matching(identifier: "Restore complete").count, 0)
+    }
+
+    func testAccessibilityXXXLShowsLongBrandAndEmptyCollectionAction() {
+        let longBrandName = "Northern Lights Extra Sparkling Energy Company"
+        let app = launchApp(
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
+        )
+        openTab("Settings", in: app)
+        app.buttons["settings.brands-fridge.manage"].tap()
+
+        app.buttons["Add Brand"].tap()
+        let nameField = app.textFields["Brand name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.tap()
+        nameField.typeText(longBrandName)
+        app.buttons["Save"].tap()
+
+        // Cancelling the explicit destructive alert must leave the draft brand unchanged.
+        let deleteBrand = app.buttons["Delete \(longBrandName)"]
+        scrollToElement(deleteBrand, in: app)
+        deleteBrand.tap()
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.buttons["Delete Brand"].exists)
+        keepScreenshot(named: "Issue 126 - Explicit brand deletion cancel", from: app)
+        cancel.tap()
+        XCTAssertTrue(app.staticTexts[longBrandName].waitForExistence(timeout: 5))
+
+        app.buttons["Done"].tap()
+        openTab("Fridge", in: app)
+        let brand = app.buttons[longBrandName]
+        XCTAssertTrue(brand.waitForExistence(timeout: 8))
+        XCTAssertTrue(brand.isHittable)
+        XCTAssertFalse((brand.value as? String ?? "").isEmpty)
+        keepScreenshot(named: "Issue 126 - Full long brand at Accessibility XXXL", from: app)
+        brand.tap()
+
+        // An empty custom collection uses intrinsic vertical sizing, keeping its primary action
+        // above the floating tab bar and available to both touch and assistive technologies.
+        let emptyAction = app.buttons["collection.empty.primary-action"]
+        XCTAssertTrue(emptyAction.waitForExistence(timeout: 8))
+        XCTAssertTrue(emptyAction.isHittable)
+        XCTAssertEqual(emptyAction.label, "Add drink")
+        keepScreenshot(named: "Issue 126 - Empty collection CTA at Accessibility XXXL", from: app)
     }
 
     func testAppearancePolishExposesCompleteThreeByThreeChoices() {
