@@ -15,8 +15,22 @@ extension StatsView {
                 }
                 .pickerStyle(.segmented)
 
-                // Keep the three tag filters on one row so the stats header uses less vertical space.
-                HStack(alignment: .top, spacing: 10) {
+                // Prefer the compact row only when each menu keeps its intrinsic label width.
+                // ViewThatFits switches to a vertical stack before iOS hyphenates short words.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 10) {
+                        statsTagFilterControls(usesFullWidth: false)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        statsTagFilterControls(usesFullWidth: true)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statsTagFilterControls(usesFullWidth: Bool) -> some View {
                     if !editionNames.isEmpty {
                         Picker("Edition", selection: $selectedEditionName) {
                             Label("Editions", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
@@ -25,7 +39,9 @@ extension StatsView {
                             }
                         }
                         .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
+                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
+                        .accessibilityIdentifier("stats.filter.edition")
                     }
 
                     if !specialNames.isEmpty {
@@ -36,7 +52,9 @@ extension StatsView {
                             }
                         }
                         .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
+                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
+                        .accessibilityIdentifier("stats.filter.special")
                     }
 
                     if !flavourNames.isEmpty {
@@ -47,11 +65,10 @@ extension StatsView {
                             }
                         }
                         .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
+                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
+                        .accessibilityIdentifier("stats.filter.flavour")
                     }
-                }
-            }
-        }
     }
 
     var summaryCard: some View {
@@ -75,8 +92,8 @@ extension StatsView {
                 .foregroundStyle(SippedThemeColor.secondaryText)
 
             Text("\(total)")
-                .font(.system(size: 56, weight: .heavy, design: .rounded))
-                .foregroundStyle(SippedThemeColor.accent)
+                .font(.largeTitle.weight(.heavy).monospacedDigit())
+                .foregroundStyle(SippedThemeColor.accentText)
 
             // This headline stays record-based so it remains meaningful for every brand scope.
             if isShowingAllStats && knownTotal > 0 {
@@ -92,23 +109,18 @@ extension StatsView {
             }
 
             if selectedStatus == nil {
-                HStack(spacing: 10) {
-                    SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .success)
-                    SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .warning)
-                    SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .rating)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { collectionSummaryItems }
+                    VStack(spacing: 10) { collectionSummaryItems }
                 }
                 .padding(.top, 4)
             }
 
             // Keep the strongest rating takeaways inside the collection summary so they read as part of the headline stats.
             if topEditionRating != nil || topFlavourRating != nil {
-                HStack(alignment: .top, spacing: 12) {
-                    if let topEditionRating {
-                        TopRatingCard(title: "Top Edition", bucket: topEditionRating, isRecord: true)
-                    }
-                    if let topFlavourRating {
-                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating, isRecord: true)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) { topRatingItems }
+                    VStack(alignment: .leading, spacing: 12) { topRatingItems }
                 }
                 .padding(.top, 2)
             }
@@ -121,6 +133,23 @@ extension StatsView {
             RoundedRectangle(cornerRadius: 22)
                 .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private var collectionSummaryItems: some View {
+        SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .success)
+        SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .warning)
+        SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .rating)
+    }
+
+    @ViewBuilder
+    private var topRatingItems: some View {
+                    if let topEditionRating {
+                        TopRatingCard(title: "Top Edition", bucket: topEditionRating, isRecord: true)
+                    }
+                    if let topFlavourRating {
+                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating, isRecord: true)
+                    }
     }
 
     var collectionBreakdownCard: some View {
@@ -173,7 +202,7 @@ extension StatsView {
                     Button("Done") {
                         showingFlavourTagCloudMenu = false
                     }
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
         }
@@ -194,7 +223,7 @@ extension StatsView {
                 showingFlavourTagCloudMenu = false
             }
             .font(.headline.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())

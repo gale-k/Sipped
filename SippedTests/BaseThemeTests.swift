@@ -1,10 +1,30 @@
-import AppKit
 import SwiftUI
 import XCTest
+
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 @testable import Sipped
 
 final class BaseThemeTests: XCTestCase {
+  func testDailyAppearanceUsesAnAvailableSystemSymbol() {
+    // Settings must use a symbol that resolves on every supported Apple runtime so SwiftUI does
+    // not substitute an empty square or emit the missing-symbol fault found during the audit.
+    #if canImport(AppKit)
+    XCTAssertNotNil(
+      NSImage(
+        systemSymbolName: AppearanceSettingsSymbols.dailyRandom,
+        accessibilityDescription: nil
+      )
+    )
+    #else
+    XCTAssertNotNil(UIImage(systemName: AppearanceSettingsSymbols.dailyRandom))
+    #endif
+  }
+
   func testCatalogueShipsExactlyTenStableUniqueThemesInWardrobeOrder() {
     let expectedRawIDs = [
       "classic", "citrus", "berry", "ocean", "grape", "midnight",
@@ -155,11 +175,23 @@ final class BaseThemeTests: XCTestCase {
 
   @MainActor
   private func rgba(_ color: Color) throws -> [Double] {
+    #if canImport(AppKit)
     let converted = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
     return [
       Double(converted.redComponent), Double(converted.greenComponent),
       Double(converted.blueComponent), Double(converted.alphaComponent),
     ]
+    #else
+    let converted = UIColor(color)
+    var red: CGFloat = 0
+    var green: CGFloat = 0
+    var blue: CGFloat = 0
+    var alpha: CGFloat = 0
+    // Dynamic SwiftUI colours are resolved by the explicit light/dark palette passed to this
+    // helper, so a standard sRGB conversion is sufficient for the platform-neutral ratio test.
+    XCTAssertTrue(converted.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+    return [Double(red), Double(green), Double(blue), Double(alpha)]
+    #endif
   }
 
   private func luminance(_ rgba: [Double]) -> Double {

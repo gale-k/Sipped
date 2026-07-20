@@ -95,6 +95,9 @@ extension StatsView {
                     Text(date.formatted(.dateTime.month(.abbreviated).year(.twoDigits)))
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.primaryText.opacity(0.75))
+                        // Axis labels at the domain boundary must keep their abbreviated value
+                        // instead of accepting the default ellipsis from the chart container.
+                        .fixedSize()
                 }
             }
         }

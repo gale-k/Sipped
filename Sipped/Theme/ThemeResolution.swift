@@ -702,7 +702,9 @@ private struct SippedThemeTintModifier: ViewModifier {
 }
 
 extension View {
-  func sippedThemeTint(_ role: SippedThemeColor.Role = .accent) -> some View {
+  func sippedThemeTint(_ role: SippedThemeColor.Role = .accentText) -> some View {
+    // Default control tint is also rendered as bordered-button text, so it uses the readable
+    // accent role. Callers can still request a decorative role for charts or progress explicitly.
     modifier(SippedThemeTintModifier(role: role))
   }
 

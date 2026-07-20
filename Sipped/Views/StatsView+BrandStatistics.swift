@@ -198,7 +198,22 @@ extension StatsView {
   }
 
   private func scopedTotals(_ result: BrandStatisticsResult) -> some View {
-    HStack(spacing: 10) {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        scopedTotalItems(result)
+      }
+      VStack(spacing: 10) {
+        scopedTotalItems(result)
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(
+      "\(result.trackedCount) tracked, \(result.drankCount) logged, \(result.favouriteCount) favourites, \(brandStatisticsTimeRange.displayName)"
+    )
+  }
+
+  @ViewBuilder
+  private func scopedTotalItems(_ result: BrandStatisticsResult) -> some View {
       SummaryStat(
         label: "Tracked",
         systemImage: "refrigerator.fill",
@@ -217,11 +232,6 @@ extension StatsView {
         count: result.favouriteCount,
         color: .rating
       )
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(
-      "\(result.trackedCount) tracked, \(result.drankCount) logged, \(result.favouriteCount) favourites, \(brandStatisticsTimeRange.displayName)"
-    )
   }
 
   private func brandStatisticsRow(_ summary: BrandStatisticsBrandSummary) -> some View {
@@ -240,27 +250,30 @@ extension StatsView {
       ?? "size unavailable"
 
     return VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline) {
+      VStack(alignment: .leading, spacing: 3) {
         Text(brandName)
           .font(.subheadline.weight(.bold))
           .foregroundStyle(SippedThemeColor.primaryText)
-        Spacer()
+          .fixedSize(horizontal: false, vertical: true)
         Text("\(summary.drankCount) logged")
           .font(.caption.weight(.bold))
-          .foregroundStyle(SippedThemeColor.accent)
+          .foregroundStyle(SippedThemeColor.accentText)
       }
 
       Text("\(summary.trackedCount) tracked · \(summary.uniqueConsumedCount) unique consumed · \(summary.loggingDayCount) logging days")
         .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
 
       Text("\(rating) · \(spend)")
         .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
 
       Text("Longest streak \(summary.longestLoggingStreak) days · \(sizeText) · \(summary.missingNutritionOrPriceCount) logs missing nutrition or price")
-        .font(.caption2)
+        .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
 
     }
     .padding(12)

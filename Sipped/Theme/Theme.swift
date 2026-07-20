@@ -119,7 +119,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
         // variants preserve each theme's identity while meeting text contrast on its background
         // and card in both appearances.
         if colorScheme == .dark {
-            switch self {
+            return switch self {
             case .classic: Color(red: 0.42, green: 0.94, blue: 0.55)
             case .citrus: Color(red: 0.98, green: 0.71, blue: 0.28)
             case .berry: Color(red: 0.98, green: 0.55, blue: 0.73)
@@ -133,7 +133,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
             }
         }
 
-        switch self {
+        return switch self {
         case .classic: Color(red: 0.00, green: 0.34, blue: 0.12)
         case .citrus: Color(red: 0.43, green: 0.23, blue: 0.00)
         case .berry: Color(red: 0.53, green: 0.05, blue: 0.20)

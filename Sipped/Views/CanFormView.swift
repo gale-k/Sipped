@@ -83,6 +83,7 @@ struct CanFormView: View {
     private let originalManualBarcodesText: String
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
     private var isEditing: Bool { can != nil }
@@ -332,7 +333,7 @@ struct CanFormView: View {
                                 if isNameMissing {
                                     Label("Add a name before saving.", systemImage: "exclamationmark.circle.fill")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(SippedThemeColor.danger)
+                                        .foregroundStyle(SippedThemeColor.dangerText)
                                 }
                             }
 
@@ -482,11 +483,11 @@ struct CanFormView: View {
                     Button("Cancel") {
                         cancelForm()
                     }
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .fontWeight(.bold)
                         .disabled(isSaveDisabled)
                         .opacity(isSaveDisabled ? 0.45 : 1)
@@ -515,10 +516,11 @@ struct CanFormView: View {
                 activePhotoLoadID = nil
                 discardStagedTags()
             }
-            .confirmationDialog(
+            // iOS 26 can omit a cancel-role button from a confirmation popover. An alert keeps
+            // both destructive and explicit Cancel actions visible on every supported iPhone.
+            .alert(
                 "Delete this can?",
-                isPresented: $showingDeleteCanConfirmation,
-                titleVisibility: .visible
+                isPresented: $showingDeleteCanConfirmation
             ) {
                 Button("Delete Can", role: .destructive) {
                     deleteCan()
@@ -567,7 +569,7 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
 
             content()
         }
@@ -596,7 +598,7 @@ struct CanFormView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                     Spacer()
                     Text(isExpanded.wrappedValue ? "Hide" : "Show")
                         .font(.caption.weight(.bold))
@@ -638,7 +640,7 @@ struct CanFormView: View {
     private func numericValidationLabel(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.danger)
+            .foregroundStyle(SippedThemeColor.dangerText)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -695,26 +697,48 @@ struct CanFormView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
     private func ratingRow(title: String, systemImage: String, rating: Binding<Double>) -> some View {
-        HStack(spacing: 10) {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) {
+                ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: false)
+                StarRatingView(rating: rating, size: 23, spacing: 4)
+                if rating.wrappedValue > 0 {
+                    Button("Clear") { rating.wrappedValue = 0 }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.accentText)
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: true)
+                StarRatingView(rating: rating, size: isCompact ? 21 : 23, spacing: isCompact ? 3 : 4)
+                Spacer(minLength: 0)
+                if rating.wrappedValue > 0 {
+                    Button("Clear") { rating.wrappedValue = 0 }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.accentText)
+                }
+            }
+            .frame(minHeight: 34)
+        }
+    }
+
+    private func ratingLabel(
+        title: String,
+        systemImage: String,
+        usesFixedWidth: Bool
+    ) -> some View {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(SippedThemeColor.secondaryText)
-                .frame(width: isCompact ? 140 : 160, alignment: .leading)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-
-            StarRatingView(rating: rating, size: isCompact ? 21 : 23, spacing: isCompact ? 3 : 4)
-
-            Spacer(minLength: 0)
-
-            if rating.wrappedValue > 0 {
-                Button("Clear") { rating.wrappedValue = 0 }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
-            }
-        }
-        .frame(minHeight: 34)
+                .frame(
+                    width: usesFixedWidth ? (isCompact ? 140 : 160) : nil,
+                    alignment: .leading
+                )
+                // Rating titles reflow instead of shrinking when Dynamic Type needs more room.
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
     }
 
     private var ratingsCard: some View {
