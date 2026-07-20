@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 import SwiftData
 #if canImport(UIKit)
@@ -10,14 +11,21 @@ import AppKit
 enum ThumbnailCache {
     // NSCache and FileManager are thread-safe for these independent cache operations. Marking the
     // shared handles nonisolated keeps disk and bitmap work off the app's default MainActor.
-    nonisolated(unsafe) private static let memoryCache = NSCache<NSString, PlatformImage>()
+    nonisolated(unsafe) private static let memoryCache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
+        // Decoded hero images are several megabytes each. A byte-cost ceiling keeps nearby and
+        // recently viewed photos fast without allowing a large collection to remain resident.
+        cache.totalCostLimit = 64 * 1_024 * 1_024
+        cache.countLimit = 64
+        return cache
+    }()
     nonisolated private static let stagedImageLock = NSLock()
     nonisolated(unsafe) private static var stagedImages: [String: PlatformImage] = [:]
     nonisolated(unsafe) private static var stagedImageOrder: [String] = []
     nonisolated(unsafe) private static let fileManager = FileManager.default
     nonisolated private static let diskFolderName = "DrinkThumbnails"
 
-    nonisolated private static func memoryImage(forKey key: String) -> PlatformImage? {
+    nonisolated static func memoryImage(forKey key: String) -> PlatformImage? {
         // NSCache may evict an unpersisted form preview immediately under test-host or system
         // pressure. A tiny bounded strong tier preserves only those staged images until their key
         // is replaced, while normal persisted thumbnails retain NSCache's automatic eviction.
@@ -36,10 +44,10 @@ enum ThumbnailCache {
 
         guard let diskURL = diskURL(forKey: key),
               let data = try? Data(contentsOf: diskURL),
-              let image = PlatformImage(data: data) else {
+              let image = decodedPersistedImage(from: data) else {
             return nil
         }
-        memoryCache.setObject(image, forKey: key as NSString)
+        memoryCache.setObject(image, forKey: key as NSString, cost: decodedByteCost(of: image))
         return image
     }
 
@@ -108,9 +116,27 @@ enum ThumbnailCache {
         }
     }
 
+    nonisolated static func prefetch(_ requests: [Request]) async {
+        // Detail navigation supplies at most the immediate previous and next photos. Keeping the
+        // bound here as well prevents future callers from turning prefetch into collection-wide work.
+        await withTaskGroup(of: Void.self) { group in
+            for request in requests.prefix(2) {
+                group.addTask {
+                    guard !Task.isCancelled else { return }
+                    _ = await image(
+                        for: request.photoData,
+                        key: request.key,
+                        maxPixelSize: CGFloat(request.maxPixelSize)
+                    )
+                }
+            }
+            await group.waitForAll()
+        }
+    }
+
     @discardableResult
     nonisolated static func store(_ image: PlatformImage, forKey key: String, persistToDisk: Bool = true) -> Double {
-        memoryCache.setObject(image, forKey: key as NSString)
+        memoryCache.setObject(image, forKey: key as NSString, cost: decodedByteCost(of: image))
         stagedImageLock.withLock {
             stagedImages[key] = persistToDisk ? nil : image
             stagedImageOrder.removeAll { $0 == key }
@@ -212,6 +238,12 @@ enum ThumbnailCache {
         let resizeMs: Double
     }
 
+    struct Request: Sendable {
+        let photoData: Data
+        let key: String
+        let maxPixelSize: Double
+    }
+
     // Platform image classes are reference types without Sendable declarations. This private
     // wrapper documents the controlled hand-off from the utility task back to the requesting view.
     private struct ThumbnailStoreResult: @unchecked Sendable {
@@ -221,43 +253,61 @@ enum ThumbnailCache {
 
     nonisolated private static func makeThumbnail(from data: Data, maxPixelSize: CGFloat) -> ThumbnailGenerationResult? {
         guard !Task.isCancelled else { return nil }
+        let decodeStartedAt = CFAbsoluteTimeGetCurrent()
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let decodeMs = (CFAbsoluteTimeGetCurrent() - decodeStartedAt) * 1000
+
+        let thumbnailOptions = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(Int(maxPixelSize.rounded(.up)), 1),
+        ] as CFDictionary
+        guard !Task.isCancelled else { return nil }
+        let resizeStartedAt = CFAbsoluteTimeGetCurrent()
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
+        let resizeMs = (CFAbsoluteTimeGetCurrent() - resizeStartedAt) * 1000
+        return ThumbnailGenerationResult(
+            image: platformImage(from: cgImage),
+            decodeMs: decodeMs,
+            resizeMs: resizeMs
+        )
+    }
+
+    nonisolated private static func decodedPersistedImage(from data: Data) -> PlatformImage? {
+        // Disk thumbnails are already bounded. Creating the CGImage with immediate caching forces
+        // JPEG decode to finish inside the detached lookup task instead of on SwiftUI's main thread.
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let decodeOptions = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, decodeOptions) else { return nil }
+        return platformImage(from: cgImage)
+    }
+
+    nonisolated private static func platformImage(from cgImage: CGImage) -> PlatformImage {
         #if canImport(UIKit)
-        let decodeStartedAt = CFAbsoluteTimeGetCurrent()
-        guard let source = UIImage(data: data) else { return nil }
-        let decodeMs = (CFAbsoluteTimeGetCurrent() - decodeStartedAt) * 1000
-
-        let longestSide = max(source.size.width, source.size.height)
-        guard longestSide > 0 else {
-            return ThumbnailGenerationResult(image: source, decodeMs: decodeMs, resizeMs: 0)
-        }
-        let scale = min(maxPixelSize / longestSide, 1)
-        let size = CGSize(width: source.size.width * scale, height: source.size.height * scale)
-        guard !Task.isCancelled else { return nil }
-        let resizeStartedAt = CFAbsoluteTimeGetCurrent()
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let image = renderer.image { _ in
-            source.draw(in: CGRect(origin: .zero, size: size))
-        }
-        let resizeMs = (CFAbsoluteTimeGetCurrent() - resizeStartedAt) * 1000
-        return ThumbnailGenerationResult(image: image, decodeMs: decodeMs, resizeMs: resizeMs)
+        UIImage(cgImage: cgImage, scale: 1, orientation: .up)
         #elseif canImport(AppKit)
-        let decodeStartedAt = CFAbsoluteTimeGetCurrent()
-        guard let source = NSImage(data: data), source.size.width > 0, source.size.height > 0 else { return nil }
-        let decodeMs = (CFAbsoluteTimeGetCurrent() - decodeStartedAt) * 1000
+        NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
+        )
+        #endif
+    }
 
-        let longestSide = max(source.size.width, source.size.height)
-        let scale = min(maxPixelSize / longestSide, 1)
-        let size = NSSize(width: source.size.width * scale, height: source.size.height * scale)
-        guard !Task.isCancelled else { return nil }
-        let resizeStartedAt = CFAbsoluteTimeGetCurrent()
-        let thumbnail = NSImage(size: size)
-        thumbnail.lockFocus()
-        source.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1)
-        thumbnail.unlockFocus()
-        let resizeMs = (CFAbsoluteTimeGetCurrent() - resizeStartedAt) * 1000
-        return ThumbnailGenerationResult(image: thumbnail, decodeMs: decodeMs, resizeMs: resizeMs)
-        #else
-        return nil
+    nonisolated private static func decodedByteCost(of image: PlatformImage) -> Int {
+        #if canImport(UIKit)
+        if let cgImage = image.cgImage {
+            return cgImage.bytesPerRow * cgImage.height
+        }
+        return Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        #elseif canImport(AppKit)
+        var proposedRect = NSRect(origin: .zero, size: image.size)
+        if let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) {
+            return cgImage.bytesPerRow * cgImage.height
+        }
+        return Int(image.size.width * image.size.height * 4)
         #endif
     }
 

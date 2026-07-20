@@ -76,6 +76,46 @@ struct CanDetailView: View {
         reduceMotion ? 0 : headerScrollProgress
     }
 
+    private var adjacentDetailPhotoCans: [Can] {
+        let currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
+        return DrinkDetailPhotoPrefetchPlanner
+            .adjacentIndices(currentIndex: currentIndex, count: cans.count)
+            .map { cans[$0] }
+    }
+
+    private var adjacentDetailPhotoRequests: [ThumbnailCache.Request] {
+        adjacentDetailPhotoCans.compactMap { adjacentCan in
+            guard let photoData = adjacentCan.photoData,
+                  let key = ThumbnailCache.key(
+                    for: adjacentCan.persistentModelID,
+                    photoRevision: adjacentCan.photoRevision,
+                    photoData: photoData,
+                    variant: detailHeaderLayout.photoCacheVariant
+                  ) else {
+                return nil
+            }
+            return ThumbnailCache.Request(
+                photoData: photoData,
+                key: key,
+                maxPixelSize: detailHeaderLayout.photoMaxPixelSize
+            )
+        }
+    }
+
+    private var adjacentDetailPhotoPrefetchSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(String(describing: can.persistentModelID))
+        hasher.combine(detailHeaderLayout.rawValue)
+        for adjacentCan in adjacentDetailPhotoCans {
+            // Revisions invalidate prefetched variants without hashing external photo bytes during
+            // every detail redraw. The presence bit also reacts when a photo is removed.
+            hasher.combine(String(describing: adjacentCan.persistentModelID))
+            hasher.combine(adjacentCan.photoRevision)
+            hasher.combine(adjacentCan.photoData != nil)
+        }
+        return hasher.finalize()
+    }
+
     private var detailRefreshSignature: Int {
         var hasher = Hasher()
         hasher.combine(String(describing: can.persistentModelID))
@@ -254,6 +294,11 @@ struct CanDetailView: View {
         }
         .task(id: can.catalogueDrinkKey) {
             await loadCatalogueDefinition()
+        }
+        .task(id: adjacentDetailPhotoPrefetchSignature) {
+            // SwiftUI cancels this task when navigation or header style changes. ThumbnailCache
+            // forwards that cancellation to any disk lookup, downsample, or write still in flight.
+            await ThumbnailCache.prefetch(adjacentDetailPhotoRequests)
         }
         .onAppear {
             playDetailEntrance()
