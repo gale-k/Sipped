@@ -12,10 +12,9 @@ tracking record and, when its status is **Drank**, one consumption log.
 - an optional preserved catalogue-local drink ID for imported-data compatibility; and
 - optional user-supplied name and aliases.
 
-Red Bull has no default catalogue rows. Choosing **Add Drink** opens a staged form, and exactly one
-`Can` is inserted only after the user chooses **Save**. Cancel leaves the store unchanged. Monster's
-user-managed add flow follows the same contract. Both pass their brand explicitly; the model's
-migration-compatible default is never treated as UI context.
+No brand has default catalogue rows. Choosing **Add Drink** opens a staged form, and exactly one
+`Can` is inserted only after the user chooses **Save**. Cancel leaves the store unchanged. Every
+form passes its saved UUID brand explicitly; compatibility defaults are never treated as UI context.
 
 Editing derives context from the existing record and rejects a mismatched brand. Brand identity is
 not inferred from a drink name, display brand, alias, or navigation title. Expedition creation uses
@@ -24,8 +23,8 @@ the item's or pack's stable identity and refuses a legacy item where neither exi
 ## Tags and duplicate names
 
 Flavour and edition tags are filtered, deduplicated and created using `(brandID, kind, normalised
-name)`. Special tags remain global. Consequently, an `Original` record or an `Original` flavour in
-Monster and Red Bull can coexist without linking their taxonomy or history.
+name)`. Special tags remain global. Consequently, equal record or flavour names in two user-created
+brands can coexist without linking their taxonomy or history.
 
 Both user-managed brands retain the normal edition-tag workflow. No bundled definition silently
 adds an edition or flavour relationship.
@@ -42,9 +41,8 @@ independent global query. Detail recommendations and navigation arrays are also 
 record's brand.
 
 `BrandTrackingSnapshot` is a lightweight, Sendable record projection. Combined aggregates count
-records once and use only explicitly recorded price/nutrition values. A missing Red Bull value is
-reported as unavailable and never replaced by Monster's historical global defaults or bundled
-product data.
+records once and use only explicitly recorded price/nutrition values. A missing value is reported
+as unavailable and never replaced by another brand's historical defaults or bundled product data.
 
 ## Recent activity
 
@@ -54,7 +52,7 @@ event kind, stable brand and record IDs, timestamp, name snapshot and status sna
 the newest 500 events and contains no image or catalogue marketing data.
 
 Activity is written only after a SwiftData save succeeds. Failed transactions and rollbacks emit no
-event. Migration, import rebaseline, onboarding, brand enable/disable, fridge visibility and theme
+event. Migration, import rebaseline, brand creation, brand enable/disable, fridge visibility and theme
 changes do not call the user-event path, so opening migrated data or re-enabling a brand cannot
 manufacture recent activity. Deleted records keep a non-actionable deletion event while their
 SwiftData row remains deleted.
@@ -88,7 +86,7 @@ Status changes remain reversible and do not destroy historical metadata.
 
 ## Verification
 
-`BrandTrackingTests` covers preserved catalogue identity, brand-scoped tags, Monster edition compatibility,
+`BrandTrackingTests` covers preserved catalogue identity, brand-scoped tags, legacy edition compatibility,
 known-only aggregates, hidden/disabled brand scope, cross-brand mutation rejection, user-versus-
 system activity, atomic ledger failure and activity scoping. Import validation and persistence
 transaction suites cover duplicate identities, dormant-history round trips and rollback boundaries.

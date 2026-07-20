@@ -85,6 +85,7 @@ struct ActiveExpeditionCard: View {
 
 struct ExpeditionPacksView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query(sort: \ExpeditionPack.importedAt, order: .reverse) private var packs: [ExpeditionPack]
     @Query private var cans: [Can]
     @Query private var associations: [GlobalDrinkAssociation]
@@ -107,8 +108,7 @@ struct ExpeditionPacksView: View {
     }
 
     private var brandName: String {
-        BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand"
+        brandPreferencesController.document.displayName(for: brandID)
     }
 
     private var orderedPacks: [ExpeditionPack] {
@@ -423,6 +423,7 @@ struct ExpeditionPacksView: View {
 
 private struct ExpeditionImportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let analysis: ExpeditionImportAnalysis
     let matchingPacks: [ExpeditionPack]
     let forcedReplacement: ExpeditionPack?
@@ -431,8 +432,7 @@ private struct ExpeditionImportPreviewView: View {
 
     private var brandName: String {
         guard let brandID = analysis.resolvedBrandID else { return "Unresolved brand" }
-        return BrandRegistry.supported.definition(for: brandID)?.displayName
-            ?? "Unknown brand"
+        return brandPreferencesController.document.displayName(for: brandID)
     }
 
     var body: some View {

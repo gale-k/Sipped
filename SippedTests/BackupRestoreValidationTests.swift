@@ -127,8 +127,8 @@ final class BackupRestoreValidationTests: XCTestCase {
     func testCurrentRestoreRejectsAmbiguousDuplicateLocalStableIDs() throws {
         let duplicateID = UUID()
         let existing = [
-            Can(name: "First", backupID: duplicateID),
-            Can(name: "Second", backupID: duplicateID),
+            Can(name: "First", backupID: duplicateID, brandIDRaw: BrandID.monsterEnergy.rawValue),
+            Can(name: "Second", backupID: duplicateID, brandIDRaw: BrandID.monsterEnergy.rawValue),
         ]
         let url = try writeZIP(makeBackup(cans: [makeCanExport(id: duplicateID)]))
         defer { try? FileManager.default.removeItem(at: url) }

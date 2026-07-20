@@ -10,11 +10,11 @@ struct BrandDataFootprint: Equatable, Sendable {
   var expeditionItems: Int = 0
   var drinkAssociations: Int = 0
 
-  var hasPreservedData: Bool {
+  nonisolated var hasPreservedData: Bool {
     canRecords + scopedTags + expeditionPacks + expeditionItems + drinkAssociations > 0
   }
 
-  var retainedDataDescription: String {
+  nonisolated var retainedDataDescription: String {
     let values: [(Int, String)] = [
       (canRecords, "drink record"),
       (scopedTags, "brand tag"),

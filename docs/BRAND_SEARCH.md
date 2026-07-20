@@ -1,7 +1,8 @@
 # Brand-aware Search
 
-Issue #52 gives Monster Energy, Red Bull and **All Enabled Brands** one deterministic search
-contract while preserving their existing Collection and Shelf layouts. The first implementation
+Search gives every persisted user-created brand and **All Enabled Brands** one deterministic
+contract while preserving the existing Collection and Shelf layouts. Brand terms come from saved
+editable names; the private legacy compatibility registry never creates search choices. The first implementation
 returns drink results only; `BrandSearchResultKind` leaves stable room for separately grouped brand,
 expedition, achievement and settings results later.
 

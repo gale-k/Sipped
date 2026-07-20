@@ -44,11 +44,11 @@ final class MacOSQA127UITests: XCTestCase {
   func testCollectionShortWindowSearchAndAccessibilityTwice() throws {
     for attempt in 1...2 {
       let app = launchApp(
-        routeURL: "sipped://v1/brand/monster-energy/collection",
-        usesSupportedBrandFixture: true,
+        routeURL: "sipped://v1/brand/11111111-1111-4111-8111-111111111111/collection",
+        usesUserCreatedBrandFixture: true,
         sessionID: "issue-127-collection-\(attempt)"
       )
-      XCTAssertTrue(app.windows["Monster Energy collection"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.windows["Aurora Energy collection"].waitForExistence(timeout: 8))
 
       let searchField = focusCollectionSearch(in: app)
       searchField.typeText("   ")
@@ -119,15 +119,15 @@ final class MacOSQA127UITests: XCTestCase {
 
   private func launchApp(
     routeURL: String? = nil,
-    usesSupportedBrandFixture: Bool = false,
+    usesUserCreatedBrandFixture: Bool = false,
     sessionID: String
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
     app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = sessionID
     if let routeURL { app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] = routeURL }
-    if usesSupportedBrandFixture {
-      app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "supported-defaults"
+    if usesUserCreatedBrandFixture {
+      app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "user-created-brands"
     }
     app.launch()
     // macOS does not consistently expose a SwiftUI root accessibility identifier as an

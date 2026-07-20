@@ -1,5 +1,9 @@
 # Multi-brand Verification
 
+> Historical release evidence: this report describes the 18 July 2026 issue #54 release candidate.
+> Issue #126 later removed runtime built-in brands, Red Bull onboarding, and its bundled expedition;
+> current acceptance evidence lives in [Issue #126 iPhone QA Remediation](ISSUE_126_QA_REMEDIATION.md).
+
 This is the release evidence report for issue #54 and the integration-to-`main` gate for the
 multi-brand overhaul. Results were recorded on 18 July 2026. Unavailable or uninstrumented checks
 are described explicitly and are never represented as passes.

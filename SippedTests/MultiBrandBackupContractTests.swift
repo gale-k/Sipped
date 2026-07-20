@@ -59,9 +59,9 @@ final class MultiBrandBackupContractTests: XCTestCase {
             from: [first, second],
             tags: [],
             selection: .preferencesOnly,
-            brandPreferences: .defaultDocument(registry: .supported),
+            brandPreferences: .legacySeedDocument(registry: .legacyCompatibility),
             fridgeLayout: FridgeLayoutDocument.defaultDocument(
-                preferences: .defaultDocument(registry: .supported)
+                preferences: .legacySeedDocument(registry: .legacyCompatibility)
             ),
             appSettings: makeAppSettings()
         )
@@ -238,7 +238,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         )
 
         let merged = restored.mergingBrandPreferences(
-            into: .defaultDocument(registry: .supported),
+            into: .legacySeedDocument(registry: .legacyCompatibility),
             registry: .supported
         )
         let preserved = try XCTUnwrap(merged.preference(for: BrandID(rawValue: unknownID)))

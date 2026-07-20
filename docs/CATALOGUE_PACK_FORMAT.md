@@ -1,12 +1,8 @@
 # Catalogue Pack Format
 
 Sipped retains a generic, versioned catalogue contract for imported data and future optional
-catalogues. Both brands supported by this release—Monster Energy and Red Bull—are user-managed:
-neither ships a product catalogue, and enabling either brand never creates a `Can` record.
-
-The optional Red Bull UK expedition checklist is a separate expedition document. It is not a
-catalogue pack, does not supply Collection or Shelf rows, and cannot become user tracking state
-without a person explicitly creating or importing a `Can`.
+catalogues. Every current brand is user-created and user-managed: Sipped ships no product
+catalogues, and adding a brand never creates a `Can`, catalogue row, or expedition item.
 
 ## Identity and ownership
 
@@ -106,9 +102,9 @@ bundled pack must be declared by the immutable brand registry and use a resource
 its pack ID. `CatalogueRepository` partitions cached results and failures by `BrandID`, coalesces
 concurrent requests, and invalidates one brand without disturbing another.
 
-The current Monster and Red Bull registry definitions use `user-managed` catalogue availability,
-so a bundled-catalogue request fails explicitly. This is an intentional product boundary rather
-than a missing resource fallback.
+The production registry contains no brand definitions, so a bundled-catalogue request fails
+explicitly. Saved user brands resolve to `user-managed` availability from their persisted
+preferences. This is an intentional product boundary rather than a missing-resource fallback.
 
 ## Compatibility and release checks
 

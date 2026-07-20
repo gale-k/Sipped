@@ -66,7 +66,7 @@ final class FridgeEditingCoordinatorTests: XCTestCase {
   func testPreferencePublishFailureRollsBackProvisionalLayout() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let originalPreferences = BrandPreferencesDocument.defaultDocument()
+    let originalPreferences = BrandPreferencesDocument.legacySeedDocument()
     let originalLayout = FridgeLayoutDocument.defaultDocument(preferences: originalPreferences)
     let workingPreferencesStore = BrandPreferencesFileStore(directoryURL: directory)
     let layoutStore = FridgeLayoutFileStore(directoryURL: directory)
@@ -109,7 +109,7 @@ final class FridgeEditingCoordinatorTests: XCTestCase {
   func testRollbackFailureRestoresKnownGoodScreenStateAndBlocksFurtherWrites() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let originalPreferences = BrandPreferencesDocument.defaultDocument()
+    let originalPreferences = BrandPreferencesDocument.legacySeedDocument()
     let originalLayout = FridgeLayoutDocument.defaultDocument(preferences: originalPreferences)
     let workingPreferencesStore = BrandPreferencesFileStore(directoryURL: directory)
     let workingLayoutStore = FridgeLayoutFileStore(directoryURL: directory)
@@ -183,7 +183,7 @@ final class FridgeEditingCoordinatorTests: XCTestCase {
 
   private func makeFixture() throws -> Fixture {
     let directory = temporaryDirectory()
-    let originalPreferences = BrandPreferencesDocument.defaultDocument()
+    let originalPreferences = BrandPreferencesDocument.legacySeedDocument()
     let originalLayout = FridgeLayoutDocument.defaultDocument(preferences: originalPreferences)
     let preferencesStore = BrandPreferencesFileStore(directoryURL: directory)
     let layoutStore = FridgeLayoutFileStore(directoryURL: directory)

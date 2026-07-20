@@ -3,6 +3,68 @@ import XCTest
 @testable import Sipped
 
 final class BrandPreferencesTests: XCTestCase {
+  func testRuntimeDefaultContainsNoBuiltInBrands() {
+    XCTAssertTrue(BrandPreferencesDocument.defaultDocument().brands.isEmpty)
+    XCTAssertTrue(BrandPreferencesDocument.newInstallDocument().brands.isEmpty)
+  }
+
+  func testLegacyRetirementRemovesOnlyUntouchedEmptySeeds() {
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+
+    let result = LegacyBuiltInBrandRetirement.migrate(
+      preferences: preferences,
+      layout: layout,
+      footprints: [:],
+      notificationBrandIDs: []
+    )
+
+    XCTAssertEqual(result.removedBrandIDs, [.monsterEnergy, .redBull])
+    XCTAssertTrue(result.preferences.brands.isEmpty)
+    XCTAssertTrue(result.layout.placements.isEmpty)
+  }
+
+  func testLegacyRetirementPreservesDataAndMeaningfulChanges() throws {
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setSelectedThemeRawID("ember", for: .redBull)
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let monsterFootprint = BrandDataFootprint(brandID: .monsterEnergy, canRecords: 1)
+
+    let result = LegacyBuiltInBrandRetirement.migrate(
+      preferences: preferences,
+      layout: layout,
+      footprints: [.monsterEnergy: monsterFootprint],
+      notificationBrandIDs: []
+    )
+
+    XCTAssertTrue(result.removedBrandIDs.isEmpty)
+    XCTAssertEqual(result.preferences.preference(for: .monsterEnergy)?.brandIDRaw, "monster-energy")
+    XCTAssertEqual(result.preferences.preference(for: .redBull)?.selectedThemeRawID, "ember")
+  }
+
+  func testLegacyRetirementIsIdempotentAndPreservesNotificationHistory() {
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let first = LegacyBuiltInBrandRetirement.migrate(
+      preferences: preferences,
+      layout: layout,
+      footprints: [:],
+      notificationBrandIDs: [.redBull]
+    )
+    let second = LegacyBuiltInBrandRetirement.migrate(
+      preferences: first.preferences,
+      layout: first.layout,
+      footprints: [:],
+      notificationBrandIDs: [.redBull]
+    )
+
+    XCTAssertEqual(first.preferences, second.preferences)
+    XCTAssertEqual(first.layout, second.layout)
+    XCTAssertTrue(second.removedBrandIDs.isEmpty)
+    XCTAssertNil(first.preferences.preference(for: .monsterEnergy))
+    XCTAssertNotNil(first.preferences.preference(for: .redBull))
+  }
+
   func testBrandToolbarUsesOverflowForCompactAndAccessibilityLayouts() {
     XCTAssertTrue(BrandToolbarLayout.usesOverflowMenu(
       hasCompactHorizontalSizeClass: true,
@@ -27,7 +89,7 @@ final class BrandPreferencesTests: XCTestCase {
   }
 
   func testDefaultsKeepLegacyMonsterThemeAndLeaveRedBullDisabledAndHidden() throws {
-    let document = BrandPreferencesDocument.defaultDocument(legacyThemeRawID: "berry")
+    let document = BrandPreferencesDocument.legacySeedDocument(legacyThemeRawID: "berry")
     let monster = try XCTUnwrap(document.preference(for: .monsterEnergy))
     let redBull = try XCTUnwrap(document.preference(for: .redBull))
 
@@ -51,7 +113,7 @@ final class BrandPreferencesTests: XCTestCase {
   }
 
   func testLegacyPerCanDisplayFlagsMigrateOncePerBrand() throws {
-    var legacy = BrandPreferencesDocument.defaultDocument()
+    var legacy = BrandPreferencesDocument.legacySeedDocument()
     for index in legacy.brands.indices {
       // Nil reproduces a preference entry written before brand display settings existed.
       legacy.brands[index].showsCanTexture = nil
@@ -90,7 +152,7 @@ final class BrandPreferencesTests: XCTestCase {
   }
 
   func testDisplayMigrationPreservesExplicitChoicesAndDefaultsEmptyBrandsSafely() throws {
-    var document = BrandPreferencesDocument.defaultDocument()
+    var document = BrandPreferencesDocument.legacySeedDocument()
     document.setShowsCanTexture(false, for: .monsterEnergy)
     document.setShowsStories(false, for: .monsterEnergy)
     let redBullIndex = try XCTUnwrap(document.brands.firstIndex { $0.id == .redBull })
@@ -176,10 +238,10 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertNil(document.lastOpenedBrandIDRaw)
   }
 
-  func testEnableVisibilityOrderAndRestoreOperationsPreserveTheirInvariants() throws {
+  func testEnableVisibilityAndOrderOperationsPreserveTheirInvariants() throws {
     let futureID = BrandID(rawValue: "future-brand")
     var document = BrandPreferencesDocument(
-      brands: BrandPreferencesDocument.defaultDocument().brands + [
+      brands: BrandPreferencesDocument.legacySeedDocument().brands + [
         BrandPreference(
           brandIDRaw: futureID.rawValue,
           isEnabled: true,
@@ -210,16 +272,6 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertFalse(disabled.isEnabled)
     XCTAssertFalse(disabled.isVisibleInFridge)
 
-    let orderRestored = document.restoringDefaultOrder()
-    XCTAssertEqual(orderRestored.orderedBrands.map(\.id), [.monsterEnergy, .redBull, futureID])
-
-    let defaultsRestored = document.restoringKnownBrandDefaults(legacyThemeRawID: "grape")
-    XCTAssertTrue(try XCTUnwrap(defaultsRestored.preference(for: .monsterEnergy)).isEnabled)
-    XCTAssertFalse(try XCTUnwrap(defaultsRestored.preference(for: .redBull)).isEnabled)
-    XCTAssertEqual(
-      try XCTUnwrap(defaultsRestored.preference(for: futureID)).selectedThemeRawID,
-      "future-theme"
-    )
   }
 
   func testFileStoreRoundTripsRepairedPreferencesAndRejectsFutureVersionsWithoutReplacingThem()
@@ -228,7 +280,7 @@ final class BrandPreferencesTests: XCTestCase {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = BrandPreferencesFileStore(directoryURL: directory)
-    let source = BrandPreferencesDocument.defaultDocument(legacyThemeRawID: "midnight")
+    let source = BrandPreferencesDocument.legacySeedDocument(legacyThemeRawID: "midnight")
 
     try store.save(source)
     XCTAssertEqual(
@@ -369,7 +421,7 @@ final class BrandPreferencesTests: XCTestCase {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = BrandPreferencesFileStore(directoryURL: directory)
-    let original = BrandPreferencesDocument.defaultDocument()
+    let original = BrandPreferencesDocument.legacySeedDocument()
     let controller = BrandPreferencesController(document: original, store: store)
     var draft = controller.document
 
@@ -388,7 +440,7 @@ final class BrandPreferencesTests: XCTestCase {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let workingStore = BrandPreferencesFileStore(directoryURL: directory)
-    let original = BrandPreferencesDocument.defaultDocument()
+    let original = BrandPreferencesDocument.legacySeedDocument()
     try workingStore.save(original)
     let originalData = try Data(contentsOf: workingStore.fileURL)
     let failingStore = BrandPreferencesFileStore(
@@ -413,7 +465,7 @@ final class BrandPreferencesTests: XCTestCase {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = BrandPreferencesFileStore(directoryURL: directory)
-    let original = BrandPreferencesDocument.defaultDocument()
+    let original = BrandPreferencesDocument.legacySeedDocument()
     let firstController = BrandPreferencesController(document: original, store: store)
     let secondController = BrandPreferencesController(document: original, store: store)
     var firstDraft = original

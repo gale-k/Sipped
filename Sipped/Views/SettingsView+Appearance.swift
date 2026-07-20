@@ -155,7 +155,7 @@ extension SettingsView {
 
     private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {
         DailyAppearanceAccessibilityProfile(
-            increasedContrast: colorSchemeContrast == .increased
+            increasedContrast: effectiveColorSchemeContrast == .increased
         )
     }
 

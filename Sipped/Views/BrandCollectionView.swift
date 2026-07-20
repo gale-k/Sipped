@@ -288,6 +288,13 @@ private struct UnifiedBrandCollectionView: View {
       // The custom floating tab bar overlays the scroll view on iPhone. Reserve enough space for
       // the largest empty-state action to remain visible and tappable on its initial presentation.
       .sippedScrollableBottomInset(112)
+      // At accessibility sizes the action is the critical recovery control. Bottom-align only the
+      // genuinely empty collection's initial offset; populated and filtered collections stay top.
+      .defaultScrollAnchor(
+        dynamicTypeSize.isAccessibilitySize && scopedCans.isEmpty && !hasCatalogueEntries
+          ? .bottom : .top,
+        for: .initialOffset
+      )
     }
     .navigationTitle(title)
     .sippedInlineNavigationTitle()
@@ -442,7 +449,7 @@ private struct UnifiedBrandCollectionView: View {
         }
 
         if let brandID = selectedBrandID,
-          BrandRegistry.supported.supports(.expeditions, for: brandID)
+          preferences.supports(.expeditions, for: brandID)
         {
           Button {
             navigationPath.append(.expeditions(brandID))
@@ -508,7 +515,7 @@ private struct UnifiedBrandCollectionView: View {
       }
 
       if let brandID = selectedBrandID,
-        BrandRegistry.supported.supports(.expeditions, for: brandID)
+        preferences.supports(.expeditions, for: brandID)
       {
         Button {
           navigationPath.append(.expeditions(brandID))
@@ -1606,8 +1613,7 @@ struct CatalogueRouteDestinationView: View {
   }
 
   private var accent: Color {
-    let hex = BrandRegistry.supported.definition(for: key.brandID)?.fallbackVisual.accentHex
-      ?? BrandFallbackVisual.unknown.accentHex
+    let hex = brandPreferencesController.document.fallbackVisual(for: key.brandID).accentHex
     return Color(sippedHex: hex) ?? .gray
   }
 
@@ -1640,8 +1646,7 @@ struct TrackedBrandDrinkDetailView: View {
     brandPreferencesController.document.displaySettings(for: brandID)
   }
   private var accent: Color {
-    let hex = BrandRegistry.supported.definition(for: brandID)?.fallbackVisual.accentHex
-      ?? BrandFallbackVisual.unknown.accentHex
+    let hex = brandPreferencesController.document.fallbackVisual(for: brandID).accentHex
     return Color(sippedHex: hex) ?? .gray
   }
   private var definition: DrinkDefinition? {

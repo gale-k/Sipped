@@ -82,7 +82,7 @@ nonisolated struct BrandPreferencesFileStore: Sendable {
   }
 
   func load(
-    registry: BrandRegistry = .supported,
+    registry: BrandRegistry = .legacyCompatibility,
     legacyThemeRawID: String? = nil
   ) throws -> BrandPreferencesDocument {
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -301,14 +301,14 @@ final class BrandPreferencesController: ObservableObject {
   private var persistedFileData: Data?
 
   init(
-    registry: BrandRegistry = .supported,
+    registry: BrandRegistry = .legacyCompatibility,
     legacyThemeRawID: String? = SippedProcessDefaults.current.string(
       forKey: SippedAppTheme.storageKey
     )
   ) {
     self.registry = registry
     self.legacyThemeRawID = legacyThemeRawID
-    document = .defaultDocument(registry: registry, legacyThemeRawID: legacyThemeRawID)
+    document = .newInstallDocument()
     persistedFileData = nil
 
     do {
@@ -332,7 +332,7 @@ final class BrandPreferencesController: ObservableObject {
 
   init(
     document: BrandPreferencesDocument,
-    registry: BrandRegistry = .supported,
+    registry: BrandRegistry = .legacyCompatibility,
     store: BrandPreferencesFileStore? = nil,
     legacyThemeRawID: String? = nil
   ) {

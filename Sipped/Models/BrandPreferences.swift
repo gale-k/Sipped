@@ -271,8 +271,17 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     }
   }
 
+  // The ordinary default is deliberately empty. Compatibility tests and migrations that need the
+  // historical two-brand seed must opt into legacySeedDocument() explicitly.
   static func defaultDocument(
     registry: BrandRegistry = .supported,
+    legacyThemeRawID: String? = nil
+  ) -> BrandPreferencesDocument {
+    newInstallDocument()
+  }
+
+  static func legacySeedDocument(
+    registry: BrandRegistry = .legacyCompatibility,
     legacyThemeRawID: String? = nil
   ) -> BrandPreferencesDocument {
     let entries = registry.allBrands.map { definition in
@@ -299,8 +308,7 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     return BrandPreferencesDocument(brands: entries)
   }
 
-  // A brand-new installation starts neutral. Legacy fixtures and migrations can still request
-  // defaultDocument(), but production file creation uses this explicitly empty document.
+  // A brand-new installation starts neutral and creates brands only after an explicit user action.
   static func newInstallDocument() -> BrandPreferencesDocument {
     BrandPreferencesDocument(brands: [])
   }
@@ -354,6 +362,11 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
       return .known(definition)
     }
     return registry.resolve(brandID)
+  }
+
+  func supports(_ capability: BrandCapability, for brandID: BrandID) -> Bool {
+    guard case .known(let definition) = resolution(for: brandID) else { return false }
+    return definition.supports(capability)
   }
 
   @discardableResult
@@ -476,38 +489,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     setLogicalOrder(ids)
   }
 
-  func restoringDefaultOrder(registry: BrandRegistry = .supported) -> BrandPreferencesDocument {
-    var restored = self
-    let knownIDs = registry.allBrands.sorted { $0.defaultOrder < $1.defaultOrder }.map(\.id)
-    let unknownIDs = orderedBrands.map(\.id).filter { registry.definition(for: $0) == nil }
-    restored.setLogicalOrder(knownIDs + unknownIDs)
-    return restored
-  }
-
-  func restoringKnownBrandDefaults(
-    registry: BrandRegistry = .supported,
-    legacyThemeRawID: String? = nil
-  ) -> BrandPreferencesDocument {
-    let defaults = Self.defaultDocument(
-      registry: registry,
-      legacyThemeRawID: legacyThemeRawID
-    )
-    // Unknown entries remain byte-identifiable and follow known brands. Restoring app-owned
-    // defaults must not silently discard future or retired identifiers.
-    let legacyIDs = Set(registry.allBrands.map(\.id))
-    let unknown = orderedBrands.filter { !legacyIDs.contains($0.id) }
-    var restored = BrandPreferencesDocument(
-      brands: defaults.brands + unknown,
-      lastOpenedBrandIDRaw: lastOpenedBrandIDRaw,
-      startupModeRaw: startupModeRaw,
-      lastNavigationSnapshot: lastNavigationSnapshot
-    )
-    restored = restored.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
-    return restored
-  }
-
   func repaired(
-    registry: BrandRegistry = .supported,
+    registry: BrandRegistry = .legacyCompatibility,
     legacyThemeRawID: String? = nil
   ) -> BrandPreferencesDocument {
     let source = brands.enumerated().filter {
@@ -585,5 +568,78 @@ nonisolated enum BrandPreferencesDocumentError: LocalizedError, Equatable {
     case .staleWrite:
       "Brand settings changed in another window. Close this editor and reopen it to use the latest settings."
     }
+  }
+}
+
+// This pure migration removes only untouched rows that older releases generated automatically.
+// Stable legacy IDs remain valid whenever real data or an explicit preference proves user intent.
+nonisolated enum LegacyBuiltInBrandRetirement {
+  struct Result: Equatable, Sendable {
+    let preferences: BrandPreferencesDocument
+    let layout: FridgeLayoutDocument
+    let removedBrandIDs: Set<BrandID>
+  }
+
+  static func migrate(
+    preferences: BrandPreferencesDocument,
+    layout: FridgeLayoutDocument,
+    footprints: [BrandID: BrandDataFootprint],
+    notificationBrandIDs: Set<BrandID>
+  ) -> Result {
+    let historical = BrandPreferencesDocument.legacySeedDocument()
+    let historicalLayout = FridgeLayoutDocument.defaultDocument(preferences: historical)
+    var migratedPreferences = preferences
+    var removedBrandIDs: Set<BrandID> = []
+
+    for brandID in [BrandID.monsterEnergy, .redBull] {
+      guard let current = preferences.preference(for: brandID),
+        let seed = historical.preference(for: brandID)
+      else { continue }
+
+      let hasModelData = footprints[brandID]?.hasPreservedData == true
+      let hasNotificationHistory = notificationBrandIDs.contains(brandID)
+      let currentPlacement = layout.placements.first { $0.id == brandID }
+      let seedPlacement = historicalLayout.placements.first { $0.id == brandID }
+      let hasCustomPlacement = currentPlacement != seedPlacement
+      let hasMeaningfulPreference = !matchesUntouchedHistoricalSeed(current, seed: seed)
+
+      guard !hasModelData, !hasNotificationHistory, !hasCustomPlacement,
+        !hasMeaningfulPreference
+      else { continue }
+
+      removedBrandIDs.insert(brandID)
+    }
+
+    // Apply removals only after every row was compared against the same original ordering. Removing
+    // Monster first must not renumber Red Bull and make that second untouched seed look customised.
+    for brandID in removedBrandIDs {
+      migratedPreferences.removeBrand(brandID)
+    }
+
+    let migratedLayout = FridgeLayoutDocument(
+      formatVersion: layout.formatVersion,
+      layoutVersion: layout.layoutVersion,
+      placements: layout.placements.filter { !removedBrandIDs.contains($0.id) }
+    )
+    return Result(
+      preferences: migratedPreferences,
+      layout: migratedLayout,
+      removedBrandIDs: removedBrandIDs
+    )
+  }
+
+  // Older preference files omitted display fields that were later given the same generated
+  // defaults. Normalising only those historically absent values prevents an untouched row from
+  // being preserved merely because it crossed a file-format boundary.
+  private static func matchesUntouchedHistoricalSeed(
+    _ current: BrandPreference,
+    seed: BrandPreference
+  ) -> Bool {
+    var normalised = current
+    normalised.displayName = normalised.displayName ?? seed.displayName
+    normalised.colourHex = normalised.colourHex ?? seed.colourHex
+    normalised.showsCanTexture = normalised.showsCanTexture ?? false
+    normalised.showsStories = normalised.showsStories ?? true
+    return normalised == seed
   }
 }

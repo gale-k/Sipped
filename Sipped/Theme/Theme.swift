@@ -6,6 +6,36 @@ import SwiftUI
     import AppKit
 #endif
 
+// Debug UI audits can force accessibility semantics before the first app view mounts. Production
+// leaves both values nil, so every consumer continues to follow the real system environment.
+struct SippedAccessibilityEnvironmentOverride: Equatable {
+    var increasedContrast: Bool?
+    var reduceTransparency: Bool?
+
+    static let system = SippedAccessibilityEnvironmentOverride()
+}
+
+private struct SippedAccessibilityEnvironmentOverrideKey: EnvironmentKey {
+    static let defaultValue = SippedAccessibilityEnvironmentOverride.system
+}
+
+extension EnvironmentValues {
+    var sippedAccessibilityOverride: SippedAccessibilityEnvironmentOverride {
+        get { self[SippedAccessibilityEnvironmentOverrideKey.self] }
+        set { self[SippedAccessibilityEnvironmentOverrideKey.self] = newValue }
+    }
+
+    var sippedEffectiveColorSchemeContrast: ColorSchemeContrast {
+        sippedAccessibilityOverride.increasedContrast.map {
+            $0 ? ColorSchemeContrast.increased : .standard
+        } ?? colorSchemeContrast
+    }
+
+    var sippedEffectiveReduceTransparency: Bool {
+        sippedAccessibilityOverride.reduceTransparency ?? accessibilityReduceTransparency
+    }
+}
+
 enum SippedAppearanceMode: String, CaseIterable, Identifiable {
     case system
     case light
@@ -804,6 +834,7 @@ struct SippedThemeBackground: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
     @Environment(\.sippedThemeResolution) private var themeResolution
     @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
@@ -849,7 +880,16 @@ struct SippedThemeBackground: View {
     }
 
     private var surfaceContrastBoost: Double {
-        colorSchemeContrast == .increased ? 0.18 : 0
+        effectiveColorSchemeContrast == .increased ? 0.18 : 0
+    }
+
+    private var effectiveColorSchemeContrast: ColorSchemeContrast {
+        accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
+            ?? colorSchemeContrast
+    }
+
+    private var effectiveReduceTransparency: Bool {
+        accessibilityOverride.reduceTransparency ?? accessibilityReduceTransparency
     }
 
     var body: some View {
@@ -859,7 +899,7 @@ struct SippedThemeBackground: View {
                 colors: [
                     backgroundColor,
                     elevatedColor,
-                    accentColor.opacity(accessibilityReduceTransparency ? 0.28 : 0.55),
+                    accentColor.opacity(effectiveReduceTransparency ? 0.28 : 0.55),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -868,7 +908,7 @@ struct SippedThemeBackground: View {
             // A radial accent pushes the selected theme color into the upper corner without flattening the whole screen.
             RadialGradient(
                 colors: [
-                    accentColor.opacity(accessibilityReduceTransparency ? 0.18 : 0.35),
+                    accentColor.opacity(effectiveReduceTransparency ? 0.18 : 0.35),
                     Color.clear,
                 ],
                 center: .topTrailing,
@@ -905,7 +945,7 @@ struct SippedThemeBackground: View {
         GeometryReader { proxy in
             // Reduce Transparency removes blurred decorative layers entirely; the opaque semantic
             // gradient still communicates the selected theme without visual haze.
-            if !accessibilityReduceTransparency && (shouldAnimateBlobs || !isAnimatingBlobs) {
+            if !effectiveReduceTransparency && (shouldAnimateBlobs || !isAnimatingBlobs) {
                 let progress = blobProgress
                 ZStack {
                     forEachBlob(proxy.size, progress: progress)

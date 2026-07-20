@@ -102,7 +102,8 @@ struct CollectionFilter: Equatable {
         let snapshots = cans.enumerated().map { indexedCan in
             CollectionSnapshot(
                 indexedCan,
-                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0]
+                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0],
+                brandSearchTerms: []
             )
         }
         return CollectionFilterSnapshot(self).apply(to: snapshots).compactMap { snapshot in

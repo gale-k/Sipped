@@ -545,16 +545,13 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertEqual(scopedAssociation.brandIDRaw, BrandID.redBull.rawValue)
   }
 
-  func testLegacyTagCreationKeepsOnlySpecialTagsGlobal() {
-    XCTAssertEqual(
-      SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .flavour),
-      BrandID.monsterEnergy.rawValue
-    )
-    XCTAssertEqual(
-      SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .edition),
-      BrandID.monsterEnergy.rawValue
-    )
-    XCTAssertNil(SippedSchemaV3.Tag.legacyCreationBrandIDRaw(for: .special))
+  func testCurrentTagCreationKeepsBrandScopeExplicit() {
+    // Current-schema callers choose scope directly; only frozen legacy schemas infer Monster.
+    let flavour = SippedSchemaV3.Tag(name: "Citrus", kind: .flavour, brandIDRaw: "test-brand")
+    let special = SippedSchemaV3.Tag(name: "Limited", kind: .special, brandIDRaw: nil)
+
+    XCTAssertEqual(flavour.brandIDRaw, "test-brand")
+    XCTAssertNil(special.brandIDRaw)
   }
 
   private func assertAddedAttributes(

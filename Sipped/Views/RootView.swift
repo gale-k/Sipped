@@ -6,7 +6,9 @@ struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject private var dailyAppearanceController: DailyAppearanceController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
@@ -17,6 +19,7 @@ struct RootView: View {
     @StateObject private var randomRouter = AppRouter(tab: .random)
     @StateObject private var statsRouter = AppRouter(tab: .stats)
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
+    @StateObject private var navigationTransitionCoordinator = RootNavigationTransitionCoordinator()
     @State private var selectedTab: AppTab = .home
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
     @State private var hasRestoredStartup = false
@@ -26,7 +29,7 @@ struct RootView: View {
     @State private var routeRecoveryError: String?
     @State private var opensBrandManagementAfterRouteRecovery = false
     @State private var achievementRoutePresentationID = UUID()
-    @State private var lastSettingsBrandID: BrandID = .monsterEnergy
+    @State private var lastSettingsBrandID: BrandID?
     @State private var isSettingsBrandEditorPresented = false
     // Coalescing path and scope callbacks avoids writing the same final navigation snapshot once
     // per router change while preserving the last-destination contract.
@@ -53,6 +56,7 @@ struct RootView: View {
             sipLogAnimator.updateLandingFrame(frame)
         }
         .task {
+            retireUntouchedLegacyBuiltInBrandsIfNeeded()
             migrateLegacyBrandDisplaySettingsIfNeeded()
             await restoreStartupIfNeeded()
         }
@@ -75,6 +79,11 @@ struct RootView: View {
             }
         }
         .onChange(of: colorSchemeContrast) { _, _ in
+            dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
+        }
+        .onChange(of: accessibilityOverride) { _, _ in
+            // UI-test accessibility overrides are applied before the root mounts, but observing
+            // them here keeps the daily appearance profile correct in live preview sessions too.
             dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
         }
         .onChange(of: selectedTab) { _, _ in scheduleNavigationSnapshot() }
@@ -104,8 +113,13 @@ struct RootView: View {
 
     private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {
         DailyAppearanceAccessibilityProfile(
-            increasedContrast: colorSchemeContrast == .increased
+            increasedContrast: effectiveColorSchemeContrast == .increased
         )
+    }
+
+    private var effectiveColorSchemeContrast: ColorSchemeContrast {
+        accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
+            ?? colorSchemeContrast
     }
 
     private func migrateLegacyBrandDisplaySettingsIfNeeded() {
@@ -127,6 +141,50 @@ struct RootView: View {
         } catch {
             // A failed optional-settings scan must not turn a readable collection into a launch
             // failure. Existing nil preferences retain their documented safe display defaults.
+        }
+    }
+
+    private func retireUntouchedLegacyBuiltInBrandsIfNeeded() {
+        guard brandPreferencesController.loadErrorMessage == nil,
+              fridgeLayoutController.loadErrorMessage == nil else { return }
+        do {
+            let cans = try modelContext.fetch(FetchDescriptor<Can>())
+            let tags = try modelContext.fetch(FetchDescriptor<Tag>())
+            let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
+            let items = try modelContext.fetch(FetchDescriptor<ExpeditionItem>())
+            let associations = try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+            let footprints = BrandDataFootprint.makeIndex(
+                cans: cans,
+                tags: tags,
+                expeditionPacks: packs,
+                expeditionItems: items,
+                associations: associations
+            )
+            let notificationBrandIDs = Set(
+                AchievementNotificationHistory().handledIdentities.compactMap { identity in
+                    identity.brandIDRaw.map(BrandID.init(rawValue:))
+                }
+            )
+            let sourcePreferences = brandPreferencesController.document
+            let sourceLayout = fridgeLayoutController.document
+            let migration = LegacyBuiltInBrandRetirement.migrate(
+                preferences: sourcePreferences,
+                layout: sourceLayout,
+                footprints: footprints,
+                notificationBrandIDs: notificationBrandIDs
+            )
+            guard !migration.removedBrandIDs.isEmpty else { return }
+            try FridgeEditingCoordinator.commit(
+                preferencesDraft: migration.preferences,
+                layoutDraft: migration.layout,
+                expectedPreferences: sourcePreferences,
+                expectedLayout: sourceLayout,
+                preferencesController: brandPreferencesController,
+                layoutController: fridgeLayoutController
+            )
+        } catch {
+            // Retirement is conservative and optional. Any read or compare-and-swap failure leaves
+            // the previous documents and all collection data untouched for the next launch.
         }
     }
 
@@ -204,7 +262,7 @@ struct RootView: View {
         case .ready(let accepted):
             routeRecoveryError = nil
             routeRecovery = nil
-            applyNavigationRequest(accepted)
+            await applyNavigationRequest(accepted)
         case .recovery(let updatedRecovery):
             // Preferences may have changed in another window while this sheet was open. Show the
             // current reason instead of bypassing validation with a stale captured fallback.
@@ -227,7 +285,7 @@ struct RootView: View {
             case .ready(let accepted):
                 routeRecoveryError = nil
                 routeRecovery = nil
-                applyNavigationRequest(accepted)
+                await applyNavigationRequest(accepted)
             case .recovery(let updatedRecovery):
                 routeRecoveryError = nil
                 routeRecovery = updatedRecovery
@@ -267,14 +325,23 @@ struct RootView: View {
     }
 
     private var homeTab: some View {
-        FridgeHomeView(
-            navigationPath: $homeRouter.path,
-            activeScope: homeRouter.scope,
-            selectScope: { selectScope($0, in: .home) },
-            manageBrands: openBrandManagement,
-            openLog: { presentFridgeFeature(.log) },
-            openRandom: { presentFridgeFeature(.random) }
-        )
+        Group {
+            if selectedTab == .home {
+                FridgeHomeView(
+                    navigationPath: $homeRouter.path,
+                    activeScope: homeRouter.scope,
+                    selectScope: { selectScope($0, in: .home) },
+                    manageBrands: openBrandManagement,
+                    openLog: { presentFridgeFeature(.log) },
+                    openRandom: { presentFridgeFeature(.random) }
+                )
+                .onAppear {
+                    navigationTransitionCoordinator.acknowledgeMounted(.home)
+                }
+            } else {
+                Color.clear.accessibilityHidden(true)
+            }
+        }
         .sippedThemeScope(themeContext(for: homeRouter))
         .tabItem { Label("Fridge", systemImage: "refrigerator.fill") }
         .tag(AppTab.home)
@@ -305,9 +372,22 @@ struct RootView: View {
     }
 
     private func presentFridgeFeature(_ feature: FridgeFeaturePresentation) {
-        // Every feature entry point first establishes Fridge as the selected root destination.
-        selectedTab = .home
-        presentedFridgeFeature = feature
+        let tab: AppTab = switch feature {
+        case .log: .log
+        case .random: .random
+        }
+        let featureRouter = router(for: tab)
+        let request = AppNavigationRequest(
+            selectedTab: tab,
+            scope: featureRouter.scope,
+            path: featureRouter.path
+        )
+        // Feature buttons use the same serialized transition as startup, restoration and deep
+        // links. The coordinator establishes Fridge first, waits for its mounted stack, then
+        // publishes the feature router and sheet exactly once.
+        Task { @MainActor in
+            await applyNavigationRequest(request)
+        }
     }
 
     private func dismissFridgeFeature() {
@@ -321,35 +401,51 @@ struct RootView: View {
     }
 
     private var statsTab: some View {
-        StatsView(
-            navigationPath: $statsRouter.path,
-            brandScope: statsRouter.scope,
-            selectScope: { selectScope($0, in: .stats) },
-            manageBrands: openBrandManagement,
-            timelineReplayID: statsTimelineReplayID,
-            achievementRoutePresentationID: achievementRoutePresentationID
-        )
+        Group {
+            if selectedTab == .stats {
+                StatsView(
+                    navigationPath: $statsRouter.path,
+                    brandScope: statsRouter.scope,
+                    selectScope: { selectScope($0, in: .stats) },
+                    manageBrands: openBrandManagement,
+                    timelineReplayID: statsTimelineReplayID,
+                    achievementRoutePresentationID: achievementRoutePresentationID
+                )
+                .onAppear { navigationTransitionCoordinator.acknowledgeMounted(.stats) }
+            } else {
+                Color.clear.accessibilityHidden(true)
+            }
+        }
         .sippedThemeScope(themeContext(for: statsRouter))
         .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
         .tag(AppTab.stats)
     }
 
     private var settingsTab: some View {
-        // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
-        SettingsView(
-            notificationService: achievementNotificationService,
-            navigationPath: $settingsRouter.path,
-            selectedBrandID: selectedSettingsBrandID,
-            selectBrand: { brandID in
-                lastSettingsBrandID = brandID
-                settingsRouter.scope = .brand(brandID)
-                settingsRouter.reset()
-            },
-            brandsAndFridgePresentationChanged: { isPresented in
-                isSettingsBrandEditorPresented = isPresented
-                if !isPresented { routeInbox.wakeConsumer(routeConsumerID) }
+        Group {
+            if selectedTab == .settings {
+                // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
+                SettingsView(
+                    notificationService: achievementNotificationService,
+                    navigationPath: $settingsRouter.path,
+                    selectedBrandID: selectedSettingsBrandID,
+                    selectBrand: { brandID in
+                        lastSettingsBrandID = brandID
+                        settingsRouter.apply(scope: .brand(brandID), path: [])
+                    },
+                    brandsAndFridgePresentationChanged: { isPresented in
+                        isSettingsBrandEditorPresented = isPresented
+                        if !isPresented { routeInbox.wakeConsumer(routeConsumerID) }
+                    }
+                )
+                .onAppear { navigationTransitionCoordinator.acknowledgeMounted(.settings) }
+            } else {
+                // Only the selected tab owns a live NavigationStack. Keeping inactive shells inert
+                // prevents three stacks from publishing initial navigation requests in one frame;
+                // each router still retains its independent path while its tab is away.
+                Color.clear.accessibilityHidden(true)
             }
-        )
+        }
         .sippedThemeScope(themeContext(for: settingsRouter))
         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         .tag(AppTab.settings)
@@ -385,32 +481,31 @@ struct RootView: View {
         // TabView is built exclusively from root destinations; this also prevents a programmatic
         // binding from reviving either compatibility-only feature as a hidden tab.
         guard newTab.isRootTab else {
-            selectedTab = .home
+            if selectedTab != .home { selectedTab = .home }
             return
         }
-        let isReselectingCurrentTab = newTab == selectedTab
-        // Switching tabs preserves each stack. An explicit reselect is the familiar pop-to-root
-        // gesture and is the only time a tab's navigation path is cleared.
-        if isReselectingCurrentTab {
-            switch newTab {
-            case .home: homeRouter.reset()
-            case .log: logRouter.reset()
-            case .random: randomRouter.reset()
-            case .stats: statsRouter.reset()
-            case .settings: settingsRouter.reset()
-            }
-        }
-        if newTab == .stats, !isReselectingCurrentTab {
+        // SwiftUI can write the already-selected value while TabView installs its initial
+        // NavigationStack. Treating that callback as a reselect used to reset scope and path in
+        // the same frame as the stack's own mount request, producing QA-016's warning.
+        guard newTab != selectedTab else { return }
+        if newTab == .stats {
             statsTimelineReplayID = UUID()
         }
         selectedTab = newTab
     }
 
     private func openBrandManagement() {
-        selectedTab = .settings
-        // Using the Settings router makes this action deterministic from every selector while
-        // Settings itself owns the staged sheet and consumes the request exactly once.
-        settingsRouter.apply(scope: .allEnabled, path: [.brandManagement])
+        // The same serialized path used by deep links prevents a tab change and a Settings stack
+        // write from reaching NavigationStack during one rendered update.
+        Task {
+            await applyNavigationRequest(
+                AppNavigationRequest(
+                    selectedTab: .settings,
+                    scope: .allEnabled,
+                    path: [.brandManagement]
+                )
+            )
+        }
     }
 
     private var selectedSettingsBrandID: BrandID? {
@@ -435,7 +530,7 @@ struct RootView: View {
             if case .catalogueDrink = $0 { return true }
             return false
         }) == true {
-            let savedScope = preferences.lastNavigationSnapshot?.scope ?? .brand(.monsterEnergy)
+            let savedScope = preferences.lastNavigationSnapshot?.scope ?? .allEnabled
             let catalogueLoad = await CatalogueRepository.shared.load(
                 scope: savedScope,
                 preferences: preferences
@@ -483,18 +578,16 @@ struct RootView: View {
             catalogueDrinks: catalogueDrinkKeys,
             expeditionPacks: persistedIdentities.expeditionPacks
         )
-        selectedTab = resolution.selectedTab
-        router(for: resolution.selectedTab).apply(
-            scope: resolution.scope,
-            path: resolution.path
+        await applyNavigationRequest(
+            AppNavigationRequest(
+                selectedTab: resolution.selectedTab,
+                scope: resolution.scope,
+                path: resolution.path
+            )
         )
         // Mark restoration complete only after every awaited catalogue check and router mutation.
         // This prevents change handlers from overwriting the saved destination midway through I/O.
         hasRestoredStartup = true
-        // SwiftUI's NavigationStack must observe the restored path before an already-queued URL or
-        // notification replaces it. Crossing one main-run-loop boundary prevents two legitimate
-        // NavigationRequestObserver writes from landing in the same rendered frame.
-        await waitForNextNavigationUpdateCycle()
         await consumePendingInboundRoutesIfReady()
     }
 
@@ -551,24 +644,11 @@ struct RootView: View {
                 )
                 switch result {
                 case .ready(let accepted):
-                    applyNavigationRequest(accepted)
-                    // Several URLs or notifications can arrive before the scene becomes ready. Apply
-                    // them in FIFO order, but give NavigationStack one update cycle per request so
-                    // rapid delivery cannot publish several paths during a single frame.
-                    await waitForNextNavigationUpdateCycle()
+                    await applyNavigationRequest(accepted)
                 case .recovery(let recovery):
                     routeRecoveryError = nil
                     routeRecovery = recovery
                 }
-            }
-        }
-    }
-
-    @MainActor
-    private func waitForNextNavigationUpdateCycle() async {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.main.async {
-                continuation.resume()
             }
         }
     }
@@ -665,7 +745,7 @@ struct RootView: View {
             case .ready(let accepted):
                 routeRecoveryError = nil
                 routeRecovery = nil
-                applyNavigationRequest(accepted)
+                await applyNavigationRequest(accepted)
             case .recovery(let nextRecovery):
                 routeRecoveryError = nil
                 routeRecovery = nextRecovery
@@ -677,10 +757,40 @@ struct RootView: View {
         }
     }
 
-    private func applyNavigationRequest(_ request: AppNavigationRequest) {
+    @MainActor
+    private func applyNavigationRequest(_ request: AppNavigationRequest) async {
+        // A fresh installation already displays Home with an empty all-enabled path. Rejecting that
+        // identical startup request avoids entering a mount transition while SwiftUI establishes
+        // its initial (and potentially accessibility-sized) NavigationStack layout.
+        guard !AppRouteApplicationCoordinator.isAlreadyApplied(
+            request,
+            selectedTab: selectedTab,
+            presentedFridgeFeature: presentedFridgeFeature,
+            homeRouter: homeRouter,
+            logRouter: logRouter,
+            randomRouter: randomRouter,
+            statsRouter: statsRouter,
+            settingsRouter: settingsRouter
+        ) else { return }
+        await navigationTransitionCoordinator.acquireApplicationTurn()
+        defer { navigationTransitionCoordinator.releaseApplicationTurn() }
+        let targetRootTab: AppTab = switch request.selectedTab {
+        case .log, .random: .home
+        case .home, .stats, .settings: request.selectedTab
+        }
+        let previousTab = selectedTab
+        if targetRootTab != selectedTab {
+            selectedTab = targetRootTab
+            await navigationTransitionCoordinator.waitForMount(of: targetRootTab)
+        } else {
+            // Startup can target the already-selected Home tab before its NavigationStack has
+            // mounted. Waiting for that first explicit acknowledgement prevents scope publication
+            // from racing SwiftUI's own initial navigation request in the same frame.
+            await navigationTransitionCoordinator.waitForInitialMount(of: targetRootTab)
+        }
         let result = AppRouteApplicationCoordinator.apply(
             request,
-            currentSelectedTab: selectedTab,
+            currentSelectedTab: previousTab,
             homeRouter: homeRouter,
             logRouter: logRouter,
             randomRouter: randomRouter,
@@ -698,7 +808,7 @@ struct RootView: View {
         presentedFridgeFeature = result.presentedFridgeFeature
         // Direct assignment avoids treating a deep link to the current tab as a user reselect,
         // which would otherwise erase the path that was just validated.
-        selectedTab = result.selectedTab
+        if selectedTab != result.selectedTab { selectedTab = result.selectedTab }
         scheduleNavigationSnapshot()
     }
 

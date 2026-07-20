@@ -12,8 +12,19 @@ final class CollectionDerivedResults: ObservableObject {
     private var lastSignature: CollectionSignature?
     private var pendingUpdateTask: Task<Void, Never>?
 
-    func update(cans: [Can], searchText: String, filter: CollectionFilter, dataSignature: Int) {
-        let signature = CollectionSignature(searchText: searchText, filter: filter, dataSignature: dataSignature)
+    func update(
+        cans: [Can],
+        searchText: String,
+        filter: CollectionFilter,
+        dataSignature: Int,
+        brandSearchTerms: [BrandID: [String]]
+    ) {
+        let signature = CollectionSignature(
+            searchText: searchText,
+            filter: filter,
+            dataSignature: dataSignature,
+            brandSearchTerms: brandSearchTerms
+        )
         guard signature != lastSignature else { return }
         lastSignature = signature
 
@@ -24,7 +35,8 @@ final class CollectionDerivedResults: ObservableObject {
         let snapshot = cans.enumerated().map { indexedCan in
             CollectionSnapshot(
                 indexedCan,
-                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0]
+                backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0],
+                brandSearchTerms: brandSearchTerms[indexedCan.element.resolvedBrandID, default: []]
             )
         }
         let filterSnapshot = CollectionFilterSnapshot(filter)
@@ -113,6 +125,7 @@ private struct CollectionSignature: Equatable {
     let searchText: String
     let filter: CollectionFilter
     let dataSignature: Int
+    let brandSearchTerms: [BrandID: [String]]
 }
 
 struct CollectionSnapshot: Sendable {
@@ -145,7 +158,11 @@ struct CollectionSnapshot: Sendable {
     let sizeMillilitres: Int
 
     @MainActor
-    init(_ indexedCan: EnumeratedSequence<[Can]>.Element, backupIDCount: Int) {
+    init(
+        _ indexedCan: EnumeratedSequence<[Can]>.Element,
+        backupIDCount: Int,
+        brandSearchTerms: [String]
+    ) {
         let (sourceIndex, can) = indexedCan
         self.sourceIndex = sourceIndex
         self.brandID = can.resolvedBrandID
@@ -180,17 +197,18 @@ struct CollectionSnapshot: Sendable {
         self.occasionNames = can.displayOccasionTags
         self.moodNames = can.displayMoodTags
         self.sizeMillilitres = can.displaySizeMilliliters
+        self.brandSearchTerms = brandSearchTerms
     }
 
+    let brandSearchTerms: [String]
+
     var searchDocument: BrandSearchDocument {
-        let brand = BrandRegistry.supported.definition(for: brandID)
         return BrandSearchDocument(
             identity: searchIdentity,
             kind: .trackedDrink,
             canonicalName: name,
             aliases: aliases,
-            brandTerms: [brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
-                .compactMap { $0 } + (brand?.aliases ?? []),
+            brandTerms: [brandID.rawValue] + brandSearchTerms,
             detailTerms: flavourNames
                 + editionNames
                 + specialTagNames

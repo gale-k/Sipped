@@ -1,8 +1,9 @@
 # Brand-scoped achievements
 
-Sipped keeps one audited achievement definition catalogue and instantiates each rule according to
-an explicit scope. The original 61 Monster achievements remain available: 46 lifetime-global
-rules, 13 reusable per-brand collection or tag rules, and two Monster-specific edition rules.
+Sipped keeps one audited achievement-definition catalogue and instantiates each rule according to
+an explicit scope. Fresh installs still start with no brands or records. Lifetime-global and
+reusable rules apply to saved user-created brands; legacy brand-specific rules are compatibility
+metadata and instantiate only when that retained legacy identity has meaningful existing data.
 
 ## Definition scopes
 
@@ -11,11 +12,11 @@ rules, 13 reusable per-brand collection or tag rules, and two Monster-specific e
   history rather than brand progress.
 - **Reusable per brand** rules calculate collection and tag progress independently for each brand
   that declares the achievements capability. Equal drink or tag names never merge brands.
-- **Brand specific** rules are instantiated only for their declared brand. `Edition Hunter` and
-  `Variety Pack` remain Monster-only because no equivalent Red Bull edition model is proven.
+- **Brand specific** rules are instantiated only for their declared compatibility identity.
+  `Edition Hunter` and `Variety Pack` therefore never create or advertise a brand on a fresh install.
 
 Presentation may hide disabled brands, but the root transition snapshot always evaluates every
-supported brand. Disabling or re-enabling a brand therefore cannot reduce truth, relock an
+persisted brand. Disabling or re-enabling a brand therefore cannot reduce truth, relock an
 achievement or replay an unlock notification.
 
 The root and Achievements screen cache their snapshots behind deterministic evidence revisions.
@@ -26,17 +27,17 @@ nutrition, sizes or tag relationships invalidate and rebuild the global and per-
 
 Every instance uses the composite identity `AchievementInstanceID`, containing the stable
 definition ID and either the global scope or a concrete `BrandID`. SwiftUI lists, transition
-tracking and pending notification identifiers all consume this value, so Monster and Red Bull can
+tracking and pending notification identifiers all consume this value, so any two saved brands can
 unlock the same reusable rule independently.
 
 Notification history version 3 canonicalises legacy unscoped IDs without guessing:
 
 - global definitions migrate to one global identity;
 - reusable definitions handled by a pre-#49 combined engine remain explicitly legacy-unscoped,
-  preventing replay without inventing Monster or Red Bull provenance;
-- Monster-specific definitions migrate to their one supported Monster identity;
+  preventing replay without inventing brand provenance;
+- legacy brand-specific definitions migrate to their exact historical identity;
 - unknown legacy IDs remain opaque `legacy-unscoped` values;
-- document-only Red Bull identities survive V2 migration;
+- document-only legacy identities survive V2 migration;
 - new V3 handles never write back into the unscoped V1 recovery array.
 
 The document is written before its version marker. Reopening after interruption repairs the marker
@@ -45,9 +46,9 @@ instance before normal transition observation resumes.
 
 ## Values and notifications
 
-Global nutrition, price and size achievements reuse brand-safe record snapshots. Monster retains
-its established fallback hierarchy; Red Bull and unknown brands contribute only explicit or
-verified brand-local facts and never inherit Monster defaults.
+Global nutrition, price and size achievements reuse brand-safe record snapshots. Retained legacy
+records preserve compatible saved values; current user-created brands contribute only explicit or
+verified brand-local facts and never inherit another brand's defaults.
 
 Notification request identifiers include the complete instance identity. Payloads carry route
 version, destination, scope, brand and definition identity as property-list-safe scalar values.

@@ -75,7 +75,7 @@ extension SippedSchemaV3 {
     init(
       name: String = "",
       backupID: UUID = UUID(),
-      brandIDRaw: String = BrandID.monsterEnergy.rawValue,
+      brandIDRaw: String,
       catalogueDrinkIDRaw: String? = nil,
       aliases: [String]? = nil,
       manuallyStoredBarcodes: [String]? = nil,
@@ -341,12 +341,6 @@ extension SippedSchemaV3 {
       self.taurineMilligrams = taurineMilligrams
       self.sugarGrams = sugarGrams
       self.completionTotal = completionTotal
-    }
-
-    static func legacyCreationBrandIDRaw(for kind: TagKind) -> String? {
-      // Until #43 supplies an explicit selected brand to every editor, the existing single-brand
-      // picker still belongs to Monster. Special tags are intentionally global.
-      kind == .special ? nil : BrandID.monsterEnergy.rawValue
     }
 
     var resolvedBrandID: BrandID? { brandIDRaw.map(BrandID.init(rawValue:)) }

@@ -186,7 +186,8 @@ struct DrinkLogView: View {
                     }
                 }
                 .navigationDestination(for: AppRoute.self) { route in
-                    switch route {
+                    AnyView(Group {
+                      switch route {
                     case .drink(let brandID, let backupID):
                         if let can = uniqueTrackingRecord(
                             brandID: brandID,
@@ -211,7 +212,8 @@ struct DrinkLogView: View {
                         )
                     default:
                         UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Log.")
-                    }
+                      }
+                    })
                 }
                 .sippedNavBarStyle()
         }
@@ -377,8 +379,8 @@ struct DrinkLogView: View {
     }
 
     private func activitySubtitle(_ event: TrackingActivityEvent) -> String {
-        let brand = BrandRegistry.supported.definition(for: event.brandID)?.displayName
-            ?? "Unknown brand"
+        let brand = brandPreferencesController.document.preference(for: event.brandID)?
+            .resolvedDisplayName() ?? "Unknown brand"
         let status = event.statusRaw.map { " • \($0)" } ?? ""
         return "\(event.kind.displayName) • \(brand)\(status)"
     }
@@ -449,6 +451,7 @@ private var sippedLogTrailingToolbarPlacement: ToolbarItemPlacement {
 }
 
 private struct DrinkTimelineEntry: View {
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let can: Can
     let displayDate: Date
@@ -644,8 +647,8 @@ private struct DrinkTimelineEntry: View {
     }
 
     private var brandDisplayName: String {
-        BrandRegistry.supported.definition(for: can.resolvedBrandID)?.displayName
-            ?? "Unknown brand"
+        brandPreferencesController.document.preference(for: can.resolvedBrandID)?
+            .resolvedDisplayName() ?? "Unknown brand"
     }
 }
 

@@ -810,6 +810,7 @@ struct BackupRestoreConflictRow: View {
 }
 
 private struct ExpeditionPackRestoreConflictRow: View {
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let conflict: ExpeditionPackRestoreConflict
     let replacesExisting: Bool
     let setReplacesExisting: (Bool) -> Void
@@ -860,8 +861,8 @@ private struct ExpeditionPackRestoreConflictRow: View {
 
     private var brandName: String {
         guard let rawValue = conflict.incoming.brandIDRaw else { return "Unresolved brand" }
-        return BrandRegistry.supported.definition(for: BrandID(rawValue: rawValue))?.displayName
-            ?? "Unknown brand"
+        return brandPreferencesController.document.preference(for: BrandID(rawValue: rawValue))?
+            .resolvedDisplayName() ?? "Unknown brand"
     }
 
     private var changedFields: [String] {
@@ -903,12 +904,12 @@ struct BackupExportOptionsView: View {
     let brandIDs: [BrandID]
     let onSelect: (BackupExportSelection) -> Void
 
-    @State private var selectedBrandID: BrandID
+    @State private var selectedBrandID: BrandID?
 
     init(brandIDs: [BrandID], onSelect: @escaping (BackupExportSelection) -> Void) {
         self.brandIDs = brandIDs
         self.onSelect = onSelect
-        _selectedBrandID = State(initialValue: brandIDs.first ?? .monsterEnergy)
+        _selectedBrandID = State(initialValue: brandIDs.first)
     }
 
     var body: some View {
@@ -921,16 +922,23 @@ struct BackupExportOptionsView: View {
                         selection: .completeApp
                     )
 
-                    Picker("Brand", selection: $selectedBrandID) {
-                        ForEach(brandIDs) { brandID in
-                            Text(brandName(brandID)).tag(brandID)
+                    if brandIDs.isEmpty {
+                        Text("Create a brand before exporting a selected-brand backup.")
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                    } else {
+                        Picker("Brand", selection: $selectedBrandID) {
+                            ForEach(brandIDs) { brandID in
+                                Text(brandName(brandID)).tag(Optional(brandID))
+                            }
+                        }
+                        if let selectedBrandID {
+                            exportButton(
+                                title: "Selected Brand",
+                                detail: "Only this brand's records, tags, expeditions and per-brand theme.",
+                                selection: .selectedBrand(selectedBrandID)
+                            )
                         }
                     }
-                    exportButton(
-                        title: "Selected Brand",
-                        detail: "Only this brand's records, tags, expeditions and per-brand theme.",
-                        selection: .selectedBrand(selectedBrandID)
-                    )
 
                     exportButton(
                         title: "Preferences Only",

@@ -49,8 +49,8 @@ notifications, consume-once delivery and recovery states.
 The [Simplified Main Tabs](docs/SIMPLIFIED_MAIN_TABS.md) note documents the three-tab shell,
 Fridge-owned feature sheets, and compatibility behaviour for old state and deep links.
 
-Sipped also retains a generic definition format for explicitly imported data and future optional
-catalogues. It does not make either currently supported brand catalogue-backed. See
+Sipped retains a generic definition format for explicitly imported data and future optional
+catalogues. Fresh installs contain no built-in brands, drinks, catalogues, or expeditions. See
 [Catalogue Pack Format](docs/CATALOGUE_PACK_FORMAT.md) for identity, validation and user-state
 separation.
 
@@ -58,8 +58,8 @@ separation.
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
-- Build a personal Red Bull collection by adding only the drinks you encounter
-- Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every supported brand
+- Create any personal brand, including a familiar real-world name, without generating drinks or expeditions
+- Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every saved brand
 - Open every tracked drink in one full detail layout with photos, ratings, personal data and
   catalogue facts shown only when available
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
@@ -94,7 +94,7 @@ See [Tags and Defaults settings](docs/SETTINGS_TAGS_AND_DEFAULTS.md) for identit
 backup, and fallback guarantees.
 
 ### Search
-- Search within Monster Energy, Red Bull, or **All Enabled Brands** without merging equal names
+- Search within any saved brand or **All Enabled Brands** without merging equal names
 - Match names, aliases, local notes/stories, tags, sizes and verified/manual barcodes on device
 - Rank exact barcodes, canonical names and aliases above conservative prefix or text matches
 - Keep hidden enabled brands searchable while excluding disabled brands from ordinary results
@@ -137,7 +137,7 @@ disabled-brand rules.
 
 ### Achievements
 - Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour
-- Independently unlockable collection and tag milestones for each supported brand
+- Independently unlockable collection and tag milestones for each saved user-created brand
 - Monster-specific edition achievements where only legacy Monster semantics are proven
 - Exact brand-scoped notification identities, with disable/re-enable and restore suppression safety
 
@@ -190,7 +190,7 @@ Home Base is stored locally and defaults to **Not Set**. It never uses device lo
   launch-restored temporary Dock images on macOS
 
 Theme IDs remain compatible with existing installs. Global and all-enabled screens always use the
-global theme; concrete brand screens may use a supported brand preference in **Per Brand** mode,
+global theme; concrete brand screens may use that saved brand's preference in **Per Brand** mode,
 with deterministic fallbacks for missing, unknown, disabled, or unavailable choices. See
 [Brand-aware theme architecture](docs/THEME_ARCHITECTURE.md) for the resolution contract and
 [Accessible Base Themes](docs/BASE_THEMES.md) for the wardrobe and accessibility matrix. See

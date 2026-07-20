@@ -13,9 +13,8 @@ and Global Drink Links screen all use the same explicit brand context.
 `ExpeditionPack.isActive` remains part of the existing SwiftData model, so this change requires no
 new persistent-store migration. Its uniqueness rule is now per stable brand ID:
 
-- Monster activation changes only Monster packs.
-- Red Bull activation changes only Red Bull packs.
-- either brand can have one active pack at the same time;
+- activation changes only packs belonging to that persisted brand;
+- every saved brand can have one active pack at the same time;
 - deactivating one brand leaves every other brand unchanged; and
 - malformed duplicate active rows resolve deterministically by newest import date and then stable
   instance ID until the next user selection repairs that brand.
@@ -31,12 +30,9 @@ deleted or replaced.
 
 Schema version 1 remains a read-only compatibility input. It has no identity field, so Sipped only
 resolves it to Monster when every item key independently uses the exact `monster-energy:<drink>`
-grammar. Red Bull names, aliases, titles, country fields and old display `brand` strings are not
-identity evidence. Unresolved or mixed legacy documents cannot enter a brand selector.
-
-The bundled Red Bull UK checklist is schema version 2 with `brandID: red-bull`. Its 25 structured
-keys belong only to the separately versioned expedition document; they are not default Collection
-listings and are not validated against a bundled product catalogue.
+grammar. Display names, aliases, titles, country fields and old display `brand` strings are not
+identity evidence. Unresolved or mixed legacy documents cannot enter a brand selector. Sipped now
+bundles no expedition documents; every current pack is explicitly imported by the user.
 
 ## Links and matching
 

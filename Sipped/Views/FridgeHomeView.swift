@@ -13,6 +13,7 @@ struct FridgeHomeView: View {
   @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
@@ -45,6 +46,19 @@ struct FridgeHomeView: View {
     presentationRaw == FridgeHomePresentation.list.rawValue || dynamicTypeSize.isAccessibilitySize
   }
 
+  private var brandContent: AnyView {
+    // The visual fridge has a deep glass/grid type while accessibility sizes use a semantic list.
+    // Erasing this one interchangeable slot keeps the NavigationStack root's registered type stable
+    // without hiding or prebuilding either presentation.
+    if snapshot.brands.isEmpty {
+      return AnyView(noVisibleBrands)
+    }
+    if usesAccessibleList {
+      return AnyView(accessibleBrandList)
+    }
+    return AnyView(fridge)
+  }
+
   var body: some View {
     NavigationStack(path: $navigationPath) {
       ZStack {
@@ -53,14 +67,7 @@ struct FridgeHomeView: View {
           VStack(spacing: 18) {
             homeHeader
             quickActions
-
-            if snapshot.brands.isEmpty {
-              noVisibleBrands
-            } else if usesAccessibleList {
-              accessibleBrandList
-            } else {
-              fridge
-            }
+            brandContent
           }
           .frame(maxWidth: 980)
           .padding(.horizontal)
@@ -79,91 +86,23 @@ struct FridgeHomeView: View {
         #endif
       }
       .navigationDestination(for: AppRoute.self) { route in
-        switch route {
-        case .brandCollection(let brandID):
-          BrandCollectionHostView(
-            scope: .brand(brandID),
-            navigationPath: $navigationPath,
-            activeScope: activeScope,
-            selectScope: selectScope,
-            manageBrands: manageBrands,
-            openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 }
-          )
-        case .allEnabledCollection:
-          BrandCollectionHostView(
-            scope: .allEnabled,
-            navigationPath: $navigationPath,
-            activeScope: activeScope,
-            selectScope: selectScope,
-            manageBrands: manageBrands,
-            openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 }
-          )
-        case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
-          BrandCollectionHostView(
-            scope: .brand(brandID),
-            navigationPath: $navigationPath,
-            activeScope: activeScope,
-            selectScope: selectScope,
-            manageBrands: manageBrands,
-            openMonsterRecord: openTrackedDrink,
-            reportMonsterVisibleRecordOrder: { visibleRecordOrder = $0 },
-            initialStatus: .wishlist
-          )
-        case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
-          if let can = uniqueTrackingRecord(
-            brandID: brandID,
-            backupID: backupID,
-            selectionHint: trackingSelectionHint,
-            in: cans
-          ) {
-            CanDetailView(
-              can: can,
-              cans: detailCans(for: brandID),
-              allCans: cans.filter { $0.resolvedBrandID == brandID },
-              navigationPath: canNavigationPath,
-              // The collection is already nested inside Home's typed stack. A second cross-route
-              // zoom transition can leave an orphaned source and crash on physical navigation.
-              heroNamespace: nil
-            )
-          } else {
-            UnsupportedAppRouteView(
-              fallbackMessage: "This tracked drink is unavailable in its brand.")
-          }
-        case .catalogueDrink(let key) where routeBrandIsAvailable(key.brandID):
-          CatalogueRouteDestinationView(key: key)
-        case .expeditions(let brandID) where routeBrandIsAvailable(brandID):
-          ExpeditionPacksView(
-            brandID: brandID,
-            openPack: {
-              navigationPath.append(
-                .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
-              )
-            },
-            openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
-          )
-        case .expeditionPack(let brandID, let instanceID) where routeBrandIsAvailable(brandID):
-          if let pack = expeditionPacks.first(where: {
-            $0.instanceID == instanceID && $0.resolvedBrandID == brandID
-          }) {
-            ExpeditionPackDetailView(
-              pack: pack,
-              openCan: {
-                navigationPath.append(
-                  .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                )
-              },
-              openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
-            )
-          } else {
-            UnsupportedAppRouteView(fallbackMessage: "This expedition pack is no longer available.")
-          }
-        case .globalDrinkLinks(let brandID) where routeBrandIsAvailable(brandID):
-          GlobalDrinkLinksView(brandID: brandID)
-        default:
-          UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
-        }
+        // Registration returns one concrete view type. The route switch lives inside that view and
+        // is therefore evaluated only after a push, rather than while the root stack first mounts.
+        FridgeRouteDestinationView(
+          route: route,
+          navigationPath: $navigationPath,
+          activeScope: activeScope,
+          selectScope: selectScope,
+          manageBrands: manageBrands,
+          cans: cans,
+          expeditionPacks: expeditionPacks,
+          trackingSelectionHint: trackingSelectionHint,
+          canNavigationPath: canNavigationPath,
+          routeBrandIsAvailable: routeBrandIsAvailable,
+          detailCans: detailCans,
+          openTrackedDrink: openTrackedDrink,
+          reportVisibleRecordOrder: { visibleRecordOrder = $0 }
+        )
       }
       .sippedNavBarStyle()
     }
@@ -338,7 +277,7 @@ struct FridgeHomeView: View {
         )
       }
       .overlay(alignment: .topLeading) {
-        if !reduceTransparency {
+        if !effectiveReduceTransparency {
           SippedLinearGradient(
             colors: [.fridgeReflection, .fridgeReflection.opacity(0)],
             startPoint: .topLeading,
@@ -368,10 +307,14 @@ struct FridgeHomeView: View {
   private var fridgeGlassGradientColors: [SippedThemeColor] {
     // Keeping the conditional outside the view-builder expression avoids rebuilding a deeply
     // nested generic type when Reduce Transparency changes.
-    if reduceTransparency {
+    if effectiveReduceTransparency {
       return [.fridgeInterior, .fridgeInterior]
     }
     return [.fridgeGlass, .fridgeInterior.opacity(0.88)]
+  }
+
+  private var effectiveReduceTransparency: Bool {
+    accessibilityOverride.reduceTransparency ?? reduceTransparency
   }
 
   private func fridgeBrandButton(_ summary: FridgeBrandSummary) -> some View {
@@ -387,6 +330,7 @@ struct FridgeHomeView: View {
     .accessibilityLabel(summary.displayName)
     .accessibilityValue(summary.accessibilityValue)
     .accessibilityHint("Opens the \(summary.displayName) collection.")
+    .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
   }
 
   private var fridgeColumns: [GridItem] {
@@ -421,6 +365,10 @@ struct FridgeHomeView: View {
         }
         .buttonStyle(.plain)
         .sippedCardStyle(cornerRadius: 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary.displayName)
+        .accessibilityValue(summary.accessibilityValue)
+        .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
         .accessibilityHint("Opens the \(summary.displayName) collection.")
       }
     }
@@ -453,6 +401,104 @@ struct FridgeHomeView: View {
   }
 }
 
+// Keeping the destination switch behind a single concrete View prevents NavigationStack from
+// expanding every destination branch while registering the root. The closures preserve Home's
+// ownership of route state and duplicate-record selection without introducing another router.
+private struct FridgeRouteDestinationView: View {
+  let route: AppRoute
+  @Binding var navigationPath: [AppRoute]
+  let activeScope: BrandScope
+  let selectScope: (BrandScope) -> Void
+  let manageBrands: () -> Void
+  let cans: [Can]
+  let expeditionPacks: [ExpeditionPack]
+  let trackingSelectionHint: TrackingRouteSelectionHint?
+  let canNavigationPath: Binding<[Can]>
+  let routeBrandIsAvailable: (BrandID) -> Bool
+  let detailCans: (BrandID) -> [Can]
+  let openTrackedDrink: (Can) -> Void
+  let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
+
+  @ViewBuilder var body: some View {
+    switch route {
+    case .brandCollection(let brandID):
+      collection(scope: .brand(brandID))
+    case .allEnabledCollection:
+      collection(scope: .allEnabled)
+    case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
+      collection(scope: .brand(brandID), initialStatus: .wishlist)
+    case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
+      if let can = uniqueTrackingRecord(
+        brandID: brandID,
+        backupID: backupID,
+        selectionHint: trackingSelectionHint,
+        in: cans
+      ) {
+        CanDetailView(
+          can: can,
+          cans: detailCans(brandID),
+          allCans: cans.filter { $0.resolvedBrandID == brandID },
+          navigationPath: canNavigationPath,
+          // Home already owns the typed stack, so a second hero transition could orphan its source.
+          heroNamespace: nil
+        )
+      } else {
+        UnsupportedAppRouteView(
+          fallbackMessage: "This tracked drink is unavailable in its brand."
+        )
+      }
+    case .catalogueDrink(let key) where routeBrandIsAvailable(key.brandID):
+      CatalogueRouteDestinationView(key: key)
+    case .expeditions(let brandID) where routeBrandIsAvailable(brandID):
+      ExpeditionPacksView(
+        brandID: brandID,
+        openPack: {
+          navigationPath.append(.expeditionPack(brandID: brandID, instanceID: $0.instanceID))
+        },
+        openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+      )
+    case .expeditionPack(let brandID, let instanceID) where routeBrandIsAvailable(brandID):
+      if let pack = expeditionPacks.first(where: {
+        $0.instanceID == instanceID && $0.resolvedBrandID == brandID
+      }) {
+        ExpeditionPackDetailView(
+          pack: pack,
+          openCan: {
+            navigationPath.append(
+              .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+            )
+          },
+          openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+        )
+      } else {
+        UnsupportedAppRouteView(
+          fallbackMessage: "This expedition pack is no longer available."
+        )
+      }
+    case .globalDrinkLinks(let brandID) where routeBrandIsAvailable(brandID):
+      GlobalDrinkLinksView(brandID: brandID)
+    default:
+      UnsupportedAppRouteView(fallbackMessage: "Return to the fridge and choose a brand.")
+    }
+  }
+
+  private func collection(
+    scope: BrandScope,
+    initialStatus: CanStatus? = nil
+  ) -> some View {
+    BrandCollectionHostView(
+      scope: scope,
+      navigationPath: $navigationPath,
+      activeScope: activeScope,
+      selectScope: selectScope,
+      manageBrands: manageBrands,
+      openMonsterRecord: openTrackedDrink,
+      reportMonsterVisibleRecordOrder: reportVisibleRecordOrder,
+      initialStatus: initialStatus
+    )
+  }
+}
+
 private struct FridgeQuickAction: View {
   let title: String
   let systemImage: String
@@ -480,6 +526,7 @@ private struct FridgeQuickAction: View {
 
 private struct FridgeBrandCard: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   let summary: FridgeBrandSummary
   let isSingleBrand: Bool
 
@@ -521,13 +568,13 @@ private struct FridgeBrandCard: View {
     // Reduced Transparency receives an opaque themed card; otherwise native interactive glass
     // supplies the tactile fridge-door response on every supported platform.
     .background {
-      if reduceTransparency {
+      if effectiveReduceTransparency {
         RoundedRectangle(cornerRadius: 20, style: .continuous)
           .fill(SippedThemeColor.elevatedCard)
       }
     }
     .glassEffect(
-      reduceTransparency ? .identity : .regular.tint(accent.opacity(0.12)).interactive(),
+      effectiveReduceTransparency ? .identity : .regular.tint(accent.opacity(0.12)).interactive(),
       in: .rect(cornerRadius: 20)
     )
     .overlay {
@@ -535,6 +582,10 @@ private struct FridgeBrandCard: View {
         .stroke(accent.opacity(0.34), lineWidth: 1)
     }
     .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+  }
+
+  private var effectiveReduceTransparency: Bool {
+    accessibilityOverride.reduceTransparency ?? reduceTransparency
   }
 }
 

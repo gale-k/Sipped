@@ -18,6 +18,9 @@ struct LaunchLoadingView: View {
     // Observation scopes the 30 fps fraction to the loading leaf. Root preparation and the mounted
     // app tree are no longer rebuilt for each cosmetic progress tick.
     @State private var progressDisplay = LaunchProgressDisplay()
+    // Overlay phase is reference-owned so post-mount progress changes invalidate only the loading
+    // leaf, never RootView's already-live NavigationStack hierarchy.
+    @State private var launchOverlayState = LaunchOverlayState()
     // The final checkpoint waits for the real app tree to mount instead of guessing when it is ready.
     @State private var interfaceDidAppear = false
     // These values own the prediction loop for exactly one launch and are cancelled once loading finishes.
@@ -34,24 +37,17 @@ struct LaunchLoadingView: View {
             switch launchState {
             case .loading(let progress):
                 LaunchProgressScreen(progress: progress, display: progressDisplay, fact: fact)
-            case .running(let container, let overlayProgress):
-                ZStack {
-                    // Keep one real app tree alive while the loading overlay verifies its first usable appearance.
-                    RootView(routeConsumerID: routeConsumerID)
-                        .modelContainer(container)
-                        .onAppear {
-                            // This is the first concrete signal that SwiftUI has mounted the usable app tree.
-                            interfaceDidAppear = true
-                        }
-
-                    if let overlayProgress {
-                        LaunchProgressScreen(
-                            progress: overlayProgress,
-                            display: progressDisplay,
-                            fact: fact
-                        )
-                            .transition(.opacity)
-                    }
+            case .running(let container):
+                // RootView mounts only after the loading phases finish. This prevents an
+                // accessibility hierarchy read from overlapping cosmetic overlay mutations.
+                LaunchMountedRootView(
+                    container: container,
+                    routeConsumerID: routeConsumerID
+                )
+                .equatable()
+                .onAppear {
+                    // This is the first concrete signal that SwiftUI has mounted the usable app tree.
+                    interfaceDidAppear = true
                 }
             case .failed(let message, let safetyBackupURL):
                 SippedLaunchFailureView(
@@ -65,7 +61,11 @@ struct LaunchLoadingView: View {
                 }
             }
         }
-        .accessibilityIdentifier(launchState.isReady ? "sipped.ready" : "sipped.loading")
+        .overlay {
+            // UI automation observes readiness without forcing the launch host to read the overlay
+            // state and consequently rebuild the mounted navigation hierarchy.
+            LaunchReadinessMarker(state: launchOverlayState)
+        }
         // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
         // Scope the first loading frame to the saved active brand, so its fridge colour is already
@@ -147,27 +147,30 @@ struct LaunchLoadingView: View {
             #endif
             let migration = try await migrationCoordinator.prepareContainer()
             let container = migration.container
+            #if DEBUG
+            try SippedUITestConfiguration.installPopulatedFixtureIfRequested(in: container)
+            #endif
             try Task.checkCancellation()
 
             interfaceDidAppear = false
-            showRunning(container: container, overlayProgress: .buildingInterface)
+            showLoading(progress: .buildingInterface)
 
-            // Do not claim readiness until RootView has actually mounted. This also keeps its first expensive
-            // query and achievement pass hidden behind the existing loading UI instead of exposing a frozen tab.
-            try await waitForInterfaceToAppear()
-            try Task.checkCancellation()
-
-            // Let the visible value catch up through the interface phase instead of jumping from the store
-            // checkpoint straight to completion when RootView mounts quickly.
+            // Let the visible value catch up through the final preparation phase instead of jumping
+            // from the store checkpoint straight to completion.
             await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 24)
 
-            showRunning(container: container, overlayProgress: .complete)
+            showLoading(progress: .complete)
             await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 8)
             progressDisplay.fraction = 1
             await waitForLoadingScreenToPaint()
 
-            // Drop the overlay only after the 100% frame has painted over the already-mounted interface.
-            launchState = .running(container: container, overlayProgress: nil)
+            // Install the real hierarchy once, then publish readiness from an isolated leaf only
+            // after RootView's explicit mount acknowledgement has arrived.
+            launchOverlayState.progress = nil
+            launchState = .running(container: container)
+            try await waitForInterfaceToAppear()
+            try Task.checkCancellation()
+            launchOverlayState.isReady = true
             finishProgressPrediction()
         } catch is CancellationError {
             // A cancelled SwiftUI task should stop quietly rather than replacing a disappearing view with an error.
@@ -175,12 +178,14 @@ struct LaunchLoadingView: View {
             return
         } catch let migrationError as SippedMigrationLaunchError {
             progressPredictionTask?.cancel()
+            launchOverlayState.progress = nil
             launchState = .failed(
                 message: migrationError.localizedDescription,
                 safetyBackupURL: migrationError.safetyBackupURL
             )
         } catch {
             progressPredictionTask?.cancel()
+            launchOverlayState.progress = nil
             launchState = .failed(message: error.localizedDescription, safetyBackupURL: nil)
         }
     }
@@ -196,15 +201,10 @@ struct LaunchLoadingView: View {
     }
 
     private func showLoading(progress: LaunchProgress) {
+        launchOverlayState.progress = progress
+        launchOverlayState.isReady = false
         launchState = .loading(progress: progress)
         beginPredictionPhase()
-    }
-
-    private func showRunning(container: ModelContainer, overlayProgress: LaunchProgress?) {
-        launchState = .running(container: container, overlayProgress: overlayProgress)
-        if overlayProgress != nil {
-            beginPredictionPhase()
-        }
     }
 
     private func beginPredictionPhase() {
@@ -231,7 +231,7 @@ struct LaunchLoadingView: View {
     }
 
     private func updatePredictedProgress() {
-        guard let progress = launchState.visibleProgress else { return }
+        guard let progress = launchOverlayState.progress else { return }
 
         let phaseElapsed = Date().timeIntervalSince(predictionPhaseStartedAt)
         let safeEstimate = min(max(estimatedLaunchDuration, 0.5), 12)
@@ -276,11 +276,53 @@ struct LaunchLoadingView: View {
     }
 }
 
+// Loading progress changes several times after the real interface mounts. This equatable boundary
+// prevents those parent-only overlay updates from rebuilding RootView's NavigationStack graph while
+// still allowing every state, query and environment change owned inside RootView to update normally.
+private struct LaunchMountedRootView: View, Equatable {
+    let container: ModelContainer
+    let routeConsumerID: UUID
+    private let containerIdentity: ObjectIdentifier
+
+    init(container: ModelContainer, routeConsumerID: UUID) {
+        self.container = container
+        self.routeConsumerID = routeConsumerID
+        containerIdentity = ObjectIdentifier(container)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.containerIdentity == rhs.containerIdentity
+            && lhs.routeConsumerID == rhs.routeConsumerID
+    }
+
+    var body: some View {
+        RootView(routeConsumerID: routeConsumerID)
+            .modelContainer(container)
+    }
+}
+
 // The loading host mutates this reference from its preparation methods, while Observation records
 // fraction reads only in LaunchProgressScreen. This keeps cosmetic timer updates out of the host.
 @Observable
 private final class LaunchProgressDisplay {
     var fraction: Double = 0
+}
+
+@Observable
+private final class LaunchOverlayState {
+    var progress: LaunchProgress? = .starting
+    var isReady = false
+}
+
+private struct LaunchReadinessMarker: View {
+    let state: LaunchOverlayState
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityIdentifier(state.isReady ? "sipped.ready" : "sipped.loading")
+    }
 }
 
 private struct LaunchProgressScreen: View {
@@ -299,25 +341,9 @@ private struct LaunchProgressScreen: View {
 
 private enum LaunchState {
     case loading(progress: LaunchProgress)
-    // The optional overlay progress lets the same RootView remain mounted while the loading screen fades away.
-    case running(container: ModelContainer, overlayProgress: LaunchProgress?)
+    // Overlay progress is reference-owned separately so this value never changes after mounting.
+    case running(container: ModelContainer)
     case failed(message: String, safetyBackupURL: URL?)
-
-    var visibleProgress: LaunchProgress? {
-        // Centralising extraction keeps prediction logic independent of the view's loading/running layout swap.
-        switch self {
-        case .loading(let progress): progress
-        case .running(_, let overlayProgress): overlayProgress
-        case .failed: nil
-        }
-    }
-
-    var isReady: Bool {
-        // UI automation waits for the verified store, mounted RootView and removed overlay rather
-        // than tapping controls that are visible underneath the final loading frame.
-        if case .running(_, overlayProgress: nil) = self { return true }
-        return false
-    }
 }
 
 private enum LaunchPreparationError: LocalizedError {

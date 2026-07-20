@@ -100,7 +100,7 @@ final class BrandTrackingTests: XCTestCase {
   }
 
   func testAllEnabledIncludesHiddenButNotDisabledRecords() {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setVisibleInFridge(false, for: .redBull)
     let disabled = BrandID(rawValue: "disabled")
@@ -127,7 +127,7 @@ final class BrandTrackingTests: XCTestCase {
 
   func testLogSelectorCanExposeDeliberateIncludeDisabledScope() {
     let scopes = AppNavigationPolicy.selectorScopes(
-      preferences: BrandPreferencesDocument.defaultDocument(),
+      preferences: BrandPreferencesDocument.legacySeedDocument(),
       includesAllEnabled: true,
       includesAllIncludingDisabled: true
     )
@@ -163,7 +163,7 @@ final class BrandTrackingTests: XCTestCase {
 
   func testActivityScopeIncludesHiddenEnabledBrandsAndExcludesDisabledBrands() async throws {
     let store = TrackingActivityStore(fileURL: nil)
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setVisibleInFridge(false, for: .redBull)
     let disabled = BrandID(rawValue: "disabled")
@@ -251,7 +251,11 @@ final class BrandTrackingTests: XCTestCase {
       in: [first, second]
     ) === second)
 
-    let unrelated = Can(name: "Unrelated", backupID: UUID())
+    let unrelated = Can(
+      name: "Unrelated",
+      backupID: UUID(),
+      brandIDRaw: "test-unrelated-brand"
+    )
     XCTAssertNil(uniqueTrackingRecord(
       brandID: .monsterEnergy,
       backupID: duplicateID,
@@ -299,9 +303,21 @@ final class BrandTrackingTests: XCTestCase {
   func testDetailOrderKeepsEveryRecordWhenStableIDsAreDuplicated() {
     let uniqueID = UUID()
     let duplicateID = UUID()
-    let unique = Can(name: "Tap target", backupID: uniqueID)
-    let duplicateOne = Can(name: "Duplicate one", backupID: duplicateID)
-    let duplicateTwo = Can(name: "Duplicate two", backupID: duplicateID)
+    let unique = Can(
+      name: "Tap target",
+      backupID: uniqueID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let duplicateOne = Can(
+      name: "Duplicate one",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let duplicateTwo = Can(
+      name: "Duplicate two",
+      backupID: duplicateID,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
 
     let resolved = uniqueTrackingRecords(
       brandID: .monsterEnergy,

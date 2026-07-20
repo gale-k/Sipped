@@ -3,8 +3,13 @@ import XCTest
 @testable import Sipped
 
 final class BrandRegistryTests: XCTestCase {
-  func testSupportedRegistryContainsOnlyTheTwoFixedBrandsInDefaultOrder() throws {
-    let registry = BrandRegistry.supported
+  func testRuntimeRegistryContainsNoBuiltInBrands() {
+    XCTAssertTrue(BrandRegistry.supported.allBrands.isEmpty)
+    XCTAssertTrue(BrandRegistry.supported.selectableBrands.isEmpty)
+  }
+
+  func testLegacyRegistryContainsOnlyCompatibilityBrandsInHistoricalOrder() throws {
+    let registry = BrandRegistry.legacyCompatibility
 
     XCTAssertEqual(registry.allBrands.map(\.id), [.monsterEnergy, .redBull])
     XCTAssertEqual(registry.allBrands.map(\.defaultOrder), [0, 1])
@@ -13,7 +18,7 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testLookupSupportsStableIDsNamesAliasesAndSearch() {
-    let registry = BrandRegistry.supported
+    let registry = BrandRegistry.legacyCompatibility
 
     XCTAssertEqual(registry.definition(matchingNameOrAlias: " monster ")?.id, .monsterEnergy)
     XCTAssertEqual(registry.definition(matchingNameOrAlias: "MONSTER-ENERGY")?.id, .monsterEnergy)
@@ -23,7 +28,7 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testCapabilitiesDoNotDependOnDisplayNames() throws {
-    let registry = BrandRegistry.supported
+    let registry = BrandRegistry.legacyCompatibility
     let monster = try XCTUnwrap(registry.definition(for: .monsterEnergy))
     let redBull = try XCTUnwrap(registry.definition(for: .redBull))
 
@@ -37,21 +42,21 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testReadinessAndCatalogueAvailabilityHideIncompleteOptionsSafely() throws {
-    let registry = BrandRegistry.supported
+    let registry = BrandRegistry.legacyCompatibility
     let monster = try XCTUnwrap(registry.definition(for: .monsterEnergy))
     let redBull = try XCTUnwrap(registry.definition(for: .redBull))
 
     XCTAssertEqual(monster.readiness, .fullySupported)
     XCTAssertEqual(monster.catalogueAvailability, .userManaged)
-    XCTAssertEqual(redBull.readiness, .onboardingAvailable)
+    XCTAssertEqual(redBull.readiness, .recognised)
     XCTAssertEqual(redBull.catalogueAvailability, .userManaged)
     XCTAssertNil(redBull.cataloguePackID)
-    XCTAssertEqual(registry.selectableBrands.map(\.id), [.monsterEnergy, .redBull])
+    XCTAssertEqual(registry.selectableBrands.map(\.id), [.monsterEnergy])
   }
 
   func testUnknownResolutionPreservesIdentityAndExposesNeutralFallback() {
     let unknownID = BrandID(rawValue: "future-energy")
-    let resolution = BrandRegistry.supported.resolve(unknownID)
+    let resolution = BrandRegistry.legacyCompatibility.resolve(unknownID)
 
     XCTAssertEqual(resolution.id, unknownID)
     XCTAssertFalse(resolution.isKnown)
@@ -64,7 +69,7 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testRegistryRejectsDuplicateIdentifiersAndDefaultOrders() throws {
-    let monster = try XCTUnwrap(BrandRegistry.supported.definition(for: .monsterEnergy))
+    let monster = try XCTUnwrap(BrandRegistry.legacyCompatibility.definition(for: .monsterEnergy))
     XCTAssertThrowsError(try BrandRegistry(definitions: [monster, monster])) { error in
       XCTAssertEqual(error as? BrandRegistryError, .duplicateBrandID(.monsterEnergy))
     }
@@ -81,7 +86,7 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testRegistryRejectsAliasConflictsAndIncompleteMetadata() throws {
-    let monster = try XCTUnwrap(BrandRegistry.supported.definition(for: .monsterEnergy))
+    let monster = try XCTUnwrap(BrandRegistry.legacyCompatibility.definition(for: .monsterEnergy))
     let conflicting = makeDefinition(
       id: BrandID(rawValue: "future-brand"),
       displayName: "Future Brand",
@@ -118,14 +123,14 @@ final class BrandRegistryTests: XCTestCase {
   }
 
   func testRegistryOrderingDoesNotDependOnRegistrationOrder() throws {
-    let definitions = BrandRegistry.supported.allBrands
+    let definitions = BrandRegistry.legacyCompatibility.allBrands
     let reversed = try BrandRegistry(definitions: definitions.reversed())
 
     XCTAssertEqual(reversed.allBrands.map(\.id), definitions.map(\.id))
   }
 
   func testStaticDefinitionsContainNoUserPreferenceFields() throws {
-    let definition = try XCTUnwrap(BrandRegistry.supported.definition(for: .monsterEnergy))
+    let definition = try XCTUnwrap(BrandRegistry.legacyCompatibility.definition(for: .monsterEnergy))
     let labels = Set(Mirror(reflecting: definition).children.compactMap(\.label))
     let forbidden = [
       "enabled", "hidden", "favourite", "placement", "shelf", "slot", "selectedTheme",

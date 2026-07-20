@@ -58,7 +58,13 @@ final class AchievementMetadataTests: XCTestCase {
         let dates = try ["2025-12-15T12:00:00Z", "2025-12-22T12:00:00Z", "2025-12-29T12:00:00Z", "2026-01-05T12:00:00Z"]
             .map { try XCTUnwrap(formatter.date(from: $0)) }
         let cans = dates.enumerated().map { index, date in
-            Can(name: "Week \(index + 1)", status: .drank, dateAdded: date, dateDrank: date)
+            Can(
+                name: "Week \(index + 1)",
+                brandIDRaw: "test-achievement-brand",
+                status: .drank,
+                dateAdded: date,
+                dateDrank: date
+            )
         }
 
         let dedicated = try XCTUnwrap(

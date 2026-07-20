@@ -18,8 +18,8 @@ order; the editor rewrites only visible placements into a collision-free two-col
 when the user chooses Done. See [Fridge Editing](FRIDGE_EDITING.md).
 
 Each navigation value is a stable `BrandID`. Display names, monograms and accessible accent colours
-come from `BrandRegistry`; an unknown identifier stays visible with neutral Sipped-owned fallback
-tokens and is never inferred to be Monster Energy.
+come from the persisted brand preference. The private legacy registry is consulted only while
+restoring or migrating old identifiers; an unknown identifier is never assigned a real-world name.
 
 Every brand opens the same data-driven Collection screen, preserving add, search, filter,
 expedition, mass-edit and full-detail behaviour whenever the available data supports it. Fridge and each
@@ -36,9 +36,9 @@ rating. It calculates:
 - wishlist record count; and
 - consumed records still awaiting a rating.
 
-It does not decode photographs, traverse tag relationships or create `Can` records. This preserves
-the data rule that one `Can` is one user tracking record and, when Drank, one consumption log. Red
-Bull has no bundled collection catalogue for Home to load or summarise.
+It does not decode photographs, traverse tag relationships, load a product catalogue or create
+`Can` records. This preserves the data rule that one `Can` is one user tracking record and, when
+Drank, one consumption log.
 
 ## Layout and interaction
 
@@ -47,8 +47,8 @@ Bull has no bundled collection catalogue for Home to load or summarise.
   and macOS.
 - A no-visible-brand state explains that data is safe and opens the staged Brands & Fridge editor.
 - Fridge magnets open Log, Random and the staged Edit Fridge flow.
-- Reselecting the Fridge tab clears its brand navigation path, matching the other tabs' pop-to-root
-  behaviour.
+- Switching tabs preserves each navigation path. Identical framework selection callbacks are
+  ignored so initial tab mounting never resets a stack in the same rendered frame.
 
 Native interactive Liquid Glass is limited to brand bays. The cooler reflection is a static
 gradient, avoiding continuous blur or image work. Reduced Transparency replaces the glass fill with

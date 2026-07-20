@@ -37,14 +37,17 @@ Disabling or hiding a brand never deletes data.
 
 ## Legacy migration
 
-Older preference documents contain stable `monster-energy` and `red-bull` IDs but no editable
-presentation fields. Repair copies their historical registry names and fallback colours into those
-existing entries. It does not replace IDs, create duplicate entries, or rewrite collection data.
-Afterward they use the same edit, order, enablement, navigation, statistics, and deletion paths as
-any brand the user creates.
+Older preference documents can contain generated `monster-energy` and `red-bull` rows. Launch
+retirement compares each row and fridge placement with its exact historical seed, then checks
+drinks, scoped tags, expeditions, associations, achievement-notification history, and navigation.
+Only an untouched row with no footprint is removed. Any data, preference change, non-default
+placement, or saved history preserves the stable ID and converts the row into the same editable,
+user-managed shape as a newly created brand. The migration is idempotent and uses the existing
+verified two-document preference/layout transaction.
 
-The legacy identifiers and compatibility metadata remain solely so existing records and older v13
-backups can be decoded without loss. They are not inserted into a new empty document.
+The legacy identifiers and private compatibility metadata remain solely for frozen schema
+migration, achievements, route recovery, and v13 backup restoration. They are absent from runtime
+selection registries and are never inserted into a new empty document.
 
 ## Features and backups
 
