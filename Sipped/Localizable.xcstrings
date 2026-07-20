@@ -1,0 +1,14 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Added to favourites" : {
+      "comment" : "Confirmation after favouriting a can",
+      "extractionState" : "manual"
+    },
+    "Removed from favourites" : {
+      "comment" : "Confirmation after unfavouriting a can",
+      "extractionState" : "manual"
+    }
+  },
+  "version" : "1.0"
+}

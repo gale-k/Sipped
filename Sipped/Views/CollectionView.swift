@@ -880,10 +880,8 @@ struct CollectionView: View {
         }
         guard saveChanges() else { return }
         recordTrackingActivity(for: can, kind: .favouriteChanged)
-        saveToast = SaveToastPayload(
-            message: can.isFavourite ? "favourite canned" : "favourite cleared",
-            systemImage: can.isFavourite ? "heart.fill" : "heart.slash"
-        )
+        // The shared payload guarantees the collection and detail actions show identical copy.
+        saveToast = .favouriteConfirmation(isFavourite: can.isFavourite)
     }
 
     private func openDetail(for can: Can) {

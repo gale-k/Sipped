@@ -5,6 +5,16 @@ struct SaveToastPayload: Equatable, Identifiable {
     let message: String
     let systemImage: String
 
+    // One shared factory keeps every favourite entry point on the same localisable copy and icon.
+    static func favouriteConfirmation(isFavourite: Bool) -> SaveToastPayload {
+        SaveToastPayload(
+            message: isFavourite
+                ? String(localized: "Added to favourites", comment: "Confirmation after favouriting a can")
+                : String(localized: "Removed from favourites", comment: "Confirmation after unfavouriting a can"),
+            systemImage: isFavourite ? "heart.fill" : "heart.slash"
+        )
+    }
+
     // Rotating through a short message pool keeps repeated saves feeling playful
     // without requiring each caller to hand-pick copy for every status.
     static func make(for status: CanStatus, isEditing: Bool) -> SaveToastPayload {
