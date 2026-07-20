@@ -275,7 +275,7 @@ enum SippedUITestConfiguration {
         do {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
-            if ["user-created-brands", "user-created-populated"].contains(
+            if ["user-created-brands", "user-created-populated", "photo-navigation"].contains(
                 ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
             ) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
@@ -358,12 +358,21 @@ enum SippedUITestConfiguration {
     }
 
     static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
-        guard ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
-            == "user-created-populated" else { return }
+        let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+        guard ["user-created-populated", "photo-navigation"].contains(fixture) else { return }
 
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
         let auroraID = "11111111-1111-4111-8111-111111111111"
+
+        #if os(iOS)
+        if fixture == "photo-navigation" {
+            installPhotoNavigationFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        #endif
+
         let can = Can(
             name: "Aurora Citrus",
             backupID: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!,
@@ -409,6 +418,75 @@ enum SippedUITestConfiguration {
         context.insert(pack)
         try context.saveWithRollback()
     }
+
+    #if os(iOS)
+    private static func installPhotoNavigationFixture(
+        in context: ModelContext,
+        brandIDRaw: String
+    ) {
+        let portraitRed = photoFixtureData(
+            size: CGSize(width: 420, height: 760),
+            color: .systemRed,
+            stripeFraction: 0.22
+        )
+        let landscapeBlue = photoFixtureData(
+            size: CGSize(width: 760, height: 420),
+            color: .systemBlue,
+            stripeFraction: 0.46
+        )
+        let portraitGreen = photoFixtureData(
+            size: CGSize(width: 420, height: 760),
+            color: .systemGreen,
+            stripeFraction: 0.70
+        )
+        let fixtures: [(name: String, id: String, photoData: Data?)] = [
+            ("Alpha Portrait", "61000000-0000-4000-8000-000000000001", portraitRed),
+            ("Bravo Landscape", "61000000-0000-4000-8000-000000000002", landscapeBlue),
+            ("Charlie Portrait", "61000000-0000-4000-8000-000000000003", portraitGreen),
+            ("Delta No Photo", "61000000-0000-4000-8000-000000000004", nil),
+        ]
+
+        for (offset, fixture) in fixtures.enumerated() {
+            let can = Can(
+                name: fixture.name,
+                backupID: UUID(uuidString: fixture.id)!,
+                brandIDRaw: brandIDRaw,
+                status: .drank,
+                photoData: fixture.photoData,
+                dateAdded: Date(timeIntervalSince1970: 1_700_001_000 + Double(offset)),
+                dateDrank: Date(timeIntervalSince1970: 1_700_001_000 + Double(offset))
+            )
+            context.insert(can)
+        }
+    }
+
+    private static func photoFixtureData(
+        size: CGSize,
+        color: UIColor,
+        stripeFraction: CGFloat
+    ) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        return renderer.jpegData(withCompressionQuality: 0.9) { context in
+            // Distinct solid colours and stripe positions make stale artwork obvious in captured UI
+            // evidence while keeping this deterministic fixture small and free of personal photos.
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.white.withAlphaComponent(0.72).setFill()
+            let stripeWidth = max(size.width * 0.12, 12)
+            context.fill(
+                CGRect(
+                    x: (size.width - stripeWidth) * stripeFraction,
+                    y: 0,
+                    width: stripeWidth,
+                    height: size.height
+                )
+            )
+        }
+    }
+    #endif
 
     private static func preferencesDirectoryURL() throws -> URL {
         let directory = try rootDirectoryURL().appendingPathComponent(

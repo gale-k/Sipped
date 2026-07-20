@@ -24,8 +24,22 @@ enum DrinkDetailHeaderLayout: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .fullHero: "Large photo with blurred background"
+        case .fullHero: "Large photo fitted cleanly to the card"
         case .compact: "Smaller image with key details"
+        }
+    }
+
+    var photoCacheVariant: String {
+        switch self {
+        case .fullHero: "hero"
+        case .compact: "compact"
+        }
+    }
+
+    var photoMaxPixelSize: Double {
+        switch self {
+        case .fullHero: 1_440
+        case .compact: 320
         }
     }
 
@@ -109,7 +123,8 @@ struct CompactDrinkHeader: View {
                 scrollProgress: scrollProgress,
                 onFrameChange: onPhotoFrameChange
             )
-            .frame(width: 96)
+            // Keep the compact artwork visually secondary to the can's name and status details.
+            .frame(width: 88)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text(brandName.uppercased())
@@ -196,8 +211,7 @@ private struct DrinkHeaderArtwork: View {
     let style: DrinkHeaderArtworkStyle
     let scrollProgress: CGFloat
     let onFrameChange: ((CGRect) -> Void)?
-    @State private var platformImage: PlatformImage?
-    @State private var photoAspectRatio: CGFloat?
+    @StateObject private var photoLoader = DrinkDetailPhotoLoader()
 
     init(can: Can, style: DrinkHeaderArtworkStyle, scrollProgress: CGFloat = 0, onFrameChange: ((CGRect) -> Void)? = nil) {
         self.can = can
@@ -222,7 +236,7 @@ private struct DrinkHeaderArtwork: View {
             .offset(y: headerDepthOffset)
             .background(frameReporter)
             .task(id: cacheKey) {
-                await loadPhoto()
+                await photoLoader.load(photoRequest)
             }
     }
 
@@ -238,40 +252,18 @@ private struct DrinkHeaderArtwork: View {
 
     private var heroArtwork: some View {
         ZStack {
-            if let platformImage {
-                platformImageView(platformImage)
-                    // The blurred copy stretches across the whole card so the empty side space still reads as the same photo.
+            // A semantic solid surface fills letterboxed space without duplicating or blurring the
+            // photo, and automatically follows the active brand and accessibility appearance.
+            SippedThemeColor.elevatedCard
+
+            if let loadedPhoto = photoLoader.displayedPhoto(for: photoRequest) {
+                platformImageView(loadedPhoto.image)
                     .resizable()
-                    .scaledToFill()
-                    .blur(radius: 34)
-                    .saturation(1.12)
-                    .scaleEffect(1.08)
-                    .opacity(0.48)
+                    .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            } else {
-                SippedAdaptiveLinearGradient(
-                    stops: [
-                        .semantic(SippedThemeColor.elevatedCard),
-                        .semantic(accentColor.opacity(0.22)),
-                        .semantic(SippedThemeColor.card)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-
-            SippedLinearGradient(
-                colors: [
-                    SippedThemeColor.overlaySurface.opacity(0.36),
-                    SippedThemeColor.overlaySurface.opacity(0.18)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            if let platformImage {
-                fittedHeroPhoto(platformImageView(platformImage), aspectRatio: photoAspectRatio ?? 1)
+                    .accessibilityLabel(loadedPhoto.accessibilityLabel)
+            } else if hasPhoto {
+                photoLoadingPlaceholder
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "bolt.fill")
@@ -294,9 +286,9 @@ private struct DrinkHeaderArtwork: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        // A minimum preserves the hero composition while allowing accessibility text to expand
-        // the no-photo explanation instead of being clipped by a fixed-height container.
-        .frame(minHeight: hasPhoto ? 286 : 164)
+        // A single, slightly reduced height prevents portrait and landscape images from moving the
+        // navigation and detail content while keeping the artwork from dominating the page.
+        .frame(height: 336)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
@@ -304,23 +296,6 @@ private struct DrinkHeaderArtwork: View {
                 .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
         .shadow(color: SippedThemeColor.shadow.opacity(0.14), radius: 18, y: 8)
-    }
-
-    private func fittedHeroPhoto(_ photoImage: Image, aspectRatio: CGFloat) -> some View {
-        GeometryReader { proxy in
-            let inset: CGFloat = 82
-            let availableWidth = max(proxy.size.width - inset * 2, 1)
-            let availableHeight = max(proxy.size.height - inset * 2, 1)
-            let fittedWidth = min(availableWidth, availableHeight * aspectRatio)
-            let fittedHeight = fittedWidth / max(aspectRatio, 0.001)
-
-            // This deliberately leaves a generous blurred border while the full foreground photo stays uncropped.
-            photoImage
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: fittedWidth, height: fittedHeight)
-                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-        }
     }
 
     private var cacheKey: String? {
@@ -339,6 +314,16 @@ private struct DrinkHeaderArtwork: View {
         case .compactThumb:
             return 320
         }
+    }
+
+    private var photoRequest: DrinkDetailPhotoRequest? {
+        guard let photoData = can.photoData, let cacheKey else { return nil }
+        return DrinkDetailPhotoRequest(
+            photoData: photoData,
+            cacheKey: cacheKey,
+            maxPixelSize: Double(maxPixelSize),
+            accessibilityLabel: "Photo of \(can.name)"
+        )
     }
 
     private var clampedScrollProgress: CGFloat {
@@ -360,24 +345,6 @@ private struct DrinkHeaderArtwork: View {
         return -(clampedScrollProgress * distance)
     }
 
-    private func loadPhoto() async {
-        guard let photoData = can.photoData, let cacheKey else {
-            await MainActor.run {
-                platformImage = nil
-                photoAspectRatio = nil
-            }
-            return
-        }
-
-        // Cache reads, misses, decoding, and persistence all run through the nonisolated pipeline.
-        if let image = await ThumbnailCache.image(for: photoData, key: cacheKey, maxPixelSize: maxPixelSize) {
-            await MainActor.run {
-                platformImage = image
-                photoAspectRatio = image.size.height > 0 ? image.size.width / image.size.height : nil
-            }
-        }
-    }
-
     @ViewBuilder
     private func platformImageView(_ image: PlatformImage) -> Image {
         #if canImport(UIKit)
@@ -392,11 +359,14 @@ private struct DrinkHeaderArtwork: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(SippedThemeColor.elevatedCard)
 
-            if let platformImage {
-                platformImageView(platformImage)
+            if let loadedPhoto = photoLoader.displayedPhoto(for: photoRequest) {
+                platformImageView(loadedPhoto.image)
                     .resizable()
-                    .scaledToFill()
-                    .clipped()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel(loadedPhoto.accessibilityLabel)
+            } else if hasPhoto {
+                photoLoadingPlaceholder
             } else {
                 VStack(spacing: 7) {
                     Image(systemName: "photo")
@@ -418,9 +388,28 @@ private struct DrinkHeaderArtwork: View {
                 endPoint: .bottom
             )
         }
-        .frame(width: 96, height: 96)
+        .frame(width: 88, height: 88)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: SippedThemeColor.shadow.opacity(0.08), radius: 8, y: 3)
+    }
+
+    @ViewBuilder
+    private var photoLoadingPlaceholder: some View {
+        if photoLoader.isUnavailable(for: photoRequest) {
+            VStack(spacing: 7) {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.system(size: style == .fullHero ? 24 : 18, weight: .semibold))
+                Text("Photo unavailable")
+                    .font(style == .fullHero ? .caption : .caption2)
+            }
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .accessibilityElement(children: .combine)
+        } else if photoLoader.shouldShowProgress(for: photoRequest) {
+            ProgressView()
+                .controlSize(style == .fullHero ? .regular : .small)
+                .tint(SippedThemeColor.accentText)
+                .accessibilityLabel("Loading photo")
+        }
     }
 
     private var frameReporter: some View {
