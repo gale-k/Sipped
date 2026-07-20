@@ -12,7 +12,7 @@ final class ThemeResolutionTests: XCTestCase {
   }
 
   func testConstantModeUsesGlobalThemeInEveryContext() {
-    let preferences = BrandPreferencesDocument.defaultDocument()
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
 
     let resolution = SippedThemeResolver.resolve(
       mode: .constant,
@@ -40,7 +40,7 @@ final class ThemeResolutionTests: XCTestCase {
   }
 
   func testPerBrandModeUsesAllowedExplicitTheme() {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .monsterEnergy)
 
     let resolution = SippedThemeResolver.resolve(
@@ -54,7 +54,7 @@ final class ThemeResolutionTests: XCTestCase {
     XCTAssertEqual(resolution.fallbackReason, .none)
   }
 
-  func testMissingBrandAssignmentInheritsGlobalTheme() {
+  func testMissingUserBrandPreferenceFallsBackToGlobalTheme() {
     let resolution = SippedThemeResolver.resolve(
       mode: .perBrand,
       globalThemeID: .berry,
@@ -63,11 +63,11 @@ final class ThemeResolutionTests: XCTestCase {
     )
 
     XCTAssertEqual(resolution.resolvedThemeID, .berry)
-    XCTAssertEqual(resolution.fallbackReason, .inheritsGlobal)
+    XCTAssertEqual(resolution.fallbackReason, .missingBrandPreference)
   }
 
   func testUnknownBrandThemeFallsBackButRemainsRequested() {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setSelectedThemeRawID("future-neon", for: .monsterEnergy)
     let resolution = SippedThemeResolver.resolve(
       mode: .perBrand,
@@ -81,7 +81,7 @@ final class ThemeResolutionTests: XCTestCase {
   }
 
   func testEveryBaseThemeIsAvailableToBothSupportedBrands() throws {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setSelectedThemeRawID(ThemeID.grape.rawValue, for: .redBull)
     let resolution = SippedThemeResolver.resolve(
@@ -94,9 +94,9 @@ final class ThemeResolutionTests: XCTestCase {
     XCTAssertEqual(resolution.resolvedThemeID, .grape)
     XCTAssertEqual(resolution.fallbackReason, .none)
 
-    for brand in BrandRegistry.supported.allBrands {
+    for brand in BrandRegistry.legacyCompatibility.allBrands {
       XCTAssertEqual(
-        try XCTUnwrap(BrandRegistry.supported.definition(for: brand.id))
+        try XCTUnwrap(BrandRegistry.legacyCompatibility.definition(for: brand.id))
           .themeRecommendations.availableThemeIDs,
         ThemeID.ordered
       )
@@ -104,7 +104,7 @@ final class ThemeResolutionTests: XCTestCase {
   }
 
   func testDisabledAndAllEnabledContextsUseGlobalTheme() {
-    let preferences = BrandPreferencesDocument.defaultDocument()
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
     let disabled = SippedThemeResolver.resolve(
       mode: .perBrand,
       globalThemeID: .midnight,
@@ -148,7 +148,7 @@ final class ThemeResolutionTests: XCTestCase {
   }
 
   func testLoadingContextUsesOnlyAnEnabledSavedActiveBrand() {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.lastOpenedBrandIDRaw = BrandID.redBull.rawValue
 
@@ -169,7 +169,7 @@ final class ThemeResolutionTests: XCTestCase {
 
   @MainActor
   func testThemeProjectionIgnoresNavigationAndPublishesThemeChanges() {
-    let initial = BrandPreferencesDocument.defaultDocument()
+    let initial = BrandPreferencesDocument.legacySeedDocument()
     let projection = BrandThemePreferencesProjection(document: initial)
 
     var navigationOnly = initial

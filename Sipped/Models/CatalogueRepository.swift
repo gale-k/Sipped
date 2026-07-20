@@ -55,7 +55,7 @@ actor CatalogueRepository {
     }
 
     for brandID in requestedIDs where cachedStates[brandID] == nil {
-      loadBrand(brandID)
+      loadBrand(brandID, preference: preferences.preference(for: brandID))
     }
     let requestedSet = Set(requestedIDs)
     return CollectionCatalogueLoad(
@@ -71,8 +71,9 @@ actor CatalogueRepository {
     cachedPacks[brandID] = nil
   }
 
-  private func loadBrand(_ brandID: BrandID) {
-    guard let definition = registry.definition(for: brandID) else {
+  private func loadBrand(_ brandID: BrandID, preference: BrandPreference?) {
+    guard let definition = registry.definition(for: brandID)
+      ?? preference?.userManagedDefinition(registry: registry) else {
       cachedStates[brandID] = .unavailable
       return
     }

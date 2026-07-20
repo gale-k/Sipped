@@ -129,6 +129,11 @@ struct SippedApp: App {
                 \.brandThemePreferencesProjection,
                 brandPreferencesController.themeProjection
             )
+            #if DEBUG
+            // UI audits inject accessibility values before the first SwiftUI view is built. This
+            // avoids UIKit applying launch-default overrides midway through NavigationStack mount.
+            .modifier(SippedUITestAccessibilityEnvironmentModifier())
+            #endif
             .task {
                 // Restoration is best-effort and never delays persistence migration or turns a
                 // temporary macOS Dock-image problem into a launch failure.
@@ -188,6 +193,24 @@ struct SippedApp: App {
     }
     #endif
 }
+
+#if DEBUG
+private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        let environment = ProcessInfo.processInfo.environment
+        content
+            .environment(
+                \.sippedAccessibilityOverride,
+                SippedAccessibilityEnvironmentOverride(
+                    increasedContrast: environment["SIPPED_TEST_INCREASED_CONTRAST"] == "1"
+                        ? true : nil,
+                    reduceTransparency: environment["SIPPED_TEST_REDUCE_TRANSPARENCY"] == "1"
+                        ? true : nil
+                )
+            )
+    }
+}
+#endif
 
 // This detector is kept independent from XCTest so production builds never link the test
 // framework. UI tests launch a separate app process and do not carry these injected-host signals.
@@ -252,11 +275,13 @@ enum SippedUITestConfiguration {
         do {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
-            if ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"] == "supported-defaults" {
-                // Visual journeys can request the historical supported-brand document without
-                // touching personal preferences or weakening neutral production first launch.
+            if ["user-created-brands", "user-created-populated"].contains(
+                ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+            ) {
+                // Visual journeys use ordinary saved brands with UUID-shaped identities. The
+                // fixture exercises production user-brand behaviour without exposing legacy IDs.
                 return BrandPreferencesController(
-                    document: .defaultDocument(),
+                    document: userCreatedBrandFixture(),
                     store: store
                 )
             }
@@ -266,8 +291,37 @@ enum SippedUITestConfiguration {
             )
         } catch {
             // A visible load error is preferable to falling through to the developer's live file.
-            return BrandPreferencesController(document: .defaultDocument())
+            return BrandPreferencesController(document: .newInstallDocument())
         }
+    }
+
+    private static func userCreatedBrandFixture() -> BrandPreferencesDocument {
+        BrandPreferencesDocument(brands: [
+            BrandPreference(
+                brandIDRaw: "11111111-1111-4111-8111-111111111111",
+                isEnabled: true,
+                isVisibleInFridge: true,
+                logicalOrder: 0,
+                showsCanTexture: false,
+                showsStories: true,
+                displayName: "Aurora Energy",
+                colourHex: "#5B6BE8",
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+            ),
+            BrandPreference(
+                brandIDRaw: "22222222-2222-4222-8222-222222222222",
+                isEnabled: true,
+                isVisibleInFridge: true,
+                logicalOrder: 1,
+                showsCanTexture: false,
+                showsStories: true,
+                displayName: "Summit Charge",
+                colourHex: "#C75C2C",
+                createdAt: Date(timeIntervalSince1970: 1_700_000_001),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_001)
+            ),
+        ])
     }
 
     static func makeFridgeLayoutController(
@@ -301,6 +355,59 @@ enum SippedUITestConfiguration {
             migrationDirectoryURL: migrationDirectory,
             userDefaults: userDefaults
         )
+    }
+
+    static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
+        guard ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+            == "user-created-populated" else { return }
+
+        let context = container.mainContext
+        guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
+        let auroraID = "11111111-1111-4111-8111-111111111111"
+        let can = Can(
+            name: "Aurora Citrus",
+            backupID: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!,
+            brandIDRaw: auroraID,
+            status: .drank,
+            rating: 4,
+            dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
+            dateDrank: Date(timeIntervalSince1970: 1_700_000_100)
+        )
+        let tag = Tag(name: "Citrus", kind: .flavour, brandIDRaw: auroraID)
+        can.flavourTags = [tag]
+        let item = ExpeditionItem(
+            storageID: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
+            itemID: "aurora-citrus",
+            globalDrinkKey: "\(auroraID):aurora-citrus",
+            brandIDRaw: auroraID,
+            canonicalName: "Aurora Citrus",
+            brand: "Aurora Energy",
+            aliases: [],
+            availability: "Test fixture",
+            rarity: "Common",
+            priority: 1,
+            bestStores: [],
+            itemNotes: "Deterministic UI-test expedition item.",
+            originalOrder: 0
+        )
+        let pack = ExpeditionPack(
+            instanceID: UUID(uuidString: "55555555-5555-4555-8555-555555555555")!,
+            packID: "aurora-test-expedition",
+            brandIDRaw: auroraID,
+            packType: .custom,
+            title: "Aurora Test Expedition",
+            countryOrRegion: nil,
+            lastUpdated: Date(timeIntervalSince1970: 1_700_000_100),
+            sourceNotes: "Privacy-safe deterministic UI fixture.",
+            isActive: true,
+            items: [item]
+        )
+        // The isolated store uses stable synthetic records so accessibility and navigation tests
+        // exercise populated UI without importing private backups or bundled product catalogues.
+        context.insert(can)
+        context.insert(tag)
+        context.insert(pack)
+        try context.saveWithRollback()
     }
 
     private static func preferencesDirectoryURL() throws -> URL {

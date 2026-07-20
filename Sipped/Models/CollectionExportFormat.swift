@@ -122,7 +122,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64
     }
 
-    init(id: UUID?, brandIDRaw: String? = BrandID.monsterEnergy.rawValue,
+    init(id: UUID?, brandIDRaw: String?,
          catalogueDrinkIDRaw: String? = nil, aliases: [String]? = nil,
          manuallyStoredBarcodes: [String]? = nil, name: String, flavourTags: [String],
          editionTags: [String], specialTags: [String], status: String,

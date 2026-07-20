@@ -8,6 +8,7 @@ final class PersistenceTransactionTests: XCTestCase {
         let drankDate = Date(timeIntervalSince1970: 1_700_000_000)
         let can = Can(
             name: "History",
+            brandIDRaw: "test-persistence-brand",
             status: .drank,
             buyAgain: .yes,
             rating: 4.5,
@@ -34,7 +35,7 @@ final class PersistenceTransactionTests: XCTestCase {
     func testDeletingDrinkInvalidatesExpeditionAssociationInsideSameTransaction() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
-        let can = Can(name: "Linked", backupID: UUID())
+        let can = Can(name: "Linked", backupID: UUID(), brandIDRaw: "test-persistence-brand")
         let association = GlobalDrinkAssociation(
             globalDrinkKey: "brand:linked",
             targetDrinkBackupID: can.backupID,
@@ -57,7 +58,12 @@ final class PersistenceTransactionTests: XCTestCase {
     func testBackupRestoreRemainsRollbackableUntilCallerSaves() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
-        let original = Can(name: "Original", backupID: UUID(), status: .drank)
+        let original = Can(
+            name: "Original",
+            backupID: UUID(),
+            brandIDRaw: "test-persistence-brand",
+            status: .drank
+        )
         context.insert(original)
         try context.save()
 
@@ -156,6 +162,7 @@ final class PersistenceTransactionTests: XCTestCase {
     ) -> CanExport {
         CanExport(
             id: id,
+            brandIDRaw: "test-persistence-brand",
             name: name,
             flavourTags: [],
             editionTags: [],

@@ -1,5 +1,8 @@
 # Multi-brand Runtime Refactor
 
+> Historical implementation record: Issue #126 removed all runtime built-in brands. References
+> below to Monster or Red Bull describe the pre-#126 tree, not current selectable behaviour.
+
 This document records the behaviour-preserving refactor completed after issue #54's release gate.
 It changes invalidation, scheduling and image-work boundaries without changing Sipped's screens,
 stored data, backup semantics, brand rules or user-visible features.

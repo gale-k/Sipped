@@ -143,21 +143,23 @@ struct RandomDrinkView: View {
 
                 }
                 .navigationDestination(for: AppRoute.self) { route in
-                    if case .drink(let brandID, let backupID) = route,
-                       let can = uniqueTrackingRecord(
-                           brandID: brandID,
-                           backupID: backupID,
-                           in: cans
-                       ) {
-                        CanDetailView(
-                            can: can,
-                            cans: matches.filter { $0.resolvedBrandID == brandID },
-                            allCans: cans.filter { $0.resolvedBrandID == brandID },
-                            navigationPath: canNavigationPath
-                        )
-                    } else {
-                        UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
-                    }
+                    AnyView(Group {
+                      if case .drink(let brandID, let backupID) = route,
+                         let can = uniqueTrackingRecord(
+                             brandID: brandID,
+                             backupID: backupID,
+                             in: cans
+                         ) {
+                          CanDetailView(
+                              can: can,
+                              cans: matches.filter { $0.resolvedBrandID == brandID },
+                              allCans: cans.filter { $0.resolvedBrandID == brandID },
+                              navigationPath: canNavigationPath
+                          )
+                      } else {
+                          UnsupportedAppRouteView(fallbackMessage: "This random-selection destination is unavailable.")
+                      }
+                    })
                 }
                 .sheet(isPresented: $showingFilters) {
                     FilterSortSheet(

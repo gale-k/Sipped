@@ -10,14 +10,14 @@ struct BrandsAndFridgeSettingsView: View {
   private let registry: BrandRegistry
   private let footprints: [BrandID: BrandDataFootprint]
   private let legacyThemeRawID: String?
+  private let stageCommit: (BrandPreferencesDocument, BrandPreferencesDocument) -> Void
+  private let cancelStagedCommit: () -> Void
 
   @State private var draft: BrandPreferencesDocument
   @State private var sourceDocument: BrandPreferencesDocument
   @State private var navigationPath: [BrandID] = []
   @State private var pendingDisableBrandID: BrandID?
-  @State private var showsRestoreDefaultsConfirmation = false
   @State private var saveErrorMessage: String?
-  @State private var showingRedBullOnboarding: Bool
   @State private var brandEditorTarget: BrandEditorTarget?
   @State private var pendingDeleteBrandID: BrandID?
   @State private var pendingMoveBrandID: BrandID?
@@ -25,8 +25,10 @@ struct BrandsAndFridgeSettingsView: View {
   init(
     controller: BrandPreferencesController,
     footprints: [BrandID: BrandDataFootprint],
+    initialDraft: BrandPreferencesDocument? = nil,
+    stageCommit: @escaping (BrandPreferencesDocument, BrandPreferencesDocument) -> Void = { _, _ in },
+    cancelStagedCommit: @escaping () -> Void = {},
     registry: BrandRegistry = .supported,
-    initiallyShowsRedBullOnboarding: Bool = false,
     legacyThemeRawID: String? = SippedProcessDefaults.current.string(
       forKey: SippedAppTheme.storageKey
     )
@@ -34,10 +36,11 @@ struct BrandsAndFridgeSettingsView: View {
     _controller = ObservedObject(wrappedValue: controller)
     self.registry = registry
     self.footprints = footprints
+    self.stageCommit = stageCommit
+    self.cancelStagedCommit = cancelStagedCommit
     self.legacyThemeRawID = legacyThemeRawID
-    _draft = State(initialValue: controller.document)
+    _draft = State(initialValue: initialDraft ?? controller.document)
     _sourceDocument = State(initialValue: controller.document)
-    _showingRedBullOnboarding = State(initialValue: initiallyShowsRedBullOnboarding)
   }
 
   var body: some View {
@@ -63,7 +66,10 @@ struct BrandsAndFridgeSettingsView: View {
       }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { dismiss() }
+          Button("Cancel") {
+            cancelStagedCommit()
+            dismiss()
+          }
         }
         #if os(iOS)
           ToolbarItem(placement: .secondaryAction) {
@@ -89,34 +95,10 @@ struct BrandsAndFridgeSettingsView: View {
     } message: {
       Text(disableDialogMessage)
     }
-    .confirmationDialog(
-      "Restore brand defaults?",
-      isPresented: $showsRestoreDefaultsConfirmation,
-      titleVisibility: .visible
-    ) {
-      Button("Restore Defaults") {
-        draft = draft.restoringKnownBrandDefaults(
-          registry: registry,
-          legacyThemeRawID: legacyThemeRawID
-        )
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text(
-        "Your saved brands will return to their original order and enabled state. Saved drink and expedition data will not be changed."
-      )
-    }
     .alert("Couldn’t save brand settings", isPresented: saveErrorBinding) {
       Button("OK", role: .cancel) { saveErrorMessage = nil }
     } message: {
       Text(saveErrorMessage ?? "Please try again.")
-    }
-    .sheet(isPresented: $showingRedBullOnboarding) {
-      RedBullOnboardingView(
-        preference: draft.preference(for: .redBull),
-        layout: fridgeLayoutController.document,
-        onComplete: completeRedBullOnboarding
-      )
     }
     .sheet(item: $brandEditorTarget) { target in
       BrandEditorView(
@@ -219,25 +201,6 @@ struct BrandsAndFridgeSettingsView: View {
         Text(draft.startupMode.explanation)
       }
 
-      Section {
-        Button {
-          draft = draft.restoringDefaultOrder(registry: registry)
-        } label: {
-          Label("Restore Default Order", systemImage: "arrow.up.arrow.down")
-        }
-
-        Button {
-          showsRestoreDefaultsConfirmation = true
-        } label: {
-          Label("Restore All Brand Defaults", systemImage: "arrow.counterclockwise")
-        }
-      } header: {
-        Text("Order & defaults")
-      } footer: {
-        Text(
-          "Order is saved independently from visibility, so hiding a brand does not lose its position. Fridge shelf placement is customised separately."
-        )
-      }
     }
     .scrollContentBackground(.hidden)
     .sippedScreenBackground()
@@ -433,35 +396,15 @@ struct BrandsAndFridgeSettingsView: View {
   }
 
   private func saveAndDismiss() {
-    do {
-      try controller.commit(draft, expectedSource: sourceDocument)
+    guard draft != sourceDocument else {
+      // With no published document change, dismissal cannot race a navigation invalidation.
       dismiss()
-    } catch {
-      saveErrorMessage = error.localizedDescription
+      return
     }
-  }
-
-  private func completeRedBullOnboarding(
-    onboardingDraft: RedBullOnboardingDraft,
-    selectedThemeRawID: String?,
-    expeditionAnalysis: ExpeditionImportAnalysis?
-  ) throws -> RedBullOnboardingCompletion {
-    let result = try RedBullOnboardingCoordinator.complete(
-      draft: onboardingDraft,
-      selectedThemeRawID: selectedThemeRawID,
-      expeditionAnalysis: expeditionAnalysis,
-      basePreferences: draft,
-      expectedPreferences: sourceDocument,
-      preferencesController: controller,
-      layoutController: fridgeLayoutController,
-      modelContext: modelContext,
-      registry: registry
-    )
-    // Onboarding Done is a complete save boundary. Refresh both parent snapshots so a later Done
-    // cannot issue a stale write and Cancel cannot accidentally reapply its pre-onboarding copy.
-    sourceDocument = controller.document
-    draft = controller.document
-    return result
+    // The parent commits from the sheet's onDismiss callback, after this NavigationStack has been
+    // removed. This prevents preferences publication and modal navigation teardown sharing a frame.
+    stageCommit(draft, sourceDocument)
+    dismiss()
   }
 
   private var disableDialogBinding: Binding<Bool> {
@@ -597,12 +540,6 @@ struct BrandsAndFridgeSettingsView: View {
     // editor has its own portable definition and therefore bypasses catalogue-readiness gates.
     if definition == nil, !preference.hasUserManagedIdentity {
       return "This legacy brand is not supported by the installed version."
-    }
-    if definition?.readiness.isReadyForSelection == false, !preference.isEnabled {
-      return "Complete catalogue setup before enabling this brand."
-    }
-    if definition?.readiness == .onboardingAvailable, !preference.isEnabled {
-      return "Opens a guided setup before enabling this brand."
     }
     return "Disabling preserves all saved collection and expedition data."
   }

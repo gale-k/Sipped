@@ -4,7 +4,7 @@ import XCTest
 
 final class FridgeLayoutTests: XCTestCase {
   func testDefaultLayoutUsesLogicalPlacementForVisibleEnabledBrandsOnly() {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setVisibleInFridge(true, for: .redBull)
 

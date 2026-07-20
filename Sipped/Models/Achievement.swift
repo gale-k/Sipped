@@ -292,9 +292,11 @@ enum AchievementEngine {
     ) -> AchievementSnapshot {
         // Transition truth intentionally ignores enablement. Presentation may hide a disabled
         // brand, but its unlocked state remains lifetime truth and cannot replay when re-enabled.
-        let brandIDs = registry.allBrands
-            .filter { $0.supports(.achievements) }
-            .map(\.id)
+        // Lifetime truth follows records, not the now-empty runtime registry. This keeps retained
+        // legacy and ordinary user-created achievements stable even while a brand is disabled.
+        let brandIDs = Array(Set(cans.map(\.resolvedBrandID))).sorted {
+            $0.rawValue < $1.rawValue
+        }
         return makeSnapshot(
             cans: cans,
             allTags: allTags,
@@ -316,7 +318,7 @@ enum AchievementEngine {
             .filter { $0.definitionID.definitionScope == .global }
             .map { $0.scoped(to: .global) }
 
-        for brandID in brandIDs where registry.supports(.achievements, for: brandID) {
+        for brandID in brandIDs {
             let brandCans = cans.filter { $0.resolvedBrandID == brandID }
             let context = AchievementContext(
                 cans: brandCans,
@@ -369,7 +371,7 @@ enum AchievementEngine {
         case .allEnabled:
             return preferences.orderedBrands.filter(\.isEnabled).map(\.id)
         case .allIncludingDisabled:
-            return registry.allBrands.map(\.id)
+            return preferences.orderedBrands.map(\.id)
         }
     }
 

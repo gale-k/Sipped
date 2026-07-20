@@ -102,7 +102,7 @@ set `SIPPED_UI_TESTING=1` and
 `SIPPED_TEST_ROUTE_URL=<url>`; the app still uses the production parser, validator and inbox while
 avoiding the simulator’s system-owned first-use “Open in Sipped?” confirmation.
 
-The iPhone 17 Pro Max simulator verifies a cold global Stats route, exact Red Bull achievement
-focus and the disabled-brand recovery presentation. The custom scheme remains internal; universal
+The iPhone 17 Pro Max simulator verifies cold global routes, exact UUID-backed user-brand focus and
+the disabled-brand recovery presentation. The custom scheme remains internal; universal
 links, widgets and App Intents are intentionally outside issue #51. The isolated UI-test target and
 fixture-store matrix remain the explicit issue #54 release gate.

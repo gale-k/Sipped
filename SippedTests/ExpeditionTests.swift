@@ -459,7 +459,12 @@ final class ExpeditionPersistenceTests: XCTestCase {
     func testBackupRestoreIsIdempotentAndDoesNotCreateDrinks() throws {
         let container = try makeContainer()
         let context = container.mainContext
-        let can = Can(name: "Monster Ultra White", backupID: UUID(), status: .drank)
+        let can = Can(
+            name: "Monster Ultra White",
+            backupID: UUID(),
+            brandIDRaw: BrandID.monsterEnergy.rawValue,
+            status: .drank
+        )
         context.insert(can)
         let pack = makePack()
         pack.isActive = true
@@ -521,7 +526,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
     func testDeletedDrinkAssociationsRemainVisibleForResolution() throws {
         let container = try makeContainer()
         let context = container.mainContext
-        let can = Can(name: "Monster Ultra White", status: .drank)
+        let can = Can(name: "Monster Ultra White", brandIDRaw: BrandID.monsterEnergy.rawValue, status: .drank)
         let association = GlobalDrinkAssociation(
             globalDrinkKey: "monster-energy:ultra-white",
             targetDrinkBackupID: can.backupID,
@@ -542,7 +547,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
     func testDeletingPackPreservesDrinkAndAssociation() throws {
         let container = try makeContainer()
         let context = container.mainContext
-        let can = Can(name: "Monster Ultra White", status: .bought)
+        let can = Can(name: "Monster Ultra White", brandIDRaw: BrandID.monsterEnergy.rawValue, status: .bought)
         let pack = makePack()
         let link = GlobalDrinkAssociation(
             globalDrinkKey: "monster-energy:ultra-white",
@@ -563,7 +568,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
     func testManualRelinkKeepsOneGlobalIdentityPerDrink() throws {
         let container = try makeContainer()
         let context = container.mainContext
-        let can = Can(name: "Monster Ultra White", status: .drank)
+        let can = Can(name: "Monster Ultra White", brandIDRaw: BrandID.monsterEnergy.rawValue, status: .drank)
         let old = GlobalDrinkAssociation(
             globalDrinkKey: "monster-energy:old-key",
             targetDrinkBackupID: can.backupID,
@@ -586,7 +591,12 @@ final class ExpeditionPersistenceTests: XCTestCase {
     }
 
     func testCollectionZipRoundTripIncludesExpeditionState() throws {
-        let can = Can(name: "Monster Ultra White", backupID: UUID(), status: .bought)
+        let can = Can(
+            name: "Monster Ultra White",
+            backupID: UUID(),
+            brandIDRaw: BrandID.monsterEnergy.rawValue,
+            status: .bought
+        )
         let pack = makePack()
         pack.isActive = true
         pack.customIcon = "🧪"

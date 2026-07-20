@@ -18,9 +18,8 @@ drink, brand preference, route, achievement, expedition, catalogue or tracking r
 | `retro-cooler` | Retro Cooler |
 | `high-contrast` | High Contrast |
 
-The first six IDs pre-date the multi-brand wardrobe and remain byte-for-byte compatible. In
-particular, `ocean` now displays as Ember but remains Red Bull's recommended theme. Identifiers are
-never reused. Unknown identifiers stay preserved in preferences and backups; retired identifiers
+The first six IDs pre-date the user-created-brand wardrobe and remain byte-for-byte compatible.
+Identifiers are never reused. Unknown identifiers stay preserved in preferences and backups; retired identifiers
 resolve through an explicit replacement table without rewriting the stored request.
 
 ## Semantic roles
@@ -38,8 +37,9 @@ Reduce Motion stops background decoration.
 
 ## Recommendations and previews
 
-Both supported brands can select all ten themes. Monster recommends Classic Sipped and Red Bull
-recommends Ember; recommendations are optional starting points and never overwrite a saved choice.
+Every persisted user-created brand can select all ten themes. A new brand inherits the global
+theme until the user chooses an override; no real-world brand receives a production default.
+Historical recommendations remain private compatibility metadata and never overwrite a saved choice.
 
 The reusable Settings preview renders current palette values rather than an image. It demonstrates
 primary and secondary text, selected, favourite and wishlist states, button foreground treatment,

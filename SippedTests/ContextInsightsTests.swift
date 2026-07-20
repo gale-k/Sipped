@@ -4,9 +4,9 @@ import XCTest
 final class ContextInsightsTests: XCTestCase {
     @MainActor
     func testCountsDeduplicateValuesAndUseCategoryDenominators() {
-        let first = Can(name: "First", rating: 4, occasionTags: ["study", "study"], moodTags: ["focused", "focused"])
-        let second = Can(name: "Second", rating: 5, occasionTags: ["study", "gaming"], moodTags: ["focused", "calm"])
-        let occasionOnly = Can(name: "Third", occasionTags: ["gaming"])
+        let first = Can(name: "First", brandIDRaw: "test-context-brand", rating: 4, occasionTags: ["study", "study"], moodTags: ["focused", "focused"])
+        let second = Can(name: "Second", brandIDRaw: "test-context-brand", rating: 5, occasionTags: ["study", "gaming"], moodTags: ["focused", "calm"])
+        let occasionOnly = Can(name: "Third", brandIDRaw: "test-context-brand", occasionTags: ["gaming"])
 
         let summary = ContextInsightsBuilder.build(from: [first, second, occasionOnly])
 
@@ -19,7 +19,7 @@ final class ContextInsightsTests: XCTestCase {
 
     @MainActor
     func testPairingsUseCartesianProductFromTheSameLog() {
-        let log = Can(name: "Pairing", occasionTags: ["study", "gaming"], moodTags: ["focused", "calm"])
+        let log = Can(name: "Pairing", brandIDRaw: "test-context-brand", occasionTags: ["study", "gaming"], moodTags: ["focused", "calm"])
 
         let summary = ContextInsightsBuilder.build(from: [log])
 
@@ -29,16 +29,16 @@ final class ContextInsightsTests: XCTestCase {
 
     @MainActor
     func testHighestRatedPairingRequiresThreeRatedLogs() {
-        let twoLogs = (0..<2).map { Can(name: "Two \($0)", rating: 5, occasionTags: ["study"], moodTags: ["focused"]) }
+        let twoLogs = (0..<2).map { Can(name: "Two \($0)", brandIDRaw: "test-context-brand", rating: 5, occasionTags: ["study"], moodTags: ["focused"]) }
         XCTAssertNil(ContextInsightsBuilder.build(from: twoLogs).highestRatedPairing)
 
-        let third = Can(name: "Third", rating: 4, occasionTags: ["study"], moodTags: ["focused"])
+        let third = Can(name: "Third", brandIDRaw: "test-context-brand", rating: 4, occasionTags: ["study"], moodTags: ["focused"])
         XCTAssertEqual(ContextInsightsBuilder.build(from: twoLogs + [third]).highestRatedPairing?.name, "Focused + Study")
     }
 
     @MainActor
     func testLegacySingularValuesRemainEffective() {
-        let legacy = Can(name: "Legacy", occasionTag: .gaming, moodTag: .sleepy)
+        let legacy = Can(name: "Legacy", brandIDRaw: "test-context-brand", occasionTag: .gaming, moodTag: .sleepy)
 
         XCTAssertEqual(legacy.displayOccasionTags, ["gaming"])
         XCTAssertEqual(legacy.displayMoodTags, ["sleepy"])
@@ -46,8 +46,8 @@ final class ContextInsightsTests: XCTestCase {
 
     @MainActor
     func testNonDrankRecordsAndMissingContextAreExcluded() {
-        let bought = Can(name: "Bought", status: .bought, occasionTags: ["work"], moodTags: ["focused"])
-        let missing = Can(name: "Missing", status: .drank)
+        let bought = Can(name: "Bought", brandIDRaw: "test-context-brand", status: .bought, occasionTags: ["work"], moodTags: ["focused"])
+        let missing = Can(name: "Missing", brandIDRaw: "test-context-brand", status: .drank)
 
         let summary = ContextInsightsBuilder.build(from: [bought, missing])
 

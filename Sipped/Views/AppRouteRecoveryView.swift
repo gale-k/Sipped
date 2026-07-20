@@ -5,6 +5,7 @@ import SwiftUI
 // opening a link, and unknown identities are never presented as Monster.
 struct AppRouteRecoveryView: View {
   @Environment(\.dismiss) private var dismiss
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
 
   let recovery: AppRouteRecovery
   let errorMessage: String?
@@ -15,7 +16,7 @@ struct AppRouteRecoveryView: View {
 
   private var brandName: String? {
     guard let brandID = recovery.brandID else { return nil }
-    return BrandRegistry.supported.definition(for: brandID)?.displayName
+    return brandPreferencesController.document.preference(for: brandID)?.resolvedDisplayName()
       ?? "Unknown brand"
   }
 
@@ -149,7 +150,8 @@ struct AppRouteRecoveryView: View {
     if case .brand(let brandID) = recovery.fallback.scope,
       recovery.fallback.path == [.brandCollection(brandID)]
     {
-      let name = BrandRegistry.supported.definition(for: brandID)?.displayName ?? "Brand"
+      let name = brandPreferencesController.document.preference(for: brandID)?.resolvedDisplayName()
+        ?? "Brand"
       return "Open \(name) Collection"
     }
     if recovery.fallback.path == [.achievements(.allEnabled)] {

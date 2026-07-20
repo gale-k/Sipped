@@ -164,7 +164,7 @@ final class CataloguePackValidationTests: XCTestCase {
     XCTAssertThrowsError(
       try CataloguePackLoader.loadBundledCatalogue(for: .redBull)
     ) { error in
-      XCTAssertEqual(error as? CataloguePackLoaderError, .catalogueUnavailable(.redBull))
+      XCTAssertEqual(error as? CataloguePackLoaderError, .unknownBrand(.redBull))
     }
   }
 

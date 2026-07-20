@@ -189,7 +189,13 @@ nonisolated enum BrandRegistryError: LocalizedError, Equatable {
 // BrandRegistry validates once during construction, then provides O(1) ID/alias lookups and one
 // deterministic ordered list to every platform. Ordinary app code cannot mutate its definitions.
 nonisolated struct BrandRegistry: Sendable {
-  static let supported: BrandRegistry = {
+  // Runtime brand choices come only from the saved preferences document. Keeping this registry
+  // empty prevents compatibility metadata from becoming a fresh-install brand suggestion.
+  static let supported = BrandRegistry()
+
+  // Historical definitions are compatibility input for repairing older files and backups.
+  // Product UI must never enumerate this registry as a list of available brands.
+  static let legacyCompatibility: BrandRegistry = {
     (try? BrandRegistry(definitions: [.monsterEnergy, .redBull])) ?? BrandRegistry()
   }()
 
@@ -411,8 +417,8 @@ extension BrandDefinition {
     displayName: "Red Bull",
     aliases: ["RedBull"],
     defaultOrder: 1,
-    // Red Bull is intentionally user-managed: its shelf contains only records the person adds.
-    readiness: .onboardingAvailable,
+    // Compatibility metadata resolves retained legacy data but is never a selectable runtime row.
+    readiness: .recognised,
     catalogueAvailability: .userManaged,
     capabilities: [
       .expeditions,

@@ -8,6 +8,7 @@ struct CollectionView: View {
     @Query private var expeditionPacks: [ExpeditionPack]
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dailyAppearance) private var dailyAppearance
@@ -99,8 +100,8 @@ struct CollectionView: View {
 
     init(
         navigationPath: Binding<[AppRoute]>,
-        brandID: BrandID = .monsterEnergy,
-        activeScope: BrandScope = .brand(.monsterEnergy),
+        brandID: BrandID,
+        activeScope: BrandScope,
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
@@ -509,7 +510,8 @@ struct CollectionView: View {
 
     @ViewBuilder
     private var expeditionToolbarButton: some View {
-        if !isSelecting && BrandRegistry.supported.supports(.expeditions, for: brandID) {
+        if !isSelecting
+            && brandPreferencesController.document.supports(.expeditions, for: brandID) {
             Button {
                 SippedHaptics.selection()
                 navigationPath.append(.expeditions(brandID))
@@ -1058,8 +1060,17 @@ struct CollectionView: View {
             cans: cans,
             searchText: debouncedSearchText,
             filter: filter,
-            dataSignature: dataSignature ?? recordsRevision
+            dataSignature: dataSignature ?? recordsRevision,
+            brandSearchTerms: persistedBrandSearchTerms
         )
+    }
+
+    private var persistedBrandSearchTerms: [BrandID: [String]] {
+        // Search indexes only persisted user-visible names; compatibility metadata never creates
+        // a selectable brand or leaks into a fresh installation.
+        Dictionary(uniqueKeysWithValues: brandPreferencesController.document.brands.map {
+            ($0.id, [$0.resolvedDisplayName()])
+        })
     }
 
     private func installCollectionObservation() {
@@ -1438,7 +1449,12 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
 
 #Preview {
     @Previewable @State var path: [AppRoute] = []
-    CollectionView(navigationPath: $path)
+    let previewBrandID = BrandID(rawValue: "11111111-1111-4111-8111-111111111111")
+    CollectionView(
+        navigationPath: $path,
+        brandID: previewBrandID,
+        activeScope: .brand(previewBrandID)
+    )
         .modelContainer(for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self], inMemory: true)
         .environmentObject(SipLoggingAnimationCoordinator())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))

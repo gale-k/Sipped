@@ -357,7 +357,7 @@ final class AppRouter: ObservableObject {
   init(
     tab: AppTab,
     path: [AppRoute] = [],
-    scope: BrandScope = .brand(.monsterEnergy)
+    scope: BrandScope = .allEnabled
   ) {
     self.tab = tab
     state = State(path: path, scope: scope)
@@ -401,11 +401,11 @@ final class AppRouter: ObservableObject {
     case .wishlist:
       updatedPath = [.wishlist(brandID)]
     case .expeditions:
-      updatedPath = registry.supports(.expeditions, for: brandID)
-        ? fallback + [.expeditions(brandID)] : fallback
+      // Every persisted user-created brand supports imported expeditions. Route validation still
+      // rejects identities that are absent from preferences before this router is mutated.
+      updatedPath = fallback + [.expeditions(brandID)]
     case .globalDrinkLinks:
-      updatedPath = registry.supports(.expeditions, for: brandID)
-        ? fallback + [.globalDrinkLinks(brandID)] : fallback
+      updatedPath = fallback + [.globalDrinkLinks(brandID)]
     default:
       // Drink and pack identity is brand-local. Never guess an equivalent from a matching name.
       updatedPath = fallback
@@ -466,6 +466,42 @@ nonisolated struct AppRouteApplicationResult: Equatable, Sendable {
 // presentation, and repeated exact focus remain deterministic unit-testable contracts.
 @MainActor
 enum AppRouteApplicationCoordinator {
+  static func isAlreadyApplied(
+    _ request: AppNavigationRequest,
+    selectedTab: AppTab,
+    presentedFridgeFeature: FridgeFeaturePresentation?,
+    homeRouter: AppRouter,
+    logRouter: AppRouter,
+    randomRouter: AppRouter,
+    statsRouter: AppRouter,
+    settingsRouter: AppRouter
+  ) -> Bool {
+    // Exact achievement requests are presentation events as well as durable paths. They must pass
+    // through even when their stored route matches so a dismissed detail sheet can reopen.
+    guard !request.path.contains(where: {
+      if case .achievement = $0 { return true }
+      return false
+    }) else { return false }
+
+    let targetRouter: AppRouter = switch request.selectedTab {
+    case .home: homeRouter
+    case .log: logRouter
+    case .random: randomRouter
+    case .stats: statsRouter
+    case .settings: settingsRouter
+    }
+    let expectedFeature: FridgeFeaturePresentation? = switch request.selectedTab {
+    case .log: .log
+    case .random: .random
+    case .home, .stats, .settings: nil
+    }
+    let expectedRootTab = expectedFeature == nil ? request.selectedTab : AppTab.home
+    return selectedTab == expectedRootTab
+      && presentedFridgeFeature == expectedFeature
+      && targetRouter.scope == request.scope
+      && targetRouter.path == request.path
+  }
+
   static func apply(
     _ request: AppNavigationRequest,
     currentSelectedTab: AppTab,
@@ -502,6 +538,55 @@ enum AppRouteApplicationCoordinator {
         return false
       }
     )
+  }
+}
+
+// Root navigation changes tab selection and NavigationStack state in separate rendered updates.
+// The visible destination explicitly acknowledges its mount, avoiding arbitrary timing delays.
+@MainActor
+final class RootNavigationTransitionCoordinator: ObservableObject {
+  private var mountedTabs: Set<AppTab> = []
+  private var expectedTab: AppTab?
+  private var continuation: CheckedContinuation<Void, Never>?
+  private var isApplying = false
+  private var queuedApplications: [CheckedContinuation<Void, Never>] = []
+
+  func acquireApplicationTurn() async {
+    guard isApplying else {
+      isApplying = true
+      return
+    }
+    await withCheckedContinuation { queuedApplications.append($0) }
+  }
+
+  func releaseApplicationTurn() {
+    guard !queuedApplications.isEmpty else {
+      isApplying = false
+      return
+    }
+    queuedApplications.removeFirst().resume()
+  }
+
+  func waitForMount(of tab: AppTab) async {
+    precondition(continuation == nil, "Root navigation transitions must be serialized.")
+    expectedTab = tab
+    await withCheckedContinuation { continuation in
+      self.continuation = continuation
+    }
+  }
+
+  func waitForInitialMount(of tab: AppTab) async {
+    guard !mountedTabs.contains(tab) else { return }
+    await waitForMount(of: tab)
+  }
+
+  func acknowledgeMounted(_ tab: AppTab) {
+    mountedTabs.insert(tab)
+    guard expectedTab == tab else { return }
+    expectedTab = nil
+    let pending = continuation
+    continuation = nil
+    pending?.resume()
   }
 }
 
@@ -562,7 +647,7 @@ nonisolated struct AppStartupResolution: Equatable, Sendable {
 
   static let fridge = AppStartupResolution(
     selectedTab: .home,
-    scope: .brand(.monsterEnergy),
+    scope: .allEnabled,
     path: []
   )
 }
@@ -626,9 +711,10 @@ nonisolated enum AppNavigationPolicy {
     switch scope {
     case .brand(let brandID):
       guard !isEnabled(brandID, in: preferences) else { return scope }
-      // Returning a non-enabled placeholder only represents the no-enabled recovery state; data
-      // filters also verify enablement, so it cannot expose disabled records.
-      return .brand(preferences.orderedBrands.first(where: \.isEnabled)?.id ?? .monsterEnergy)
+      // An empty installation has no concrete brand identity. The real all-enabled scope remains
+      // empty without manufacturing a legacy Monster destination.
+      return preferences.orderedBrands.first(where: \.isEnabled).map { .brand($0.id) }
+        ?? .allEnabled
     case .allEnabled:
       return .allEnabled
     case .allIncludingDisabled:
@@ -639,7 +725,7 @@ nonisolated enum AppNavigationPolicy {
 
   static func settingsBrandID(
     for scope: BrandScope,
-    lastSelectedBrandID: BrandID,
+    lastSelectedBrandID: BrandID?,
     preferences: BrandPreferencesDocument
   ) -> BrandID? {
     if let scopedBrandID = scope.brandID,
@@ -647,7 +733,9 @@ nonisolated enum AppNavigationPolicy {
     {
       return scopedBrandID
     }
-    if preferences.preference(for: lastSelectedBrandID)?.isEnabled == true {
+    if let lastSelectedBrandID,
+      preferences.preference(for: lastSelectedBrandID)?.isEnabled == true
+    {
       return lastSelectedBrandID
     }
     // No enabled brand is a real recovery state. Returning nil prevents per-brand maintenance
@@ -715,8 +803,9 @@ nonisolated enum AppNavigationPolicy {
   ) -> AppStartupResolution {
     // Home can still render an empty-fridge recovery when no brand is enabled. When at least one
     // is enabled, keeping that real ID avoids inventing Monster scope after Monster is disabled.
-    let brandID = preferences.orderedBrands.first(where: \.isEnabled)?.id ?? .monsterEnergy
-    return AppStartupResolution(selectedTab: .home, scope: .brand(brandID), path: [])
+    let scope = preferences.orderedBrands.first(where: \.isEnabled).map { BrandScope.brand($0.id) }
+      ?? .allEnabled
+    return AppStartupResolution(selectedTab: .home, scope: scope, path: [])
   }
 
   private static func isEnabled(

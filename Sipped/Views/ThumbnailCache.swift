@@ -11,13 +11,22 @@ enum ThumbnailCache {
     // NSCache and FileManager are thread-safe for these independent cache operations. Marking the
     // shared handles nonisolated keeps disk and bitmap work off the app's default MainActor.
     nonisolated(unsafe) private static let memoryCache = NSCache<NSString, PlatformImage>()
+    nonisolated private static let stagedImageLock = NSLock()
+    nonisolated(unsafe) private static var stagedImages: [String: PlatformImage] = [:]
+    nonisolated(unsafe) private static var stagedImageOrder: [String] = []
     nonisolated(unsafe) private static let fileManager = FileManager.default
     nonisolated private static let diskFolderName = "DrinkThumbnails"
 
     nonisolated private static func memoryImage(forKey key: String) -> PlatformImage? {
+        // NSCache may evict an unpersisted form preview immediately under test-host or system
+        // pressure. A tiny bounded strong tier preserves only those staged images until their key
+        // is replaced, while normal persisted thumbnails retain NSCache's automatic eviction.
+        if let staged = stagedImageLock.withLock({ stagedImages[key] }) {
+            return staged
+        }
         // NSCache lookups are thread-safe and do no file or bitmap work, so an existing thumbnail
         // can be returned immediately without scheduling and awaiting a detached utility task.
-        memoryCache.object(forKey: key as NSString)
+        return memoryCache.object(forKey: key as NSString)
     }
 
     nonisolated static func cachedImage(forKey key: String) -> PlatformImage? {
@@ -102,6 +111,14 @@ enum ThumbnailCache {
     @discardableResult
     nonisolated static func store(_ image: PlatformImage, forKey key: String, persistToDisk: Bool = true) -> Double {
         memoryCache.setObject(image, forKey: key as NSString)
+        stagedImageLock.withLock {
+            stagedImages[key] = persistToDisk ? nil : image
+            stagedImageOrder.removeAll { $0 == key }
+            if !persistToDisk { stagedImageOrder.append(key) }
+            while stagedImageOrder.count > 16 {
+                stagedImages[stagedImageOrder.removeFirst()] = nil
+            }
+        }
         let diskWriteMs = persistToDisk ? persist(image, forKey: key) : 0
 
         #if DEBUG

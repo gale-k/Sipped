@@ -30,11 +30,19 @@ private enum SettingsScrollTarget {
     static let exportSuccess = "settings-backup-export-success"
 }
 
+// A brand editor hands its verified draft to Settings before dismissing. Publishing from the
+// parent's sheet onDismiss callback guarantees the editor's NavigationStack is already gone.
+private struct DeferredBrandPreferencesCommit {
+    let draft: BrandPreferencesDocument
+    let source: BrandPreferencesDocument
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) var colorSchemeContrast
+    @Environment(\.sippedAccessibilityOverride) var accessibilityOverride
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
@@ -82,8 +90,9 @@ struct SettingsView: View {
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
     @State private var showingBrandsAndFridge: Bool = false
+    @State private var deferredBrandPreferencesCommit: DeferredBrandPreferencesCommit?
+    @State private var brandPreferencesCommitError: String?
     @State private var showingFridgeEditor: Bool = false
-    @State private var startsRedBullOnboardingFromRestore: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(SippedAppTheme.storageKey) var appThemeRaw: String = SippedAppTheme.classic.rawValue
@@ -107,7 +116,7 @@ struct SettingsView: View {
     init(
         notificationService: AchievementNotificationService,
         navigationPath: Binding<[AppRoute]>,
-        selectedBrandID: BrandID? = .monsterEnergy,
+        selectedBrandID: BrandID? = nil,
         selectBrand: @escaping (BrandID) -> Void = { _ in },
         showsNavigationChrome: Bool = true,
         brandsAndFridgePresentationChanged: @escaping (Bool) -> Void = { _ in }
@@ -122,6 +131,13 @@ struct SettingsView: View {
         self.selectBrand = selectBrand
         self.showsNavigationChrome = showsNavigationChrome
         self.brandsAndFridgePresentationChanged = brandsAndFridgePresentationChanged
+    }
+
+    // A private UI-test override exercises the same high-contrast decisions without asking UIKit
+    // to mutate accessibility settings while a NavigationStack is mounting.
+    var effectiveColorSchemeContrast: ColorSchemeContrast {
+        accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
+            ?? colorSchemeContrast
     }
 
     private var defaultSize: Binding<CanSize> {
@@ -253,13 +269,13 @@ struct SettingsView: View {
     }
 
     private enum BackupRestoreMessage: Identifiable {
-        case success(added: Int, replaced: Int, skipped: Int, offersRedBullSetup: Bool)
+        case success(added: Int, replaced: Int, skipped: Int)
         case failure(String)
 
         var id: String {
             switch self {
-            case .success(let added, let replaced, let skipped, let offersRedBullSetup):
-                "success-\(added)-\(replaced)-\(skipped)-\(offersRedBullSetup)"
+            case .success(let added, let replaced, let skipped):
+                "success-\(added)-\(replaced)-\(skipped)"
             case .failure(let s): "failure-\(s)"
             }
         }
@@ -302,14 +318,21 @@ struct SettingsView: View {
         }
         .sheet(
             isPresented: $showingBrandsAndFridge,
-            onDismiss: { startsRedBullOnboardingFromRestore = false }
+            onDismiss: commitDeferredBrandPreferencesIfNeeded
         ) {
             // The sheet owns a draft until Done, so swiping it away or choosing Cancel cannot
             // partially persist enablement, visibility or order changes.
             BrandsAndFridgeSettingsView(
                 controller: brandPreferencesController,
                 footprints: brandDataFootprints,
-                initiallyShowsRedBullOnboarding: startsRedBullOnboardingFromRestore
+                initialDraft: deferredBrandPreferencesCommit?.draft,
+                stageCommit: { draft, source in
+                    deferredBrandPreferencesCommit = DeferredBrandPreferencesCommit(
+                        draft: draft,
+                        source: source
+                    )
+                },
+                cancelStagedCommit: { deferredBrandPreferencesCommit = nil }
             )
         }
         .onChange(of: showingBrandsAndFridge) { _, isPresented in
@@ -324,6 +347,34 @@ struct SettingsView: View {
                 layoutController: fridgeLayoutController
             )
         }
+        .alert("Couldn’t save brand settings", isPresented: brandPreferencesCommitErrorBinding) {
+            Button("Edit Again") { showingBrandsAndFridge = true }
+            Button("Discard Changes", role: .destructive) {
+                deferredBrandPreferencesCommit = nil
+                brandPreferencesCommitError = nil
+            }
+        } message: {
+            Text(brandPreferencesCommitError ?? "Please try again.")
+        }
+    }
+
+    private func commitDeferredBrandPreferencesIfNeeded() {
+        guard let commit = deferredBrandPreferencesCommit else { return }
+        do {
+            try brandPreferencesController.commit(commit.draft, expectedSource: commit.source)
+            deferredBrandPreferencesCommit = nil
+            brandPreferencesCommitError = nil
+        } catch {
+            // Preserve the exact draft so Edit Again never loses work after a disk or CAS failure.
+            brandPreferencesCommitError = error.localizedDescription
+        }
+    }
+
+    private var brandPreferencesCommitErrorBinding: Binding<Bool> {
+        Binding(
+            get: { brandPreferencesCommitError != nil },
+            set: { if !$0 { brandPreferencesCommitError = nil } }
+        )
     }
 
     private var navigableSettingsScreen: some View {
@@ -332,7 +383,9 @@ struct SettingsView: View {
                 .navigationTitle("Settings")
                 .sippedInlineNavigationTitle()
                 .navigationDestination(for: AppRoute.self) { destination in
-                    settingsDestinationView(for: destination)
+                    // A stable erased boundary prevents destination-builder preferences from
+                    // publishing several navigation requests while this stack first mounts.
+                    AnyView(settingsDestinationView(for: destination))
                 }
                 .toolbar {
                     #if os(macOS)
@@ -382,20 +435,7 @@ struct SettingsView: View {
                 }
                 .alert(item: $backupRestoreMessage) { message in
                     switch message {
-                    case .success(let added, let replaced, let skipped, let offersRedBullSetup):
-                        if offersRedBullSetup {
-                            return Alert(
-                                title: Text("Restore complete"),
-                                message: Text(
-                                    "\(restoreSummary(added: added, replaced: replaced, skipped: skipped)) Red Bull data was preserved and remains hidden until you enable the brand."
-                                ),
-                                primaryButton: .default(Text("Set Up Red Bull")) {
-                                    startsRedBullOnboardingFromRestore = true
-                                    showingBrandsAndFridge = true
-                                },
-                                secondaryButton: .cancel(Text("Keep Stored & Hidden"))
-                            )
-                        }
+                    case .success(let added, let replaced, let skipped):
                         return Alert(
                             title: Text("Restore complete"),
                             message: Text(restoreSummary(added: added, replaced: replaced, skipped: skipped)),
@@ -1587,7 +1627,7 @@ struct SettingsView: View {
                     try appSettings.apply()
                     dailyAppearanceController.reloadFromDefaults(
                         profile: DailyAppearanceAccessibilityProfile(
-                            increasedContrast: colorSchemeContrast == .increased
+                            increasedContrast: effectiveColorSchemeContrast == .increased
                         )
                     )
                     appliedSettings = true
@@ -1615,12 +1655,7 @@ struct SettingsView: View {
                     + analysis.duplicates.count - replacingIDs.count
                     + analysis.exactExpeditionPackCount
                     + analysis.expeditionPackConflicts.count
-                    - replacingExpeditionPackIDs.count,
-                offersRedBullSetup: RedBullOnboardingPolicy.shouldOfferAfterRestore(
-                    restoredBrandIDRaws: restoredBrandIDRaws(in: analysis.export),
-                    redBullIsEnabled: brandPreferencesController.document
-                        .preference(for: .redBull)?.isEnabled == true
-                )
+                    - replacingExpeditionPackIDs.count
             )
             // Queue the result before dismissal so onDismiss can never observe an empty message
             // if SwiftUI releases the preview sheet immediately after this state transaction.
@@ -1639,7 +1674,7 @@ struct SettingsView: View {
                     try previousSettings.apply()
                     dailyAppearanceController.reloadFromDefaults(
                         profile: DailyAppearanceAccessibilityProfile(
-                            increasedContrast: colorSchemeContrast == .increased
+                            increasedContrast: effectiveColorSchemeContrast == .increased
                         )
                     )
                 }
@@ -1694,18 +1729,6 @@ struct SettingsView: View {
         return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
     }
 
-    private func restoredBrandIDRaws(in export: CollectionExport) -> [String?] {
-        let expeditionBrands = export.expeditions.map { payload in
-            payload.packs.flatMap { pack in
-                [pack.brandIDRaw] + pack.items.map(\.brandIDRaw)
-            } + payload.associations.map(\.brandIDRaw)
-        } ?? []
-        // Only explicit backup fields are inspected; display names never become identity.
-        return export.cans.map(\.brandIDRaw)
-            + export.tagNutrition.map(\.brandIDRaw)
-            + expeditionBrands
-    }
-
     private var brandDataFootprints: [BrandID: BrandDataFootprint] {
         // Compute one lightweight index for the sheet instead of repeatedly filtering every model
         // for every brand row. Global special tags intentionally do not belong to any footprint.
@@ -1719,15 +1742,19 @@ struct SettingsView: View {
     }
 
     private var backupBrandIDs: [BrandID] {
-        var IDs = Set(BrandRegistry.supported.allBrands.map(\.id))
-        IDs.formUnion(brandPreferencesController.document.brands.map(\.id))
+        var IDs = Set(brandPreferencesController.document.brands.map(\.id))
         IDs.formUnion(cans.map(\.resolvedBrandID))
         IDs.formUnion(tags.compactMap { $0.brandIDRaw.map(BrandID.init(rawValue:)) })
         IDs.formUnion(expeditionPacks.compactMap(\.resolvedBrandID))
         IDs.formUnion(expeditionAssociations.compactMap(\.resolvedBrandID))
+        let savedOrder = Dictionary(
+            uniqueKeysWithValues: brandPreferencesController.document.orderedBrands.enumerated().map {
+                ($0.element.id, $0.offset)
+            }
+        )
         return IDs.sorted { lhs, rhs in
-            let lhsOrder = BrandRegistry.supported.definition(for: lhs)?.defaultOrder ?? Int.max
-            let rhsOrder = BrandRegistry.supported.definition(for: rhs)?.defaultOrder ?? Int.max
+            let lhsOrder = savedOrder[lhs] ?? Int.max
+            let rhsOrder = savedOrder[rhs] ?? Int.max
             return lhsOrder == rhsOrder ? lhs.rawValue < rhs.rawValue : lhsOrder < rhsOrder
         }
     }

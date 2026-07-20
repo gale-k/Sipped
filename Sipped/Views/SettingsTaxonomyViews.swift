@@ -271,14 +271,15 @@ struct ContextTagsSettingsView: View {
   }
 }
 
-// Drink-tag management retains SwiftData identity and explicit brand scope. The same visible name
-// can therefore exist for Monster and Red Bull without either tag being inferred from text alone.
+// Drink-tag management retains SwiftData identity and explicit brand scope. Equal visible names
+// can therefore exist in separate user-created brands without either tag being inferred from text.
 struct DrinkTagsSettingsView: View {
   @Environment(\.modelContext) private var modelContext
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Query private var tags: [Tag]
   @Query private var cans: [Can]
 
-  @State private var selectedBrandID: BrandID
+  @State private var selectedBrandID: BrandID?
   @State private var newEditionName = ""
   @State private var newFlavourName = ""
   @State private var newSpecialName = ""
@@ -291,7 +292,7 @@ struct DrinkTagsSettingsView: View {
   let isEmbedded: Bool
 
   init(selectedBrandID: BrandID?, isEmbedded: Bool = false) {
-    _selectedBrandID = State(initialValue: selectedBrandID ?? .monsterEnergy)
+    _selectedBrandID = State(initialValue: selectedBrandID)
     self.isEmbedded = isEmbedded
   }
 
@@ -315,16 +316,26 @@ struct DrinkTagsSettingsView: View {
 
   private var managementContent: some View {
     VStack(alignment: .leading, spacing: 18) {
-      Picker("Brand", selection: $selectedBrandID) {
-        ForEach(brandOptions) { brandID in
-          Text(brandDisplayName(brandID)).tag(brandID)
+      if brandOptions.isEmpty {
+        ContentUnavailableView(
+          "No brands yet",
+          systemImage: "shippingbox",
+          description: Text("Create a brand in Brands & Fridge before adding drink tags.")
+        )
+      } else {
+        Picker("Brand", selection: $selectedBrandID) {
+          ForEach(brandOptions) { brandID in
+            Text(brandDisplayName(brandID)).tag(Optional(brandID))
+          }
         }
-      }
-      .pickerStyle(.menu)
+        .pickerStyle(.menu)
+        .onAppear { reconcileSelectedBrand() }
+        .onChange(of: brandOptions) { _, _ in reconcileSelectedBrand() }
 
-      drinkTagSection(kind: .edition, newName: $newEditionName)
-      drinkTagSection(kind: .flavour, newName: $newFlavourName)
-      drinkTagSection(kind: .special, newName: $newSpecialName)
+        drinkTagSection(kind: .edition, newName: $newEditionName)
+        drinkTagSection(kind: .flavour, newName: $newFlavourName)
+        drinkTagSection(kind: .special, newName: $newSpecialName)
+      }
 
       if let message {
         Text(message).font(.footnote).foregroundStyle(SippedThemeColor.dangerText)
@@ -413,30 +424,35 @@ struct DrinkTagsSettingsView: View {
   }
 
   private var brandName: String {
-    brandDisplayName(selectedBrandID)
+    selectedBrandID.map(brandDisplayName) ?? "No brand selected"
   }
 
   private var brandOptions: [BrandID] {
-    var ids = Set(BrandRegistry.supported.selectableBrands.map(\.id))
+    var ids = Set(brandPreferencesController.document.brands.map(\.id))
     ids.formUnion(tags.compactMap { tag in
       guard tag.kind != .special, let rawValue = tag.brandIDRaw else { return nil }
       return BrandID(rawValue: rawValue)
     })
-    ids.insert(selectedBrandID)
+    if let selectedBrandID { ids.insert(selectedBrandID) }
+    let savedOrder = Dictionary(
+      uniqueKeysWithValues: brandPreferencesController.document.orderedBrands.enumerated().map {
+        ($0.element.id, $0.offset)
+      }
+    )
     return ids.sorted { lhs, rhs in
-      let lhsOrder = BrandRegistry.supported.definition(for: lhs)?.defaultOrder ?? Int.max
-      let rhsOrder = BrandRegistry.supported.definition(for: rhs)?.defaultOrder ?? Int.max
+      let lhsOrder = savedOrder[lhs] ?? Int.max
+      let rhsOrder = savedOrder[rhs] ?? Int.max
       if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
       return lhs.rawValue < rhs.rawValue
     }
   }
 
   private func brandDisplayName(_ brandID: BrandID) -> String {
-    BrandRegistry.supported.definition(for: brandID)?.displayName ?? brandID.rawValue
+    brandPreferencesController.document.displayName(for: brandID)
   }
 
   private func tagsForCurrentScope(kind: TagKind) -> [Tag] {
-    let brandIDRaw = kind == .special ? nil : selectedBrandID.rawValue
+    let brandIDRaw = kind == .special ? nil : selectedBrandID?.rawValue
     return tags
       .filter { $0.kind == kind && $0.brandIDRaw == brandIDRaw }
       .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -451,13 +467,24 @@ struct DrinkTagsSettingsView: View {
       message = "A \(kind.displayName.lowercased()) tag with this name already exists in this scope."
       return
     }
+    guard kind == .special || selectedBrandID != nil else { return }
     modelContext.insert(Tag(
       name: trimmed,
       kind: kind,
-      brandIDRaw: kind == .special ? nil : selectedBrandID.rawValue
+      brandIDRaw: kind == .special ? nil : selectedBrandID?.rawValue
     ))
     saveChanges()
     name.wrappedValue = ""
+  }
+
+  private func reconcileSelectedBrand() {
+    guard !brandOptions.isEmpty else {
+      selectedBrandID = nil
+      return
+    }
+    if selectedBrandID.map({ brandOptions.contains($0) }) != true {
+      selectedBrandID = brandOptions.first
+    }
   }
 
   private func rename(_ tag: Tag) {

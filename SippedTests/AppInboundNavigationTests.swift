@@ -243,7 +243,7 @@ final class AppInboundNavigationTests: XCTestCase {
   }
 
   func testValidatorRejectsKnownBrandThatIsNotReadyForSelection() throws {
-    let source = try XCTUnwrap(BrandRegistry.supported.definition(for: .monsterEnergy))
+    let source = try XCTUnwrap(BrandRegistry.legacyCompatibility.definition(for: .monsterEnergy))
     let recognisedOnly = BrandDefinition(
       id: source.id,
       displayName: source.displayName,
@@ -695,7 +695,7 @@ final class AppInboundNavigationTests: XCTestCase {
   }
 
   private func enabledTwoBrandPreferences() -> BrandPreferencesDocument {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     return preferences
   }

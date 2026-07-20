@@ -4,14 +4,17 @@ import XCTest
 // Existing device journeys keep their exact iOS behaviour while the issue #127 test file supplies
 // independent macOS-only journeys when the target is explicitly built for My Mac.
 final class MultiBrandUserJourneysUITests: XCTestCase {
+    private let auroraBrandID = "11111111-1111-4111-8111-111111111111"
+    private let summitBrandID = "22222222-2222-4222-8222-222222222222"
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
     func testThreeTabShellAndFridgeFeatureSheets() {
-        // A supported-brand fixture makes the scope sheet deterministic while the unique session
+        // A user-created fixture makes the scope sheet deterministic while the unique session
         // keeps the UI journey isolated from the simulator's normal store.
-        let app = launchApp(usesSupportedBrandFixture: true)
+        let app = launchApp(usesUserCreatedBrandFixture: true)
 
         // Only permanent destinations belong to the root tab bar; the removed feature names must
         // not survive as hidden items that VoiceOver or restoration could still select.
@@ -32,10 +35,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         // The current iPhone control is an anchored system Menu rather than the retired
         // navigation sheet. Selecting the already-active brand dismisses it without changing scope.
-        let monsterOption = app.buttons["Monster Energy"]
-        XCTAssertTrue(monsterOption.waitForExistence(timeout: 5))
+        let auroraOption = app.buttons["Aurora Energy"]
+        XCTAssertTrue(auroraOption.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["All Enabled Brands"].exists)
-        monsterOption.tap()
+        auroraOption.tap()
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
 
@@ -47,7 +50,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
 
         let accessibilityApp = launchApp(
-            usesSupportedBrandFixture: true,
+            usesUserCreatedBrandFixture: true,
             preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
         )
         // At the largest accessibility category the actions reflow vertically but retain their
@@ -58,19 +61,64 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
 
+    func testPopulatedUserBrandAccessibilityConfigurations() throws {
+        let configurations: [(name: String, arguments: [String], environment: [String: String])] = [
+            // The simulator baseline is Light. Avoid reapplying the same UIKit style during
+            // NavigationStack mount; Dark remains an explicit distinct configuration below.
+            ("light", [], [:]),
+            ("dark", ["-AppleInterfaceStyle", "Dark"], [:]),
+            ("accessibility-xxxl", [
+                "-UIPreferredContentSizeCategoryName",
+                "UICTContentSizeCategoryAccessibilityXXXL",
+            ], [:]),
+            ("increased-contrast", [], ["SIPPED_TEST_INCREASED_CONTRAST": "1"]),
+            ("reduce-transparency", [], ["SIPPED_TEST_REDUCE_TRANSPARENCY": "1"]),
+        ]
+
+        for configuration in configurations {
+            let app = launchApp(
+                usesUserCreatedBrandFixture: true,
+                additionalLaunchArguments: configuration.arguments,
+                additionalLaunchEnvironment: configuration.environment
+            )
+            let auroraBrand = app.descendants(matching: .any)["fridge.brand.\(auroraBrandID)"]
+            XCTAssertTrue(auroraBrand.waitForExistence(timeout: 8))
+            var targetIssues: [String] = []
+            try app.performAccessibilityAudit(
+                for: [.contrast, .dynamicType, .textClipped, .hitRegion]
+            ) { issue in
+                let identifier = issue.element?.identifier ?? ""
+                let label = issue.element?.label ?? ""
+                let isIssue126Target = identifier.hasPrefix("fridge.brand.")
+                    || identifier == "brand-scope.switcher"
+                    || label == "Log a drink"
+                    || label == "Choose a random drink"
+                if isIssue126Target {
+                    targetIssues.append("\(issue.compactDescription): \(label) [\(identifier)]")
+                }
+                // The audit continues across the whole screen while this focused journey reports
+                // only the controls covered by the issue #126 acceptance matrix.
+                return true
+            }
+            XCTAssertTrue(targetIssues.isEmpty, targetIssues.joined(separator: "\n"))
+            keepScreenshot(named: "Issue 126 - \(configuration.name)", from: app)
+            app.terminate()
+        }
+    }
+
     func testCompactCollectionToolbarKeepsBrandSelectorAndReflowsActions() {
         let sessionID = UUID().uuidString
-        // This explicit Debug-only fixture supplies Monster's supported preference row while the
-        // unique session still isolates every file and SwiftData record from the simulator user.
+        // This explicit Debug-only fixture supplies an ordinary saved user brand while the unique
+        // session still isolates every file and SwiftData record from the simulator user.
         var app = launchApp(
-            routeURL: "sipped://v1/brand/monster-energy/collection",
-            usesSupportedBrandFixture: true,
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            usesUserCreatedBrandFixture: true,
             sessionID: sessionID
         )
 
         let switcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(switcher.waitForExistence(timeout: 8))
-        XCTAssertEqual(switcher.label, "Active brand: Monster Energy")
+        XCTAssertEqual(switcher.label, "Active brand: Aurora Energy")
         XCTAssertTrue(app.buttons["collection-toolbar.overflow"].exists)
         keepScreenshot(named: "Issue 100 - Compact portrait toolbar", from: app)
 
@@ -78,100 +126,84 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         // system's largest accessibility category exercises the Dynamic Type overflow policy.
         app.terminate()
         app = launchApp(
-            routeURL: "sipped://v1/brand/monster-energy/collection",
-            usesSupportedBrandFixture: true,
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            usesUserCreatedBrandFixture: true,
             preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
             sessionID: sessionID
         )
         let accessibilitySwitcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(accessibilitySwitcher.waitForExistence(timeout: 8))
-        XCTAssertEqual(accessibilitySwitcher.label, "Active brand: Monster Energy")
+        XCTAssertEqual(accessibilitySwitcher.label, "Active brand: Aurora Energy")
         XCTAssertTrue(app.buttons["collection-toolbar.overflow"].isHittable)
         keepScreenshot(named: "Issue 100 - Largest Dynamic Type toolbar", from: app)
     }
 
-    func testRegularCollectionToolbarKeepsBrandSelectorInLandscape() {
-        // iPhone intentionally supports portrait only. iPad supplies the app's supported landscape
-        // layout and protects the regular-width toolbar from unnecessary action collapsing.
+    func testIPhoneCollectionToolbarRetainsPortraitContractAfterRotationRequest() {
+        // The iPhone target intentionally supports portrait only, so a device rotation request must
+        // leave the compact toolbar and its overflow action in the supported geometry.
         let app = launchApp(
-            routeURL: "sipped://v1/brand/monster-energy/collection",
-            usesSupportedBrandFixture: true
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            usesUserCreatedBrandFixture: true
         )
         XCUIDevice.shared.orientation = .landscapeLeft
-        waitForWindow(in: app, toUseLandscapeLayout: true)
+        waitForWindow(in: app, toUseLandscapeLayout: false)
 
         let switcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(switcher.waitForExistence(timeout: 8))
-        XCTAssertEqual(switcher.label, "Active brand: Monster Energy")
-        XCTAssertFalse(app.buttons["collection-toolbar.overflow"].exists)
-        XCTAssertTrue(app.buttons["Filter and sort"].isHittable)
-        keepScreenshot(named: "Issue 100 - Regular iPad landscape toolbar", from: app)
+        XCTAssertEqual(switcher.label, "Active brand: Aurora Energy")
+        XCTAssertTrue(app.buttons["collection-toolbar.overflow"].isHittable)
+        keepScreenshot(named: "Issue 126 - Portrait-only iPhone toolbar", from: app)
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testRedBullOnboardingPublishesOnceAndFridgeEditingIsStaged() {
-        // Production first launch is intentionally brand-neutral. This journey explicitly requests
-        // the supported-brand fixture so Monster exists and Red Bull can exercise onboarding.
-        let app = launchApp(usesSupportedBrandFixture: true)
-        openTab("Settings", in: app)
-        app.buttons["settings.brands-fridge.manage"].tap()
+    func testUserCreatedBrandStartsEmptyAndFridgeEditingIsStaged() {
+        let freshApp = launchApp()
+        openTab("Settings", in: freshApp)
+        freshApp.buttons["settings.brands-fridge.manage"].tap()
+        XCTAssertTrue(freshApp.staticTexts["No brands yet"].waitForExistence(timeout: 5))
+        XCTAssertFalse(freshApp.staticTexts["Monster Energy"].exists)
+        XCTAssertFalse(freshApp.staticTexts["Red Bull"].exists)
 
-        let redBullToggle = app.switches["brand-settings.track.red-bull"]
-        // At accessibility text sizes the second brand is intentionally below the first viewport;
-        // use the same scroll path a person uses instead of assuming a compact List row height.
-        scrollToElement(redBullToggle, in: app)
-        // The toggle shares a List row with a NavigationLink. Tapping its accessibility centre can
-        // resolve to that link on iOS, so target the native switch thumb at the trailing edge.
-        redBullToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertTrue(app.navigationBars["Add Red Bull"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Track Red Bull in Sipped"].exists)
+        freshApp.buttons["Add Brand"].tap()
+        let nameField = freshApp.textFields["Brand name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.tap()
+        nameField.typeText("Red Bull")
+        freshApp.buttons["Save"].tap()
+        freshApp.buttons["Done"].tap()
+        openTab("Fridge", in: freshApp)
 
-        // Welcome, Collection, Fridge, Theme and Expedition each advance to the final review.
-        let next = app.buttons["red-bull.onboarding.next"]
-        for _ in 0..<5 {
-            XCTAssertTrue(next.waitForExistence(timeout: 5))
-            next.tap()
-        }
-        let finish = app.buttons["red-bull.onboarding.done"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 5))
-        finish.tap()
-        XCTAssertTrue(app.staticTexts["Red Bull is enabled"].waitForExistence(timeout: 10))
-        app.buttons["Close"].firstMatch.tap()
+        // The name is allowed, but it was created as an ordinary UUID-backed brand and owns no
+        // default drinks or expedition content.
+        let createdBrand = freshApp.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Red Bull")
+        ).firstMatch
+        XCTAssertTrue(createdBrand.waitForExistence(timeout: 8))
+        createdBrand.tap()
+        XCTAssertTrue(freshApp.buttons["collection.empty.primary-action"].waitForExistence(timeout: 8))
 
-        // Onboarding commits its validated transaction, while the parent Done closes the staged
-        // editor without creating any default drink rows.
-        XCTAssertTrue(app.navigationBars["Brands & Fridge"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["settings.fridge.edit"].waitForExistence(timeout: 5))
-        app.buttons["settings.fridge.edit"].tap()
-
-        XCTAssertTrue(app.navigationBars["Edit Fridge"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.otherElements["fridge.brand.monster-energy"].exists)
-        let move = app.buttons["fridge.move.red-bull.left"]
-        // A one-column accessibility layout materialises the second lazy card only after it enters
-        // the viewport. Reaching its explicit move control also proves the non-drag alternative.
-        scrollToElement(move, in: app)
-        let redBullCard = app.otherElements["fridge.brand.red-bull"]
-        XCTAssertTrue(redBullCard.exists)
-        let savedPosition = redBullCard.value as? String
+        let fixtureApp = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: fixtureApp)
+        fixtureApp.buttons["settings.fridge.edit"].tap()
+        XCTAssertTrue(fixtureApp.navigationBars["Edit Fridge"].waitForExistence(timeout: 5))
+        let move = fixtureApp.buttons["fridge.move.\(summitBrandID).left"]
+        scrollToElement(move, in: fixtureApp)
+        let summitCard = fixtureApp.otherElements["fridge.brand.\(summitBrandID)"]
+        let savedPosition = summitCard.value as? String
         XCTAssertNotNil(savedPosition)
         move.tap()
-        XCTAssertNotEqual(redBullCard.value as? String, savedPosition)
-        app.buttons["Cancel"].tap()
+        XCTAssertNotEqual(summitCard.value as? String, savedPosition)
+        fixtureApp.buttons["Cancel"].tap()
 
-        // Reopening proves Cancel discarded the changed logical placement rather than merely
-        // dismissing a view whose draft happened to look correct.
-        XCTAssertTrue(app.buttons["settings.fridge.edit"].waitForExistence(timeout: 5))
-        app.buttons["settings.fridge.edit"].tap()
-        let reopenedRedBullCard = app.otherElements["fridge.brand.red-bull"]
-        scrollToElement(reopenedRedBullCard, in: app)
-        XCTAssertEqual(reopenedRedBullCard.value as? String, savedPosition)
+        fixtureApp.buttons["settings.fridge.edit"].tap()
+        let reopenedSummitCard = fixtureApp.otherElements["fridge.brand.\(summitBrandID)"]
+        scrollToElement(reopenedSummitCard, in: fixtureApp)
+        XCTAssertEqual(reopenedSummitCard.value as? String, savedPosition)
     }
 
-    func testDisabledBrandRouteShowsExplicitRecovery() {
+    func testUnknownLegacyBrandRouteShowsExplicitRecovery() {
         let app = launchApp(routeURL: "sipped://v1/brand/red-bull/collection")
-        XCTAssertTrue(app.staticTexts["Brand is disabled"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Enable and Open"].exists)
+        XCTAssertTrue(app.staticTexts["Brand is not supported"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Manage Brands"].exists)
     }
 
@@ -298,9 +330,12 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         app.buttons["Done"].tap()
         openTab("Fridge", in: app)
-        let brand = app.buttons[longBrandName]
+        let brand = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "fridge.brand.")
+        ).firstMatch
         XCTAssertTrue(brand.waitForExistence(timeout: 8))
         XCTAssertTrue(brand.isHittable)
+        XCTAssertTrue(brand.label.hasPrefix(longBrandName))
         XCTAssertFalse((brand.value as? String ?? "").isEmpty)
         keepScreenshot(named: "Issue 126 - Full long brand at Accessibility XXXL", from: app)
         brand.tap()
@@ -356,24 +391,30 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         routeURL: String? = nil,
         backupRestorePreview: Bool = false,
         appIconID: String? = nil,
-        usesSupportedBrandFixture: Bool = false,
+        usesUserCreatedBrandFixture: Bool = false,
         preferredContentSizeCategory: String? = nil,
+        additionalLaunchArguments: [String] = [],
+        additionalLaunchEnvironment: [String: String] = [:],
         sessionID: String = UUID().uuidString
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         // One UUID owns one fixture store. Tests never reuse or open the simulator's normal store.
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = sessionID
+        for (key, value) in additionalLaunchEnvironment {
+            app.launchEnvironment[key] = value
+        }
         if let routeURL { app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] = routeURL }
         if backupRestorePreview { app.launchEnvironment["SIPPED_TEST_BACKUP_RESTORE_PREVIEW"] = "1" }
         if let appIconID { app.launchEnvironment["SIPPED_TEST_APP_ICON_ID"] = appIconID }
-        if usesSupportedBrandFixture {
-            app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "supported-defaults"
+        if usesUserCreatedBrandFixture {
+            app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "user-created-populated"
         }
         if let preferredContentSizeCategory {
             // UIKit consumes this documented testing default before SwiftUI builds the first view.
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", preferredContentSizeCategory]
         }
+        app.launchArguments += additionalLaunchArguments
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app

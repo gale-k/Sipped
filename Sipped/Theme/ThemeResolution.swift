@@ -254,7 +254,8 @@ nonisolated enum SippedThemeResolver {
     guard preference.isEnabled else {
       return fallback(context, globalThemeID, validGlobalID, .disabledBrand)
     }
-    guard let definition = registry.definition(for: brandID) else {
+    guard let definition = registry.definition(for: brandID)
+      ?? preference.userManagedDefinition(registry: registry) else {
       return fallback(context, globalThemeID, validGlobalID, .unknownBrand)
     }
     guard let rawBrandThemeID = preference.selectedThemeRawID else {
@@ -465,7 +466,7 @@ struct SippedThemeColor: ShapeStyle, View {
     let theme = environment.sippedThemeResolution.theme
     let scheme = environment.colorScheme
     let palette = theme.palette(for: scheme)
-    if environment.colorSchemeContrast == .increased,
+    if environment.sippedEffectiveColorSchemeContrast == .increased,
       let override = increasedContrastColor(palette: palette, scheme: scheme)
     {
       return override.opacity(opacityValue)

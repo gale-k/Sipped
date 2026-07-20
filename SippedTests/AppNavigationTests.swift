@@ -4,6 +4,34 @@ import XCTest
 @testable import Sipped
 
 final class AppNavigationTests: XCTestCase {
+  @MainActor
+  func testRootNavigationCoordinatorWaitsForExactMountedTab() async {
+    let coordinator = RootNavigationTransitionCoordinator()
+    var didResume = false
+
+    Task { @MainActor in
+      await coordinator.waitForMount(of: .stats)
+      didResume = true
+    }
+    await Task.yield()
+    // A stale acknowledgement from a previously visible tab must not release the transition.
+    coordinator.acknowledgeMounted(.home)
+    try? await Task.sleep(for: .milliseconds(10))
+    XCTAssertFalse(didResume)
+    coordinator.acknowledgeMounted(.stats)
+    await Task.yield()
+    XCTAssertTrue(didResume)
+  }
+
+  @MainActor
+  func testRootNavigationCoordinatorDoesNotWaitAgainAfterInitialMount() async {
+    let coordinator = RootNavigationTransitionCoordinator()
+    coordinator.acknowledgeMounted(.home)
+
+    // Repeated same-tab startup requests can proceed without inventing another mount event.
+    await coordinator.waitForInitialMount(of: .home)
+  }
+
   func testRootTabModelContainsOnlyFridgeStatsAndSettingsInOrder() {
     // Compatibility destinations can still decode old links, but they are never root tab items.
     XCTAssertEqual(AppTab.rootTabs, [.home, .stats, .settings])
@@ -11,6 +39,57 @@ final class AppNavigationTests: XCTestCase {
     XCTAssertEqual(AppTab.rootTabs.map(\.title), ["Fridge", "Stats", "Settings"])
     XCTAssertFalse(AppTab.log.isRootTab)
     XCTAssertFalse(AppTab.random.isRootTab)
+  }
+
+  @MainActor
+  func testApplicationCoordinatorRejectsOnlyTrulyIdenticalNavigationRequests() {
+    let home = AppRouter(tab: .home)
+    let log = AppRouter(tab: .log)
+    let random = AppRouter(tab: .random)
+    let stats = AppRouter(tab: .stats)
+    let settings = AppRouter(tab: .settings)
+    let startup = AppNavigationRequest(selectedTab: .home, scope: .allEnabled, path: [])
+
+    XCTAssertTrue(
+      AppRouteApplicationCoordinator.isAlreadyApplied(
+        startup,
+        selectedTab: .home,
+        presentedFridgeFeature: nil,
+        homeRouter: home,
+        logRouter: log,
+        randomRouter: random,
+        statsRouter: stats,
+        settingsRouter: settings
+      )
+    )
+    XCTAssertFalse(
+      AppRouteApplicationCoordinator.isAlreadyApplied(
+        AppNavigationRequest(selectedTab: .log, scope: .allEnabled, path: []),
+        selectedTab: .home,
+        presentedFridgeFeature: nil,
+        homeRouter: home,
+        logRouter: log,
+        randomRouter: random,
+        statsRouter: stats,
+        settingsRouter: settings
+      )
+    )
+    XCTAssertFalse(
+      AppRouteApplicationCoordinator.isAlreadyApplied(
+        AppNavigationRequest(
+          selectedTab: .stats,
+          scope: .allEnabled,
+          path: [.achievement(AchievementInstanceID(achievementID: .collector, scope: .global))]
+        ),
+        selectedTab: .stats,
+        presentedFridgeFeature: nil,
+        homeRouter: home,
+        logRouter: log,
+        randomRouter: random,
+        statsRouter: stats,
+        settingsRouter: settings
+      )
+    )
   }
 
   func testEveryRouteRoundTripsThroughStableCodableContract() throws {
@@ -636,7 +715,7 @@ final class AppNavigationTests: XCTestCase {
   }
 
   private func enabledTwoBrandPreferences() -> BrandPreferencesDocument {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     return preferences
   }

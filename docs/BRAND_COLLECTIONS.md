@@ -10,18 +10,16 @@ detail presentation. One `Can` remains one tracking record and, when Drank, one 
 - Disabled brands are excluded from ordinary collection scopes while their stored data remains intact.
 - Include-disabled scope is reserved for recovery and import tooling and is not exposed as normal UI.
 
-Every brand enters `UnifiedBrandCollectionView`; the host never checks for Monster Energy. The same
-screen overlays tracked records onto any installed catalogue, shows catalogue-only entries without
-creating records, and remains the collection surface for custom or empty brands. Monster Energy and
-Red Bull are user-managed, so Red Bull starts with no default listings and shows only records the
-user creates or explicitly imports.
+Every persisted user-created brand enters `UnifiedBrandCollectionView`; the host never checks for a
+real-world brand name. The same screen can overlay tracked records onto an explicitly imported
+catalogue, but Sipped ships no catalogue definitions and adding a brand creates no collection rows.
 
 ## Record identity
 
 Every record is identified by stable brand identity plus its durable `backupID`; names and aliases
 are never used to infer identity. This means two brands can contain the same visible name safely.
 Optional catalogue-local IDs already stored on records remain preserved for backup compatibility,
-but Sipped does not use them to create Red Bull listings.
+but Sipped never uses them to create listings implicitly.
 
 Every persisted `Can` remains a separate card. Rows use `brandIDRaw` plus `backupID`; if a
 malformed legacy store contains a duplicate durable ID, each row receives a temporary display-only
@@ -63,20 +61,20 @@ and omits ambiguous duplicates instead of constructing a duplicate-key dictionar
 Every tracked route from Collection, search, Log, Random, Stats and Missing Data opens
 `CanDetailView`. The shared shell preserves photo, previous/next, rating, favourite, sharing,
 status, edit, tag, context, date, story and notes behaviour. Exact catalogue facts appear as an
-additional section. Legacy Monster records retain their documented default hierarchy; every other
-brand uses personal values first, then exact-size verified catalogue nutrition, and otherwise shows
-the value as unavailable. Missing display metadata uses `Unknown brand` without exposing raw IDs.
+additional section. Retained legacy records preserve their compatible saved values; current records
+use personal values first, then explicitly imported exact-size catalogue nutrition, and otherwise
+show the value as unavailable. Missing display metadata uses `Unknown brand` without exposing raw IDs.
 
 ## Visual and accessibility contract
 
-Every supported brand exposes the same searchable collection surface and reads the same global
-**Collection** or **Shelf** preference as Monster. Red Bull shelves match Monster's adaptive card
-dimensions, tried/untried treatment, rating state, favourite-colour wash, badges and press feedback.
+Every saved brand exposes the same searchable collection surface and reads the same global
+**Collection** or **Shelf** preference. Every shelf uses the same adaptive card dimensions,
+tried/untried treatment, rating state, favourite-colour wash, badges and press feedback.
 Tracked rows retain photographs and record actions. Selection and mass editing apply only to real
 user records; catalogue-only rows remain visible but cannot be selected for personal mutations.
 On compact-width iPhones and at accessibility text sizes, secondary collection actions move into
-one 44-point overflow menu so the centred brand selector can keep common names such as
-**Monster Energy** intact. Wider iPad and Mac layouts retain individually visible toolbar actions;
+one 44-point overflow menu so the centred brand selector can keep ordinary user-entered names
+intact. Wider iPad and Mac layouts retain individually visible toolbar actions;
 very long custom names scale modestly before truncating and never hide the dropdown chevron.
 
 ## Performance

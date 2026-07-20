@@ -1,5 +1,9 @@
 # Multi-Brand Architecture Audit
 
+> Historical design record: Issue #126 supersedes every current-product reference below to a
+> built-in Monster or Red Bull brand, catalogue, onboarding flow, or expedition. Production now
+> starts with no brands or content; those stable IDs survive only in private compatibility paths.
+
 > Implementation status: issues #34–#53 have delivered the multi-brand architecture on the
 > integration branch. Issue #54 owns the final migration, regression, performance, accessibility and
 > platform evidence. Sections describing the pre-overhaul baseline remain intentionally historical;

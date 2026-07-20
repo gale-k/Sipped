@@ -228,7 +228,7 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         for request: AppNavigationRequest?
     ) -> AppRouteRecoveryReason? {
         guard let request else { return nil }
-        var preferences = BrandPreferencesDocument.defaultDocument()
+        var preferences = BrandPreferencesDocument.legacySeedDocument()
         preferences.setEnabled(true, for: .redBull)
         let result = AppRouteValidator.validate(
             request,

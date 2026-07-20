@@ -548,7 +548,7 @@ final class BrandCollectionTests: XCTestCase {
   private func enabledPreferences(
     including additionalBrandID: BrandID? = nil
   ) -> BrandPreferencesDocument {
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     if let additionalBrandID {
       preferences.brands.append(

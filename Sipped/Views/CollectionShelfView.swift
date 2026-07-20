@@ -32,6 +32,7 @@ struct CollectionShelfCard: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isHovered: Bool = false
 
@@ -286,7 +287,18 @@ struct CollectionShelfCard: View {
     }
 
     private var usesStrongerContrast: Bool {
-        reduceTransparency || differentiateWithoutColor || colorSchemeContrast == .increased
+        effectiveReduceTransparency
+            || differentiateWithoutColor
+            || effectiveColorSchemeContrast == .increased
+    }
+
+    private var effectiveColorSchemeContrast: ColorSchemeContrast {
+        accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
+            ?? colorSchemeContrast
+    }
+
+    private var effectiveReduceTransparency: Bool {
+        accessibilityOverride.reduceTransparency ?? reduceTransparency
     }
 
     private var favouriteBackgroundOpacity: Double {

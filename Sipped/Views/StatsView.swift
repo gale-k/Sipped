@@ -60,7 +60,7 @@ struct StatsView: View {
 
     init(
         navigationPath: Binding<[AppRoute]>,
-        brandScope: BrandScope = .brand(.monsterEnergy),
+        brandScope: BrandScope = .allEnabled,
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
@@ -226,7 +226,8 @@ struct StatsView: View {
             }
             #endif
             .navigationDestination(for: AppRoute.self) { route in
-                switch route {
+                AnyView(Group {
+                  switch route {
                 case .drink(let brandID, let backupID):
                     if let can = uniqueTrackingRecord(
                         brandID: brandID,
@@ -258,7 +259,8 @@ struct StatsView: View {
                     )
                 default:
                     UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Stats.")
-                }
+                  }
+                })
             }
         }
     }

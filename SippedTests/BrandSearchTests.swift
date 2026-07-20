@@ -107,7 +107,11 @@ final class BrandSearchTests: XCTestCase {
       occasionTag: .gaming,
       moodTag: .focused
     )
-    let snapshot = CollectionSnapshot((offset: 0, element: can), backupIDCount: 1)
+    let snapshot = CollectionSnapshot(
+      (offset: 0, element: can),
+      backupIDCount: 1,
+      brandSearchTerms: ["Monster Energy"]
+    )
 
     // Legacy singular context values remain searchable until a normal edit writes their plural
     // representation; the collection observation boundary tracks both storage forms.
@@ -285,7 +289,7 @@ final class BrandSearchTests: XCTestCase {
     let repository = BrandCollectionResultsRepository()
     let monster = record(brandID: .monsterEnergy, name: "Monster", notes: "ordinary")
     let redBull = record(brandID: .redBull, name: "Red Bull", notes: "hidden private note")
-    var preferences = BrandPreferencesDocument.defaultDocument()
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.setVisibleInFridge(false, for: .redBull)
 
@@ -376,7 +380,7 @@ final class BrandSearchTests: XCTestCase {
     barcodes: [String] = []
   ) -> BrandSearchDocument {
     let backupID = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", id + 1))!
-    let brand = BrandRegistry.supported.definition(for: brandID)
+    let brand = BrandRegistry.legacyCompatibility.definition(for: brandID)
     return BrandSearchDocument(
       identity: .record(brandID: brandID, backupID: backupID),
       kind: .trackedDrink,

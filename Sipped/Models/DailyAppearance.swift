@@ -213,7 +213,7 @@ final class DailyAppearanceController: ObservableObject {
         } else {
             // The bundle stays cached for history, but effective values immediately return to the
             // untouched manual keys as soon as this published flag becomes false.
-            currentBundle = nil
+            if currentBundle != nil { currentBundle = nil }
         }
     }
 
@@ -223,7 +223,9 @@ final class DailyAppearanceController: ObservableObject {
         profile: DailyAppearanceAccessibilityProfile = .standard
     ) {
         guard isEnabled else {
-            currentBundle = nil
+            // @Published emits even for nil-to-nil assignments. Avoiding that no-op publication is
+            // important at launch because it otherwise rebuilds the root NavigationStack mid-mount.
+            if currentBundle != nil { currentBundle = nil }
             return
         }
 
@@ -237,7 +239,7 @@ final class DailyAppearanceController: ObservableObject {
             // controller agree after timezone changes.
             recentBundles.removeAll { $0.dayKey == key }
             recentBundles.insert(saved, at: 0)
-            currentBundle = saved
+            if currentBundle != saved { currentBundle = saved }
             persistState()
             return
         }
@@ -262,7 +264,8 @@ final class DailyAppearanceController: ObservableObject {
     }
 
     func reloadFromDefaults(profile: DailyAppearanceAccessibilityProfile = .standard) {
-        isEnabled = defaults.bool(forKey: Self.enabledStorageKey)
+        let restoredEnabled = defaults.bool(forKey: Self.enabledStorageKey)
+        if isEnabled != restoredEnabled { isEnabled = restoredEnabled }
         if let data = defaults.data(forKey: Self.stateStorageKey),
            let state = try? JSONDecoder().decode(DailyAppearanceStoredState.self, from: data) {
             recentBundles = state.recentBundles
@@ -273,8 +276,8 @@ final class DailyAppearanceController: ObservableObject {
     }
 
     func reset() {
-        isEnabled = false
-        currentBundle = nil
+        if isEnabled { isEnabled = false }
+        if currentBundle != nil { currentBundle = nil }
         recentBundles = []
         defaults.removeObject(forKey: Self.enabledStorageKey)
         defaults.removeObject(forKey: Self.stateStorageKey)
@@ -313,7 +316,7 @@ final class DailyAppearanceController: ObservableObject {
         recentBundles.removeAll { $0.dayKey == dayKey }
         recentBundles.insert(selected, at: 0)
         recentBundles = Array(recentBundles.prefix(7))
-        currentBundle = selected
+        if currentBundle != selected { currentBundle = selected }
         persistState()
     }
 
