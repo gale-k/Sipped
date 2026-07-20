@@ -207,7 +207,7 @@ struct RandomDrinkView: View {
                     .frame(width: 104, height: 104)
                 Image(systemName: "shuffle.circle.fill")
                     .font(.system(size: 72, weight: .bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .rotationEffect(.degrees(isShuffling ? 18 : 0))
                     .scaleEffect(isShuffling ? 1.08 : 1)
             }
@@ -391,7 +391,7 @@ struct RandomDrinkView: View {
                 selectedOccasion = nil
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .padding(.top, 3)
         }
         .font(.subheadline)
@@ -450,7 +450,7 @@ struct RandomDrinkView: View {
                 AnyView(
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 )
             }
         }
@@ -467,7 +467,7 @@ struct RandomDrinkView: View {
             HStack(spacing: 8) {
                 Label(matchCountText(for: matchCount), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.headline)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 Spacer()
                 if filter.isActive {
                     Button("Clear") {
@@ -477,7 +477,7 @@ struct RandomDrinkView: View {
                         rouletteCan = nil
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
 
@@ -514,7 +514,7 @@ struct RandomDrinkView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Possible Picks")
                     .font(.headline)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
 
                 ForEach(previewCans) { can in
                     Button {

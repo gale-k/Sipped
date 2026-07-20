@@ -25,11 +25,17 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
 }
 
+private enum SettingsScrollTarget {
+    // A named target remains stable even as Settings sections are expanded or reordered.
+    static let exportSuccess = "settings-backup-export-success"
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) var colorSchemeContrast
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
@@ -52,6 +58,9 @@ struct SettingsView: View {
     @State private var showingExportOptions: Bool = false
     @State private var lastExportSelection: BackupExportSelection = .completeApp
     @State private var pendingBackupRestore: BackupRestoreAnalysis?
+    // A sheet and an alert cannot reliably become active in the same SwiftUI presentation pass.
+    // Keep the completed result until the preview has fully dismissed, then present it in onDismiss.
+    @State private var deferredBackupRestoreMessage: BackupRestoreMessage?
     // Debug UI automation uses this one-shot guard to exercise the real preview without opening
     // the system document picker or touching a normal simulator collection.
     @State private var hasPreparedUITestBackupRestorePreview = false
@@ -352,7 +361,7 @@ struct SettingsView: View {
                         generateExport(selection: selection)
                     }
                 }
-                .sheet(item: $pendingBackupRestore) { analysis in
+                .sheet(item: $pendingBackupRestore, onDismiss: presentDeferredBackupRestoreMessage) { analysis in
                     BackupRestorePreviewView(
                         analysis: analysis,
                         onCancel: {
@@ -557,20 +566,30 @@ struct SettingsView: View {
     }
 
     private var settingsScreenContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // Each row is constructed through its own AnyView boundary. Keeping this root
-                // type shallow prevents the physical-device Swift metadata decoder from walking
-                // the entire Settings screen's deeply nested generic view tree during launch.
-                ForEach(visibleSettingsSections) { section in
-                    settingsScreenSection(section)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    // Each row is constructed through its own AnyView boundary. Keeping this root
+                    // type shallow prevents the physical-device Swift metadata decoder from walking
+                    // the entire Settings screen's deeply nested generic view tree during launch.
+                    ForEach(visibleSettingsSections) { section in
+                        settingsScreenSection(section)
+                    }
+                }
+                .padding(28)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            // The floating tab bar overlays the bottom edge on iPhone. The export-success target
+            // needs enough scroll room to bring both its buttons above that persistent control.
+            .sippedScrollableBottomInset(96)
+            .onChange(of: exportCreatedAt) { _, createdAt in
+                guard createdAt != nil else { return }
+                withAnimation(.easeInOut) {
+                    proxy.scrollTo(SettingsScrollTarget.exportSuccess, anchor: .bottom)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
         }
-        .sippedScrollableBottomInset()
         .sippedScreenBackground()
     }
 
@@ -695,7 +714,7 @@ struct SettingsView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "paintpalette.fill")
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 42, height: 42)
                         .background(
                             SippedThemeColor.accent.opacity(0.14),
@@ -847,7 +866,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "sterlingsign.circle.fill")
                         .font(.headline.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 34, height: 34)
                         .background(
                             SippedThemeColor.accent.opacity(0.14),
@@ -938,7 +957,7 @@ struct SettingsView: View {
             HStack(spacing: 14) {
                 Image(systemName: systemImage)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .frame(width: 42, height: 42)
                     .background(
                         SippedThemeColor.accent.opacity(0.14),
@@ -1030,7 +1049,7 @@ struct SettingsView: View {
         return AnyView(
             settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
                 Text(exportError)
-                    .foregroundStyle(SippedThemeColor.danger)
+                    .foregroundStyle(SippedThemeColor.dangerText)
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1115,7 +1134,7 @@ struct SettingsView: View {
         case .denied:
             VStack(alignment: .leading, spacing: 10) {
                 Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
-                    .foregroundStyle(SippedThemeColor.danger)
+                    .foregroundStyle(SippedThemeColor.dangerText)
                 Button("Open System Settings") {
                     openNotificationSystemSettings()
                 }
@@ -1125,7 +1144,7 @@ struct SettingsView: View {
         case .authorised, .provisional, .ephemeral:
             Label("System notifications are allowed.", systemImage: "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
         case .notDetermined:
             Text("Permission will be requested when you enable either option.")
                 .font(.footnote)
@@ -1151,7 +1170,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
 
             content()
         }
@@ -1181,7 +1200,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label(title, systemImage: systemImage)
                         .font(.headline)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
 
                     Spacer()
 
@@ -1275,6 +1294,7 @@ struct SettingsView: View {
                 .stroke(SippedThemeColor.success.opacity(0.38), lineWidth: 1)
         )
         .sippedThemeResponsive()
+        .id(SettingsScrollTarget.exportSuccess)
     }
 
     private var dangerZoneCard: some View {
@@ -1288,7 +1308,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Label("Danger Zone", systemImage: "exclamationmark.triangle.fill")
                         .font(.headline)
-                        .foregroundStyle(SippedThemeColor.danger)
+                        .foregroundStyle(SippedThemeColor.dangerText)
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
@@ -1588,8 +1608,7 @@ struct SettingsView: View {
             // Restore success is shown only after every new or updated model is durable on disk.
             try modelContext.saveWithRollback()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
-            pendingBackupRestore = nil
-            backupRestoreMessage = .success(
+            deferredBackupRestoreMessage = .success(
                 added: analysis.newCans.count,
                 replaced: replacingIDs.count + replacingExpeditionPackIDs.count,
                 skipped: analysis.exactDuplicateCount
@@ -1603,6 +1622,9 @@ struct SettingsView: View {
                         .preference(for: .redBull)?.isEnabled == true
                 )
             )
+            // Queue the result before dismissal so onDismiss can never observe an empty message
+            // if SwiftUI releases the preview sheet immediately after this state transaction.
+            pendingBackupRestore = nil
         } catch {
             // SwiftData's rollback removes all unsaved inserts and relationship edits. Portable
             // settings live in separate stores, so compensate each published stage in reverse.
@@ -1656,6 +1678,14 @@ struct SettingsView: View {
                 : " Sipped could not verify recovery of \(recoveryFailures.joined(separator: ", ")). Relaunch and review those settings before making more changes."
             backupRestoreMessage = .failure(error.localizedDescription + recoveryDetail)
         }
+    }
+
+    private func presentDeferredBackupRestoreMessage() {
+        // This runs after SwiftUI has released the restore-preview presentation slot, avoiding
+        // the lost success alert reported when the restore action dismissed its own sheet.
+        guard let deferredBackupRestoreMessage else { return }
+        self.deferredBackupRestoreMessage = nil
+        backupRestoreMessage = deferredBackupRestoreMessage
     }
 
     private func restoreSummary(added: Int, replaced: Int, skipped: Int) -> String {

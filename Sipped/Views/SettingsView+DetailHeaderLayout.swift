@@ -7,7 +7,7 @@ extension SettingsView {
             HStack(spacing: 10) {
                 Image(systemName: "rectangle.3.group.bubble")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .frame(width: 30, height: 30)
                     .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
@@ -152,7 +152,7 @@ extension SettingsView {
             .overlay(
                 Image(systemName: "photo.fill")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             )
     }
 

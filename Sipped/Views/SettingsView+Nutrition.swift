@@ -83,7 +83,7 @@ extension SettingsView {
                     selectedEdition?.completionTotal = nil
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             }
         }
     }
@@ -107,7 +107,7 @@ extension SettingsView {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.headline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .frame(width: 34, height: 34)
                     .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 

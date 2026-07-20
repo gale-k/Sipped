@@ -501,7 +501,7 @@ struct CollectionView: View {
                     // Match the compact visual scale of the native Filter and Select toolbar glyphs.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
             .accessibilityLabel("Add Can")
         }
@@ -518,7 +518,7 @@ struct CollectionView: View {
                     // Keep both leading icons matched at the same compact toolbar scale.
                     .font(.system(size: 15, weight: .semibold))
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
             .accessibilityLabel("Expedition Packs")
         }
@@ -558,7 +558,7 @@ struct CollectionView: View {
                 Label("Filter & Sort", systemImage: filter.hasAppliedCriteria ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .labelStyle(.iconOnly)
                     // Keep the toolbar icon inside the app's accent colour instead of falling back to the default black system tint.
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
             .accessibilityLabel("Filter and Sort")
 
@@ -567,7 +567,7 @@ struct CollectionView: View {
                     Label("Select", systemImage: "checkmark.circle")
                         .labelStyle(.iconOnly)
                         // The selection button uses the same themed foreground so the top-right actions read as part of the app chrome.
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 }
                 .accessibilityLabel("Select Cans")
             }
@@ -714,7 +714,7 @@ struct CollectionView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(SippedThemeColor.success)
+                .foregroundStyle(SippedThemeColor.successText)
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectedCount == 0 ? "Select cans to edit together" : "\(selectedCount) selected")
                     .font(.subheadline.weight(.bold))
@@ -728,7 +728,7 @@ struct CollectionView: View {
                 selectedCanIDs.removeAll()
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .disabled(selectedCanIDs.isEmpty)
         }
         .padding(.horizontal)
@@ -981,7 +981,7 @@ struct CollectionView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(derivedResults.visibleCans.count) match\(derivedResults.visibleCans.count == 1 ? "" : "es")")
                     .font(.subheadline.weight(.bold))
@@ -999,7 +999,7 @@ struct CollectionView: View {
                 updateFilter { $0 = CollectionFilter() }
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -1019,7 +1019,7 @@ struct CollectionView: View {
             Spacer()
             Image(systemName: filter.isActive ? "magnifyingglass" : "bolt.circle.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text(copy.title)
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
@@ -1368,7 +1368,7 @@ struct QuickNoteSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -1376,7 +1376,7 @@ struct QuickNoteSheet: View {
                         save()
                     }
                     .fontWeight(.bold)
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
             .task {

@@ -282,7 +282,7 @@ extension StatsView {
             if metrics.count > 6 {
                 Button(showsAllContextRows ? "Show Less" : "Show All") { showsAllContextRows.toggle() }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
         }
     }
@@ -351,7 +351,7 @@ private struct ContextCoverageStrip: View {
     var body: some View {
         HStack(spacing: 12) {
             Label("\(logsWithContext) tagged", systemImage: "sparkles")
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Spacer(minLength: 4)
             Label("\(logsWithoutContext) without", systemImage: "circle.dashed")
                 .foregroundStyle(SippedThemeColor.secondaryText)
@@ -391,7 +391,7 @@ private struct ContextMetricRow: View {
                 Spacer(minLength: 4)
                 if let rating = metric.averageRating {
                     Label(String(format: "%.1f (%d)", rating, metric.ratedCount), systemImage: "star.fill")
-                        .foregroundStyle(SippedThemeColor.rating)
+                        .foregroundStyle(SippedThemeColor.ratingText)
                 }
             }
             .font(.caption2.weight(.semibold))

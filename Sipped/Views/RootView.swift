@@ -491,6 +491,10 @@ struct RootView: View {
         // Mark restoration complete only after every awaited catalogue check and router mutation.
         // This prevents change handlers from overwriting the saved destination midway through I/O.
         hasRestoredStartup = true
+        // SwiftUI's NavigationStack must observe the restored path before an already-queued URL or
+        // notification replaces it. Crossing one main-run-loop boundary prevents two legitimate
+        // NavigationRequestObserver writes from landing in the same rendered frame.
+        await waitForNextNavigationUpdateCycle()
         await consumePendingInboundRoutesIfReady()
     }
 
@@ -548,10 +552,23 @@ struct RootView: View {
                 switch result {
                 case .ready(let accepted):
                     applyNavigationRequest(accepted)
+                    // Several URLs or notifications can arrive before the scene becomes ready. Apply
+                    // them in FIFO order, but give NavigationStack one update cycle per request so
+                    // rapid delivery cannot publish several paths during a single frame.
+                    await waitForNextNavigationUpdateCycle()
                 case .recovery(let recovery):
                     routeRecoveryError = nil
                     routeRecovery = recovery
                 }
+            }
+        }
+    }
+
+    @MainActor
+    private func waitForNextNavigationUpdateCycle() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                continuation.resume()
             }
         }
     }

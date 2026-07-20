@@ -764,6 +764,20 @@ struct BackupRestoreAnalysis: Identifiable {
         return Set(canIDs + tagIDs + expeditionIDs + preferenceIDs + historyIDs)
             .sorted { $0.rawValue < $1.rawValue }
     }
+
+    // Restore previews are rendered before their optional personalisation is committed. Prefer
+    // the archived preference name so a valid user-created brand is never presented as unknown,
+    // then fall back to the current device's saved display identity.
+    func displayName(
+        for brandID: BrandID,
+        currentPreferences: BrandPreferencesDocument,
+        registry: BrandRegistry = .supported
+    ) -> String {
+        if let archivedPreference = export.personalisation?.brandPreferences?.preference(for: brandID) {
+            return archivedPreference.resolvedDisplayName(registry: registry)
+        }
+        return currentPreferences.displayName(for: brandID, registry: registry)
+    }
 }
 
 enum BackupRestorer {
@@ -1086,7 +1100,13 @@ enum BackupRestorer {
         decoder.dateDecodingStrategy = .iso8601
         let export: CollectionExport
         do { export = try decoder.decode(CollectionExport.self, from: exportData) }
-        catch { throw BackupRestoreError.invalidFormat(error.localizedDescription) }
+        catch {
+            // DecodingError descriptions include implementation detail and can echo arbitrary
+            // archive content. Convert them to a concise, safe location the person can act on.
+            throw BackupRestoreError.invalidFormat(
+                formattedDecodingFailure(error, archiveMember: "collection.json")
+            )
+        }
 
         guard export.version == CollectionExporter.currentVersion else {
             throw BackupRestoreError.unsupportedBackup(
@@ -1094,6 +1114,61 @@ enum BackupRestorer {
             )
         }
         return (export, entries)
+    }
+
+    private static func formattedDecodingFailure(
+        _ error: Error,
+        archiveMember: String
+    ) -> String {
+        let member = safeArchiveMemberName(archiveMember)
+        guard let decodingError = error as? DecodingError else {
+            return "\(member) could not be read as a Sipped backup."
+        }
+
+        let codingPath: [CodingKey]
+        let issue: String
+        switch decodingError {
+        case .dataCorrupted(let context):
+            codingPath = context.codingPath
+            issue = "contains invalid data"
+        case .keyNotFound(let key, let context):
+            codingPath = context.codingPath + [key]
+            issue = "is missing required data"
+        case .typeMismatch(_, let context):
+            codingPath = context.codingPath
+            issue = "contains a value of the wrong type"
+        case .valueNotFound(_, let context):
+            codingPath = context.codingPath
+            issue = "contains a missing required value"
+        @unknown default:
+            return "\(member) could not be read as a Sipped backup."
+        }
+
+        let path = safeCodingPath(codingPath)
+        let record = codingPath.compactMap(\.intValue).first.map { " (record \($0 + 1))" } ?? ""
+        return "\(member) \(issue) at \(path)\(record)."
+    }
+
+    private static func safeArchiveMemberName(_ archiveMember: String) -> String {
+        // The member is supplied by this importer, but retain only a known safe filename in case
+        // a future caller passes an archive path with unexpected or user-controlled segments.
+        URL(fileURLWithPath: archiveMember).lastPathComponent == "collection.json"
+            ? "collection.json"
+            : "the collection data"
+    }
+
+    private static func safeCodingPath(_ codingPath: [CodingKey]) -> String {
+        guard !codingPath.isEmpty else { return "the backup root" }
+        let components = codingPath.map { key -> String in
+            if let index = key.intValue { return "[\(index)]" }
+            let safeName = key.stringValue.filter { character in
+                character.isLetter || character.isNumber || character == "_"
+            }
+            return safeName.isEmpty ? "field" : safeName
+        }
+        return components.reduce(into: "") { path, component in
+            path += component.hasPrefix("[") || path.isEmpty ? component : ".\(component)"
+        }
     }
 
     private static func isExactDuplicate(

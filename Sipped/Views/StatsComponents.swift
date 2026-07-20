@@ -12,9 +12,9 @@ struct TimelineSelectionSummary: View {
                     .foregroundStyle(SippedThemeColor.primaryText)
                 Spacer()
                 Label("\(selection.boughtCount) Bought", systemImage: "circle.fill")
-                    .foregroundStyle(SippedThemeColor.warning)
+                    .foregroundStyle(SippedThemeColor.warningText)
                 Label("\(selection.drankCount) Drank", systemImage: "circle.fill")
-                    .foregroundStyle(SippedThemeColor.success)
+                    .foregroundStyle(SippedThemeColor.successText)
             } else {
                 Text(" ")
                 Spacer()
@@ -184,10 +184,11 @@ struct SummaryStat: View {
 
     var body: some View {
         let semanticColor = SippedThemeColor(color)
+        let semanticText = SippedThemeColor.text(for: color)
         VStack(spacing: 4) {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(semanticColor)
+                .foregroundStyle(semanticText)
             RollingRecordNumber(value: Double(count), style: .integer, isActive: isRecord)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -218,10 +219,11 @@ struct MeasurementStat: View {
 
     var body: some View {
         let semanticColor = SippedThemeColor(color)
+        let semanticText = SippedThemeColor.text(for: color)
         VStack(spacing: 4) {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(semanticColor)
+                .foregroundStyle(semanticText)
             if let numericValue {
                 RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
                     .font(.title3.weight(.bold))
@@ -307,10 +309,11 @@ struct TopRatingCard: View {
 
     var body: some View {
         let semanticColor = SippedThemeColor(bucket.color)
+        let semanticText = SippedThemeColor.text(for: bucket.color)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "crown.fill")
-                    .foregroundStyle(semanticColor)
+                    .foregroundStyle(semanticText)
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
@@ -329,7 +332,7 @@ struct TopRatingCard: View {
                 StarRatingDisplay(rating: bucket.average, size: 13, spacing: 1)
                 RollingRecordNumber(value: bucket.average, style: .oneDecimal, isActive: isRecord)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(semanticColor)
+                    .foregroundStyle(semanticText)
             }
 
             Text("\(bucket.count) rated drink\(bucket.count == 1 ? "" : "s")")
@@ -356,12 +359,13 @@ struct SillyHighlightCard: View {
 
     var body: some View {
         let semanticColor = SippedThemeColor(highlight.color)
+        let semanticText = SippedThemeColor.text(for: highlight.color)
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: highlight.systemImage)
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(semanticColor)
+                        .foregroundStyle(semanticText)
                         .frame(width: 34, height: 34)
                         .background(semanticColor.opacity(isSelected ? 0.24 : 0.14), in: RoundedRectangle(cornerRadius: 9))
                     Text(highlight.title)
@@ -371,7 +375,7 @@ struct SillyHighlightCard: View {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(semanticColor)
+                            .foregroundStyle(semanticText)
                     }
                 }
 
@@ -386,7 +390,7 @@ struct SillyHighlightCard: View {
                             StarRatingDisplay(rating: value, size: 11, spacing: 1)
                             Text(String(format: "%.1f", value))
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(semanticColor)
+                                .foregroundStyle(semanticText)
                         }
                     }
                 } else {
@@ -429,10 +433,11 @@ struct SillyHighlightInfoPanel: View {
 
     var body: some View {
         let semanticColor = SippedThemeColor(highlight.color)
+        let semanticText = SippedThemeColor.text(for: highlight.color)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: highlight.systemImage)
-                    .foregroundStyle(semanticColor)
+                    .foregroundStyle(semanticText)
                 Text(highlight.title)
                     .font(.subheadline.weight(.bold))
                 Spacer()
@@ -443,7 +448,7 @@ struct SillyHighlightInfoPanel: View {
 
             Text("Criteria: \(highlight.criteria)")
                 .fontWeight(.semibold)
-                .foregroundStyle(semanticColor)
+                .foregroundStyle(semanticText)
         }
         .font(.caption)
         .padding(10)
@@ -695,7 +700,7 @@ struct ComparisonDrinkCard: View {
                 .font(.caption.weight(.semibold))
             Text(String(format: "£%.2f", can.estimatedPrice))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text((can.editionTags + can.specialTags + can.flavourTags).map(\.name).joined(separator: ", "))
                 .font(.caption)
                 .foregroundStyle(SippedThemeColor.secondaryText)
@@ -937,7 +942,7 @@ struct MonthlyReportView: View {
                             HStack {
                                 Text("View full breakdown")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(SippedThemeColor.accent)
+                                    .foregroundStyle(SippedThemeColor.accentText)
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
@@ -1199,7 +1204,7 @@ struct CalendarDayPopover: View {
                     HStack(spacing: 8) {
                         Image(systemName: "bolt.fill")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                         Text(can.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(SippedThemeColor.primaryText)
@@ -1364,7 +1369,7 @@ struct MonthlyBreakdownView: View {
                             Image(systemName: "bolt.fill")
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         if section.averageRating > 0 {
                             StarRatingDisplay(rating: section.averageRating, size: 10, spacing: 1)
                         }

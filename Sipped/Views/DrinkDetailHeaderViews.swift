@@ -114,7 +114,7 @@ struct CompactDrinkHeader: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(brandName.uppercased())
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(can.name)
@@ -287,12 +287,16 @@ private struct DrinkHeaderArtwork: View {
                     Text("Add a photo to unlock the full hero.")
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(height: hasPhoto ? 286 : 164)
+        // A minimum preserves the hero composition while allowing accessibility text to expand
+        // the no-photo explanation instead of being clipped by a fixed-height container.
+        .frame(minHeight: hasPhoto ? 286 : 164)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(

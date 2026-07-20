@@ -44,7 +44,7 @@ struct SippedThemePreview: View {
     HStack(spacing: 12) {
       Image(systemName: theme.systemImage)
         .font(.title3.weight(.bold))
-        .foregroundStyle(palette.accent)
+        .foregroundStyle(theme.accentText(for: colorScheme))
         .frame(width: 42, height: 42)
         .background(palette.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
 
@@ -54,7 +54,7 @@ struct SippedThemePreview: View {
           .foregroundStyle(palette.primaryText)
         Text(statusText)
           .font(.caption.weight(.semibold))
-          .foregroundStyle(palette.secondaryText)
+          .foregroundStyle(palette.accessibleSecondaryText)
       }
       Spacer(minLength: 0)
     }
@@ -81,8 +81,10 @@ struct SippedThemePreview: View {
     Label(title, systemImage: symbol)
       .font(.caption.weight(.bold))
       .foregroundStyle(foreground)
-      .lineLimit(1)
-      .minimumScaleFactor(0.8)
+      // The horizontal preview remains compact at ordinary sizes, while ViewThatFits can measure
+      // the label's real Dynamic Type width and choose its vertical alternative before clipping.
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 10)
       .frame(maxWidth: .infinity, minHeight: 32)
       .background(background, in: Capsule())
       .overlay(Capsule().stroke(palette.border, lineWidth: 1))

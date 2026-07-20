@@ -183,7 +183,7 @@ private struct SipLogFlightToken: View {
                         )
                         Image(systemName: snapshot.fallbackSystemImage)
                             .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     }
                 )
             }

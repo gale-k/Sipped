@@ -391,6 +391,13 @@ struct SippedThemeColor: ShapeStyle, View {
   // global Color before SwiftUI knows which brand-scoped environment will present the result.
   nonisolated enum Role: Hashable, Sendable {
     case accent
+    case accentText
+    case successText
+    case warningText
+    case dangerText
+    case ratingText
+    case flavourTagText
+    case editionTagText
     case secondaryAccent
     case primaryText
     case inverseText
@@ -485,6 +492,31 @@ struct SippedThemeColor: ShapeStyle, View {
   ) -> Color {
     switch role {
     case .accent: palette.accent
+    case .accentText: theme.accentText(for: scheme)
+    case .successText:
+      scheme == .dark
+        ? Color(red: 0.45, green: 0.92, blue: 0.58)
+        : Color(red: 0.00, green: 0.30, blue: 0.12)
+    case .warningText:
+      scheme == .dark
+        ? Color(red: 0.98, green: 0.76, blue: 0.35)
+        : Color(red: 0.38, green: 0.20, blue: 0.00)
+    case .dangerText:
+      scheme == .dark
+        ? Color(red: 1.00, green: 0.55, blue: 0.60)
+        : Color(red: 0.48, green: 0.02, blue: 0.06)
+    case .ratingText:
+      scheme == .dark
+        ? Color(red: 1.00, green: 0.78, blue: 0.32)
+        : Color(red: 0.36, green: 0.18, blue: 0.00)
+    case .flavourTagText:
+      scheme == .dark
+        ? Color(red: 0.45, green: 0.78, blue: 1.00)
+        : Color(red: 0.00, green: 0.23, blue: 0.48)
+    case .editionTagText:
+      scheme == .dark
+        ? Color(red: 0.88, green: 0.65, blue: 1.00)
+        : Color(red: 0.34, green: 0.08, blue: 0.45)
     case .secondaryAccent: palette.secondaryAccent
     case .primaryText: palette.primaryText
     case .inverseText: Color(red: 0.98, green: 0.99, blue: 1.00)
@@ -504,7 +536,7 @@ struct SippedThemeColor: ShapeStyle, View {
     case .groupedBackground: palette.groupedBackground
     case .card: palette.card
     case .elevatedCard: palette.elevatedCard
-    case .secondaryText: palette.secondaryText
+    case .secondaryText: palette.accessibleSecondaryText
     case .divider: palette.divider
     case .border: palette.border
     case .selected: palette.selected
@@ -564,7 +596,37 @@ struct SippedThemeColor: ShapeStyle, View {
     SippedThemeColor(role).resolvedColor(theme: theme, palette: palette, scheme: scheme)
   }
 
+  static func text(for decorativeRole: Role) -> SippedThemeColor {
+    // Status and tag roles are intentionally vivid because they also draw fills, charts, and
+    // strokes. Text asks for a related contrast-safe role so decoration never determines copy.
+    switch decorativeRole {
+    case .accent, .secondaryAccent, .selected:
+      SippedThemeColor(.accentText)
+    case .success:
+      SippedThemeColor(.successText)
+    case .warning:
+      SippedThemeColor(.warningText)
+    case .danger:
+      SippedThemeColor(.dangerText)
+    case .rating, .favourite, .wishlist:
+      SippedThemeColor(.ratingText)
+    case .flavourTag:
+      SippedThemeColor(.flavourTagText)
+    case .flavourRating, .editionTag:
+      SippedThemeColor(.editionTagText)
+    default:
+      SippedThemeColor(decorativeRole)
+    }
+  }
+
   static let accent = SippedThemeColor(.accent)
+  static let accentText = SippedThemeColor(.accentText)
+  static let successText = SippedThemeColor(.successText)
+  static let warningText = SippedThemeColor(.warningText)
+  static let dangerText = SippedThemeColor(.dangerText)
+  static let ratingText = SippedThemeColor(.ratingText)
+  static let flavourTagText = SippedThemeColor(.flavourTagText)
+  static let editionTagText = SippedThemeColor(.editionTagText)
   static let secondaryAccent = SippedThemeColor(.secondaryAccent)
   static let primaryText = SippedThemeColor(.primaryText)
   static let inverseText = SippedThemeColor(.inverseText)
@@ -640,7 +702,9 @@ private struct SippedThemeTintModifier: ViewModifier {
 }
 
 extension View {
-  func sippedThemeTint(_ role: SippedThemeColor.Role = .accent) -> some View {
+  func sippedThemeTint(_ role: SippedThemeColor.Role = .accentText) -> some View {
+    // Default control tint is also rendered as bordered-button text, so it uses the readable
+    // accent role. Callers can still request a decorative role for charts or progress explicitly.
     modifier(SippedThemeTintModifier(role: role))
   }
 

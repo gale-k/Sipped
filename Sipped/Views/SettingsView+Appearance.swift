@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum AppearanceSettingsSymbols {
+    // Keeping the audited symbol in one testable location prevents an unsupported variant from
+    // silently returning to Settings during later visual polish.
+    static let dailyRandom = "calendar.badge.clock"
+}
+
 private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
     case daily
     case theme
@@ -73,9 +79,11 @@ extension SettingsView {
         AnyView(
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "calendar.badge.sparkles")
+                    // This symbol is available on every supported iOS runtime; the former
+                    // sparkles variant rendered as an empty square and emitted a console fault.
+                    Image(systemName: AppearanceSettingsSymbols.dailyRandom)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 30, height: 30)
                         .background(
                             SippedThemeColor.accent.opacity(0.14),
@@ -192,7 +200,15 @@ extension SettingsView {
                     transaction.animation = nil
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], spacing: 10) {
+                LazyVGrid(
+                    columns: [
+                        GridItem(
+                            .adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 132),
+                            spacing: 10
+                        )
+                    ],
+                    spacing: 10
+                ) {
                     ForEach(SippedAppTheme.selectableCases) { theme in
                         themeButton(theme)
                     }
@@ -225,7 +241,7 @@ extension SettingsView {
                 HStack(spacing: 12) {
                     Image(systemName: "camera.filters")
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 30, height: 30)
                         .background(
                             SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
@@ -289,7 +305,7 @@ extension SettingsView {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles")
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .frame(width: 30, height: 30)
                         .background(
                             SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
@@ -359,7 +375,7 @@ extension SettingsView {
             HStack(spacing: 12) {
                 Image(systemName: "rectangle.grid.3x2.fill")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .frame(width: 30, height: 30)
                     .background(SippedThemeColor.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
 
@@ -514,6 +530,7 @@ extension SettingsView {
                     Text(theme.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 4) {
                         ForEach(themePreviewColors(for: theme), id: \.index) { swatch in

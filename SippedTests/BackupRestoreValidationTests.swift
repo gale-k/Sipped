@@ -83,6 +83,28 @@ final class BackupRestoreValidationTests: XCTestCase {
         }
     }
 
+    func testRestoreReportsSafeCodingPathAndRecordIndexForMalformedArchiveMember() throws {
+        // Keep a v13 ZIP envelope but omit a required drink field so this verifies the friendly
+        // decoder diagnostic instead of the separate ZIP and schema-version validation paths.
+        let malformedJSON = Data("""
+        {
+          "version": 13,
+          "exportDate": "2026-07-20T10:00:00Z",
+          "cans": [{}],
+          "backupScope": { "formatVersion": 1, "kind": "completeApp" }
+        }
+        """.utf8)
+        let url = try writeZIPData(malformedJSON)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("collection.json"))
+            XCTAssertTrue(error.localizedDescription.contains("cans[0]"))
+            XCTAssertTrue(error.localizedDescription.contains("record 1"))
+            XCTAssertFalse(error.localizedDescription.contains("Swift.DecodingError"))
+        }
+    }
+
     @MainActor
     func testCurrentRestoreRejectsCrossBrandStableIDCollision() throws {
         let id = UUID()
@@ -143,6 +165,14 @@ final class BackupRestoreValidationTests: XCTestCase {
         let data = try StoredZipArchive.makeData(
             entries: [("collection.json", try encoder.encode(export))]
         )
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    private func writeZIPData(_ collectionJSON: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("backup-restore-malformed-\(UUID().uuidString).zip")
+        let data = try StoredZipArchive.makeData(entries: [("collection.json", collectionJSON)])
         try data.write(to: url, options: .atomic)
         return url
     }

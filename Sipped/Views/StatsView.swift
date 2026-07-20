@@ -185,14 +185,16 @@ struct StatsView: View {
                     NavigationLink(value: AppRoute.sillyStats(brandScope)) {
                         Image(systemName: "party.popper.fill")
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     }
+                    .accessibilityLabel("Silly Stats")
+                    .accessibilityHint("Opens playful ratings, awards, and comparison charts.")
                 }
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: AppRoute.achievements(brandScope)) {
                         Image(systemName: "rosette")
                             // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     }
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
@@ -205,7 +207,7 @@ struct StatsView: View {
                         } label: {
                             Image(systemName: "tag.fill")
                                 // Keep the flavour cloud button within the active theme instead of the stock toolbar tint.
-                                .foregroundStyle(SippedThemeColor.accent)
+                                .foregroundStyle(SippedThemeColor.accentText)
                         }
                         .accessibilityLabel("Flavour tag cloud")
                     }
@@ -337,7 +339,7 @@ struct StatsView: View {
         VStack(spacing: 16) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 64))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text("No stats yet")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(SippedThemeColor.primaryText)

@@ -84,8 +84,8 @@ struct BrandsAndFridgeSettingsView: View {
       isPresented: disableDialogBinding,
       titleVisibility: .visible
     ) {
-      Button("Disable Brand") { confirmPendingDisable() }
-      Button("Keep Enabled", role: .cancel) { pendingDisableBrandID = nil }
+      Button("Disable Brand", role: .destructive) { confirmPendingDisable() }
+      Button("Cancel", role: .cancel) { pendingDisableBrandID = nil }
     } message: {
       Text(disableDialogMessage)
     }
@@ -143,10 +143,11 @@ struct BrandsAndFridgeSettingsView: View {
         )
       }
     }
-    .confirmationDialog(
+    // The iOS 26 confirmation popover can suppress its cancel-role action. A destructive alert
+    // keeps Cancel visible while retaining the separate move-data path for non-empty brands.
+    .alert(
       deleteDialogTitle,
-      isPresented: deleteDialogBinding,
-      titleVisibility: .visible
+      isPresented: deleteDialogBinding
     ) {
       if let brandID = pendingDeleteBrandID {
         if footprint(for: brandID).hasPreservedData,
@@ -271,7 +272,7 @@ struct BrandsAndFridgeSettingsView: View {
           if footprint.hasPreservedData {
             Label("Saved data", systemImage: "externaldrive.fill")
               .labelStyle(.iconOnly)
-              .foregroundStyle(SippedThemeColor.accent)
+              .foregroundStyle(SippedThemeColor.accentText)
               .accessibilityLabel("Saved user data exists")
           }
         }

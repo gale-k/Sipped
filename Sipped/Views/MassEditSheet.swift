@@ -131,7 +131,7 @@ struct MassEditSheet: View {
                         if hasInvalidCost {
                             Label("Enter a non-negative amount before applying.", systemImage: "exclamationmark.circle.fill")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(SippedThemeColor.danger)
+                                .foregroundStyle(SippedThemeColor.dangerText)
                         }
                     }
 

@@ -336,7 +336,7 @@ struct RedBullOnboardingView: View {
     } label: {
       HStack(spacing: 12) {
         Image(systemName: model.draft.themeChoice == choice ? "checkmark.circle.fill" : "circle")
-          .foregroundStyle(SippedThemeColor.accent)
+          .foregroundStyle(SippedThemeColor.accentText)
         VStack(alignment: .leading, spacing: 2) {
           Text(title)
             .foregroundStyle(SippedThemeColor.primaryText)

@@ -6,6 +6,7 @@ import AppKit
 // A compact toolbar control keeps frequent scope changes in place. Options come from enablement,
 // not fridge visibility, and brand management remains in Settings rather than this quick picker.
 struct BrandScopeSwitcher: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @EnvironmentObject private var preferencesController: BrandPreferencesController
 
   let scope: BrandScope
@@ -85,14 +86,15 @@ struct BrandScopeSwitcher: View {
   private func scopeLabel(_ activeName: String) -> some View {
     HStack(spacing: 6) {
       Text(activeName)
-        .lineLimit(1)
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
         // Common names such as Monster Energy retain their intrinsic width. Very long custom
         // names may scale and then truncate within the system toolbar instead of overlapping
         // Back or the trailing overflow control.
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
         .fixedSize(
-          horizontal: BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
-          vertical: false
+          horizontal: !dynamicTypeSize.isAccessibilitySize
+            && BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
+          vertical: dynamicTypeSize.isAccessibilitySize
         )
       Image(systemName: "chevron.down")
         .font(.caption.weight(.bold))

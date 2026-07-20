@@ -80,7 +80,7 @@ struct FilterSortSheet: View {
                         SippedHaptics.selection()
                         workingFilter = CollectionFilter()
                     }
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .disabled(!workingFilter.hasAppliedCriteria)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -90,7 +90,7 @@ struct FilterSortSheet: View {
                         filter = workingFilter
                         dismiss()
                     }
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .fontWeight(.bold)
                     .disabled(hasInvalidDateRange)
                 }
@@ -443,7 +443,7 @@ struct FilterSortSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

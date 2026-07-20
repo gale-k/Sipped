@@ -32,6 +32,7 @@ struct CollectionShelfCard: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isHovered: Bool = false
 
     private var isTried: Bool {
@@ -82,13 +83,12 @@ struct CollectionShelfCard: View {
                 Text(can.name)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(SippedThemeColor.primaryText)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.82)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
 
                 ratingOrStateRow
                 badgeRow
             }
-            .frame(height: 78, alignment: .topLeading)
+            .frame(minHeight: 78, alignment: .topLeading)
             .opacity(hidesMetadata ? 0 : 1)
         }
         .padding(10)
@@ -296,7 +296,7 @@ struct CollectionShelfCard: View {
         return isTried ? 0.30 : 0.24
     }
 
-    private func semanticBadgeColor(for kind: TagKind) -> SippedThemeColor {
+    private func semanticBadgeColor(for kind: TagKind) -> SippedThemeColor.Role {
         // The persisted tag kind selects a semantic role instead of a process-global colour, so
         // badges follow the current brand theme without altering their stored identity.
         switch kind {
@@ -333,12 +333,13 @@ struct ShelfBadge: Identifiable {
         strokeStyle = AnyShapeStyle(color.opacity(0.34))
     }
 
-    init(title: String, semanticColor: SippedThemeColor) {
-        // Wrapping the semantic style preserves its environment lookup until SwiftUI renders it.
+    init(title: String, semanticColor: SippedThemeColor.Role) {
+        // Wrapping both semantic styles preserves their environment lookup until SwiftUI renders
+        // them, while the label uses the readable counterpart to the decorative fill and stroke.
         self.title = title
-        foregroundStyle = AnyShapeStyle(semanticColor)
-        backgroundStyle = AnyShapeStyle(semanticColor.opacity(0.13))
-        strokeStyle = AnyShapeStyle(semanticColor.opacity(0.34))
+        foregroundStyle = AnyShapeStyle(SippedThemeColor.text(for: semanticColor))
+        backgroundStyle = AnyShapeStyle(SippedThemeColor(semanticColor).opacity(0.13))
+        strokeStyle = AnyShapeStyle(SippedThemeColor(semanticColor).opacity(0.34))
     }
 
     var id: String { title }

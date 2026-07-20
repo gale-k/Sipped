@@ -2,6 +2,29 @@ import XCTest
 @testable import Sipped
 
 final class FridgeHomeSnapshotTests: XCTestCase {
+  func testLongCustomBrandNameIsPreservedAsFridgeIdentity() throws {
+    let fullName = "Northern Lights Extra Sparkling Energy Company"
+    let preferences = BrandPreferencesDocument(brands: [
+      BrandPreference(
+        brandIDRaw: "user:northern-lights",
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 0,
+        displayName: fullName
+      )
+    ])
+
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
+
+    // The view uses this exact value as both its visible text and accessibility label; keeping it
+    // lossless here prevents presentation code from falling back to the stable ID or a short name.
+    XCTAssertEqual(try XCTUnwrap(snapshot.brands.first).displayName, fullName)
+  }
+
   func testShowsOnlyEnabledVisibleBrandsInLogicalOrder() {
     let preferences = BrandPreferencesDocument(brands: [
       BrandPreference(brandIDRaw: BrandID.redBull.rawValue, isEnabled: true, isVisibleInFridge: true, logicalOrder: 0),

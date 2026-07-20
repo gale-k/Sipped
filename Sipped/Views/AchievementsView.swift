@@ -145,7 +145,7 @@ struct AchievementsView: View {
         let name = BrandScopePresentation.displayName(for: scope)
         return Label(name, systemImage: scope.brandID == nil ? "square.stack.3d.up.fill" : "tag.fill")
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accent)
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityLabel("Achievement scope: \(name)")
     }
 
@@ -163,7 +163,7 @@ struct AchievementsView: View {
                         .fill(SippedThemeColor.accent.opacity(0.16))
                     Image(systemName: "rosette")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 }
                 .frame(width: 56, height: 56)
 
@@ -193,7 +193,7 @@ struct AchievementsView: View {
                     Spacer()
                     Text("\(Int(unlockProgress * 100))% complete")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
 
@@ -318,7 +318,7 @@ struct AchievementsView: View {
                         visibilityFilter = .all
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
             }
 
@@ -352,7 +352,7 @@ struct AchievementsView: View {
                 Spacer()
                 Text("\(achievements.count)")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
                     .background(SippedThemeColor.accent.opacity(0.14), in: Capsule())
@@ -412,7 +412,7 @@ struct AchievementsView: View {
         VStack(spacing: 16) {
             Image(systemName: "rosette")
                 .font(.system(size: 64))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text("No achievements yet")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -428,7 +428,7 @@ struct AchievementsView: View {
         VStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
             Text("No achievements match those filters")
                 .font(.headline.weight(.bold))
                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -604,7 +604,7 @@ private struct AchievementTile: View {
                         if achievement.isUnlocked {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(SippedThemeColor.success)
+                                .foregroundStyle(SippedThemeColor.successText)
                         }
                     }
                     Text(achievement.description)
@@ -613,11 +613,11 @@ private struct AchievementTile: View {
                         .lineLimit(2)
                     Text(achievementScopeName(achievement))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                     if let unlockedAt = achievement.unlockedAt {
                         Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     } else if let progress = achievement.progress {
                         ProgressView(value: progress.fraction)
                             .tint(SippedThemeColor.accent)
@@ -651,13 +651,13 @@ private struct AchievementTile: View {
         ZStack {
             Image(systemName: "sparkles")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .offset(x: -16, y: -14 - sparkleOffset)
                 .opacity(sparkleOpacity)
 
             Image(systemName: "sparkles")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .offset(x: 16, y: -12 - sparkleOffset)
                 .opacity(sparkleOpacity)
         }
@@ -756,7 +756,7 @@ private struct AchievementDetailSheet: View {
                         .foregroundStyle(SippedThemeColor.primaryText)
                     Text(achievement.category.title)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .textCase(.uppercase)
                     Text(achievementScopeName(achievement))
                         .font(.caption.weight(.semibold))

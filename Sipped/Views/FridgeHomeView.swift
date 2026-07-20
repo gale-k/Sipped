@@ -464,8 +464,10 @@ private struct FridgeQuickAction: View {
     Button(action: action) {
       Label(title, systemImage: systemImage)
         .font(.subheadline.weight(.semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        // Let the action grow vertically instead of reducing its text below the user's chosen size.
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         // A 44-point minimum keeps every action comfortably tappable across themes and sizes.
         .frame(maxWidth: .infinity, minHeight: 44)
         .padding(.vertical, 10)
@@ -492,16 +494,17 @@ private struct FridgeBrandCard: View {
         Spacer()
         Image(systemName: "chevron.right.circle.fill")
           .font(.title3)
-          .foregroundStyle(accent)
+          .foregroundStyle(SippedThemeColor.accentText)
       }
       VStack(alignment: .leading, spacing: 4) {
         Text(summary.displayName)
           .font(isSingleBrand ? .title2.bold() : .headline)
           .foregroundStyle(SippedThemeColor.primaryText)
-          .lineLimit(2)
+          // Brand names are user data, so the card must show the complete name at every text size.
+          .fixedSize(horizontal: false, vertical: true)
         Text(summary.primaryCountText)
           .font(.subheadline.weight(.semibold))
-          .foregroundStyle(accent)
+          .foregroundStyle(SippedThemeColor.accentText)
       }
       HStack(spacing: 10) {
         Label("\(summary.drankCount)", systemImage: "checkmark.seal.fill")

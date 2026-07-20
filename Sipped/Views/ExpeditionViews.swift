@@ -54,11 +54,12 @@ struct ActiveExpeditionCard: View {
                     Text(pack.title)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(SippedThemeColor.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Text("\(summary.found)/\(summary.total)")
                     .font(.subheadline.monospacedDigit().weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
@@ -125,6 +126,12 @@ struct ExpeditionPacksView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
+                // Keep the navigation title short while preserving the selected-brand context in the screen itself.
+                Text(brandName)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 if brandPacks.isEmpty {
                     ContentUnavailableView(
                         "No \(brandName) Expedition Packs",
@@ -141,7 +148,7 @@ struct ExpeditionPacksView: View {
             .padding()
         }
         .sippedScreenBackground()
-        .navigationTitle("\(brandName) Expeditions")
+        .navigationTitle("Expeditions")
         .sippedInlineNavigationTitle()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -224,13 +231,14 @@ struct ExpeditionPacksView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     ExpeditionPackIcon(pack: pack, font: .title3.weight(.bold))
-                        .frame(width: 42, height: 42)
+                        .frame(minWidth: 42, minHeight: 42)
                         .background(SippedThemeColor.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 7) {
+                        VStack(alignment: .leading, spacing: 7) {
                             Text(pack.title)
                                 .font(.headline.weight(.bold))
                                 .foregroundStyle(SippedThemeColor.primaryText)
+                                .fixedSize(horizontal: false, vertical: true)
                             if isActive {
                                 Text("Active")
                                     .font(.caption2.weight(.bold))
@@ -254,10 +262,9 @@ struct ExpeditionPacksView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    metric("Found", summary.found, .success)
-                    metric("Wishlisted", summary.wishlisted, .rating)
-                    metric("Missing", summary.missing, .danger)
+                ViewThatFits(in: .horizontal) {
+                    HStack { packMetrics(summary) }
+                    VStack(spacing: 8) { packMetrics(summary) }
                 }
             }
             }
@@ -272,7 +279,8 @@ struct ExpeditionPacksView: View {
                     systemImage: isActive ? "checkmark.circle.fill" : "flag.fill"
                 )
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(isActive ? SippedThemeColor.onAccent : SippedThemeColor.accent)
+                .foregroundStyle(isActive ? SippedThemeColor.onAccent : SippedThemeColor.accentText)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
                 .background(
@@ -315,10 +323,17 @@ struct ExpeditionPacksView: View {
         VStack(spacing: 2) {
             Text("\(value)")
                 .font(.headline.monospacedDigit().weight(.bold))
-                .foregroundStyle(SippedThemeColor(colour))
+                .foregroundStyle(SippedThemeColor.text(for: colour))
             Text(title).font(.caption2.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func packMetrics(_ summary: ExpeditionProgressSummary) -> some View {
+        metric("Found", summary.found, .success)
+        metric("Wishlisted", summary.wishlisted, .rating)
+        metric("Missing", summary.missing, .danger)
     }
 
     private func clearCustomIcon(for pack: ExpeditionPack) {
@@ -527,7 +542,7 @@ private struct PasteExpeditionJSONView: View {
                     .scrollContentBackground(.hidden)
                     .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
                 if let errorMessage {
-                    Text(errorMessage).font(.footnote).foregroundStyle(SippedThemeColor.danger)
+                    Text(errorMessage).font(.footnote).foregroundStyle(SippedThemeColor.dangerText)
                 }
             }
             .padding()
@@ -628,11 +643,11 @@ struct ExpeditionPackDetailView: View {
                         presentedSheet = .customIcon(.init())
                     } label: {
                         Label("Customise Icon", systemImage: "face.smiling")
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     }
                     Button(action: openLinks) { Label("Manage Links", systemImage: "link")
                             // The expedition toolbar action should read as app chrome, not a default black system button.
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                     }
                 }
             }
@@ -697,7 +712,7 @@ struct ExpeditionPackDetailView: View {
                     ExpeditionPackIcon(pack: pack)
                     Text(pack.packType.displayName)
                 }
-                .font(.headline).foregroundStyle(SippedThemeColor.accent)
+                .font(.headline).foregroundStyle(SippedThemeColor.accentText)
                 Spacer()
                 Text("\(summary.found)/\(summary.total)").font(.title3.monospacedDigit().weight(.bold))
             }
@@ -1109,7 +1124,7 @@ private struct FuzzyMatchConfirmationView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Label("Suggested Name Match", systemImage: "sparkles")
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Expedition drink").font(.caption.weight(.bold)).foregroundStyle(SippedThemeColor.secondaryText)
@@ -1320,7 +1335,7 @@ private struct ExpeditionPackIcon: View {
         } else {
             Image(systemName: pack.packType.systemImage)
                 .font(font)
-                .foregroundStyle(SippedThemeColor.accent)
+                .foregroundStyle(SippedThemeColor.accentText)
                 .accessibilityHidden(true)
         }
     }

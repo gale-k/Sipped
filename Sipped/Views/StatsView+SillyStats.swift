@@ -133,7 +133,7 @@ extension StatsView {
                                         .labelStyle(.titleAndIcon)
                                 }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(SippedThemeColor.accent)
+                                .foregroundStyle(SippedThemeColor.accentText)
                             }
                         }
 
@@ -274,9 +274,9 @@ extension StatsView {
                                         .lineLimit(2)
                                     HStack(spacing: 6) {
                                         Label(String(format: "%.1f", point.taste), systemImage: "mouth.fill")
-                                            .foregroundStyle(SippedThemeColor.rating)
+                                            .foregroundStyle(SippedThemeColor.ratingText)
                                         Label(String(format: "%.1f", point.chaos), systemImage: "sparkles")
-                                            .foregroundStyle(SippedThemeColor.danger)
+                                            .foregroundStyle(SippedThemeColor.dangerText)
                                         Text(point.buyAgainLabel)
                                             .foregroundStyle(SippedThemeColor.secondaryText)
                                     }
@@ -359,7 +359,7 @@ extension StatsView {
                             ) {
                                 Image(systemName: "square.and.arrow.up")
                             }
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                         }
                     }
 
@@ -383,7 +383,7 @@ extension StatsView {
                             ) {
                                 Image(systemName: "square.and.arrow.up")
                             }
-                            .foregroundStyle(SippedThemeColor.accent)
+                            .foregroundStyle(SippedThemeColor.accentText)
                         }
                         Menu {
                             ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
@@ -427,14 +427,16 @@ extension StatsView {
                                 Text(row.can.name)
                                     .font(.caption)
                                     .foregroundStyle(SippedThemeColor.primaryText.opacity(0.85))
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
 
                                 Spacer(minLength: 8)
 
-                                // Keep the exact score visible even while the bar reveals.
+                                // Keep the exact score visible at the trailing edge even when a drink name wraps.
                                 Text(String(format: "%.1f", row.score))
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(SippedThemeColor.primaryText)
+                                    .layoutPriority(1)
                             }
 
                             GeometryReader { geometry in
@@ -484,7 +486,8 @@ extension StatsView {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(can.name)
                                 .font(.caption.weight(.bold))
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             ForEach(rows) { row in
                                 sillyMetricBar(
@@ -543,6 +546,8 @@ extension StatsView {
             Text(String(format: "%.1f", value))
                 .font(.caption2.weight(.bold))
                 .frame(width: 24, alignment: .trailing)
+                // The score is the chart's trailing label, so it wins horizontal space over the bar.
+                .layoutPriority(1)
         }
     }
 
@@ -739,12 +744,12 @@ extension StatsView {
                 if showBoughtLine {
                     Label("Bought", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.warning)
+                        .foregroundStyle(SippedThemeColor.warningText)
                 }
                 if showDrankLine {
                     Label("Drank", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.success)
+                        .foregroundStyle(SippedThemeColor.successText)
                 }
                 Spacer()
             }
@@ -799,8 +804,12 @@ extension StatsView {
             .chartXAxis { dateXAxis() }
             .chartYAxis { countYAxis() }
             .chartYAxisLabel("Cans", position: .leading)
-            // Fixed axes make the animated point slice read as a line being drawn, not a chart rescaling.
-            .chartXScale(domain: timelineStart...timelineEnd)
+            // Fixed axes make the animated point slice read as a line being drawn, not a chart
+            // rescaling. Padding keeps the final month label clear of the card's trailing edge.
+            .chartXScale(
+                domain: timelineStart...timelineEnd,
+                range: .plotDimension(startPadding: 8, endPadding: 24)
+            )
             .chartYScale(domain: 0.0...maxTimelineCount)
             .chartXSelection(value: $selectedGrowthDate)
             .frame(height: 220)

@@ -50,13 +50,13 @@ struct CanStoryEditorView: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .fontWeight(.bold)
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                         .disabled(!hasChanges)
                 }
             }
@@ -88,7 +88,7 @@ struct CanStoryEditorView: View {
                     .frame(width: 78, height: 78)
                 Image(systemName: "book.closed.fill")
                     .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(SippedThemeColor.accent)
+                    .foregroundStyle(SippedThemeColor.accentText)
             }
 
             Text(can.name)

@@ -43,7 +43,7 @@ struct HomeBaseSettingsView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "house.and.flag.fill")
-                        .foregroundStyle(SippedThemeColor.accent)
+                        .foregroundStyle(SippedThemeColor.accentText)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Home Base")
                             .font(.caption.weight(.semibold))
