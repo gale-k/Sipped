@@ -227,6 +227,7 @@
         "globalThemeRaw": {"type": "string", "minLength": 1},
         "themeModeRaw": {"type": "string", "minLength": 1},
         "appearanceModeRaw": {"type": "string", "minLength": 1},
+        "fridgeHomeStyleRaw": {"type": "string", "minLength": 1},
         "detailHeaderLayoutRaw": {"type": "string", "minLength": 1},
         "reduceBackgroundMotion": {"type": "boolean"},
         "imageTintEnabled": {"type": "boolean"},

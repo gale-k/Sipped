@@ -19,6 +19,8 @@ struct FridgeHomeView: View {
   @Query private var expeditionPacks: [ExpeditionPack]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
     FridgeHomePresentation.fridge.rawValue
+  @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
+    FridgeHomeStyle.defaultValue.rawValue
   @Binding var navigationPath: [AppRoute]
   @State private var showingFridgeEditor = false
   @State private var visibleRecordOrder: [PersistentIdentifier] = []
@@ -56,7 +58,11 @@ struct FridgeHomeView: View {
     if usesAccessibleList {
       return AnyView(accessibleBrandList)
     }
-    return AnyView(fridge)
+    switch FridgeHomeStyle.resolve(fridgeHomeStyleRaw) {
+    case .legacy: return AnyView(fridge)
+    case .display: return AnyView(displayFridge)
+    case .allBrands: return AnyView(allBrandsDisplayFridge)
+    }
   }
 
   var body: some View {
@@ -302,6 +308,7 @@ struct FridgeHomeView: View {
     .shadow(color: SippedThemeColor.shadow.opacity(0.20), radius: 16, y: 8)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Brand fridge")
+    .accessibilityIdentifier("fridge.legacy")
   }
 
   private var fridgeGlassGradientColors: [SippedThemeColor] {
@@ -339,6 +346,55 @@ struct FridgeHomeView: View {
       return [GridItem(.flexible())]
     }
     return [GridItem(.adaptive(minimum: 152, maximum: 310), spacing: 14)]
+  }
+
+  private var displayFridge: some View {
+    // Each brand owns a complete compact cabinet. The adaptive minimum keeps four upright cans
+    // readable on iPhone while naturally adding columns on iPad and resizable Mac windows.
+    LazyVGrid(columns: displayFridgeColumns, spacing: 18) {
+      ForEach(snapshot.brands) { summary in
+        displayFridgeBrandButton(summary)
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Brand display fridges")
+    .accessibilityIdentifier("fridge.display")
+  }
+
+  private func displayFridgeBrandButton(_ summary: FridgeBrandSummary) -> some View {
+    Button {
+      openBrand(summary.id)
+    } label: {
+      DisplayFridgeBrandCard(summary: summary, isSingleBrand: snapshot.brands.count == 1)
+    }
+    .buttonStyle(.plain)
+    // A local scope lets a configured per-brand theme colour the cabinet in Per Brand mode. Nil,
+    // unknown and disabled overrides automatically inherit the global theme through the resolver.
+    .sippedThemeScope(.brand(summary.id))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(summary.displayName)
+    .accessibilityValue(summary.accessibilityValue)
+    .accessibilityHint("Opens the \(summary.displayName) collection.")
+    .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
+  }
+
+  private var displayFridgeColumns: [GridItem] {
+    if snapshot.brands.count == 1 {
+      return [GridItem(.flexible())]
+    }
+    return [GridItem(.adaptive(minimum: 228, maximum: 360), spacing: 18)]
+  }
+
+  private var allBrandsDisplayFridge: some View {
+    // Unlike By Brand, this is one shared cabinet. Each row remains an independent brand action so
+    // the established collection route and accessibility identifiers continue to work unchanged.
+    AllBrandsDisplayFridgeCard(
+      summaries: snapshot.brands,
+      openBrand: openBrand
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("All brands display fridge")
+    .accessibilityIdentifier("fridge.all-brands")
   }
 
   private var accessibleBrandList: some View {
@@ -586,6 +642,583 @@ private struct FridgeBrandCard: View {
 
   private var effectiveReduceTransparency: Bool {
     accessibilityOverride.reduceTransparency ?? reduceTransparency
+  }
+}
+
+private struct DisplayFridgeBrandCard: View {
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.colorScheme) private var colorScheme
+
+  let summary: FridgeBrandSummary
+  let isSingleBrand: Bool
+  private let stockPlan: FridgeDisplayStockPlan
+
+  init(summary: FridgeBrandSummary, isSingleBrand: Bool) {
+    self.summary = summary
+    self.isSingleBrand = isSingleBrand
+    // Building the bounded plan once keeps status arithmetic out of the view body and guarantees
+    // that even a very large collection creates only twelve decorative can views.
+    stockPlan = FridgeDisplayStockPlan.make(
+      trackedCount: summary.trackedCount,
+      drankCount: summary.drankCount,
+      wishlistCount: summary.wishlistCount
+    )
+  }
+
+  private var fridgeAccent: Color {
+    if let configured = summary.configuredFridgeColourHex,
+      let colour = Color(sippedHex: configured)
+    {
+      return colour
+    }
+    // A brand with no valid explicit colour follows its resolved theme. At the Home root this is
+    // the global accent, while Per Brand mode can supply the brand's selected fridge theme.
+    return SippedThemeColor.accent.resolvedColor(
+      theme: themeResolution.theme,
+      scheme: colorScheme
+    )
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      cabinetMarquee
+      cabinetInterior
+        .padding(.horizontal, 8)
+        .background(SippedThemeColor.fridgeFrame)
+      cabinetFooter
+    }
+    .frame(maxWidth: .infinity, minHeight: isSingleBrand ? 338 : 318, alignment: .top)
+    .background(SippedThemeColor.fridgeFrame)
+    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    .overlay {
+      // The coloured outer gasket remains visible around the complete glass door while scrolling.
+      RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .stroke(fridgeAccent.opacity(0.76), lineWidth: 2)
+    }
+    .shadow(color: SippedThemeColor.shadow.opacity(0.26), radius: 14, y: 8)
+    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+  }
+
+  private var cabinetMarquee: some View {
+    HStack(alignment: .center, spacing: 10) {
+      Circle()
+        .fill(fridgeAccent)
+        .frame(width: 8, height: 8)
+        .shadow(color: fridgeAccent.opacity(0.78), radius: 5)
+      Text(summary.displayName)
+        .font(isSingleBrand ? .title3.bold() : .headline)
+        .foregroundStyle(SippedThemeColor.primaryText)
+        // Brand names are user data and remain complete rather than being replaced by an ID.
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 4)
+      Image(systemName: "chevron.right.circle.fill")
+        .font(.title3)
+        .foregroundStyle(SippedThemeColor.accentText)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
+    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+    .background(SippedThemeColor.fridgeFrame)
+    .overlay(alignment: .bottom) {
+      Rectangle()
+        .fill(fridgeAccent.opacity(0.58))
+        .frame(height: 1)
+    }
+  }
+
+  private var cabinetInterior: some View {
+    ZStack {
+      SippedThemeColor.fridgeInterior
+      fridgeAccent.opacity(effectiveReduceTransparency ? 0.05 : 0.09)
+
+      VStack(spacing: 0) {
+        ForEach(0..<FridgeDisplayStockPlan.shelfCount, id: \.self) { shelf in
+          DisplayFridgeShelf(
+            slots: stockPlan.shelves[shelf],
+            accent: fridgeAccent,
+            monogram: summary.monogram,
+            silhouette: summary.canSilhouette
+          )
+        }
+      }
+      .padding(.top, 7)
+
+      if stockPlan.filledCount == 0 {
+        Text("Ready to stock")
+          .font(.caption2.weight(.bold))
+          .foregroundStyle(SippedThemeColor.secondaryText)
+          .padding(.horizontal, 9)
+          .padding(.vertical, 5)
+          .background(
+            SippedThemeColor.fridgeFrame.opacity(0.88),
+            in: Capsule()
+          )
+      }
+
+      if stockPlan.overflowCount > 0 {
+        Text("+\(stockPlan.overflowCount) more")
+          .font(.caption2.weight(.bold))
+          .foregroundStyle(SippedThemeColor.primaryText)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 4)
+          .background(SippedThemeColor.fridgeFrame.opacity(0.90), in: Capsule())
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+          .padding(8)
+      }
+    }
+    .frame(minHeight: isSingleBrand ? 192 : 174)
+    .overlay(alignment: .top) {
+      // One static light strip and glow suggest an illuminated cabinet without animated effects.
+      Capsule()
+        .fill(Color.white.opacity(colorScheme == .dark ? 0.80 : 0.94))
+        .frame(height: 4)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .shadow(color: fridgeAccent.opacity(0.60), radius: 7, y: 3)
+    }
+    .overlay(alignment: .topLeading) {
+      if !effectiveReduceTransparency {
+        DisplayFridgeDoorSheen(accent: fridgeAccent, height: 118)
+      }
+    }
+    // Clip the complete glass surface before drawing its gasket so the fill and border always
+    // describe the same continuous corners while the border itself stays crisp.
+    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .stroke(
+          effectiveReduceTransparency
+            ? SippedThemeColor.fridgeShelf
+            : SippedThemeColor.fridgeGlass,
+          lineWidth: 2
+        )
+    }
+    .overlay(alignment: .trailing) {
+      // The persistent handle makes the glass read as a door instead of a flat background panel.
+      Capsule()
+        .fill(SippedThemeColor.fridgeShelf)
+        .frame(width: 5, height: 54)
+        .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+        .padding(.trailing, 5)
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+
+  private var cabinetFooter: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      Text(summary.primaryCountText)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(SippedThemeColor.accentText)
+
+      HStack(spacing: 9) {
+        Label("\(summary.drankCount)", systemImage: "checkmark.seal.fill")
+        Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        if summary.unratedCount > 0 {
+          Label("\(summary.unratedCount)", systemImage: "star.slash")
+        }
+      }
+      .font(.caption2.weight(.semibold))
+      .foregroundStyle(SippedThemeColor.secondaryText)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 11)
+    .background(SippedThemeColor.fridgeFrame)
+  }
+
+  private var effectiveReduceTransparency: Bool {
+    accessibilityOverride.reduceTransparency ?? reduceTransparency
+  }
+}
+
+private struct AllBrandsDisplayFridgeCard: View {
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.colorScheme) private var colorScheme
+
+  let summaries: [FridgeBrandSummary]
+  let openBrand: (BrandID) -> Void
+
+  private var totalDrankCount: Int {
+    summaries.reduce(0) { $0 + max($1.drankCount, 0) }
+  }
+
+  private var fridgeAccent: Color {
+    // The shared cabinet follows the resolved root accent; individual shelf rows continue to
+    // resolve their own brand-scoped colours independently.
+    SippedThemeColor.accent.resolvedColor(
+      theme: themeResolution.theme,
+      scheme: colorScheme
+    )
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      cabinetMarquee
+      cabinetInterior
+      cabinetFooter
+    }
+    .frame(maxWidth: .infinity, alignment: .top)
+    .background(SippedThemeColor.fridgeFrame)
+    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .stroke(SippedThemeColor.accent.opacity(0.72), lineWidth: 2)
+    }
+    .shadow(color: SippedThemeColor.shadow.opacity(0.26), radius: 16, y: 9)
+  }
+
+  private var cabinetMarquee: some View {
+    HStack(spacing: 10) {
+      Circle()
+        .fill(SippedThemeColor.accent)
+        .frame(width: 9, height: 9)
+        .shadow(color: SippedThemeColor.accent.opacity(0.78), radius: 5)
+      VStack(alignment: .leading, spacing: 2) {
+        Text("SIPPED DISPLAY FRIDGE")
+          .font(.caption.weight(.black))
+          .tracking(1.1)
+          .foregroundStyle(SippedThemeColor.primaryText)
+        Text("All brands together")
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(SippedThemeColor.secondaryText)
+      }
+      Spacer(minLength: 4)
+      Image(systemName: "refrigerator.fill")
+        .font(.title3)
+        .foregroundStyle(SippedThemeColor.accentText)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+    .background(SippedThemeColor.fridgeFrame)
+    .overlay(alignment: .bottom) {
+      Rectangle()
+        .fill(SippedThemeColor.accent.opacity(0.52))
+        .frame(height: 1)
+    }
+  }
+
+  private var cabinetInterior: some View {
+    ZStack {
+      SippedThemeColor.fridgeInterior
+      SippedThemeColor.accent.opacity(effectiveReduceTransparency ? 0.03 : 0.06)
+
+      // One row per stable brand identity keeps every brand present even when its drank count is
+      // zero. Five bounded slots make relative stock levels obvious without scaling with history.
+      LazyVStack(spacing: 0) {
+        ForEach(summaries) { summary in
+          AllBrandsDisplayFridgeRow(summary: summary) {
+            openBrand(summary.id)
+          }
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.top, 10)
+      .padding(.bottom, 8)
+    }
+    .overlay(alignment: .top) {
+      // Static lighting reads as a chilled glass cabinet without animation or image decoding.
+      Capsule()
+        .fill(Color.white.opacity(colorScheme == .dark ? 0.80 : 0.94))
+        .frame(height: 4)
+        .padding(.horizontal, 28)
+        .padding(.top, 4)
+        .shadow(color: SippedThemeColor.accent.opacity(0.56), radius: 7, y: 3)
+        .allowsHitTesting(false)
+    }
+    .overlay(alignment: .topLeading) {
+      if !effectiveReduceTransparency {
+        DisplayFridgeDoorSheen(accent: fridgeAccent, height: 168)
+      }
+    }
+    // The interior used to stop at a rounded outline while its rectangular fill remained visible
+    // behind the corners. Clipping the composed door first binds every background layer to it.
+    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .stroke(
+          effectiveReduceTransparency
+            ? SippedThemeColor.fridgeShelf
+            : SippedThemeColor.fridgeGlass,
+          lineWidth: 2
+        )
+        .allowsHitTesting(false)
+    }
+    .overlay(alignment: .trailing) {
+      Capsule()
+        .fill(SippedThemeColor.fridgeShelf)
+        .frame(width: 6, height: 78)
+        .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+        .padding(.trailing, 6)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    .padding(.horizontal, 9)
+    .background(SippedThemeColor.fridgeFrame)
+  }
+
+  private var cabinetFooter: some View {
+    HStack(spacing: 8) {
+      Label("\(summaries.count) brands", systemImage: "square.grid.2x2.fill")
+      Spacer(minLength: 6)
+      Label("\(totalDrankCount) drank", systemImage: "checkmark.seal.fill")
+    }
+    .font(.caption.weight(.semibold))
+    .foregroundStyle(SippedThemeColor.secondaryText)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .background(SippedThemeColor.fridgeFrame)
+  }
+
+  private var effectiveReduceTransparency: Bool {
+    accessibilityOverride.reduceTransparency ?? reduceTransparency
+  }
+}
+
+private struct DisplayFridgeDoorSheen: View {
+  @Environment(\.colorScheme) private var colorScheme
+
+  let accent: Color
+  let height: CGFloat
+
+  var body: some View {
+    // A fully inset capsule fades at every edge, reading as a soft glass reflection without the
+    // hard rectangular boundary that previously collided with the fridge door frame.
+    Capsule()
+      .fill(
+        LinearGradient(
+          colors: [
+            Color.white.opacity(colorScheme == .dark ? 0.42 : 0.52),
+            accent.opacity(colorScheme == .dark ? 0.14 : 0.11),
+            Color.white.opacity(0),
+          ],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+      )
+      // The broad face remains visibly useful on a full-height shared fridge, while its rounded
+      // shape and inset keep the highlight clear of every door edge.
+      .frame(width: max(44, height * 0.42), height: height)
+      .rotationEffect(.degrees(-8))
+      .blur(radius: 1.2)
+      .shadow(color: Color.white.opacity(0.16), radius: 5)
+      // Thirty points places the sole reflection exactly twelve points farther right than its
+      // original eighteen-point inset, while retaining a safe gap from the rounded door edge.
+      .padding(.leading, 30)
+      .padding(.top, 14)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+  }
+}
+
+private struct AllBrandsDisplayFridgeRow: View {
+  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.colorScheme) private var colorScheme
+
+  let summary: FridgeBrandSummary
+  let action: () -> Void
+  private let stockPlan: FridgeAllBrandsStockPlan
+
+  init(summary: FridgeBrandSummary, action: @escaping () -> Void) {
+    self.summary = summary
+    self.action = action
+    // The pure stock plan ensures that only drank records influence this shared-fridge shelf.
+    stockPlan = FridgeAllBrandsStockPlan.make(drankCount: summary.drankCount)
+  }
+
+  private var fridgeAccent: Color {
+    if let configured = summary.configuredFridgeColourHex,
+      let colour = Color(sippedHex: configured)
+    {
+      return colour
+    }
+    return SippedThemeColor.accent.resolvedColor(
+      theme: themeResolution.theme,
+      scheme: colorScheme
+    )
+  }
+
+  var body: some View {
+    Button(action: action) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          Circle()
+            .fill(fridgeAccent)
+            .frame(width: 7, height: 7)
+          Text(summary.displayName)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(SippedThemeColor.primaryText)
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 4)
+          Text(drankCountText)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+          Image(systemName: "chevron.right")
+            .font(.caption2.weight(.black))
+            .foregroundStyle(SippedThemeColor.accentText)
+        }
+
+        ZStack(alignment: .bottomTrailing) {
+          DisplayFridgeShelf(
+            slots: stockPlan.slots,
+            accent: fridgeAccent,
+            monogram: summary.monogram,
+            silhouette: summary.canSilhouette
+          )
+
+          if stockPlan.overflowCount > 0 {
+            Text("+\(stockPlan.overflowCount)")
+              .font(.caption2.weight(.black))
+              .foregroundStyle(SippedThemeColor.primaryText)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 3)
+              .background(SippedThemeColor.fridgeFrame.opacity(0.92), in: Capsule())
+              .padding(.trailing, 7)
+              .padding(.bottom, 9)
+          }
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.top, 10)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    // Per Brand theme mode can colour each shelf independently inside the one shared cabinet.
+    .sippedThemeScope(.brand(summary.id))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(summary.displayName)
+    .accessibilityValue("\(summary.drankCount) drank, \(summary.trackedCount) tracked")
+    .accessibilityHint("Opens the \(summary.displayName) collection.")
+    .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
+  }
+
+  private var drankCountText: String {
+    "\(summary.drankCount) drank"
+  }
+}
+
+private struct DisplayFridgeShelf: View {
+  let slots: [FridgeDisplayStockSlot]
+  let accent: Color
+  let monogram: String
+  let silhouette: FridgeCanSilhouette
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(alignment: .bottom, spacing: 5) {
+        ForEach(slots) { slot in
+          DisplayFridgeCan(
+            slot: slot,
+            accent: accent,
+            monogram: monogram,
+            silhouette: silhouette
+          )
+          .frame(maxWidth: .infinity)
+        }
+      }
+      .frame(height: 48, alignment: .bottom)
+      .padding(.horizontal, 11)
+
+      ZStack {
+        Rectangle()
+          .fill(SippedThemeColor.fridgeShelf)
+          .frame(height: 2)
+        HStack(spacing: 7) {
+          ForEach(0..<7, id: \.self) { _ in
+            Capsule()
+              .fill(Color.white.opacity(0.30))
+              .frame(maxWidth: .infinity, maxHeight: 1)
+          }
+        }
+        .padding(.horizontal, 7)
+      }
+      .frame(height: 8)
+      .shadow(color: Color.black.opacity(0.18), radius: 2, y: 2)
+    }
+  }
+}
+
+private struct DisplayFridgeCan: View {
+  let slot: FridgeDisplayStockSlot
+  let accent: Color
+  let monogram: String
+  let silhouette: FridgeCanSilhouette
+
+  private var canSize: CGSize {
+    switch silhouette {
+    case .standard: CGSize(width: 29, height: 41)
+    case .slim: CGSize(width: 24, height: 46)
+    }
+  }
+
+  var body: some View {
+    Group {
+      if slot.state == .empty {
+        RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
+          .stroke(
+            accent.opacity(0.18),
+            style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+          )
+          .frame(width: canSize.width, height: canSize.height)
+      } else {
+        filledCan
+      }
+    }
+    .frame(height: 46, alignment: .bottom)
+    .accessibilityHidden(true)
+  }
+
+  private var filledCan: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
+        .fill(
+          LinearGradient(
+            colors: [accent.opacity(0.72), accent, accent.opacity(0.62)],
+            startPoint: .leading,
+            endPoint: .trailing
+          )
+        )
+      Capsule()
+        .fill(Color.white.opacity(0.50))
+        .frame(width: canSize.width * 0.56, height: 2)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, 2)
+      Capsule()
+        .fill(Color.white.opacity(0.34))
+        .frame(width: 2, height: canSize.height * 0.60)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 4)
+      VStack(spacing: 1) {
+        Text(monogram)
+          .font(.system(size: 9, weight: .black, design: .rounded))
+          .lineLimit(1)
+          .minimumScaleFactor(0.5)
+        Image(systemName: statusSymbol)
+          .font(.system(size: 6, weight: .bold))
+      }
+      .foregroundStyle(Color.white)
+      .shadow(color: Color.black.opacity(0.28), radius: 1, y: 1)
+    }
+    .frame(width: canSize.width, height: canSize.height)
+    .overlay {
+      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
+        .stroke(Color.white.opacity(0.34), lineWidth: 0.75)
+    }
+    .shadow(color: Color.black.opacity(0.25), radius: 2, y: 2)
+  }
+
+  private var statusSymbol: String {
+    switch slot.state {
+    case .drank: "checkmark"
+    case .bought: "bag.fill"
+    case .wishlist: "star.fill"
+    case .empty: "circle"
+    }
   }
 }
 

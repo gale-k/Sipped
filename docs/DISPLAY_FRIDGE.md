@@ -1,0 +1,76 @@
+# Display Fridges
+
+Sipped provides two optional Fridge Home presentations inspired by compact glass-front drinks
+cabinets. **Settings > Appearance > Fridge Style** contains three choices:
+
+- **Legacy** keeps the original Sipped cooler and remains the default for existing and new installs.
+- **By Brand** gives every visible brand its own complete display cabinet.
+- **All Brands** puts every visible brand inside one shared display cabinet.
+
+## Rendering contract
+
+Each visible brand remains one ordinary button with the stable `fridge.brand.<brand-id>`
+accessibility identifier. The display styles change only that button's presentation.
+
+### By Brand
+
+- A complete outer cabinet frame, lit header, glass door, reflection and handle stay visible.
+- Three wire-style shelves hold four upright decorative cans each.
+- Empty brands retain all shelves and show an intentional **Ready to stock** treatment.
+- Partially filled brands show cans followed by explicit empty shelf spaces.
+- Collections above twelve records show a full cabinet and an overflow count while the footer
+  continues to report the exact tracked, drank, wishlist and unrated totals.
+
+The By Brand stock plan reflects tracked records: drank, bought and wishlist records receive their
+own decorative state in that order.
+
+### All Brands
+
+One outer frame, marquee, glass door, reflection and handle surround all visible brands. Each brand
+has one labelled, selectable wire shelf inside the shared cabinet. Its decorative stock is driven
+only by that brand's drank count:
+
+- Zero drinks keeps five intentional empty can positions.
+- One through five drinks show the same number of upright cans.
+- More than five drinks fill the shelf and show the exact remaining overflow count.
+
+The cabinet footer reports the exact number of visible brands and total drank records. Keeping one
+row for a zero-drink brand ensures that **All Brands** really includes every fridge-visible brand.
+
+The decorative cans are not new collection records or nested buttons. Selecting anywhere in a By
+Brand cabinet, or on an All Brands shelf, follows the existing brand route. The normal Collection
+screen continues to open individual tracked cans and all established can-detail interactions.
+
+## Colour and can shape
+
+A valid explicit brand colour is used for the cabinet gasket, lighting and cans in By Brand, and for
+that brand's shelf and cans in All Brands. When the brand has no valid configured colour, its stock
+uses the active semantic theme accent. This provides the global fridge colour by default and
+respects a saved per-brand theme when Theme Behaviour is set to **Per Brand**. Unknown colour or
+theme values are retained by persistence and render through the safe theme fallback.
+
+The existing brand **Default fridge appearance** value selects a standard or slim can silhouette.
+Automatic uses the brand fallback silhouette; unknown future values also fall back safely.
+
+## Adaptation, accessibility and performance
+
+By Brand cabinets use a lazy adaptive grid. iPhone keeps a readable cabinet width, while iPad and
+resizable Mac windows add columns without rewriting the user's logical fridge order. All Brands
+uses one vertically adapting shared cabinet and retains the same saved brand order. Accessibility
+Dynamic Type continues to use the existing semantic brand list, so long names and status counts are
+never forced into decorative cabinet geometry.
+
+Reduce Transparency removes reflections and uses the existing opaque semantic fridge surfaces. The
+cabinets have no continuous animation, blur or image decoding. `FridgeHomeSnapshot` still copies
+only scalar brand/status/rating values. `FridgeDisplayStockPlan` caps By Brand at twelve cans per
+brand, while `FridgeAllBrandsStockPlan` caps All Brands at five cans per brand regardless of
+collection size. The existing 1,000-record aggregation gate therefore remains unchanged.
+
+## Persistence and backup
+
+`fridgeHomeStyle` stores the stable raw values `legacy`, `display`, and `all-brands` in app
+preferences. The pre-existing `display` value continues to mean By Brand, so the label change does
+not alter a saved choice. Unknown values render as Legacy without being rewritten. Complete-app and
+preferences-only v13 backups include `fridgeHomeStyleRaw`; older archives decode to Legacy.
+Resetting Fridge Style or all Appearance settings also restores Legacy without changing collection
+data.

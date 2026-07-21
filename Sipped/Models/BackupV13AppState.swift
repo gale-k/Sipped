@@ -73,6 +73,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   var globalThemeRaw: String
   var themeModeRaw: String
   var appearanceModeRaw: String
+  var fridgeHomeStyleRaw: String
   var detailHeaderLayoutRaw: String
   var reduceBackgroundMotion: Bool
   var imageTintEnabled: Bool
@@ -98,6 +99,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     globalThemeRaw: String,
     themeModeRaw: String,
     appearanceModeRaw: String,
+    fridgeHomeStyleRaw: String = FridgeHomeStyle.defaultValue.rawValue,
     detailHeaderLayoutRaw: String,
     reduceBackgroundMotion: Bool,
     imageTintEnabled: Bool,
@@ -118,6 +120,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     self.globalThemeRaw = globalThemeRaw
     self.themeModeRaw = themeModeRaw
     self.appearanceModeRaw = appearanceModeRaw
+    self.fridgeHomeStyleRaw = fridgeHomeStyleRaw
     self.detailHeaderLayoutRaw = detailHeaderLayoutRaw
     self.reduceBackgroundMotion = reduceBackgroundMotion
     self.imageTintEnabled = imageTintEnabled
@@ -140,6 +143,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     case globalThemeRaw
     case themeModeRaw
     case appearanceModeRaw
+    case fridgeHomeStyleRaw
     case detailHeaderLayoutRaw
     case reduceBackgroundMotion
     case imageTintEnabled
@@ -165,6 +169,11 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     globalThemeRaw = try container.decode(String.self, forKey: .globalThemeRaw)
     themeModeRaw = try container.decode(String.self, forKey: .themeModeRaw)
     appearanceModeRaw = try container.decode(String.self, forKey: .appearanceModeRaw)
+    // Backups written before Display Fridge safely retain the established Legacy Fridge default.
+    fridgeHomeStyleRaw = try container.decodeIfPresent(
+      String.self,
+      forKey: .fridgeHomeStyleRaw
+    ) ?? FridgeHomeStyle.defaultValue.rawValue
     detailHeaderLayoutRaw = try container.decode(String.self, forKey: .detailHeaderLayoutRaw)
     reduceBackgroundMotion = try container.decode(Bool.self, forKey: .reduceBackgroundMotion)
     imageTintEnabled = try container.decode(Bool.self, forKey: .imageTintEnabled)
@@ -212,6 +221,8 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
         ?? SippedThemeMode.constant.rawValue,
       appearanceModeRaw: defaults.string(forKey: SippedAppearanceMode.storageKey)
         ?? SippedAppearanceMode.system.rawValue,
+      fridgeHomeStyleRaw: defaults.string(forKey: FridgeHomeStyle.storageKey)
+        ?? FridgeHomeStyle.defaultValue.rawValue,
       detailHeaderLayoutRaw: defaults.string(forKey: DrinkDetailHeaderLayout.storageKey)
         ?? DrinkDetailHeaderLayout.fullHero.rawValue,
       reduceBackgroundMotion: defaults.bool(forKey: SippedBackgroundMotionPreference.storageKey),
@@ -262,6 +273,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
       ("global theme", globalThemeRaw),
       ("theme mode", themeModeRaw),
       ("appearance mode", appearanceModeRaw),
+      ("fridge style", fridgeHomeStyleRaw),
       ("detail header layout", detailHeaderLayoutRaw),
       ("shelf favourite colour", collectionShelfFavouriteColourRaw),
     ] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -287,6 +299,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     defaults.set(value.globalThemeRaw, forKey: SippedAppTheme.storageKey)
     defaults.set(value.themeModeRaw, forKey: SippedThemeMode.storageKey)
     defaults.set(value.appearanceModeRaw, forKey: SippedAppearanceMode.storageKey)
+    defaults.set(value.fridgeHomeStyleRaw, forKey: FridgeHomeStyle.storageKey)
     defaults.set(value.detailHeaderLayoutRaw, forKey: DrinkDetailHeaderLayout.storageKey)
     defaults.set(value.reduceBackgroundMotion, forKey: SippedBackgroundMotionPreference.storageKey)
     defaults.set(value.imageTintEnabled, forKey: SippedImageTintPreference.enabledStorageKey)

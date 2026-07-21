@@ -86,8 +86,14 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     return BrandFallbackVisual(
       silhouetteToken: legacy.silhouetteToken,
       monogram: monogram,
-      accentHex: colourHex.flatMap(Self.normalisedHexColour) ?? legacy.accentHex
+      accentHex: resolvedConfiguredColourHex ?? legacy.accentHex
     )
+  }
+
+  // The Display Fridge distinguishes an explicit user colour from the registry fallback so a
+  // brand without a configured colour can inherit the active global fridge accent as required.
+  var resolvedConfiguredColourHex: String? {
+    colourHex.flatMap(Self.normalisedHexColour)
   }
 
   func userManagedDefinition(registry: BrandRegistry = .supported) -> BrandDefinition? {

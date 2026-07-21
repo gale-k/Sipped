@@ -94,9 +94,13 @@ still fail closed; titles and display-brand strings are never used.
 - brand preferences v1: ordered enablement/visibility/theme entries plus optional startup and
   navigation convenience state;
 - fridge layout v1: logical non-negative shelf/slot placements and optional positive span; and
-- app settings v1 or v2: defaults, global theme/mode/appearance/header raw values, motion/tint,
+- app settings v1 or v2: defaults, global theme/mode/appearance/header/fridge-style raw values,
+  motion/tint,
   Collection layout/favourite colour, tag-cloud and notification toggles, Home Base, and in v2 daily
   appearance/context catalogue data.
+
+Fridge style stores `legacy`, `display`, or `all-brands`. The existing `display` token remains the
+one-cabinet-per-brand choice, so backups created before the third option keep their selected style.
 
 Portable app settings use required explicit fields. Embedded `dailyAppearanceStateData` and
 `contextTagCatalogueData` are Base64 JSON data. History uses version 3 with exact raw achievement,

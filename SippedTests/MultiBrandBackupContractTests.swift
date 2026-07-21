@@ -312,6 +312,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         object["formatVersion"] = 1
         object.removeValue(forKey: "dailyAppearanceEnabled")
         object.removeValue(forKey: "dailyAppearanceStateData")
+        object.removeValue(forKey: "fridgeHomeStyleRaw")
 
         let legacyData = try JSONSerialization.data(withJSONObject: object)
         let decoded = try JSONDecoder().decode(BackupAppSettings.self, from: legacyData)
@@ -319,7 +320,28 @@ final class MultiBrandBackupContractTests: XCTestCase {
 
         XCTAssertFalse(validated.dailyAppearanceEnabled)
         XCTAssertNil(validated.dailyAppearanceStateData)
+        XCTAssertEqual(validated.fridgeHomeStyleRaw, FridgeHomeStyle.legacy.rawValue)
         XCTAssertEqual(validated.formatVersion, BackupAppSettings.currentFormatVersion)
+    }
+
+    func testBackupAppSettingsRoundTripsAndAppliesAllBrandsFridgeStyle() throws {
+        let suiteName = "MultiBrandBackupFridgeStyleTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        var settings = makeAppSettings()
+        settings.fridgeHomeStyleRaw = FridgeHomeStyle.allBrands.rawValue
+
+        let decoded = try JSONDecoder().decode(
+            BackupAppSettings.self,
+            from: JSONEncoder().encode(settings)
+        )
+        try decoded.apply(to: defaults)
+
+        XCTAssertEqual(decoded.fridgeHomeStyleRaw, FridgeHomeStyle.allBrands.rawValue)
+        XCTAssertEqual(
+            defaults.string(forKey: FridgeHomeStyle.storageKey),
+            FridgeHomeStyle.allBrands.rawValue
+        )
     }
 
     func testBackupAppSettingsRoundTripDailyAppearanceState() throws {
@@ -675,6 +697,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             globalThemeRaw: "classic-sipped",
             themeModeRaw: SippedThemeMode.constant.rawValue,
             appearanceModeRaw: SippedAppearanceMode.system.rawValue,
+            fridgeHomeStyleRaw: FridgeHomeStyle.display.rawValue,
             detailHeaderLayoutRaw: DrinkDetailHeaderLayout.fullHero.rawValue,
             reduceBackgroundMotion: false,
             imageTintEnabled: true,

@@ -99,6 +99,7 @@ struct SettingsView: View {
     @AppStorage(SippedThemeMode.storageKey) var themeModeRaw: String = SippedThemeMode.constant.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @AppStorage(DrinkDetailHeaderLayout.storageKey) var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
+    @AppStorage(FridgeHomeStyle.storageKey) var fridgeHomeStyleRaw: String = FridgeHomeStyle.defaultValue.rawValue
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
@@ -194,6 +195,13 @@ struct SettingsView: View {
 
     var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    var selectedFridgeHomeStyle: Binding<FridgeHomeStyle> {
+        Binding(
+            get: { FridgeHomeStyle.resolve(fridgeHomeStyleRaw) },
+            set: { fridgeHomeStyleRaw = $0.rawValue }
+        )
     }
 
     var selectedCollectionShelfFavouriteColour: Binding<CollectionShelfFavouriteColour> {
@@ -562,7 +570,7 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
+                Text("This restores the default theme, icon, fridge style, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
         case .tagsSettings:
             TagsSettingsView(selectedBrandID: selectedBrandID)
