@@ -24,6 +24,10 @@ and before/after evidence.
 - Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
 - Open the glass-front **Fridge** to see enabled, visible brands in saved order
+- Choose **Legacy**, **By Brand**, or **All Brands** fridge styles in Appearance; the display styles
+  provide lit glass cabinets, upright cans, wire shelves, colour fallback and intentional empty spaces
+- Use **By Brand** for one cabinet per brand, or **All Brands** for one shared cabinet whose shelf
+  stock is based on how many drinks have been finished from each visible brand
 - Use the three root tabs—**Fridge**, **Stats**, and **Settings**—while opening Log and Random as
   complete Fridge-owned flows from their labelled quick actions
 - Switch brands from Fridge, Log, Random, or Stats with a compact searchable control; hidden enabled
@@ -80,7 +84,8 @@ behaviour.
 - Reuse the same bundle throughout a local calendar day and safely regenerate retired saved options
 
 See [Daily Random Appearance](docs/DAILY_RANDOM_APPEARANCE.md) for lifecycle, accessibility,
-persistence, backup and manual-preference guarantees.
+persistence, backup and manual-preference guarantees, and [Display Fridges](docs/DISPLAY_FRIDGE.md)
+for the optional per-brand and shared stocked-cabinet presentations.
 
 ### Settings organisation
 - Manage brand-scoped Edition and Flavour tags, global Special tags, and reusable Context presets

@@ -387,6 +387,64 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 94 - Favourite colour 3x3 grid", from: app)
     }
 
+    func testThreeFridgeStylesRenderPersistAndPreserveBrandNavigation() {
+        let sessionID = UUID().uuidString
+        let app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
+        XCTAssertTrue(app.descendants(matching: .any)["fridge.legacy"].waitForExistence(timeout: 8))
+
+        openTab("Settings", in: app)
+        let appearanceDestination = app.buttons["settings.appearance.open"]
+        scrollToElement(appearanceDestination, in: app)
+        appearanceDestination.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+
+        let stylePicker = app.segmentedControls["appearance.fridge-style.picker"]
+        scrollToElement(stylePicker, in: app)
+        XCTAssertTrue(stylePicker.buttons["Legacy"].exists)
+        XCTAssertTrue(stylePicker.buttons["By Brand"].exists)
+        XCTAssertTrue(stylePicker.buttons["All Brands"].exists)
+        stylePicker.buttons["By Brand"].tap()
+        keepScreenshot(named: "Issue 116 - By Brand appearance choice", from: app)
+
+        openTab("Fridge", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["fridge.display"].waitForExistence(timeout: 8))
+        let brand = app.descendants(matching: .any)["fridge.brand.\(auroraBrandID)"]
+        XCTAssertTrue(brand.waitForExistence(timeout: 8))
+        XCTAssertTrue(brand.isHittable)
+        keepScreenshot(named: "Issue 116 - By Brand display fridges", from: app)
+
+        // Returning to the preserved Appearance stack lets the same journey select the third mode
+        // and proves that it is a separate presentation rather than an alias of By Brand.
+        openTab("Settings", in: app)
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        let preservedStylePicker = app.segmentedControls["appearance.fridge-style.picker"]
+        scrollToElement(preservedStylePicker, in: app)
+        preservedStylePicker.buttons["All Brands"].tap()
+
+        openTab("Fridge", in: app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["fridge.all-brands"].waitForExistence(timeout: 8)
+        )
+        XCTAssertTrue(app.staticTexts["All brands together"].exists)
+        keepScreenshot(named: "Issue 116 - All Brands shared display fridge", from: app)
+
+        // The same UI-test defaults suite proves the AppStorage choice survives a real relaunch.
+        app.terminate()
+        let relaunched = launchApp(
+            usesUserCreatedBrandFixture: true,
+            sessionID: sessionID
+        )
+        XCTAssertTrue(
+            relaunched.descendants(matching: .any)["fridge.all-brands"].waitForExistence(timeout: 8)
+        )
+        let persistedBrand = relaunched.descendants(matching: .any)[
+            "fridge.brand.\(auroraBrandID)"
+        ]
+        XCTAssertTrue(persistedBrand.waitForExistence(timeout: 8))
+        persistedBrand.tap()
+        XCTAssertTrue(relaunched.buttons["brand-scope.switcher"].waitForExistence(timeout: 8))
+    }
+
     private func launchApp(
         routeURL: String? = nil,
         backupRestorePreview: Bool = false,

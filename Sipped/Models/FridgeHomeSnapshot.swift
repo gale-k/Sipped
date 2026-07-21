@@ -22,6 +22,8 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
   let shortDisplayName: String?
   let monogram: String
   let accentHex: String
+  let configuredFridgeColourHex: String?
+  let canSilhouette: FridgeCanSilhouette
   let trackedCount: Int
   let drankCount: Int
   let wishlistCount: Int
@@ -64,6 +66,11 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
         shortDisplayName: nil,
         monogram: visual.monogram,
         accentHex: visual.accentHex,
+        configuredFridgeColourHex: preference.resolvedConfiguredColourHex,
+        canSilhouette: FridgeCanSilhouette.resolve(
+          preferredRaw: preference.defaultShelfStyleRaw,
+          fallbackRaw: visual.silhouetteToken
+        ),
         trackedCount: matchingDrinks.count,
         drankCount: matchingDrinks.lazy.filter { $0.status == .drank }.count,
         wishlistCount: matchingDrinks.lazy.filter { $0.status == .wishlist }.count,

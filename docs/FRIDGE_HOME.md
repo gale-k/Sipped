@@ -1,8 +1,10 @@
 # Fridge Home
 
-The first Sipped tab is **Fridge**. It presents the user's enabled, fridge-visible brands as a
-glass-front drinks cooler and opens a brand-scoped collection when a bay is selected. The permanent
-root tabs are Fridge, Stats and Settings; Log and Random open from labelled Fridge actions.
+The first Sipped tab is **Fridge**. It presents the user's enabled, fridge-visible brands using the
+selected **Legacy**, **By Brand**, or **All Brands** appearance and opens a brand-scoped collection
+when a bay or shelf is selected. The permanent root tabs are Fridge, Stats and Settings; Log and
+Random open from labelled Fridge actions. See [Display Fridges](DISPLAY_FRIDGE.md) for the cabinet,
+stocking, colour, accessibility and performance contracts of both modern styles.
 
 ## Source of truth
 
@@ -45,14 +47,20 @@ Drank, one consumption log.
 - One visible brand receives one intentional full-width cooler bay.
 - Several brands use a lazy adaptive grid, retaining saved logical placement order across iPhone
   and macOS.
+- Appearance can retain the original shared cooler, render every brand as its own glass-front
+  cabinet, or put every visible brand on a labelled shelf inside one shared display cabinet.
+- Empty and partially stocked **By Brand** cabinets keep all three shelves visible. **All Brands**
+  keeps every brand shelf visible and fills it from that brand's drank count.
 - A no-visible-brand state explains that data is safe and opens the staged Brands & Fridge editor.
 - Fridge magnets open Log, Random and the staged Edit Fridge flow.
 - Switching tabs preserves each navigation path. Identical framework selection callbacks are
   ignored so initial tab mounting never resets a stack in the same rendered frame.
 
-Native interactive Liquid Glass is limited to brand bays. The cooler reflection is a static
-gradient, avoiding continuous blur or image work. Reduced Transparency replaces the glass fill with
-an opaque themed card, while Reduced Motion removes the presentation toggle animation.
+Native interactive Liquid Glass is limited to Legacy Fridge brand bays. All fridge reflections are
+static gradients, avoiding continuous blur or image work. **By Brand** creates at most twelve
+decorative cans per brand; **All Brands** creates at most five per brand. Reduced Transparency
+replaces glass treatments with opaque themed surfaces, while Reduced Motion removes the
+presentation toggle animation.
 
 ## Accessibility
 

@@ -11,6 +11,7 @@ private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
     case theme
     case appIcon
     case detailHeader
+    case fridge
     case collectionShelf
     case flavourCloud
     case imageTint
@@ -63,6 +64,7 @@ extension SettingsView {
                     .disabled(dailyAppearanceController.isEnabled)
                     .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
             )
+        case .fridge: fridgeStyleSettings
         case .collectionShelf:
             AnyView(
                 collectionShelfSettings
@@ -297,6 +299,57 @@ extension SettingsView {
             }
             .padding(12)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
+    }
+
+    private var fridgeStyleSettings: AnyView {
+        AnyView(
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "refrigerator.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.accentText)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            SippedThemeColor.accent.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Fridge Style")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.primaryText)
+                        Text("Choose how visible brands are presented on the Fridge tab.")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Picker("Fridge Style", selection: selectedFridgeHomeStyle) {
+                    ForEach(FridgeHomeStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                // Compact titles let the three requested choices remain readable in one native
+                // control on iPhone; the selected explanation states each mode's full behaviour.
+                .pickerStyle(.segmented)
+                .onChange(of: selectedFridgeHomeStyle.wrappedValue) {
+                    SippedHaptics.selection()
+                }
+                .accessibilityIdentifier("appearance.fridge-style.picker")
+
+                Text(selectedFridgeHomeStyle.wrappedValue.explanation)
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                appearanceResetButton("Reset Fridge Style") {
+                    fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
+                }
+            }
+            .padding(12)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        )
     }
 
     private var reduceMotionSettings: AnyView {
@@ -624,6 +677,7 @@ extension SettingsView {
         appThemeRaw = SippedAppTheme.classic.rawValue
         draftThemeRaw = SippedAppTheme.classic.rawValue
         detailHeaderLayoutRaw = DrinkDetailHeaderLayout.fullHero.rawValue
+        fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
         collectionShelfViewEnabled = false
         collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
         imageTintEnabled = false
