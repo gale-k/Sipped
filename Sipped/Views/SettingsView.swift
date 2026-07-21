@@ -542,9 +542,7 @@ struct SettingsView: View {
         case .notificationSettings:
             ScrollView {
                 achievementNotificationSettings
-                    .padding(24)
-                    .frame(maxWidth: 680)
-                    .frame(maxWidth: .infinity)
+                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
             }
             .sippedScreenBackground()
             .navigationTitle("Achievement Notifications")
@@ -552,9 +550,7 @@ struct SettingsView: View {
         case .appearanceSettings:
             ScrollView {
                 appearanceSettings
-                    .padding(24)
-                    .frame(maxWidth: 680)
-                    .frame(maxWidth: .infinity)
+                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
             }
             .sippedScrollableBottomInset()
             .sippedScreenBackground()
@@ -583,9 +579,7 @@ struct SettingsView: View {
         case .overallDefaultsSettings:
             ScrollView {
                 overallDefaultsControls
-                    .padding(24)
-                    .frame(maxWidth: 680)
-                    .frame(maxWidth: .infinity)
+                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
             }
             .sippedScreenBackground()
             .navigationTitle("Overall Defaults")
@@ -593,9 +587,7 @@ struct SettingsView: View {
         case .editionDefaultsSettings:
             ScrollView {
                 editionNutritionSettings
-                    .padding(24)
-                    .frame(maxWidth: 680)
-                    .frame(maxWidth: .infinity)
+                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
             }
             .sippedScreenBackground()
             .navigationTitle("Edition Defaults")
@@ -616,7 +608,7 @@ struct SettingsView: View {
     private var settingsScreenContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
                     // Each row is constructed through its own AnyView boundary. Keeping this root
                     // type shallow prevents the physical-device Swift metadata decoder from walking
                     // the entire Settings screen's deeply nested generic view tree during launch.
@@ -624,9 +616,7 @@ struct SettingsView: View {
                         settingsScreenSection(section)
                     }
                 }
-                .padding(28)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .sippedPrimaryContentLayout()
             }
             // The floating tab bar overlays the bottom edge on iPhone. The export-success target
             // needs enough scroll room to bring both its buttons above that persistent control.
@@ -699,6 +689,8 @@ struct SettingsView: View {
                     SettingsMetricTile(label: "Tags", value: tags.count, systemImage: "tag.fill")
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.collection")
         )
     }
 
@@ -785,13 +777,9 @@ struct SettingsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.secondaryText)
                 }
-                .padding(16)
+                .padding(SippedPrimaryContentLayout.cardPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-                )
+                .sippedPrimaryCardStyle()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings.appearance.open")
@@ -879,9 +867,7 @@ struct SettingsView: View {
                     editionNutritionSettings
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
         }
         .sippedScrollableBottomInset()
         .sippedScreenBackground()
@@ -1025,13 +1011,9 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
             }
-            .padding(16)
+            .padding(SippedPrimaryContentLayout.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-            )
+            .sippedPrimaryCardStyle()
         }
         .buttonStyle(.plain)
     }
@@ -1223,13 +1205,8 @@ struct SettingsView: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-        )
-        .sippedThemeResponsive()
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
     }
 
     private func collapsibleSettingsCard<Content: View>(
@@ -1267,14 +1244,9 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(SippedThemeColor.primaryText.opacity(0.08), lineWidth: 1)
-        )
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded.wrappedValue)
-        .sippedThemeResponsive()
     }
 
     private func exportSuccessCard(exportURL: URL, createdAt: Date) -> some View {

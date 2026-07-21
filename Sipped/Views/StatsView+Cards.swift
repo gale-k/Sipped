@@ -27,6 +27,8 @@ extension StatsView {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("stats.filters")
     }
 
     @ViewBuilder

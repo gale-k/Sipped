@@ -1275,8 +1275,8 @@ struct StatsCard<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .sippedCardStyle(cornerRadius: 20)
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
         .shadow(
             color: SippedThemeColor(recordAccent).opacity(recordBadge == nil ? 0 : 0.16),
             radius: recordBadge == nil ? 0 : 14,
@@ -1346,9 +1346,7 @@ struct MonthlyBreakdownView: View {
                     monthCard(for: section)
                 }
             }
-            .padding()
-            .frame(maxWidth: 820)
-            .frame(maxWidth: .infinity)
+            .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
         .navigationTitle("Monthly Breakdown")
         .sippedInlineNavigationTitle()

@@ -36,9 +36,7 @@ struct CanStoryEditorView: View {
                     storyWritingCard
                     writingHint
                 }
-                .padding(18)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
+                .sippedPrimaryContentLayout(topPadding: 18, bottomPadding: 18)
             }
             .scrollDismissesKeyboard(.interactively)
             .sippedScreenBackground()

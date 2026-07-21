@@ -90,8 +90,7 @@ struct AchievementsView: View {
                             }
                         }
                     }
-                    .padding()
-                    .frame(maxWidth: .infinity)
+                    .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
                 }
                 // Navigation-bar drawers only exist on iOS, so macOS falls back to the default search affordance.
                 #if os(iOS)

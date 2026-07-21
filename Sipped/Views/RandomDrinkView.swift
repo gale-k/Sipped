@@ -189,9 +189,9 @@ struct RandomDrinkView: View {
                 filterSummaryCard(matchCount: matches.count)
                 matchingPreview(matches: matches)
             }
-            .padding()
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+            // Random is a card-oriented Fridge flow, so it shares the same responsive page lane as
+            // the three root tabs and will inherit future layout-token changes automatically.
+            .sippedPrimaryContentLayout()
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showsResultHero)
         // The shared inset keeps the last result card above the floating tab bar without carving

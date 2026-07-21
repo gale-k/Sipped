@@ -63,8 +63,7 @@ extension StatsView {
     var sillyStatsPage: some View {
         ScrollView {
             sillyStatsContent
-                .padding()
-                .frame(maxWidth: .infinity)
+                .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
         .sippedScrollableBottomInset()
         .sippedScreenBackground()

@@ -6,6 +6,9 @@ A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped is brand-neut
 create their own local brands, while existing installations keep every migrated brand and drink
 under the same stable identifiers.
 
+Card-oriented screens share one responsive 680-point content lane across iPhone, iPad, and macOS.
+See [Primary Content Layout](docs/PRIMARY_CONTENT_LAYOUT.md) before adding or resizing a page.
+
 The post-verification runtime refactor isolates broad SwiftData observation from the three-tab shell,
 moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
 without changing features or storage semantics. See

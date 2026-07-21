@@ -61,6 +61,35 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
 
+    func testPrimaryContentEdgesStayAlignedAcrossMainTabs() {
+        // Populated fixture data guarantees that Fridge and Stats both expose real primary cards,
+        // while the Settings collection card is the unchanged visual reference from issue #137.
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        let fridgeContent = app.descendants(matching: .any)["fridge.legacy"]
+        XCTAssertTrue(fridgeContent.waitForExistence(timeout: 8))
+        let fridgeFrame = fridgeContent.frame
+        keepScreenshot(named: "Issue 137 - Fridge alignment", from: app)
+
+        openTab("Stats", in: app)
+        let statsContent = app.descendants(matching: .any)["stats.filters"]
+        XCTAssertTrue(statsContent.waitForExistence(timeout: 8))
+        let statsFrame = statsContent.frame
+        keepScreenshot(named: "Issue 137 - Stats alignment", from: app)
+
+        openTab("Settings", in: app)
+        let settingsContent = app.descendants(matching: .any)["settings.collection"]
+        XCTAssertTrue(settingsContent.waitForExistence(timeout: 8))
+        let settingsFrame = settingsContent.frame
+        keepScreenshot(named: "Issue 137 - Settings alignment", from: app)
+
+        // A one-point tolerance accommodates pixel rounding across simulator scale factors while
+        // still catching the former 16-versus-28-point inset jump and uncapped desktop growth.
+        for (name, frame) in [("Fridge", fridgeFrame), ("Stats", statsFrame)] {
+            XCTAssertEqual(frame.minX, settingsFrame.minX, accuracy: 1, "\(name) left edge")
+            XCTAssertEqual(frame.maxX, settingsFrame.maxX, accuracy: 1, "\(name) right edge")
+        }
+    }
+
     func testPopulatedUserBrandAccessibilityConfigurations() throws {
         let configurations: [(name: String, arguments: [String], environment: [String: String])] = [
             // The simulator baseline is Light. Avoid reapplying the same UIKit style during

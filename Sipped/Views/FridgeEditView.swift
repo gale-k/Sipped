@@ -79,6 +79,9 @@ struct FridgeEditView: View {
           addBrandsSection
           restoreSection
         }
+        // sipped-primary-layout-exception: staged fridge editor workspace
+        // This staged drag-and-drop grid intentionally keeps a wider editing workspace; ordinary
+        // Fridge content uses SippedPrimaryContentLayout and stays aligned with Stats and Settings.
         .frame(maxWidth: 980, alignment: .leading)
         .padding()
         .frame(maxWidth: .infinity)

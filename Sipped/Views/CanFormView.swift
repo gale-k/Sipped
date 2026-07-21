@@ -463,6 +463,9 @@ struct CanFormView: View {
                     }
                 }
                 .padding(18)
+                // sipped-primary-layout-exception: dense drink editor workspace
+                // The editor is a dense input workspace rather than a primary reading page, so
+                // it keeps enough desktop width for paired controls while remaining fluid below it.
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
             }

@@ -315,9 +315,7 @@ struct MissingDataDrinkListView: View {
                     }
                 }
             }
-            .padding()
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+            .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
         .navigationTitle(category.title)
         .sippedInlineNavigationTitle()
@@ -568,9 +566,7 @@ struct BackupRestorePreviewView: View {
                         }
                     }
                 }
-                .padding()
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
             }
             .sippedScreenBackground()
             .navigationTitle("Restore Preview")

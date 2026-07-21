@@ -99,9 +99,7 @@ struct ContextTagsSettingsView: View {
     } else {
       ScrollView {
         managementContent
-          .padding(24)
-          .frame(maxWidth: 680)
-          .frame(maxWidth: .infinity)
+          .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
       }
       .sippedScrollableBottomInset()
       .sippedScreenBackground()
@@ -303,9 +301,7 @@ struct DrinkTagsSettingsView: View {
     } else {
       ScrollView {
         managementContent
-          .padding(24)
-          .frame(maxWidth: 680)
-          .frame(maxWidth: .infinity)
+          .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
       }
       .sippedScrollableBottomInset()
       .sippedScreenBackground()
@@ -553,9 +549,7 @@ struct TagsSettingsView: View {
           ContextTagsSettingsView(isEmbedded: true)
         }
       }
-      .padding(24)
-      .frame(maxWidth: 680)
-      .frame(maxWidth: .infinity)
+      .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
     }
     .sippedScrollableBottomInset()
     .sippedScreenBackground()

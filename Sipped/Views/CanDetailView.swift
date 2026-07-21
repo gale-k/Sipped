@@ -253,9 +253,7 @@ struct CanDetailView: View {
 
                 Spacer(minLength: 44)
             }
-            .padding()
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
         .coordinateSpace(name: detailScrollCoordinateSpace)
         // Use the shared tab-bar inset so the final section can clear the floating bar without

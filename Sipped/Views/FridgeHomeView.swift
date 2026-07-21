@@ -70,16 +70,12 @@ struct FridgeHomeView: View {
       ZStack {
         SippedThemeBackground()
         ScrollView {
-          VStack(spacing: 18) {
+          VStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
             homeHeader
             quickActions
             brandContent
           }
-          .frame(maxWidth: 980)
-          .padding(.horizontal)
-          .padding(.top, 8)
-          .padding(.bottom, 28)
-          .frame(maxWidth: .infinity)
+          .sippedPrimaryContentLayout(topPadding: 8)
         }
       }
       .navigationTitle("Sipped")
@@ -420,7 +416,7 @@ struct FridgeHomeView: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sippedCardStyle(cornerRadius: 16)
+        .sippedPrimaryCardStyle()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary.displayName)
         .accessibilityValue(summary.accessibilityValue)

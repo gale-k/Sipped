@@ -271,7 +271,7 @@ struct StatsView: View {
 
             if cans.isEmpty {
                 ScrollView {
-                    VStack(spacing: 18) {
+                    VStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
                         emptyState
                         if showsBrandStatisticsOverview {
                             // Combined scopes still list enabled brands with zero records so a
@@ -279,14 +279,13 @@ struct StatsView: View {
                             brandStatisticsOverviewCard
                         }
                     }
-                    .padding()
+                    .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
                 }
                 .sippedScrollableBottomInset()
             } else {
                 ScrollView {
                     statsCardStack
-                    .padding()
-                    .frame(maxWidth: .infinity)
+                        .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
                 }
                 .sippedScrollableBottomInset()
             }
@@ -296,7 +295,7 @@ struct StatsView: View {
     @ViewBuilder
     private var statsCardStack: some View {
         // Keep the visible screen lazy so a large collection does not build every chart at once.
-        LazyVStack(spacing: 18) {
+        LazyVStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
             statsCardContent
         }
     }

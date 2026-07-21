@@ -277,13 +277,14 @@ private struct UnifiedBrandCollectionView: View {
                 collectionEntryButton(for: entry)
               }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
             .padding(.top, 8)
             .padding(.bottom, 24)
             .animation(.easeInOut(duration: 0.2), value: usesCollectionShelf)
           }
         }
         .padding(.top, 10)
+        .sippedPrimaryContentWidth()
       }
       // The custom floating tab bar overlays the scroll view on iPhone. Reserve enough space for
       // the largest empty-state action to remain visible and tappable on its initial presentation.
@@ -726,7 +727,7 @@ private struct UnifiedBrandCollectionView: View {
         )
       }
       .buttonStyle(.plain)
-      .padding(.horizontal)
+      .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
     }
   }
 
@@ -752,7 +753,7 @@ private struct UnifiedBrandCollectionView: View {
       }
       .padding(14)
       .sippedGlassCardStyle(cornerRadius: 18)
-      .padding(.horizontal)
+      .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
     }
   }
 
@@ -764,7 +765,7 @@ private struct UnifiedBrandCollectionView: View {
           .font(.footnote)
           .foregroundStyle(SippedThemeColor.secondaryText)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal)
+          .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
       }
     }
   }
@@ -810,7 +811,7 @@ private struct UnifiedBrandCollectionView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(14)
       .sippedGlassCardStyle(cornerRadius: 18)
-      .padding(.horizontal)
+      .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
       .accessibilityElement(children: .contain)
     }
   }
@@ -1525,9 +1526,7 @@ struct CatalogueDrinkDetailView: View {
           .font(.footnote)
           .foregroundStyle(SippedThemeColor.secondaryText)
         }
-        .padding()
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
+        .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
       }
     }
     .navigationTitle(definition.factualName)
@@ -1758,9 +1757,7 @@ struct TrackedBrandDrinkDetailView: View {
             detailSection("Story") { Text(can.story) }
           }
         }
-        .padding()
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
+        .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
       }
     }
     .navigationTitle(can.name)
@@ -2142,6 +2139,8 @@ private struct CompactBrandCollectionFilterSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        // sipped-primary-layout-exception: compact collection filter sheet
+        // This modal control surface remains deliberately narrower than full page content.
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity)
       }
