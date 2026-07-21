@@ -780,17 +780,12 @@ private struct DisplayFridgeBrandCard: View {
     }
     .overlay(alignment: .topLeading) {
       if !effectiveReduceTransparency {
-        LinearGradient(
-          colors: [Color.white.opacity(0.28), Color.white.opacity(0)],
-          startPoint: .topLeading,
-          endPoint: .bottomTrailing
-        )
-        .frame(width: 68)
-        .rotationEffect(.degrees(-7))
-        .offset(x: 10)
-        .allowsHitTesting(false)
+        DisplayFridgeDoorSheen(accent: fridgeAccent, height: 118)
       }
     }
+    // Clip the complete glass surface before drawing its gasket so the fill and border always
+    // describe the same continuous corners while the border itself stays crisp.
+    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     .overlay {
       RoundedRectangle(cornerRadius: 8, style: .continuous)
         .stroke(
@@ -808,7 +803,6 @@ private struct DisplayFridgeBrandCard: View {
         .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
         .padding(.trailing, 5)
     }
-    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
@@ -843,6 +837,7 @@ private struct DisplayFridgeBrandCard: View {
 private struct AllBrandsDisplayFridgeCard: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+  @Environment(\.sippedThemeResolution) private var themeResolution
   @Environment(\.colorScheme) private var colorScheme
 
   let summaries: [FridgeBrandSummary]
@@ -850,6 +845,15 @@ private struct AllBrandsDisplayFridgeCard: View {
 
   private var totalDrankCount: Int {
     summaries.reduce(0) { $0 + max($1.drankCount, 0) }
+  }
+
+  private var fridgeAccent: Color {
+    // The shared cabinet follows the resolved root accent; individual shelf rows continue to
+    // resolve their own brand-scoped colours independently.
+    SippedThemeColor.accent.resolvedColor(
+      theme: themeResolution.theme,
+      scheme: colorScheme
+    )
   }
 
   var body: some View {
@@ -929,18 +933,12 @@ private struct AllBrandsDisplayFridgeCard: View {
     }
     .overlay(alignment: .topLeading) {
       if !effectiveReduceTransparency {
-        LinearGradient(
-          colors: [Color.white.opacity(0.24), Color.white.opacity(0)],
-          startPoint: .topLeading,
-          endPoint: .bottomTrailing
-        )
-        .frame(width: 82)
-        .rotationEffect(.degrees(-7))
-        .offset(x: 10)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        DisplayFridgeDoorSheen(accent: fridgeAccent, height: 168)
       }
     }
+    // The interior used to stop at a rounded outline while its rectangular fill remained visible
+    // behind the corners. Clipping the composed door first binds every background layer to it.
+    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay {
       RoundedRectangle(cornerRadius: 10, style: .continuous)
         .stroke(
@@ -979,6 +977,42 @@ private struct AllBrandsDisplayFridgeCard: View {
 
   private var effectiveReduceTransparency: Bool {
     accessibilityOverride.reduceTransparency ?? reduceTransparency
+  }
+}
+
+private struct DisplayFridgeDoorSheen: View {
+  @Environment(\.colorScheme) private var colorScheme
+
+  let accent: Color
+  let height: CGFloat
+
+  var body: some View {
+    // A fully inset capsule fades at every edge, reading as a soft glass reflection without the
+    // hard rectangular boundary that previously collided with the fridge door frame.
+    Capsule()
+      .fill(
+        LinearGradient(
+          colors: [
+            Color.white.opacity(colorScheme == .dark ? 0.42 : 0.52),
+            accent.opacity(colorScheme == .dark ? 0.14 : 0.11),
+            Color.white.opacity(0),
+          ],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+      )
+      // The broad face remains visibly useful on a full-height shared fridge, while its rounded
+      // shape and inset keep the highlight clear of every door edge.
+      .frame(width: max(44, height * 0.42), height: height)
+      .rotationEffect(.degrees(-8))
+      .blur(radius: 1.2)
+      .shadow(color: Color.white.opacity(0.16), radius: 5)
+      // Thirty points places the sole reflection exactly twelve points farther right than its
+      // original eighteen-point inset, while retaining a safe gap from the rounded door edge.
+      .padding(.leading, 30)
+      .padding(.top, 14)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }
 
