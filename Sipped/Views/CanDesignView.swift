@@ -265,11 +265,13 @@ struct CanDesignView: View {
   private var deepBodyGradient: [Color] {
     switch secondaryColour {
     case .adaptiveMonochrome:
-      [accent.opacity(0.96), accent.opacity(0.64), deepNeutral]
+      // Two full-strength stops make the saved brand colour dominant and ensure its exact colour
+      // is reached before the fill transitions into the original dark endpoint.
+      [accent, accent, deepNeutral]
     case .themeAccent:
-      // Theme Accent replaces only the original black endpoint; both leading stops remain the
-      // independent brand colour exactly as they are in the White / Black version.
-      [accent.opacity(0.96), accent.opacity(0.64), resolvedThemeAccent]
+      // Theme Accent still replaces only the original black endpoint. Holding two stops at the
+      // full brand colour gives it most of the gradient before the final theme-colour transition.
+      [accent, accent, resolvedThemeAccent]
     }
   }
 

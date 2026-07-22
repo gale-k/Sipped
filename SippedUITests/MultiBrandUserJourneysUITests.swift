@@ -333,7 +333,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         secondColour.buttons["Theme Accent"].tap()
 
         // Bolt is one of the four additional vector presets. Scrolling to its stable identifier also
-        // proves the adaptive grid exposes the complete twelve-design catalogue on compact iPhone.
+        // proves the adaptive grid exposes the complete catalogue with at least three columns.
         let bolt = app.buttons["can-design.bolt"]
         scrollToElement(bolt, in: app)
         bolt.tap()

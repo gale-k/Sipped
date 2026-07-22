@@ -66,7 +66,9 @@ struct CanDesignPickerView: View {
   }
 
   private var columns: [GridItem] {
-    [GridItem(.adaptive(minimum: 126, maximum: 190), spacing: 12)]
+    // Three 88-point cards plus two gaps fit the picker's narrowest 284-point content lane exactly.
+    // Adaptive sizing therefore guarantees at least three columns and adds more on wider windows.
+    [GridItem(.adaptive(minimum: 88, maximum: 150), spacing: 10)]
   }
 
   var body: some View {
@@ -135,7 +137,7 @@ struct CanDesignPickerView: View {
               .foregroundStyle(SippedThemeColor.secondaryText)
           }
 
-          LazyVGrid(columns: columns, spacing: 12) {
+          LazyVGrid(columns: columns, spacing: 10) {
             ForEach(CanDesignPreset.allCases) { preset in
               designButton(preset)
             }

@@ -26,10 +26,13 @@ without changing its identifier; changing the design leaves the colour untouched
 is independently selectable as `adaptive-monochrome` (black in Light Mode, white in Dark Mode) or
 `theme-accent` (the nearest resolved Sipped theme accent, including a brand-scoped theme). Theme
 accent colours participate in decorative artwork, replace the neutral body of Minimal and Outlined,
-and replace the dark endpoint of the Gradient and Orbit fills while the other gradient stops preserve
-the independent brand colour. Contrasting theme foregrounds keep the Minimal and Outlined details
-visible. Fixed highlights, rims, shadows, and readable foregrounds remain structural rather than
-user-selectable.
+and replace the dark endpoint of the Gradient and Orbit fills. Gradient and Orbit hold the complete,
+full-strength brand colour through their first two stops before transitioning to the dark or theme
+endpoint. Contrasting theme foregrounds keep the Minimal and Outlined details visible. Fixed
+highlights, rims, shadows, and readable foregrounds remain structural rather than user-selectable.
+
+The picker guarantees at least three design columns at its narrowest supported width. Its adaptive
+grid adds more columns when space is available on iPad and resizable macOS presentations.
 
 ## Persistence and migration
 
