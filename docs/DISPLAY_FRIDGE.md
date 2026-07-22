@@ -79,4 +79,6 @@ Appearance no longer exposes or resets this preference.
 The unified picker still maps List to the existing `fridgeHomePresentation` key and its `fridge`
 and `list` raw values. Choosing List leaves the last `fridgeHomeStyle` value intact; choosing any
 visual alternative returns the presentation to `fridge` and stores that selected style. The four
-options are therefore exclusive in the UI without migrating either persistence contract.
+options are therefore exclusive in the UI without migrating either persistence contract. Layout
+customisation resolves those same values so its title, position terminology and movement geometry
+always match the effective presentation.

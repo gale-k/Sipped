@@ -5,6 +5,10 @@ struct FridgeEditView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ObservedObject private var preferencesController: BrandPreferencesController
   @ObservedObject private var layoutController: FridgeLayoutController
+  @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
+    FridgeHomePresentation.defaultValue.rawValue
+  @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
+    FridgeHomeStyle.defaultValue.rawValue
 
   private let registry: BrandRegistry
   private let editor = FridgeLayoutEditor()
@@ -49,8 +53,17 @@ struct FridgeEditView: View {
     }
   }
 
+  private var editingMode: FridgeLayoutEditingMode {
+    // The editor observes the established Home preferences directly, so opening it never copies or
+    // invents a second style value and always matches the selection made in Brand & Fridge.
+    FridgeLayoutEditingMode.resolve(
+      presentationRaw: presentationRaw,
+      styleRaw: fridgeHomeStyleRaw
+    )
+  }
+
   private var columns: [GridItem] {
-    if dynamicTypeSize.isAccessibilitySize {
+    if dynamicTypeSize.isAccessibilitySize || editingMode != .legacy {
       return [GridItem(.flexible(), alignment: .top)]
     }
     // Two flexible columns mirror the persisted logical grid on ordinary iPhone and macOS widths.
@@ -86,7 +99,7 @@ struct FridgeEditView: View {
         .padding()
         .frame(maxWidth: .infinity)
       }
-      .navigationTitle("Edit Fridge")
+      .navigationTitle(editingMode.editorTitle)
       .sippedInlineNavigationTitle()
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -130,8 +143,11 @@ struct FridgeEditView: View {
 
   private var editorExplanation: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("Custom layout", systemImage: "refrigerator.fill")
+      Label(editingMode.settingsActionTitle, systemImage: "refrigerator.fill")
         .font(.title2.bold())
+      Text(editingMode.explanation)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(SippedThemeColor.primaryText)
       Text("Drag brands or use the move controls. Changes stay in this draft until you choose Done; Cancel leaves your saved fridge untouched.")
         .font(.subheadline)
         .foregroundStyle(SippedThemeColor.secondaryText)
@@ -145,7 +161,7 @@ struct FridgeEditView: View {
 
   private var visibleGrid: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Visible brands")
+      Text(editingMode.visibleSectionTitle)
         .font(.headline)
 
       if visibleBrandIDs.isEmpty {
@@ -170,12 +186,10 @@ struct FridgeEditView: View {
     let displayName = preferencesDraft.displayName(for: brandID, registry: registry)
     let visual = preferencesDraft.fallbackVisual(for: brandID, registry: registry)
     let placement = layoutDraft.placements.first { $0.brandIDRaw == brandID.rawValue }
-    let positionText = placement.map { "Shelf \($0.shelf + 1), position \($0.slot + 1)" }
-      ?? "Position pending"
-    let shelfText = placement.map { "Shelf \($0.shelf + 1)" } ?? "Position pending"
-    let slotText = placement.map { "Position \($0.slot + 1)" }
+    let orderIndex = visibleBrandIDs.firstIndex(of: brandID) ?? 0
+    let positionText = editingMode.positionText(index: orderIndex, placement: placement)
 
-    return VStack(alignment: .leading, spacing: 12) {
+    let card = VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .top, spacing: 10) {
         Text(visual.monogram)
           .font(.title2.weight(.black))
@@ -191,14 +205,9 @@ struct FridgeEditView: View {
             .font(.headline)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
-          Text(shelfText)
+          Text(positionText)
             .font(.caption.weight(.semibold))
             .foregroundStyle(SippedThemeColor.secondaryText)
-          if let slotText {
-            Text(slotText)
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(SippedThemeColor.secondaryText)
-          }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         Spacer(minLength: 0)
@@ -208,12 +217,7 @@ struct FridgeEditView: View {
           .accessibilityHidden(true)
       }
 
-      LazyVGrid(columns: moveControlColumns, spacing: 8) {
-        moveButton(brandID, direction: .left, displayName: displayName)
-        moveButton(brandID, direction: .right, displayName: displayName)
-        moveButton(brandID, direction: .up, displayName: displayName)
-        moveButton(brandID, direction: .down, displayName: displayName)
-      }
+      moveControls(for: brandID, displayName: displayName)
 
       Button(role: .destructive) {
         let result = editor.hiding(
@@ -256,17 +260,38 @@ struct FridgeEditView: View {
     .accessibilityIdentifier("fridge.brand.\(brandID.rawValue)")
     .accessibilityLabel(displayName)
     .accessibilityValue(positionText)
-    .accessibilityAction(named: "Move left") { move(brandID, .left) }
-    .accessibilityAction(named: "Move right") { move(brandID, .right) }
-    .accessibilityAction(named: "Move up") { move(brandID, .up) }
-    .accessibilityAction(named: "Move down") { move(brandID, .down) }
-    #if os(macOS)
-    .focusable()
-    .onKeyPress(.leftArrow) { move(brandID, .left); return .handled }
-    .onKeyPress(.rightArrow) { move(brandID, .right); return .handled }
-    .onKeyPress(.upArrow) { move(brandID, .up); return .handled }
-    .onKeyPress(.downArrow) { move(brandID, .down); return .handled }
-    #endif
+
+    return accessibleBrandCard(card, brandID: brandID)
+  }
+
+  @ViewBuilder
+  private func accessibleBrandCard<Content: View>(
+    _ content: Content,
+    brandID: BrandID
+  ) -> some View {
+    if editingMode == .legacy {
+      content
+        .accessibilityAction(named: "Move left") { move(brandID, .left) }
+        .accessibilityAction(named: "Move right") { move(brandID, .right) }
+        .accessibilityAction(named: "Move up") { move(brandID, .up) }
+        .accessibilityAction(named: "Move down") { move(brandID, .down) }
+        #if os(macOS)
+          .focusable()
+          .onKeyPress(.leftArrow) { move(brandID, .left); return .handled }
+          .onKeyPress(.rightArrow) { move(brandID, .right); return .handled }
+          .onKeyPress(.upArrow) { move(brandID, .up); return .handled }
+          .onKeyPress(.downArrow) { move(brandID, .down); return .handled }
+        #endif
+    } else {
+      content
+        .accessibilityAction(named: "Move up") { move(brandID, .up) }
+        .accessibilityAction(named: "Move down") { move(brandID, .down) }
+        #if os(macOS)
+          .focusable()
+          .onKeyPress(.upArrow) { move(brandID, .up); return .handled }
+          .onKeyPress(.downArrow) { move(brandID, .down); return .handled }
+        #endif
+    }
   }
 
   private func moveButton(
@@ -283,6 +308,21 @@ struct FridgeEditView: View {
     .buttonStyle(.bordered)
     .accessibilityIdentifier("fridge.move.\(brandID.rawValue).\(direction.rawValue)")
     .accessibilityLabel("Move \(displayName) \(direction.rawValue)")
+  }
+
+  @ViewBuilder
+  private func moveControls(for brandID: BrandID, displayName: String) -> some View {
+    LazyVGrid(columns: moveControlColumns, spacing: 8) {
+      if editingMode == .legacy {
+        // Legacy mirrors its persisted two-bay shelf, so all four spatial moves remain available.
+        moveButton(brandID, direction: .left, displayName: displayName)
+        moveButton(brandID, direction: .right, displayName: displayName)
+      }
+      // By Brand, All Brands and List are ordered sequences; one-step Up/Down controls match their
+      // rendered reading order and avoid implying shelf columns that those styles do not have.
+      moveButton(brandID, direction: .up, displayName: displayName)
+      moveButton(brandID, direction: .down, displayName: displayName)
+    }
   }
 
   private var addBrandsSection: some View {
@@ -309,7 +349,7 @@ struct FridgeEditView: View {
             HStack {
               Label("Add \(name)", systemImage: "plus.circle.fill")
               Spacer()
-              Text("Adds a shelf if needed")
+              Text(editingMode.addBrandPlacementText)
                 .font(.caption)
                 .foregroundStyle(SippedThemeColor.secondaryText)
             }
@@ -345,7 +385,8 @@ struct FridgeEditView: View {
       brandID,
       direction: direction,
       preferences: preferencesDraft,
-      layout: layoutDraft
+      layout: layoutDraft,
+      logicalColumns: editingMode.logicalMoveColumns
     )
     guard updated != layoutDraft else { return }
     layoutDraft = updated

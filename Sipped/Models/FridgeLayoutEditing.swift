@@ -82,20 +82,24 @@ nonisolated struct FridgeLayoutEditor: Sendable {
     _ brandID: BrandID,
     direction: FridgeMoveDirection,
     preferences: BrandPreferencesDocument,
-    layout: FridgeLayoutDocument
+    layout: FridgeLayoutDocument,
+    logicalColumns: Int = Self.logicalColumns
   ) -> FridgeLayoutDocument {
     var ordered = orderedVisibleBrandIDs(preferences: preferences, layout: layout)
     guard let source = ordered.firstIndex(of: brandID) else { return layout }
-    let column = source % Self.logicalColumns
+    // Legacy uses its two-bay shelf geometry. The other effective styles are ordered sequences, so
+    // Up/Down move one brand while the same stored layout document continues to serve every style.
+    let safeColumns = max(logicalColumns, 1)
+    let column = source % safeColumns
     let destination: Int? = switch direction {
     case .left:
       column > 0 ? source - 1 : nil
     case .right:
-      column < Self.logicalColumns - 1 && source + 1 < ordered.count ? source + 1 : nil
+      column < safeColumns - 1 && source + 1 < ordered.count ? source + 1 : nil
     case .up:
-      source >= Self.logicalColumns ? source - Self.logicalColumns : nil
+      source >= safeColumns ? source - safeColumns : nil
     case .down:
-      source + Self.logicalColumns < ordered.count ? source + Self.logicalColumns : nil
+      source + safeColumns < ordered.count ? source + safeColumns : nil
     }
     // A directional action with no card in that visual direction is a no-op. Never clamp it into
     // a different direction at the first/last row or across a logical shelf boundary.

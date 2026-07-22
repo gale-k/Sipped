@@ -70,6 +70,89 @@ nonisolated enum FridgeHomeStyle: String, Codable, CaseIterable, Hashable, Senda
   }
 }
 
+// Layout customisation follows the effective Fridge Style without introducing another preference.
+// List takes precedence over the preserved visual style, matching the same resolution used by Home.
+nonisolated enum FridgeLayoutEditingMode: Equatable, Sendable {
+  case legacy
+  case byBrand
+  case allBrands
+  case list
+
+  static func resolve(
+    presentationRaw: String?,
+    styleRaw: String?
+  ) -> FridgeLayoutEditingMode {
+    if FridgeHomePresentation.resolve(presentationRaw) == .list { return .list }
+    switch FridgeHomeStyle.resolve(styleRaw) {
+    case .legacy: return .legacy
+    case .display: return .byBrand
+    case .allBrands: return .allBrands
+    }
+  }
+
+  var settingsActionTitle: String {
+    switch self {
+    case .legacy: "Customise Legacy Layout"
+    case .byBrand: "Customise By Brand Layout"
+    case .allBrands: "Customise All Brands Layout"
+    case .list: "Customise List Order"
+    }
+  }
+
+  var editorTitle: String {
+    switch self {
+    case .legacy: "Legacy Layout"
+    case .byBrand: "By Brand Layout"
+    case .allBrands: "All Brands Layout"
+    case .list: "List Order"
+    }
+  }
+
+  var visibleSectionTitle: String {
+    switch self {
+    case .legacy: "Visible fridge bays"
+    case .byBrand: "Brand cabinet order"
+    case .allBrands: "Shared fridge shelf order"
+    case .list: "Visible list order"
+    }
+  }
+
+  var explanation: String {
+    switch self {
+    case .legacy:
+      "Arrange brands across the Legacy fridge’s two-bay shelves."
+    case .byBrand:
+      "Choose the order of the individual brand cabinets."
+    case .allBrands:
+      "Choose the top-to-bottom brand shelf order inside the shared fridge."
+    case .list:
+      "Choose the top-to-bottom order used by the List presentation."
+    }
+  }
+
+  var addBrandPlacementText: String {
+    switch self {
+    case .legacy: "Adds a shelf if needed"
+    case .byBrand: "Adds a brand cabinet"
+    case .allBrands: "Adds a shared-fridge shelf"
+    case .list: "Adds it to the list"
+    }
+  }
+
+  var logicalMoveColumns: Int { self == .legacy ? FridgeLayoutEditor.logicalColumns : 1 }
+
+  func positionText(index: Int, placement: FridgePlacement?) -> String {
+    switch self {
+    case .legacy:
+      guard let placement else { return "Position pending" }
+      return "Shelf \(placement.shelf + 1), position \(placement.slot + 1)"
+    case .byBrand: return "Cabinet \(index + 1)"
+    case .allBrands: return "Shared shelf \(index + 1)"
+    case .list: return "List item \(index + 1)"
+    }
+  }
+}
+
 // The shared display fridge gives every visible brand one bounded shelf. Drank totals alone drive
 // its fill, matching the user's requested meaning while capping decorative work for large histories.
 nonisolated struct FridgeAllBrandsStockPlan: Equatable, Sendable {

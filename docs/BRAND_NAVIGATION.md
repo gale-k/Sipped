@@ -16,7 +16,7 @@ ordinary navigation. Unknown enabled identifiers are preserved and displayed neu
 being relabelled as Monster Energy.
 
 Log, Random and Stats also offer **All Enabled Brands** as an explicit `BrandScope`. It is not stored
-as a `BrandID`, so global scope cannot collide with a real or future catalogue brand. Home remains a
+as a `BrandID`, so global scope cannot collide with a real or future brand. Home remains a
 single-brand destination because opening a brand pushes that brand's collection from the fridge.
 
 When a user switches brands, supported feature destinations retain their meaning with the new
@@ -26,7 +26,7 @@ by name; those paths safely fall back to the selected brand's collection or tab 
 
 ## Startup behaviour
 
-The staged Manage Brands disclosure inside Brand & Fridge stores one of three local choices:
+The top-level Startup group inside Brand & Fridge stores one of three local choices:
 
 - **Always Fridge** opens Fridge with no pushed route and remains the default for old documents.
 - **Last Brand** opens the last enabled brand at its collection.

@@ -8,7 +8,7 @@ message directing brand creation to **Add Brand** in Settings → Brand & Fridge
 
 Each new brand receives a lowercase UUID string as its stable `BrandID`. The editable name is
 presentation only, so renaming never changes drink ownership, routes, statistics, fridge placement,
-catalogue identity, expeditions, themes, or backups.
+imported identity metadata, expeditions, themes, or backups.
 
 Names support normal Unicode, trim leading and trailing whitespace, must not be empty, and may
 contain at most 80 Swift characters. Duplicate display names are allowed because stable IDs keep
@@ -21,10 +21,12 @@ values use neutral Sipped-owned fallbacks.
 
 ## Management and deletion
 
-Brand & Fridge supports add, edit, rename, enable, disable, reorder, fridge visibility, and delete
-actions. Manage Brands and each brand’s settings expand in place using theme-aware cards; only the
-focused Add/Edit form remains a sheet. There is no small brand-count limit; the standard scrolling
-Settings page and searchable scope switcher remain usable as the document grows.
+Brand & Fridge supports add, edit, rename, enable, disable, fridge visibility, and delete actions.
+Fridge ordering stays in the style-aware customisation editor rather than being duplicated in
+Manage Brands.
+Manage Brands and each brand’s settings expand in place using theme-aware cards; only the focused
+Add/Edit form remains a sheet. There is no small brand-count limit; the standard scrolling Settings
+page and searchable scope switcher remain usable as the document grows.
 
 Deleting a brand always requires confirmation. If associated records exist, the user chooses one
 of three explicit outcomes:

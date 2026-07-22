@@ -1,7 +1,7 @@
 # Fridge Editing
 
-Sipped's **Edit Fridge** sheet changes presentation only. It never creates, edits or deletes drink,
-tag, achievement, expedition or catalogue records. Brand identity continues to come from stable
+Sipped's layout customisation sheet changes presentation only. It never creates, edits or deletes
+drink, tag, achievement or expedition records. Brand identity continues to come from stable
 `BrandID` values rather than display names.
 
 ## Staged interaction
@@ -19,11 +19,22 @@ the preservation warning or required onboarding.
 
 ## Logical placement
 
+The editor resolves the same `fridgeHomePresentation` and `fridgeHomeStyle` values used by Home:
+
+- **Legacy** presents a two-column bay grid with Left, Right, Up and Down movement;
+- **By Brand** presents the individual cabinet order with one-step Up and Down movement;
+- **All Brands** presents the top-to-bottom shelves in the shared fridge; and
+- **List** presents the top-to-bottom semantic list order.
+
+The Settings action, editor title, explanatory copy, position labels and move controls update as
+soon as the selected style changes. This is a presentation projection over the existing shared
+layout draft, not another saved layout or preference.
+
 Version one stores `brandIDRaw`, zero-based `shelf`, zero-based `slot` and an optional logical span.
-These are not screen coordinates. The editor maintains a canonical two-slot logical shelf order;
-the renderer displays one column for accessibility sizes and two expanding columns at ordinary
-iPhone and wider macOS widths without changing the saved sequence. Keeping the visible and logical
-column counts aligned makes Up/Down keyboard and VoiceOver moves spatially truthful.
+These are not screen coordinates. Persistence maintains one canonical two-slot logical shelf order.
+Legacy edits that geometry directly; By Brand, All Brands and List project the same ordered brand
+sequence into one column and move one item at a time. Accessibility sizes also collapse to one
+column without changing the saved sequence.
 
 The resolver is deterministic:
 
@@ -51,9 +62,10 @@ written atomically through verified same-directory staging files.
 
 ## Accessibility and platform behaviour
 
-Every card exposes its brand name, logical position, four named move actions and a textual hide
-action. Drag and drop is an additional pointer/touch path, not the only way to reorder. macOS cards
-accept arrow-key moves when focused. Accessibility Dynamic Type uses a single visual column while
+Every card exposes its brand name, style-appropriate position, named move actions and a textual hide
+action. Legacy provides four spatial actions; the ordered styles provide Up and Down. Drag and drop
+is an additional pointer/touch path, not the only way to reorder. macOS cards accept the matching
+arrow-key moves when focused. Accessibility Dynamic Type uses a single visual column while
 preserving the same saved logical order and actions.
 
 The drag payload uses Sipped's private exported type, so arbitrary text drags cannot be interpreted

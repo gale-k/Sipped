@@ -93,6 +93,37 @@ final class FridgeLayoutEditingTests: XCTestCase {
     )
   }
 
+  func testSingleColumnStylesMoveOneBrandAtATime() {
+    let preferences = makePreferences([
+      ("alpha", true), ("bravo", true), ("charlie", true), ("delta", true),
+    ])
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+
+    let movedUp = editor.moving(
+      BrandID(rawValue: "charlie"),
+      direction: .up,
+      preferences: preferences,
+      layout: layout,
+      logicalColumns: 1
+    )
+    XCTAssertEqual(
+      orderedRawIDs(movedUp, preferences: preferences),
+      ["alpha", "charlie", "bravo", "delta"]
+    )
+
+    let movedDown = editor.moving(
+      BrandID(rawValue: "bravo"),
+      direction: .down,
+      preferences: preferences,
+      layout: layout,
+      logicalColumns: 1
+    )
+    XCTAssertEqual(
+      orderedRawIDs(movedDown, preferences: preferences),
+      ["alpha", "charlie", "bravo", "delta"]
+    )
+  }
+
   func testDirectionalMovesDoNotClampAcrossTwoBrandGridEdges() {
     let preferences = makePreferences([("alpha", true), ("bravo", true)])
     let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)

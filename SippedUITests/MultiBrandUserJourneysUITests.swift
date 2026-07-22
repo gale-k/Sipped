@@ -231,8 +231,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         openTab("Settings", in: fixtureApp)
         fixtureApp.buttons["settings.brand-fridge.open"].tap()
         XCTAssertTrue(fixtureApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
-        fixtureApp.buttons["brand-fridge.organisation.edit"].tap()
-        XCTAssertTrue(fixtureApp.navigationBars["Edit Fridge"].waitForExistence(timeout: 5))
+        let legacyLayoutEditor = fixtureApp.buttons["brand-fridge.organisation.edit"]
+        XCTAssertEqual(legacyLayoutEditor.label, "Customise Legacy Layout")
+        legacyLayoutEditor.tap()
+        XCTAssertTrue(fixtureApp.navigationBars["Legacy Layout"].waitForExistence(timeout: 5))
         let move = fixtureApp.buttons["fridge.move.\(summitBrandID).left"]
         scrollToElement(move, in: fixtureApp)
         let summitCard = fixtureApp.otherElements["fridge.brand.\(summitBrandID)"]
@@ -259,17 +261,31 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["brand-fridge.add"].exists)
         XCTAssertTrue(app.buttons["brand-fridge.manage"].exists)
+        let startupPicker = app.descendants(matching: .any)["brand-fridge.startup.picker"]
+        scrollToElement(startupPicker, in: app)
+        XCTAssertTrue(startupPicker.exists)
+        XCTAssertEqual(
+            app.descendants(matching: .any)
+                .matching(identifier: "brand-fridge.startup.picker").count,
+            1
+        )
         let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
         XCTAssertTrue(stylePicker.exists)
         XCTAssertTrue(stylePicker.buttons["List"].exists)
         XCTAssertFalse(app.segmentedControls["brand-fridge.presentation.picker"].exists)
         XCTAssertTrue(app.buttons["brand-fridge.organisation.edit"].exists)
+        XCTAssertEqual(
+            app.buttons["brand-fridge.organisation.edit"].label,
+            "Customise Legacy Layout"
+        )
         XCTAssertFalse(app.buttons["settings.brands-fridge.manage"].exists)
         XCTAssertFalse(app.buttons["settings.fridge.edit"].exists)
 
         // The manager and an individual brand's controls both disclose inline. No tap in this
         // journey creates the obsolete Manage Brands or brand-detail navigation destinations.
-        app.buttons["brand-fridge.manage"].tap()
+        let manageBrands = app.buttons["brand-fridge.manage"]
+        scrollToElement(manageBrands, in: app)
+        manageBrands.tap()
         XCTAssertFalse(app.navigationBars["Manage Brands"].exists)
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].exists)
         let brandSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
@@ -279,6 +295,12 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         scrollToElement(themePicker, in: app)
         XCTAssertTrue(app.switches["brand-settings.texture.\(auroraBrandID)"].exists)
         XCTAssertTrue(app.switches["brand-settings.stories.\(auroraBrandID)"].exists)
+        // Startup now has one top-level entry, while reference metadata and ordering controls no
+        // longer appear inside Manage Brands or its per-brand disclosure.
+        XCTAssertFalse(app.staticTexts["Catalogue"].exists)
+        XCTAssertFalse(app.staticTexts["Position 1"].exists)
+        XCTAssertFalse(app.buttons["Move Aurora Energy up"].exists)
+        XCTAssertFalse(app.buttons["Move Aurora Energy down"].exists)
         keepScreenshot(named: "Issue 138 - Inline themed brand management", from: app)
     }
 
@@ -518,6 +540,22 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(stylePicker.buttons["List"].exists)
         stylePicker.buttons["By Brand"].tap()
         stylePicker.buttons["List"].tap()
+        XCTAssertEqual(
+            app.buttons["brand-fridge.organisation.edit"].label,
+            "Customise List Order"
+        )
+        let listLayoutEditor = app.buttons["brand-fridge.organisation.edit"]
+        scrollToElement(listLayoutEditor, in: app)
+        listLayoutEditor.tap()
+        XCTAssertTrue(app.navigationBars["List Order"].waitForExistence(timeout: 5))
+        let listMoveUp = app.buttons["fridge.move.\(auroraBrandID).up"]
+        scrollToElement(listMoveUp, in: app)
+        XCTAssertTrue(app.buttons["fridge.move.\(auroraBrandID).down"].exists)
+        XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).left"].exists)
+        XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).right"].exists)
+        keepScreenshot(named: "Issue 138 - Dynamic List order editor", from: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
         keepScreenshot(named: "Issue 138 - Unified fridge presentation settings", from: app)
 
         openTab("Fridge", in: app)
@@ -536,6 +574,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let persistedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
         scrollToElement(persistedStylePicker, in: app)
         persistedStylePicker.buttons["By Brand"].tap()
+        XCTAssertEqual(
+            app.buttons["brand-fridge.organisation.edit"].label,
+            "Customise By Brand Layout"
+        )
 
         openTab("Fridge", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["fridge.display"].waitForExistence(timeout: 8))
@@ -551,6 +593,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let preservedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
         scrollToElement(preservedStylePicker, in: app)
         preservedStylePicker.buttons["All Brands"].tap()
+        XCTAssertEqual(
+            app.buttons["brand-fridge.organisation.edit"].label,
+            "Customise All Brands Layout"
+        )
 
         openTab("Fridge", in: app)
         XCTAssertTrue(

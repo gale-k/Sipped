@@ -436,6 +436,26 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(try store.load(), controller.document)
   }
 
+  @MainActor
+  func testControllerPersistsStartupModeWithoutChangingBrands() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = BrandPreferencesFileStore(directoryURL: directory)
+    let original = BrandPreferencesDocument.legacySeedDocument()
+    let controller = BrandPreferencesController(document: original, store: store)
+    let source = controller.document
+    var updated = source
+
+    // The top-level Startup picker changes only the existing startup field; brand identity,
+    // order, visibility and display preferences must remain byte-for-byte equivalent in memory.
+    updated.setStartupMode(.lastDestination)
+    try controller.commit(updated, expectedSource: source)
+
+    XCTAssertEqual(controller.document.startupMode, .lastDestination)
+    XCTAssertEqual(controller.document.brands, source.brands)
+    XCTAssertEqual(try store.load(), controller.document)
+  }
+
   func testFailedStagingVerificationPreservesThePreviousFileByteForByte() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -22,12 +22,14 @@ and before/after evidence.
   presentation choice and fridge organisation
 - Create any number of brands with a required Unicode name and optional colour, symbol, emoji,
   description, enabled state, and default fridge appearance
-- Rename, enable, disable, reorder, and restyle brands without changing their stable identifiers
+- Rename, enable, disable, and restyle brands without changing their stable identifiers
 - Delete an empty brand, move all associated records to another brand, or explicitly confirm
   deletion of the brand and its associated data; Sipped never silently deletes drink records
-- Choose fridge visibility, logical order, and a preferred theme for each brand
+- Choose fridge visibility and a preferred theme for each brand
 - Expand **Manage Brands** in place, including each brand’s settings, without opening another
   Settings destination; themed cards follow the selected light or dark Sipped palette
+- Choose **Always Fridge**, **Last Brand**, or **Last Destination** from a separate top-level
+  **Startup** group that keeps the existing saved launch preference
 - Stage every brand edit until **Save Changes**, with preservation warnings before disabling
   data-bearing brands and **Cancel Changes** available inline
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
@@ -46,7 +48,8 @@ and before/after evidence.
   **Last Brand**, or **Last Destination** startup behaviour
 - Open versioned `sipped://v1` routes and exact achievement notifications through one cold-launch
   safe queue, with explicit recovery for disabled, unknown, missing or ambiguous destinations
-- Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
+- Customise the selected Legacy, By Brand, All Brands or List layout with matching order controls,
+  drag, keyboard and VoiceOver actions, plus Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
 New installations contain no predefined real-world brands. **Add Brand** lives in Brand & Fridge,
@@ -64,19 +67,13 @@ notifications, consume-once delivery and recovery states.
 The [Simplified Main Tabs](docs/SIMPLIFIED_MAIN_TABS.md) note documents the three-tab shell,
 Fridge-owned feature sheets, and compatibility behaviour for old state and deep links.
 
-Sipped retains a generic definition format for explicitly imported data and future optional
-catalogues. Fresh installs contain no built-in brands, drinks, catalogues, or expeditions. See
-[Catalogue Pack Format](docs/CATALOGUE_PACK_FORMAT.md) for identity, validation and user-state
-separation.
-
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
 - Create any personal brand, including a familiar real-world name, without generating drinks or expeditions
 - Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every saved brand
-- Open every tracked drink in one full detail layout with photos, ratings, personal data and
-  catalogue facts shown only when available
+- Open every tracked drink in one full detail layout with photos, ratings and personal data
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
 - See tracked and Drank record totals for every brand
 
@@ -167,7 +164,8 @@ migration, notification and disabled-brand rules.
 - Preserve images, expeditions, themes, fridge preferences and scoped notification history while leaving local-only records untouched
 - Keep disabled and unknown-brand data stored without silently enabling it
 - Restore only explicitly scoped Sipped v13 ZIP backups; raw JSON and versions 1–12 are intentionally unsupported
-- Backup v13 preserves stable brand/catalogue identity, aliases, manual barcodes, scoped tags, and expedition brand metadata
+- Backup v13 preserves stable brand and imported-definition identity, aliases, manual barcodes,
+  scoped tags, and expedition brand metadata
 - Per-device app icons, system permissions and recent activity are intentionally excluded
 
 See [JSON formats](docs/JSON_FORMATS.md) for the complete format inventory and

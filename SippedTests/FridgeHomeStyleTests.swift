@@ -26,6 +26,32 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertEqual(FridgeHomePresentation.resolve(nil), .fridge)
   }
 
+  func testLayoutEditingModeFollowsTheEffectivePresentationAndStyle() {
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.resolve(presentationRaw: "fridge", styleRaw: "legacy"),
+      .legacy
+    )
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.resolve(presentationRaw: "fridge", styleRaw: "display"),
+      .byBrand
+    )
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.resolve(presentationRaw: "fridge", styleRaw: "all-brands"),
+      .allBrands
+    )
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.resolve(presentationRaw: "list", styleRaw: "all-brands"),
+      .list
+    )
+
+    // List overrides the preserved visual style, while only Legacy retains two-dimensional moves.
+    XCTAssertEqual(FridgeLayoutEditingMode.legacy.logicalMoveColumns, 2)
+    XCTAssertEqual(FridgeLayoutEditingMode.byBrand.logicalMoveColumns, 1)
+    XCTAssertEqual(FridgeLayoutEditingMode.allBrands.logicalMoveColumns, 1)
+    XCTAssertEqual(FridgeLayoutEditingMode.list.logicalMoveColumns, 1)
+    XCTAssertEqual(FridgeLayoutEditingMode.list.settingsActionTitle, "Customise List Order")
+  }
+
   func testAllBrandsStockUsesOnlyDrankCountAndKeepsIntentionalEmptySlots() {
     let lightlyDrank = FridgeAllBrandsStockPlan.make(drankCount: 1)
     let oftenDrank = FridgeAllBrandsStockPlan.make(drankCount: 4)

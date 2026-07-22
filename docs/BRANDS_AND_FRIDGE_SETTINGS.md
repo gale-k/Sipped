@@ -7,23 +7,24 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
 
 ## Shipped behaviour
 
-- Settings exposes one **Brand & Fridge** destination with **Brands**, **Fridge Style**, and
-  **Fridge Organisation** groups. The main Settings page contains no direct management controls.
+- Settings exposes one **Brand & Fridge** destination with **Brands**, **Startup**, **Fridge
+  Style**, and **Fridge Organisation** groups. The main Settings page contains no direct
+  management controls.
 - A new installation starts with no predefined brands and offers **Add Brand** in this destination.
 - **Manage Brands** is an inline disclosure, not another sheet or navigation destination. Each
-  brand’s theme, texture, story, catalogue, tracking and fridge controls expand inside that manager.
+  brand’s theme, texture, story, tracking and fridge controls expand inside that manager.
 - Every section row, nested management card, Add/Edit form section and move-data row uses the
   active theme’s semantic card colours rather than an opaque system-white background.
 - Any number of local brands can be created; only a trimmed, non-empty name is required.
-- Each brand has independent tracking, fridge visibility, logical order, presentation, and
-  preferred theme values.
+- Each brand has independent tracking, fridge visibility, presentation, and preferred theme
+  values. Fridge order remains owned by the dynamic **Customise … Layout** action.
 - Brand changes stay in one local draft. **Save Changes** performs one verified atomic write;
   **Cancel Changes** discards that draft and leaves the persisted document unchanged. The focused
   Add/Edit form can still be dismissed without changing the manager’s draft.
 - Disabling a brand also hides it, but never removes its saved data. If Sipped finds collection,
   tag, expedition, or drink-link data for that brand, it shows a preservation warning first.
-- Hiding an enabled brand retains its logical position. Reordering works through visible move
-  buttons, keyboard interaction, and named VoiceOver actions.
+- Hiding an enabled brand retains its saved fridge placement. Manage Brands does not duplicate
+  ordering controls from the dedicated style-aware editor.
 - Imported and user-created brand IDs, future theme IDs, and positions remain round-trippable.
 - Deletion always asks first. A data-bearing brand can move all associated records to another
   brand, delete those records explicitly, or cancel.
@@ -31,12 +32,15 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
   and **List** choices. Underneath, the three visual choices keep using `fridgeHomeStyle`, while
   List keeps using the established `fridgeHomePresentation` preference. Moving and unifying the
   controls did not rename, rewrite, or default either saved value.
-- **Reorder & Edit Fridge** opens the existing two-document staged layout editor. Appearance and
-  the Fridge tab no longer contain fridge configuration controls or reset those preferences.
+- The customisation action and editor resolve from the selected option: Legacy uses its two-bay
+  shelf controls, while By Brand, All Brands and List use their matching one-dimensional order.
+  Appearance and the Fridge tab no longer contain fridge configuration controls or reset those
+  preferences.
 
-The inline **Brand Settings** disclosure reports registry readiness, available capabilities,
-saved-data presence, and the staged per-brand theme choice. In **Per Brand** mode that choice is
-resolved within concrete brand screens; **Use global app theme** inherits the global palette.
+The inline **Brand Settings** disclosure contains the staged per-brand theme, texture and story
+choices. In **Per Brand** mode that theme is resolved within concrete brand screens; **Use global
+app theme** inherits the global palette. Startup is outside Manage Brands and saves immediately
+through the same existing preference document.
 
 ## Local document contracts
 
