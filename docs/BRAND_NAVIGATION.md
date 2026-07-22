@@ -26,7 +26,7 @@ by name; those paths safely fall back to the selected brand's collection or tab 
 
 ## Startup behaviour
 
-The staged Brands & Fridge editor stores one of three local choices:
+The staged Manage Brands disclosure inside Brand & Fridge stores one of three local choices:
 
 - **Always Fridge** opens Fridge with no pushed route and remains the default for old documents.
 - **Last Brand** opens the last enabled brand at its collection.
@@ -41,9 +41,10 @@ collection or the fridge. Cold-launch validation never enables a brand or infers
 
 ## Settings and notifications
 
-Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The Manage Brands action
-uses a typed, single-consumption route before opening the existing staged sheet, so Cancel and swipe
-dismissal continue to leave preferences unchanged. Issue #51 adds the versioned `sipped://v1`
+Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The stable brand-management
+route now opens the canonical Brand & Fridge destination, whose Manage Brands control expands in
+place. It does not push or present another Settings destination; **Cancel Changes** continues to
+leave preferences unchanged. Issue #51 adds the versioned `sipped://v1`
 codec, a process-owned cold-launch inbox and exact achievement focus around the same typed route
 seam. See [Brand-aware Routing](BRAND_ROUTING.md) for the URL grammar, validation and recovery UI.
 

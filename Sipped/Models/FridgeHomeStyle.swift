@@ -1,5 +1,36 @@
 import Foundation
 
+// The Fridge/List choice is persisted independently from the visual fridge style. Keeping the
+// established key and raw values here lets Settings and the Fridge read one shared preference.
+nonisolated enum FridgeHomePresentation: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+  case fridge
+  case list
+
+  static let storageKey = "fridgeHomePresentation"
+  static let defaultValue = FridgeHomePresentation.fridge
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .fridge: "Fridge"
+    case .list: "List"
+    }
+  }
+
+  var explanation: String {
+    switch self {
+    case .fridge: "Show the selected visual fridge style."
+    case .list: "Show the same brands and summaries in an accessible list."
+    }
+  }
+
+  // Unknown future values retain the long-standing visual fridge fallback without rewriting disk.
+  static func resolve(_ rawValue: String?) -> FridgeHomePresentation {
+    rawValue.flatMap(FridgeHomePresentation.init(rawValue:)) ?? defaultValue
+  }
+}
+
 // The visual fridge choice is a user preference rather than navigation state. Raw string storage
 // keeps the option stable across launches and lets future builds add styles without a migration.
 nonisolated enum FridgeHomeStyle: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {

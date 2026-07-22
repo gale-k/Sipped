@@ -4,6 +4,7 @@ import XCTest
 
 final class FridgeHomeStyleTests: XCTestCase {
   func testStyleUsesStableRawValuesAndLegacyFallback() {
+    XCTAssertEqual(FridgeHomeStyle.storageKey, "fridgeHomeStyle")
     XCTAssertEqual(FridgeHomeStyle.legacy.rawValue, "legacy")
     XCTAssertEqual(FridgeHomeStyle.display.rawValue, "display")
     XCTAssertEqual(FridgeHomeStyle.allBrands.rawValue, "all-brands")
@@ -12,6 +13,17 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertEqual(FridgeHomeStyle.resolve("future-fridge"), .legacy)
     XCTAssertEqual(FridgeHomeStyle.resolve(nil), .legacy)
     XCTAssertEqual(FridgeHomeStyle.allCases.map(\.title), ["Legacy", "By Brand", "All Brands"])
+  }
+
+  func testPresentationUsesExistingStorageContractAndSafeFallback() {
+    // Moving the control into Settings must not migrate or replace any saved List/Fridge choice.
+    XCTAssertEqual(FridgeHomePresentation.storageKey, "fridgeHomePresentation")
+    XCTAssertEqual(FridgeHomePresentation.fridge.rawValue, "fridge")
+    XCTAssertEqual(FridgeHomePresentation.list.rawValue, "list")
+    XCTAssertEqual(FridgeHomePresentation.allCases.map(\.title), ["Fridge", "List"])
+    XCTAssertEqual(FridgeHomePresentation.resolve("list"), .list)
+    XCTAssertEqual(FridgeHomePresentation.resolve("future-presentation"), .fridge)
+    XCTAssertEqual(FridgeHomePresentation.resolve(nil), .fridge)
   }
 
   func testAllBrandsStockUsesOnlyDrankCountAndKeepsIntentionalEmptySlots() {

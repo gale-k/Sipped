@@ -1,7 +1,7 @@
 # Fridge Home
 
 The first Sipped tab is **Fridge**. It presents the user's enabled, fridge-visible brands using the
-selected **Legacy**, **By Brand**, or **All Brands** appearance and opens a brand-scoped collection
+selected **Legacy**, **By Brand**, or **All Brands** style and opens a brand-scoped collection
 when a bay or shelf is selected. The permanent root tabs are Fridge, Stats and Settings; Log and
 Random open from labelled Fridge actions. See [Display Fridges](DISPLAY_FRIDGE.md) for the cabinet,
 stocking, colour, accessibility and performance contracts of both modern styles.
@@ -47,28 +47,28 @@ Drank, one consumption log.
 - One visible brand receives one intentional full-width cooler bay.
 - Several brands use a lazy adaptive grid, retaining saved logical placement order across iPhone
   and macOS.
-- Appearance can retain the original shared cooler, render every brand as its own glass-front
+- Brand & Fridge settings can retain the original shared cooler, render every brand as its own glass-front
   cabinet, or put every visible brand on a labelled shelf inside one shared display cabinet.
 - Empty and partially stocked **By Brand** cabinets keep all three shelves visible. **All Brands**
   keeps every brand shelf visible and fills it from that brand's drank count.
-- A no-visible-brand state explains that data is safe and opens the staged Brands & Fridge editor.
-- Fridge magnets open Log, Random and the staged Edit Fridge flow.
+- A no-visible-brand state explains that data is safe and directs configuration to Brand & Fridge
+  in Settings without exposing another management entry point.
+- Fridge quick actions open Log and Random; layout editing lives only in Brand & Fridge settings.
 - Switching tabs preserves each navigation path. Identical framework selection callbacks are
   ignored so initial tab mounting never resets a stack in the same rendered frame.
 
 Native interactive Liquid Glass is limited to Legacy Fridge brand bays. All fridge reflections are
 static gradients, avoiding continuous blur or image work. **By Brand** creates at most twelve
 decorative cans per brand; **All Brands** creates at most five per brand. Reduced Transparency
-replaces glass treatments with opaque themed surfaces, while Reduced Motion removes the
-presentation toggle animation.
+replaces glass treatments with opaque themed surfaces.
 
 ## Accessibility
 
 Every brand bay exposes the textual brand name plus tracked, drank, wishlist and unrated counts.
-Colour and monograms are decorative rather than the sole identifier. The header button switches to
-an explicit list containing the same brands, summaries and actions. Accessibility Dynamic Type sizes
-automatically use that list so text is never forced into the visual bay geometry, and quick actions
-reflow vertically rather than shrinking their labels.
+Colour and monograms are decorative rather than the sole identifier. Brand & Fridge settings can
+select an explicit list containing the same brands, summaries and actions. Accessibility Dynamic
+Type sizes automatically use that list so text is never forced into the visual bay geometry, and
+quick actions reflow vertically rather than shrinking their labels.
 
 Both layouts use ordinary buttons and navigation values, preserving VoiceOver order, switch access
 and macOS keyboard focus. The no-visible state and every quick action have descriptive labels and

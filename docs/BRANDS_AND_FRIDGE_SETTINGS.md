@@ -1,28 +1,41 @@
-# Brands & Fridge Settings
+# Brand & Fridge Settings
 
-Sipped stores brand enablement and fridge presentation as local, versioned documents. These
-preferences include each user-created brand's identity and presentation metadata while remaining
-separate from the SwiftData collection. Changing an ordinary setting therefore cannot delete a
-drink, tag, expedition, or association.
+Sipped stores brand enablement and fridge layout as local, versioned documents, while visual style
+and List/Fridge display use stable app-preference keys. These preferences include each user-created
+brand's identity and presentation metadata while remaining separate from the SwiftData collection.
+Changing an ordinary setting therefore cannot delete a drink, tag, expedition, or association.
 
 ## Shipped behaviour
 
-- A new installation starts with no predefined brands and offers **Create First Brand**.
+- Settings exposes one **Brand & Fridge** destination with **Brands**, **Fridge Style**, and
+  **Fridge Organisation** groups. The main Settings page contains no direct management controls.
+- A new installation starts with no predefined brands and offers **Add Brand** in this destination.
+- **Manage Brands** is an inline disclosure, not another sheet or navigation destination. Each
+  brand’s theme, texture, story, catalogue, tracking and fridge controls expand inside that manager.
+- Every section row, nested management card, Add/Edit form section and move-data row uses the
+  active theme’s semantic card colours rather than an opaque system-white background.
 - Any number of local brands can be created; only a trimmed, non-empty name is required.
 - Each brand has independent tracking, fridge visibility, logical order, presentation, and
   preferred theme values.
-- Brand changes are staged in the sheet. **Done** performs one verified atomic write; **Cancel**,
-  swipe-to-dismiss, and interrupted editing leave the persisted document unchanged.
+- Brand changes stay in one local draft. **Save Changes** performs one verified atomic write;
+  **Cancel Changes** discards that draft and leaves the persisted document unchanged. The focused
+  Add/Edit form can still be dismissed without changing the manager’s draft.
 - Disabling a brand also hides it, but never removes its saved data. If Sipped finds collection,
   tag, expedition, or drink-link data for that brand, it shows a preservation warning first.
-- Hiding an enabled brand retains its logical position. Reordering works through drag controls,
-  visible move buttons, keyboard interaction, and named VoiceOver actions.
+- Hiding an enabled brand retains its logical position. Reordering works through visible move
+  buttons, keyboard interaction, and named VoiceOver actions.
 - Imported and user-created brand IDs, future theme IDs, and positions remain round-trippable.
 - Deletion always asks first. A data-bearing brand can move all associated records to another
   brand, delete those records explicitly, or cancel.
+- One Fridge Style picker offers the mutually exclusive **Legacy**, **By Brand**, **All Brands**,
+  and **List** choices. Underneath, the three visual choices keep using `fridgeHomeStyle`, while
+  List keeps using the established `fridgeHomePresentation` preference. Moving and unifying the
+  controls did not rename, rewrite, or default either saved value.
+- **Reorder & Edit Fridge** opens the existing two-document staged layout editor. Appearance and
+  the Fridge tab no longer contain fridge configuration controls or reset those preferences.
 
-The brand detail screen reports registry readiness, available capabilities, saved-data counts, and
-the staged per-brand theme choice. In **Per Brand** mode that choice is
+The inline **Brand Settings** disclosure reports registry readiness, available capabilities,
+saved-data presence, and the staged per-brand theme choice. In **Per Brand** mode that choice is
 resolved within concrete brand screens; **Use global app theme** inherits the global palette.
 
 ## Local document contracts
@@ -41,7 +54,8 @@ resolved within concrete brand screens; **Use global app theme** inherits the gl
 logical shelf, logical slot, and optional positive span. It never stores pixels or device widths,
 allowing one saved arrangement to collapse to one column for compact accessibility layouts or
 expand on iPad and macOS without rewriting user intent. Interactive placement editing ships with
-the fridge editor.
+the fridge editor. The visual style and List/Fridge choice remain scalar app preferences rather
+than being duplicated in either JSON document.
 
 Both stores encode sorted JSON, validate an in-memory round trip, then write and decode a
 same-directory staging file before one atomic publish. Unsupported future versions, corrupt files,
@@ -54,7 +68,7 @@ a second optimistic-concurrency guard before saving.
 On load, Sipped removes empty identifiers, keeps the first deterministic occurrence of duplicate
 IDs, migrates legacy registry presentation into the matching saved entries, enforces disabled-implies-hidden, repairs
 order into a contiguous sequence, and clears a last-opened value only when its brand entry does not
-exist. Repair does not rewrite the file until the user explicitly chooses **Done**.
+exist. Repair does not rewrite the file until the user explicitly chooses **Save Changes**.
 
 Brand preferences are device-local, consistent with the existing app architecture. They introduce
 no account, server, CloudKit, analytics, or location dependency. Portable preference export is part

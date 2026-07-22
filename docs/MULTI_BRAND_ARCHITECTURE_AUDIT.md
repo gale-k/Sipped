@@ -68,7 +68,7 @@ These decisions are not left for individual child issues to reinterpret:
 
 | Scope | Features |
 | --- | --- |
-| Global | Brands & Fridge settings, app icon, theme mode, import/export, notification permission and Home Base |
+| Global | Brand & Fridge settings, app icon, theme mode, import/export, notification permission and Home Base |
 | Brand-specific | User-managed collections, edition/flavour tags, expeditions, missing-data tools and per-brand theme selection |
 | Both brand and all-enabled scopes | History/logging, random selection, statistics, ratings, wishlist/bought/favourite state, achievements, search and notification destinations |
 

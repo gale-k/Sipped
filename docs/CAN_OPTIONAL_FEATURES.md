@@ -1,6 +1,6 @@
 # Optional Can Features
 
-Each brand stores two independent display switches under **Settings → Brands & Fridge → Brand**:
+Each brand stores two independent display switches under **Settings → Brand & Fridge → Manage Brands → Brand Settings**:
 
 - **Show drink stories** controls story presentation and Missing Data checks for every drink in
   the selected brand. Turning it off preserves all saved story text.

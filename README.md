@@ -17,18 +17,25 @@ and before/after evidence.
 
 ## Features
 
-### Brands & Fridge
+### Brand & Fridge
+- Open one dedicated **Brand & Fridge** Settings page for brand management, one fridge
+  presentation choice and fridge organisation
 - Create any number of brands with a required Unicode name and optional colour, symbol, emoji,
   description, enabled state, and default fridge appearance
 - Rename, enable, disable, reorder, and restyle brands without changing their stable identifiers
 - Delete an empty brand, move all associated records to another brand, or explicitly confirm
   deletion of the brand and its associated data; Sipped never silently deletes drink records
 - Choose fridge visibility, logical order, and a preferred theme for each brand
-- Stage every edit until **Done**, with preservation warnings before disabling data-bearing brands
+- Expand **Manage Brands** in place, including each brand’s settings, without opening another
+  Settings destination; themed cards follow the selected light or dark Sipped palette
+- Stage every brand edit until **Save Changes**, with preservation warnings before disabling
+  data-bearing brands and **Cancel Changes** available inline
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
 - Open the glass-front **Fridge** to see enabled, visible brands in saved order
-- Choose **Legacy**, **By Brand**, or **All Brands** fridge styles in Appearance; the display styles
-  provide lit glass cabinets, upright cans, wire shelves, colour fallback and intentional empty spaces
+- Choose exactly one of **Legacy**, **By Brand**, **All Brands**, or semantic **List** in Brand &
+  Fridge; List replaces the visual fridge rather than combining with one of its styles
+- The display styles provide lit glass cabinets, upright cans, wire shelves, colour fallback and
+  intentional empty spaces
 - Use **By Brand** for one cabinet per brand, or **All Brands** for one shared cabinet whose shelf
   stock is based on how many drinks have been finished from each visible brand
 - Use the three root tabs—**Fridge**, **Stats**, and **Settings**—while opening Log and Random as
@@ -42,11 +49,12 @@ and before/after evidence.
 - Reorder fridge bays by drag, buttons, keyboard or VoiceOver actions, with Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
-New installations contain no predefined real-world brands. The empty fridge offers **Create First
-Brand** and existing two-brand preference files are upgraded in place by copying their display
-metadata into ordinary editable brand records. See
+New installations contain no predefined real-world brands. **Add Brand** lives in Brand & Fridge,
+and the empty fridge guides people there without exposing a second management control. Existing
+two-brand preference files are upgraded in place by copying their display metadata into ordinary
+editable brand records. See
 [User-created brands](docs/USER_CREATED_BRANDS.md) and
-[Brands & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md) for identity, migration, deletion,
+[Brand & Fridge Settings](docs/BRANDS_AND_FRIDGE_SETTINGS.md) for identity, migration, deletion,
 backup, and data-preservation guarantees. See [Fridge Home](docs/FRIDGE_HOME.md) for rendering, navigation,
 accessibility and performance boundaries, and [Fridge Editing](docs/FRIDGE_EDITING.md) for layout
 persistence, staged commits and recovery behaviour. See

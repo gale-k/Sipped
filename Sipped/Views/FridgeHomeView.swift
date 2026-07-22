@@ -1,28 +1,19 @@
 import SwiftData
 import SwiftUI
 
-private enum FridgeHomePresentation: String {
-  case fridge
-  case list
-
-  static let storageKey = "fridgeHomePresentation"
-}
-
 struct FridgeHomeView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
-    FridgeHomePresentation.fridge.rawValue
+    FridgeHomePresentation.defaultValue.rawValue
   @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
     FridgeHomeStyle.defaultValue.rawValue
   @Binding var navigationPath: [AppRoute]
-  @State private var showingFridgeEditor = false
   @State private var visibleRecordOrder: [PersistentIdentifier] = []
   @State private var trackingSelectionHint: TrackingRouteSelectionHint?
 
@@ -45,7 +36,7 @@ struct FridgeHomeView: View {
   }
 
   private var usesAccessibleList: Bool {
-    presentationRaw == FridgeHomePresentation.list.rawValue || dynamicTypeSize.isAccessibilitySize
+    FridgeHomePresentation.resolve(presentationRaw) == .list || dynamicTypeSize.isAccessibilitySize
   }
 
   private var brandContent: AnyView {
@@ -108,12 +99,6 @@ struct FridgeHomeView: View {
       }
       .sippedNavBarStyle()
     }
-    .sheet(isPresented: $showingFridgeEditor) {
-      FridgeEditView(
-        preferencesController: brandPreferencesController,
-        layoutController: fridgeLayoutController
-      )
-    }
     .sippedThemeTint()
     .sippedThemeResponsive()
   }
@@ -174,40 +159,15 @@ struct FridgeHomeView: View {
   }
 
   private var homeHeader: some View {
-    HStack(alignment: .firstTextBaseline) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text("Your fridge")
-          .font(.largeTitle.bold())
-          .foregroundStyle(SippedThemeColor.primaryText)
-        Text("Pick a brand to open its collection.")
-          .font(.subheadline)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      }
-      Spacer()
-      if !dynamicTypeSize.isAccessibilitySize {
-        // Accessibility text sizes intentionally lock to the semantically equivalent list, so a
-        // control that could not visibly switch back to the fridge is not exposed to the user.
-        Button {
-          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            presentationRaw =
-              usesAccessibleList
-              ? FridgeHomePresentation.fridge.rawValue
-              : FridgeHomePresentation.list.rawValue
-          }
-        } label: {
-          Label(
-            usesAccessibleList ? "Show fridge" : "Show list",
-            systemImage: usesAccessibleList ? "refrigerator.fill" : "list.bullet"
-          )
-          .labelStyle(.iconOnly)
-        }
-        .buttonStyle(.bordered)
-        .accessibilityLabel(
-          usesAccessibleList ? "Show visual fridge" : "Show accessible brand list"
-        )
-        .accessibilityHint("Both layouts provide the same brand actions and summaries.")
-      }
+    VStack(alignment: .leading, spacing: 3) {
+      Text("Your fridge")
+        .font(.largeTitle.bold())
+        .foregroundStyle(SippedThemeColor.primaryText)
+      Text("Pick a brand to open its collection.")
+        .font(.subheadline)
+        .foregroundStyle(SippedThemeColor.secondaryText)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var quickActions: some View {
@@ -242,9 +202,6 @@ struct FridgeHomeView: View {
       accessibilityHint: "Selects a drink using your random selection settings",
       action: openRandom
     )
-    FridgeQuickAction(title: "Edit Fridge", systemImage: "slider.horizontal.3") {
-      showingFridgeEditor = true
-    }
   }
 
   private var fridge: some View {
@@ -424,6 +381,7 @@ struct FridgeHomeView: View {
         .accessibilityHint("Opens the \(summary.displayName) collection.")
       }
     }
+    .accessibilityIdentifier("fridge.list")
   }
 
   private var noVisibleBrands: some View {
@@ -432,21 +390,9 @@ struct FridgeHomeView: View {
     } description: {
       Text(
         brandPreferencesController.document.brands.isEmpty
-          ? "Create your first brand to start tracking drinks. Sipped does not add or suggest a real-world brand for you."
-          : "No enabled brands are currently shown. Your saved drinks are still safe."
+          ? "Create your first brand from Brand & Fridge in Settings. Sipped does not add or suggest a real-world brand for you."
+          : "No enabled brands are currently shown. Your saved drinks are still safe; change fridge visibility from Brand & Fridge in Settings."
       )
-    } actions: {
-      Button(
-        brandPreferencesController.document.brands.isEmpty
-          ? "Create First Brand" : "Show or Add Brands"
-      ) {
-        if brandPreferencesController.document.brands.isEmpty {
-          manageBrands()
-        } else {
-          showingFridgeEditor = true
-        }
-      }
-      .buttonStyle(.borderedProminent)
     }
     .frame(maxWidth: .infinity, minHeight: 340)
     .sippedGlassCardStyle(cornerRadius: 24)

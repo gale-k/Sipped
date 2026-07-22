@@ -1,11 +1,12 @@
 # Display Fridges
 
 Sipped provides two optional Fridge Home presentations inspired by compact glass-front drinks
-cabinets. **Settings > Appearance > Fridge Style** contains three choices:
+cabinets. **Settings > Brand & Fridge > Fridge Style** contains four mutually exclusive choices:
 
 - **Legacy** keeps the original Sipped cooler and remains the default for existing and new installs.
 - **By Brand** gives every visible brand its own complete display cabinet.
 - **All Brands** puts every visible brand inside one shared display cabinet.
+- **List** replaces the visual fridge with the same brand actions and summaries in semantic rows.
 
 ## Rendering contract
 
@@ -72,5 +73,10 @@ collection size. The existing 1,000-record aggregation gate therefore remains un
 preferences. The pre-existing `display` value continues to mean By Brand, so the label change does
 not alter a saved choice. Unknown values render as Legacy without being rewritten. Complete-app and
 preferences-only v13 backups include `fridgeHomeStyleRaw`; older archives decode to Legacy.
-Resetting Fridge Style or all Appearance settings also restores Legacy without changing collection
-data.
+**Reset Fridge Style** in Brand & Fridge restores Legacy without changing collection data.
+Appearance no longer exposes or resets this preference.
+
+The unified picker still maps List to the existing `fridgeHomePresentation` key and its `fridge`
+and `list` raw values. Choosing List leaves the last `fridgeHomeStyle` value intact; choosing any
+visual alternative returns the presentation to `fridge` and stores that selected style. The four
+options are therefore exclusive in the UI without migrating either persistence contract.

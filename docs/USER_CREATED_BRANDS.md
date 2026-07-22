@@ -2,7 +2,7 @@
 
 Sipped does not seed, advertise, or require a real-world drink brand on a new installation. The
 absence of `brand-preferences-v1.json` creates an empty brand document, and Home presents a neutral
-**Create First Brand** action.
+message directing brand creation to **Add Brand** in Settings → Brand & Fridge.
 
 ## Identity and validation
 
@@ -21,9 +21,10 @@ values use neutral Sipped-owned fallbacks.
 
 ## Management and deletion
 
-Brands & Fridge supports add, edit, rename, enable, disable, reorder, fridge visibility, and delete
-actions. There is no small brand-count limit; the standard scrolling list and searchable scope
-switcher remain usable as the document grows.
+Brand & Fridge supports add, edit, rename, enable, disable, reorder, fridge visibility, and delete
+actions. Manage Brands and each brand’s settings expand in place using theme-aware cards; only the
+focused Add/Edit form remains a sheet. There is no small brand-count limit; the standard scrolling
+Settings page and searchable scope switcher remain usable as the document grows.
 
 Deleting a brand always requires confirmation. If associated records exist, the user chooses one
 of three explicit outcomes:

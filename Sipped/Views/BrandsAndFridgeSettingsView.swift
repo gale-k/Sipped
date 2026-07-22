@@ -1,21 +1,180 @@
 import SwiftData
 import SwiftUI
 
-struct BrandsAndFridgeSettingsView: View {
-  @Environment(\.dismiss) private var dismiss
+// Settings presents the three visual fridge layouts and the semantic List as four alternatives.
+// This UI-only option deliberately owns no storage key; it translates back to the two established
+// preferences so existing style and List/Fridge values continue to round-trip unchanged.
+private enum FridgeSettingsOption: String, CaseIterable, Identifiable {
+  case legacy
+  case byBrand
+  case allBrands
+  case list
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .legacy: "Legacy"
+    case .byBrand: "By Brand"
+    case .allBrands: "All Brands"
+    case .list: "List"
+    }
+  }
+
+  var fridgeStyle: FridgeHomeStyle? {
+    switch self {
+    case .legacy: .legacy
+    case .byBrand: .display
+    case .allBrands: .allBrands
+    case .list: nil
+    }
+  }
+}
+
+// This is the single discoverable home for brand and fridge preferences. Brand management expands
+// in place, while the unified picker writes the exact AppStorage keys already read by Home.
+struct BrandAndFridgeSettingsView: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
+    FridgeHomeStyle.defaultValue.rawValue
+  @AppStorage(FridgeHomePresentation.storageKey) private var fridgeHomePresentationRaw =
+    FridgeHomePresentation.defaultValue.rawValue
+
+  @ObservedObject var brandPreferencesController: BrandPreferencesController
+  let brandDataFootprints: [BrandID: BrandDataFootprint]
+  let brandEditorPresentationChanged: (Bool) -> Void
+  let editFridge: () -> Void
+
+  private var selectedFridgeOption: Binding<FridgeSettingsOption> {
+    Binding(
+      get: {
+        // Accessibility text sizes continue to show Home's effective List presentation without
+        // overwriting the user's saved normal-size selection.
+        if dynamicTypeSize.isAccessibilitySize
+          || FridgeHomePresentation.resolve(fridgeHomePresentationRaw) == .list
+        {
+          return .list
+        }
+        switch FridgeHomeStyle.resolve(fridgeHomeStyleRaw) {
+        case .legacy: return .legacy
+        case .display: return .byBrand
+        case .allBrands: return .allBrands
+        }
+      },
+      set: { option in
+        if let style = option.fridgeStyle {
+          // Choosing any visual layout exits List while preserving the established style raw value.
+          fridgeHomeStyleRaw = style.rawValue
+          fridgeHomePresentationRaw = FridgeHomePresentation.fridge.rawValue
+        } else {
+          // List is an alternative presentation; the last visual style remains saved for return.
+          fridgeHomePresentationRaw = FridgeHomePresentation.list.rawValue
+        }
+      }
+    )
+  }
+
+  private var selectedFridgeOptionExplanation: String {
+    if dynamicTypeSize.isAccessibilitySize {
+      return "List is used automatically at accessibility text sizes so every brand remains readable."
+    }
+    if let style = selectedFridgeOption.wrappedValue.fridgeStyle {
+      return style.explanation
+    }
+    return FridgeHomePresentation.list.explanation
+  }
+
+  var body: some View {
+    List {
+      Section {
+        InlineBrandManagementView(
+          controller: brandPreferencesController,
+          footprints: brandDataFootprints,
+          presentationChanged: brandEditorPresentationChanged
+        )
+      } header: {
+        Text("Brands")
+      } footer: {
+        Text("Create, rename, enable, disable, reorder and configure brands without changing their saved identities.")
+      }
+      // Grouped List rows otherwise fall back to the platform's white material. Using the shared
+      // elevated-card token keeps every section surface in sync with the selected Sipped theme.
+      .listRowBackground(SippedThemeColor.elevatedCard)
+
+      Section {
+        VStack(alignment: .leading, spacing: 8) {
+          Picker("Fridge Style", selection: selectedFridgeOption) {
+            ForEach(FridgeSettingsOption.allCases) { option in
+              Text(option.title).tag(option)
+            }
+          }
+          // One control makes the mutually exclusive relationship explicit: List replaces the
+          // visual fridge instead of combining with Legacy, By Brand or All Brands.
+          .pickerStyle(.segmented)
+          .onChange(of: selectedFridgeOption.wrappedValue) {
+            SippedHaptics.selection()
+          }
+          // Home has always forced its semantic list at accessibility text sizes. Disabling the
+          // effective List selection preserves that behavior without offering an inapplicable mode.
+          .disabled(dynamicTypeSize.isAccessibilitySize)
+          .accessibilityIdentifier("brand-fridge.style.picker")
+
+          Text(selectedFridgeOptionExplanation)
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+
+        Button("Reset Fridge Style") {
+          fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
+          SippedHaptics.selection()
+        }
+        .accessibilityIdentifier("brand-fridge.style.reset")
+      } header: {
+        Text("Fridge Style")
+      } footer: {
+        Text("Presentation changes are saved immediately and update the Fridge tab through its existing preferences.")
+      }
+      .listRowBackground(SippedThemeColor.elevatedCard)
+
+      Section {
+        Button {
+          SippedHaptics.selection()
+          editFridge()
+        } label: {
+          Label("Reorder & Edit Fridge", systemImage: "square.grid.2x2")
+        }
+        .accessibilityIdentifier("brand-fridge.organisation.edit")
+      } header: {
+        Text("Fridge Organisation")
+      } footer: {
+        Text("Reorder visible brands, hide fridge content or restore the default layout in the existing staged editor.")
+      }
+      .listRowBackground(SippedThemeColor.elevatedCard)
+    }
+    .scrollContentBackground(.hidden)
+    .sippedScreenBackground()
+    .navigationTitle("Brand & Fridge")
+    .sippedInlineNavigationTitle()
+  }
+}
+
+// Brand changes keep using one isolated draft, but the manager now expands inside the canonical
+// Settings section. Only the focused Add/Edit and move-data forms remain modal.
+private struct InlineBrandManagementView: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.modelContext) private var modelContext
-  @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
   @ObservedObject private var controller: BrandPreferencesController
 
   private let registry: BrandRegistry
   private let footprints: [BrandID: BrandDataFootprint]
-  private let legacyThemeRawID: String?
-  private let stageCommit: (BrandPreferencesDocument, BrandPreferencesDocument) -> Void
-  private let cancelStagedCommit: () -> Void
+  private let presentationChanged: (Bool) -> Void
 
   @State private var draft: BrandPreferencesDocument
   @State private var sourceDocument: BrandPreferencesDocument
-  @State private var navigationPath: [BrandID] = []
+  @State private var isExpanded = false
+  @State private var expandedBrandSettings: Set<BrandID> = []
   @State private var pendingDisableBrandID: BrandID?
   @State private var saveErrorMessage: String?
   @State private var brandEditorTarget: BrandEditorTarget?
@@ -25,185 +184,220 @@ struct BrandsAndFridgeSettingsView: View {
   init(
     controller: BrandPreferencesController,
     footprints: [BrandID: BrandDataFootprint],
-    initialDraft: BrandPreferencesDocument? = nil,
-    stageCommit: @escaping (BrandPreferencesDocument, BrandPreferencesDocument) -> Void = { _, _ in },
-    cancelStagedCommit: @escaping () -> Void = {},
-    registry: BrandRegistry = .supported,
-    legacyThemeRawID: String? = SippedProcessDefaults.current.string(
-      forKey: SippedAppTheme.storageKey
-    )
+    presentationChanged: @escaping (Bool) -> Void,
+    registry: BrandRegistry = .supported
   ) {
     _controller = ObservedObject(wrappedValue: controller)
     self.registry = registry
     self.footprints = footprints
-    self.stageCommit = stageCommit
-    self.cancelStagedCommit = cancelStagedCommit
-    self.legacyThemeRawID = legacyThemeRawID
-    _draft = State(initialValue: initialDraft ?? controller.document)
+    self.presentationChanged = presentationChanged
+    _draft = State(initialValue: controller.document)
     _sourceDocument = State(initialValue: controller.document)
   }
 
   var body: some View {
-    NavigationStack(path: $navigationPath) {
+    Button {
+      // Add Brand opens the established focused editor, and expands Manage Brands so its staged
+      // result is visible before the person chooses Save Changes.
+      isExpanded = true
+      brandEditorTarget = BrandEditorTarget(brandID: nil, draft: UserBrandDraft())
+      SippedHaptics.selection()
+    } label: {
+      Label("Add Brand", systemImage: "plus.circle.fill")
+    }
+    .disabled(controller.loadErrorMessage != nil)
+    .accessibilityIdentifier("brand-fridge.add")
+    // The new-brand sheet is anchored to the row that launched it, before the disclosure's
+    // expanding content changes the List's geometry.
+    .sheet(item: newBrandEditorTargetBinding) { target in
+      BrandEditorView(
+        title: "Add Brand",
+        initialDraft: target.draft,
+        onSave: { editorDraft in
+          _ = try draft.addBrand(editorDraft)
+        }
+      )
+    }
+
+    DisclosureGroup(isExpanded: $isExpanded) {
       Group {
         if let loadErrorMessage = controller.loadErrorMessage {
           loadFailureContent(loadErrorMessage)
         } else {
-          settingsList
+          managementContentWithPresentations
         }
       }
-      .navigationTitle("Brands & Fridge")
-      .sippedInlineNavigationTitle()
-      .navigationDestination(for: BrandID.self) { brandID in
-        BrandSettingsDetailView(
-          preference: draft.preference(for: brandID),
-          resolution: draft.resolution(for: brandID, registry: registry),
-          footprint: footprint(for: brandID),
-          selectedThemeRawID: themeBinding(for: brandID),
-          showsCanTexture: showsCanTextureBinding(for: brandID),
-          showsStories: showsStoriesBinding(for: brandID)
-        )
-      }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") {
-            cancelStagedCommit()
-            dismiss()
-          }
-        }
-        #if os(iOS)
-          ToolbarItem(placement: .secondaryAction) {
-            EditButton()
-          }
-        #endif
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { saveAndDismiss() }
-            .fontWeight(.semibold)
-            .disabled(controller.loadErrorMessage != nil)
-        }
-      }
+      .padding(.top, 12)
+    } label: {
+      Label("Manage Brands", systemImage: "slider.horizontal.3")
+        .accessibilityIdentifier("brand-fridge.manage")
     }
-    .frame(minWidth: 340, idealWidth: 560, minHeight: 520, idealHeight: 720)
-    // Pulling the sheet down is equivalent to Cancel because the draft has never touched disk.
-    .confirmationDialog(
-      disableDialogTitle,
-      isPresented: disableDialogBinding,
-      titleVisibility: .visible
-    ) {
-      Button("Disable Brand", role: .destructive) { confirmPendingDisable() }
-      Button("Cancel", role: .cancel) { pendingDisableBrandID = nil }
-    } message: {
-      Text(disableDialogMessage)
-    }
-    .alert("Couldn’t save brand settings", isPresented: saveErrorBinding) {
-      Button("OK", role: .cancel) { saveErrorMessage = nil }
-    } message: {
-      Text(saveErrorMessage ?? "Please try again.")
-    }
-    .sheet(item: $brandEditorTarget) { target in
-      BrandEditorView(
-        title: target.brandID == nil ? "Add Brand" : "Edit Brand",
-        initialDraft: target.draft,
-        onSave: { editorDraft in
-          if let brandID = target.brandID {
-            try draft.updateBrand(brandID, with: editorDraft)
-          } else {
-            _ = try draft.addBrand(editorDraft)
-          }
-        }
-      )
-    }
-    .sheet(isPresented: moveBrandSheetBinding) {
-      if let sourceBrandID = pendingMoveBrandID {
-        BrandMoveDestinationView(
-          sourceName: draft.displayName(for: sourceBrandID, registry: registry),
-          destinations: draft.orderedBrands.filter { $0.id != sourceBrandID },
-          displayName: { draft.displayName(for: $0, registry: registry) },
-          onMove: { destinationID in
-            try moveBrandData(from: sourceBrandID, to: destinationID)
-          }
-        )
-      }
-    }
-    // The iOS 26 confirmation popover can suppress its cancel-role action. A destructive alert
-    // keeps Cancel visible while retaining the separate move-data path for non-empty brands.
-    .alert(
-      deleteDialogTitle,
-      isPresented: deleteDialogBinding
-    ) {
-      if let brandID = pendingDeleteBrandID {
-        if footprint(for: brandID).hasPreservedData,
-          draft.orderedBrands.contains(where: { $0.id != brandID })
-        {
-          Button("Move Data to Another Brand") {
-            pendingMoveBrandID = brandID
-            pendingDeleteBrandID = nil
-          }
-        }
-        Button(
-          footprint(for: brandID).hasPreservedData
-            ? "Delete Brand and Associated Data" : "Delete Brand",
-          role: .destructive
-        ) {
-          deleteBrand(brandID, deletesAssociatedData: footprint(for: brandID).hasPreservedData)
-        }
-      }
-      Button("Cancel", role: .cancel) { pendingDeleteBrandID = nil }
-    } message: {
-      Text(deleteDialogMessage)
+    .onChange(of: isExpanded) { _, expanded in
+      guard expanded, draft == sourceDocument else { return }
+      // A collapsed, clean manager can safely adopt changes made elsewhere before reopening.
+      sourceDocument = controller.document
+      draft = controller.document
+      SippedHaptics.selection()
     }
   }
 
-  private var settingsList: some View {
-    List {
-      Section {
-        Text(
-          "Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data."
-        )
-        .font(.subheadline)
-        .foregroundStyle(SippedThemeColor.secondaryText)
-      }
+  private var managementContent: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(
+        "Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data."
+      )
+      .font(.subheadline)
+      .foregroundStyle(SippedThemeColor.secondaryText)
 
-      Section {
-        Button {
-          brandEditorTarget = BrandEditorTarget(brandID: nil, draft: UserBrandDraft())
-        } label: {
-          Label("Add Brand", systemImage: "plus.circle.fill")
-        }
-        .accessibilityLabel("Add Brand")
-      } footer: {
-        Text("Create as many local brands as you need. Only the name is required.")
-      }
+      Text("Your brands")
+        .font(.headline)
+        .foregroundStyle(SippedThemeColor.primaryText)
 
-      Section("Your brands") {
-        if draft.orderedBrands.isEmpty {
-          ContentUnavailableView(
-            "No brands yet",
-            systemImage: "shippingbox",
-            description: Text("Create your first brand to start building a fridge.")
-          )
+      if draft.orderedBrands.isEmpty {
+        VStack(spacing: 8) {
+          Image(systemName: "shippingbox")
+            .font(.title2)
+            .foregroundStyle(SippedThemeColor.accentText)
+          Text("No brands yet")
+            .font(.headline)
+          Text("Use Add Brand above to start building a fridge.")
+            .font(.subheadline)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("brand-settings.empty")
+      } else {
         ForEach(draft.orderedBrands) { preference in
           brandRow(preference)
         }
-        .onMove(perform: moveBrands)
       }
 
-      Section {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Startup")
+          .font(.headline)
         Picker("When Sipped opens", selection: startupModeBinding) {
           ForEach(AppStartupMode.allCases) { mode in
             Text(mode.title).tag(mode)
           }
         }
-      } header: {
-        Text("Startup")
-      } footer: {
         Text(draft.startupMode.explanation)
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
+      .padding(12)
+      .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
 
+      managementActions
     }
-    .scrollContentBackground(.hidden)
-    .sippedScreenBackground()
+    .foregroundStyle(SippedThemeColor.primaryText)
+  }
+
+  private var managementContentWithPresentations: some View {
+    managementContent
+      // Once expanded, the manager is one List cell whose lifetime covers every inline brand row.
+      // Anchoring edit, warning and deletion flows here keeps them alive while that cell scrolls.
+      .confirmationDialog(
+        disableDialogTitle,
+        isPresented: disableDialogBinding,
+        titleVisibility: .visible
+      ) {
+        Button("Disable Brand", role: .destructive) { confirmPendingDisable() }
+        Button("Cancel", role: .cancel) { pendingDisableBrandID = nil }
+      } message: {
+        Text(disableDialogMessage)
+      }
+      .alert("Couldn’t save brand settings", isPresented: saveErrorBinding) {
+        Button("OK", role: .cancel) { saveErrorMessage = nil }
+      } message: {
+        Text(saveErrorMessage ?? "Please try again.")
+      }
+      .sheet(item: existingBrandEditorTargetBinding) { target in
+        BrandEditorView(
+          title: "Edit Brand",
+          initialDraft: target.draft,
+          onSave: { editorDraft in
+            if let brandID = target.brandID {
+              try draft.updateBrand(brandID, with: editorDraft)
+            }
+          }
+        )
+      }
+      .sheet(isPresented: moveBrandSheetBinding) {
+        if let sourceBrandID = pendingMoveBrandID {
+          BrandMoveDestinationView(
+            sourceName: draft.displayName(for: sourceBrandID, registry: registry),
+            destinations: draft.orderedBrands.filter { $0.id != sourceBrandID },
+            displayName: { draft.displayName(for: $0, registry: registry) },
+            onMove: { destinationID in
+              try moveBrandData(from: sourceBrandID, to: destinationID)
+            }
+          )
+        }
+      }
+      // The iOS 26 confirmation popover can suppress its cancel-role action. A destructive alert
+      // keeps Cancel visible while retaining the separate move-data path for non-empty brands.
+      .alert(deleteDialogTitle, isPresented: deleteDialogBinding) {
+        if let brandID = pendingDeleteBrandID {
+          if footprint(for: brandID).hasPreservedData,
+            draft.orderedBrands.contains(where: { $0.id != brandID })
+          {
+            Button("Move Data to Another Brand") {
+              pendingMoveBrandID = brandID
+              pendingDeleteBrandID = nil
+            }
+          }
+          Button(
+            footprint(for: brandID).hasPreservedData
+              ? "Delete Brand and Associated Data" : "Delete Brand",
+            role: .destructive
+          ) {
+            deleteBrand(brandID, deletesAssociatedData: footprint(for: brandID).hasPreservedData)
+          }
+        }
+        Button("Cancel", role: .cancel) { pendingDeleteBrandID = nil }
+      } message: {
+        Text(deleteDialogMessage)
+      }
+      .onAppear {
+        // Add Brand can create this cell and its sheet in one transaction, so initial appearance
+        // also reports modal ownership rather than relying only on a subsequent state change.
+        if isPresentingModalFlow { presentationChanged(true) }
+      }
+      .onChange(of: isPresentingModalFlow) { _, isPresented in
+        presentationChanged(isPresented)
+      }
+      .onDisappear {
+        if isPresentingModalFlow { presentationChanged(false) }
+      }
+  }
+
+  @ViewBuilder
+  private var managementActions: some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      VStack(spacing: 10) { managementActionButtons }
+    } else {
+      HStack(spacing: 10) { managementActionButtons }
+    }
+  }
+
+  @ViewBuilder
+  private var managementActionButtons: some View {
+    Button("Cancel Changes", role: .cancel) { cancelChanges() }
+      .buttonStyle(.bordered)
+      .frame(maxWidth: .infinity)
+      .accessibilityIdentifier("brand-settings.cancel")
+
+    Button("Save Changes") { saveChanges() }
+      .buttonStyle(.borderedProminent)
+      .foregroundStyle(SippedThemeColor.onAccent)
+      .fontWeight(.semibold)
+      .frame(maxWidth: .infinity)
+      .disabled(draft == sourceDocument || controller.loadErrorMessage != nil)
+      .accessibilityIdentifier("brand-settings.save")
   }
 
   @ViewBuilder
@@ -220,27 +414,26 @@ struct BrandsAndFridgeSettingsView: View {
     let canChangeEnablement = true
 
     VStack(alignment: .leading, spacing: 12) {
-      NavigationLink(value: brandID) {
-        HStack(spacing: 12) {
-          BrandPreferenceMonogramView(preference: preference, registry: registry)
-          VStack(alignment: .leading, spacing: 3) {
-            Text(preference.resolvedDisplayName(registry: registry))
-              .font(.headline)
-              .foregroundStyle(SippedThemeColor.primaryText)
-            Text(brandStatusText(preference: preference, resolution: resolution))
-              .font(.caption)
-              .foregroundStyle(SippedThemeColor.secondaryText)
-          }
-          Spacer()
-          if footprint.hasPreservedData {
-            Label("Saved data", systemImage: "externaldrive.fill")
-              .labelStyle(.iconOnly)
-              .foregroundStyle(SippedThemeColor.accentText)
-              .accessibilityLabel("Saved user data exists")
-          }
+      // The brand identity is now a plain header. It deliberately has no NavigationLink because
+      // every brand-level setting expands in this same themed card.
+      HStack(spacing: 12) {
+        BrandPreferenceMonogramView(preference: preference, registry: registry)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(preference.resolvedDisplayName(registry: registry))
+            .font(.headline)
+            .foregroundStyle(SippedThemeColor.primaryText)
+          Text(brandStatusText(preference: preference, resolution: resolution))
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        Spacer()
+        if footprint.hasPreservedData {
+          Label("Saved data", systemImage: "externaldrive.fill")
+            .labelStyle(.iconOnly)
+            .foregroundStyle(SippedThemeColor.accentText)
+            .accessibilityLabel("Saved user data exists")
         }
       }
-      .buttonStyle(.plain)
 
       Toggle("Track this brand", isOn: enabledBinding(for: brandID))
         .disabled(!canChangeEnablement)
@@ -251,6 +444,88 @@ struct BrandsAndFridgeSettingsView: View {
         .disabled(!preference.isEnabled)
         .accessibilityIdentifier("brand-settings.visible.\(brandID.rawValue)")
         .accessibilityHint("Hiding a brand from the fridge does not disable it.")
+
+      VStack(alignment: .leading, spacing: 0) {
+        Button {
+          withAnimation(.easeInOut(duration: 0.2)) {
+            toggleBrandSettings(for: brandID)
+          }
+          SippedHaptics.selection()
+        } label: {
+          HStack {
+            Label("Brand Settings", systemImage: "paintpalette.fill")
+              .font(.subheadline.weight(.semibold))
+            Spacer()
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.semibold))
+              .rotationEffect(.degrees(expandedBrandSettings.contains(brandID) ? 90 : 0))
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("brand-settings.details.\(brandID.rawValue)")
+        .accessibilityValue(expandedBrandSettings.contains(brandID) ? "Expanded" : "Collapsed")
+
+        if expandedBrandSettings.contains(brandID) {
+          VStack(alignment: .leading, spacing: 12) {
+          if let definition {
+            Picker("Preferred theme", selection: themeBinding(for: brandID)) {
+              Text("Use global app theme").tag(String?.none)
+              ForEach(availableThemes(for: definition)) { theme in
+                Text(theme.title).tag(Optional(theme.rawValue))
+              }
+              if let selectedThemeRawID = draft.preference(for: brandID)?.selectedThemeRawID,
+                !definition.themeRecommendations.availableThemeRawIDs.contains(selectedThemeRawID)
+              {
+                // Future theme identifiers remain selectable so an older build never erases them.
+                Text("Unavailable for this brand (\(selectedThemeRawID))")
+                  .tag(Optional(selectedThemeRawID))
+              }
+            }
+            .accessibilityIdentifier("brand-settings.theme.\(brandID.rawValue)")
+
+            Text(
+              "In Per Brand mode, this theme is used while browsing this brand. Global inherits the app-wide choice."
+            )
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+
+            Divider()
+
+            Toggle("Show can texture", isOn: showsCanTextureBinding(for: brandID))
+              .accessibilityHint("Applies the can texture treatment to every drink in this brand.")
+              .accessibilityIdentifier("brand-settings.texture.\(brandID.rawValue)")
+            Toggle("Show drink stories", isOn: showsStoriesBinding(for: brandID))
+              .accessibilityHint("Shows or hides stories for every drink in this brand.")
+              .accessibilityIdentifier("brand-settings.stories.\(brandID.rawValue)")
+
+            Divider()
+
+            LabeledContent("Catalogue", value: definition.catalogueAvailability.settingsTitle)
+            if !definition.capabilities.isEmpty {
+              Text(
+                definition.capabilities
+                  .sorted(by: { $0.settingsTitle < $1.settingsTitle })
+                  .map(\.settingsTitle)
+                  .joined(separator: " · ")
+              )
+              .font(.caption)
+              .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+          } else {
+            Text(
+              "Sipped has preserved this legacy brand’s identity and position. Unsupported controls remain hidden and its associated data is untouched."
+            )
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+          }
+          .padding(.top, 10)
+        }
+      }
+      .padding(12)
+      .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
 
       HStack(spacing: 10) {
         Text("Position \(preference.logicalOrder + 1)")
@@ -276,45 +551,59 @@ struct BrandsAndFridgeSettingsView: View {
         .accessibilityLabel("Move \(resolution.settingsDisplayName) down")
       }
 
-      // Explicit bordered styles give each control its own hit-testing boundary inside a List row.
-      // Without a primitive button style, SwiftUI can treat sibling automatic buttons as one row
-      // action on iPhone and invoke Delete when Edit was the intended target.
-      HStack(spacing: 12) {
-        Button {
-          brandEditorTarget = BrandEditorTarget(
-            brandID: brandID,
-            draft: UserBrandDraft(preference: preference, registry: registry)
-          )
-        } label: {
-          Label("Edit Brand", systemImage: "pencil")
-            .frame(maxWidth: .infinity)
+      // Primitive button styles keep Edit and Delete as independent hit targets within the row.
+      if dynamicTypeSize.isAccessibilitySize {
+        VStack(spacing: 10) {
+          brandActionButtons(for: preference)
         }
-        .buttonStyle(.borderedProminent)
-        .accessibilityLabel("Edit \(preference.resolvedDisplayName(registry: registry))")
-
-        Button(role: .destructive) {
-          pendingDeleteBrandID = brandID
-        } label: {
-          Label("Delete Brand", systemImage: "trash")
-            .frame(maxWidth: .infinity)
+      } else {
+        HStack(spacing: 12) {
+          brandActionButtons(for: preference)
         }
-        .buttonStyle(.bordered)
-        .tint(.red)
-        .accessibilityLabel("Delete \(preference.resolvedDisplayName(registry: registry))")
       }
     }
-    .padding(.vertical, 6)
+    .padding(12)
+    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
     .accessibilityElement(children: .contain)
     .accessibilityAction(named: "Move up") { draft.move(brandID, by: -1) }
     .accessibilityAction(named: "Move down") { draft.move(brandID, by: 1) }
   }
 
+  @ViewBuilder
+  private func brandActionButtons(for preference: BrandPreference) -> some View {
+    let brandName = preference.resolvedDisplayName(registry: registry)
+
+    Button {
+      brandEditorTarget = BrandEditorTarget(
+        brandID: preference.id,
+        draft: UserBrandDraft(preference: preference, registry: registry)
+      )
+    } label: {
+      Label("Edit Brand", systemImage: "pencil")
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.borderedProminent)
+    .foregroundStyle(SippedThemeColor.onAccent)
+    .accessibilityLabel("Edit \(brandName)")
+
+    Button(role: .destructive) {
+      pendingDeleteBrandID = preference.id
+    } label: {
+      Label("Delete Brand", systemImage: "trash")
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.bordered)
+    .tint(.red)
+    .accessibilityLabel("Delete \(brandName)")
+  }
+
   private func loadFailureContent(_ message: String) -> some View {
-    ContentUnavailableView {
+    VStack(alignment: .leading, spacing: 10) {
       Label("Brand settings unavailable", systemImage: "exclamationmark.triangle.fill")
-    } description: {
+        .font(.headline)
       Text("\(message) The existing file has not been overwritten.")
-    } actions: {
+        .font(.subheadline)
+        .foregroundStyle(SippedThemeColor.secondaryText)
       Button("Try Again") {
         controller.reload()
         if controller.loadErrorMessage == nil {
@@ -323,7 +612,8 @@ struct BrandsAndFridgeSettingsView: View {
         }
       }
     }
-    .sippedScreenBackground()
+    .padding(12)
+    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
   }
 
   private func enabledBinding(for brandID: BrandID) -> Binding<Bool> {
@@ -379,10 +669,43 @@ struct BrandsAndFridgeSettingsView: View {
     )
   }
 
-  private func moveBrands(from source: IndexSet, to destination: Int) {
-    var orderedIDs = draft.orderedBrands.map(\.id)
-    orderedIDs.move(fromOffsets: source, toOffset: destination)
-    draft.setLogicalOrder(orderedIDs)
+  private func toggleBrandSettings(for brandID: BrandID) {
+    if expandedBrandSettings.contains(brandID) {
+      expandedBrandSettings.remove(brandID)
+    } else {
+      expandedBrandSettings.insert(brandID)
+    }
+  }
+
+  private var newBrandEditorTargetBinding: Binding<BrandEditorTarget?> {
+    Binding(
+      get: { brandEditorTarget?.brandID == nil ? brandEditorTarget : nil },
+      set: { target in
+        if let target {
+          brandEditorTarget = target
+        } else if brandEditorTarget?.brandID == nil {
+          brandEditorTarget = nil
+        }
+      }
+    )
+  }
+
+  private var existingBrandEditorTargetBinding: Binding<BrandEditorTarget?> {
+    Binding(
+      get: { brandEditorTarget?.brandID != nil ? brandEditorTarget : nil },
+      set: { target in
+        if let target {
+          brandEditorTarget = target
+        } else if brandEditorTarget?.brandID != nil {
+          brandEditorTarget = nil
+        }
+      }
+    )
+  }
+
+  private func availableThemes(for definition: BrandDefinition) -> [SippedAppTheme] {
+    let allowedIDs = Set(definition.themeRecommendations.availableThemeRawIDs)
+    return SippedAppTheme.selectableCases.filter { allowedIDs.contains($0.rawValue) }
   }
 
   private func footprint(for brandID: BrandID) -> BrandDataFootprint {
@@ -395,16 +718,33 @@ struct BrandsAndFridgeSettingsView: View {
     pendingDisableBrandID = nil
   }
 
-  private func saveAndDismiss() {
-    guard draft != sourceDocument else {
-      // With no published document change, dismissal cannot race a navigation invalidation.
-      dismiss()
-      return
+  private func saveChanges() {
+    guard draft != sourceDocument else { return }
+    do {
+      // The inline editor can commit directly because no manager NavigationStack is being torn
+      // down in the same frame; the controller keeps its established optimistic-source check.
+      try controller.commit(draft, expectedSource: sourceDocument)
+      sourceDocument = controller.document
+      draft = controller.document
+      isExpanded = false
+      SippedHaptics.selection()
+    } catch {
+      saveErrorMessage = error.localizedDescription
     }
-    // The parent commits from the sheet's onDismiss callback, after this NavigationStack has been
-    // removed. This prevents preferences publication and modal navigation teardown sharing a frame.
-    stageCommit(draft, sourceDocument)
-    dismiss()
+  }
+
+  private func cancelChanges() {
+    // Cancel discards only the local draft. Saved brands and every persisted display preference
+    // remain exactly as they were before the disclosure was opened.
+    sourceDocument = controller.document
+    draft = controller.document
+    expandedBrandSettings.removeAll()
+    pendingDisableBrandID = nil
+    pendingDeleteBrandID = nil
+    pendingMoveBrandID = nil
+    saveErrorMessage = nil
+    isExpanded = false
+    SippedHaptics.selection()
   }
 
   private var disableDialogBinding: Binding<Bool> {
@@ -433,6 +773,14 @@ struct BrandsAndFridgeSettingsView: View {
       get: { pendingMoveBrandID != nil },
       set: { if !$0 { pendingMoveBrandID = nil } }
     )
+  }
+
+  private var isPresentingModalFlow: Bool {
+    brandEditorTarget != nil
+      || pendingMoveBrandID != nil
+      || pendingDisableBrandID != nil
+      || pendingDeleteBrandID != nil
+      || saveErrorMessage != nil
   }
 
   private var deleteDialogTitle: String {
@@ -586,6 +934,9 @@ private struct BrandEditorView: View {
             .sippedNumericInputTraits()
             .accessibilityLabel("Brand display colour")
         }
+        // Forms otherwise use an opaque platform material for section rows. The shared token lets
+        // this focused editor follow the same active Sipped theme as its parent Settings page.
+        .listRowBackground(SippedThemeColor.elevatedCard)
 
         Section("Details") {
           TextField("Description (optional)", text: optionalBinding(\.brandDescription), axis: .vertical)
@@ -597,7 +948,10 @@ private struct BrandEditorView: View {
           }
           Toggle("Brand is enabled", isOn: $draft.isEnabled)
         }
+        .listRowBackground(SippedThemeColor.elevatedCard)
       }
+      .scrollContentBackground(.hidden)
+      .sippedScreenBackground()
       .navigationTitle(title)
       .sippedInlineNavigationTitle()
       .toolbar {
@@ -668,7 +1022,10 @@ private struct BrandMoveDestinationView: View {
           Label(displayName(destination.id), systemImage: "arrow.right.circle.fill")
             .frame(minHeight: 44)
         }
+        .listRowBackground(SippedThemeColor.elevatedCard)
       }
+      .scrollContentBackground(.hidden)
+      .sippedScreenBackground()
       .navigationTitle("Move \(sourceName)")
       .sippedInlineNavigationTitle()
       .toolbar {
@@ -735,121 +1092,6 @@ private extension UserBrandDraft {
   }
 }
 
-private struct BrandSettingsDetailView: View {
-  let preference: BrandPreference?
-  let resolution: BrandResolution
-  let footprint: BrandDataFootprint
-  @Binding var selectedThemeRawID: String?
-  @Binding var showsCanTexture: Bool
-  @Binding var showsStories: Bool
-
-  var body: some View {
-    List {
-      Section {
-        HStack(spacing: 14) {
-          BrandMonogramView(resolution: resolution, size: 52)
-          VStack(alignment: .leading, spacing: 4) {
-            Text(resolution.settingsDisplayName)
-              .font(.title2.weight(.bold))
-            Text(footprint.retainedDataDescription)
-              .font(.subheadline)
-              .foregroundStyle(SippedThemeColor.secondaryText)
-          }
-        }
-      }
-
-      if case .known(let definition) = resolution {
-        Section("Current settings") {
-          LabeledContent("Tracking", value: preference?.isEnabled == true ? "Enabled" : "Disabled")
-          LabeledContent(
-            "Fridge",
-            value: preference?.isVisibleInFridge == true ? "Visible" : "Hidden"
-          )
-          Picker("Preferred theme", selection: $selectedThemeRawID) {
-            Text("Use global app theme").tag(String?.none)
-            ForEach(availableThemes(for: definition)) { theme in
-              Text(theme.title).tag(Optional(theme.rawValue))
-            }
-            if let selectedThemeRawID,
-              !definition.themeRecommendations.availableThemeRawIDs.contains(selectedThemeRawID)
-            {
-              // A future theme stays selectable so merely opening this older screen cannot erase it.
-              Text("Unavailable for this brand (\(selectedThemeRawID))")
-                .tag(Optional(selectedThemeRawID))
-            }
-          }
-          Text(
-            "In Per Brand mode, this theme is applied while browsing this brand. Use global app theme inherits the global choice."
-          )
-          .font(.footnote)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-        }
-
-        Section("Drink display") {
-          Toggle("Show can texture", isOn: $showsCanTexture)
-            .accessibilityHint("Applies the can texture treatment to every drink in this brand.")
-          Toggle("Show drink stories", isOn: $showsStories)
-            .accessibilityHint("Shows or hides stories for every drink in this brand.")
-          Text("These choices apply to the whole brand and can be different for each brand.")
-            .font(.footnote)
-            .foregroundStyle(SippedThemeColor.secondaryText)
-        }
-
-        Section("Catalogue") {
-          LabeledContent("Status", value: definition.catalogueAvailability.settingsTitle)
-          if definition.catalogueAvailability == .userManaged {
-            Text(
-              "This brand uses your own collection records; it does not require a separate catalogue pack."
-            )
-          } else if definition.catalogueAvailability == .unavailable {
-            Text(
-              "Catalogue setup is not available in this build yet. Your saved preference and position are already preserved."
-            )
-          }
-        }
-
-        Section("Available features") {
-          ForEach(
-            definition.capabilities.sorted(by: { $0.settingsTitle < $1.settingsTitle }), id: \.self
-          ) { capability in
-            Label(capability.settingsTitle, systemImage: capability.settingsSystemImage)
-          }
-        }
-      } else {
-        Section("Unavailable brand") {
-          Text(
-            "Sipped has preserved this brand's internal identity and saved position. Unsupported controls are hidden, and associated data remains untouched."
-          )
-        }
-      }
-    }
-    .navigationTitle(resolution.settingsDisplayName)
-    .sippedInlineNavigationTitle()
-    .scrollContentBackground(.hidden)
-    .sippedScreenBackground()
-  }
-
-  private func availableThemes(for definition: BrandDefinition) -> [SippedAppTheme] {
-    let allowedIDs = Set(definition.themeRecommendations.availableThemeRawIDs)
-    return SippedAppTheme.selectableCases.filter { allowedIDs.contains($0.rawValue) }
-  }
-
-}
-
-private struct BrandMonogramView: View {
-  let resolution: BrandResolution
-  var size: CGFloat = 42
-
-  var body: some View {
-    Text(resolution.settingsFallbackVisual.monogram)
-      .font(.system(size: size * 0.42, weight: .black, design: .rounded))
-      .foregroundStyle(.white)
-      .frame(width: size, height: size)
-      .background(resolution.settingsAccent, in: RoundedRectangle(cornerRadius: size * 0.28))
-      .accessibilityHidden(true)
-  }
-}
-
 extension BrandResolution {
   fileprivate var settingsDisplayName: String {
     switch self {
@@ -858,16 +1100,6 @@ extension BrandResolution {
     }
   }
 
-  fileprivate var settingsFallbackVisual: BrandFallbackVisual {
-    switch self {
-    case .known(let definition): definition.fallbackVisual
-    case .unknown(let unknown): unknown.fallbackVisual
-    }
-  }
-
-  fileprivate var settingsAccent: Color {
-    Color(sippedHex: settingsFallbackVisual.accentHex) ?? Color.gray
-  }
 }
 
 extension BrandCatalogueAvailability {
@@ -898,19 +1130,6 @@ extension BrandCapability {
     }
   }
 
-  fileprivate var settingsSystemImage: String {
-    switch self {
-    case .bundledCatalogue, .importedCatalogue: "books.vertical.fill"
-    case .expeditions, .regionalAvailability: "map.fill"
-    case .stories: "text.book.closed.fill"
-    case .achievements: "trophy.fill"
-    case .barcodeLookup: "barcode.viewfinder"
-    case .missingDataTools: "checklist"
-    case .brandSpecificThemes: "paintpalette.fill"
-    case .officialArtwork: "photo.fill"
-    case .customDrinks: "plus.circle.fill"
-    }
-  }
 }
 
 extension Color {

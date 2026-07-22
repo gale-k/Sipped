@@ -188,18 +188,34 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
     func testUserCreatedBrandStartsEmptyAndFridgeEditingIsStaged() {
         let freshApp = launchApp()
         openTab("Settings", in: freshApp)
-        freshApp.buttons["settings.brands-fridge.manage"].tap()
+        XCTAssertFalse(freshApp.buttons["settings.brands-fridge.manage"].exists)
+        XCTAssertFalse(freshApp.buttons["settings.fridge.edit"].exists)
+
+        let brandAndFridge = freshApp.buttons["settings.brand-fridge.open"]
+        XCTAssertTrue(brandAndFridge.waitForExistence(timeout: 5))
+        brandAndFridge.tap()
+        XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
+
+        // Manage Brands expands inside the canonical page, preserving the navigation bar and the
+        // staged Save/Cancel contract without presenting a second destination.
+        freshApp.buttons["brand-fridge.manage"].tap()
+        XCTAssertFalse(freshApp.navigationBars["Manage Brands"].exists)
+        XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].exists)
         XCTAssertTrue(freshApp.staticTexts["No brands yet"].waitForExistence(timeout: 5))
         XCTAssertFalse(freshApp.staticTexts["Monster Energy"].exists)
         XCTAssertFalse(freshApp.staticTexts["Red Bull"].exists)
+        freshApp.buttons["brand-settings.cancel"].tap()
+        XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
 
-        freshApp.buttons["Add Brand"].tap()
+        freshApp.buttons["brand-fridge.add"].tap()
         let nameField = freshApp.textFields["Brand name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         nameField.tap()
         nameField.typeText("Red Bull")
         freshApp.buttons["Save"].tap()
-        freshApp.buttons["Done"].tap()
+        let saveBrandChanges = freshApp.buttons["brand-settings.save"]
+        scrollToElement(saveBrandChanges, in: freshApp)
+        saveBrandChanges.tap()
         openTab("Fridge", in: freshApp)
 
         // The name is allowed, but it was created as an ordinary UUID-backed brand and owns no
@@ -213,7 +229,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         let fixtureApp = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: fixtureApp)
-        fixtureApp.buttons["settings.fridge.edit"].tap()
+        fixtureApp.buttons["settings.brand-fridge.open"].tap()
+        XCTAssertTrue(fixtureApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
+        fixtureApp.buttons["brand-fridge.organisation.edit"].tap()
         XCTAssertTrue(fixtureApp.navigationBars["Edit Fridge"].waitForExistence(timeout: 5))
         let move = fixtureApp.buttons["fridge.move.\(summitBrandID).left"]
         scrollToElement(move, in: fixtureApp)
@@ -224,10 +242,44 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertNotEqual(summitCard.value as? String, savedPosition)
         fixtureApp.buttons["Cancel"].tap()
 
-        fixtureApp.buttons["settings.fridge.edit"].tap()
+        fixtureApp.buttons["brand-fridge.organisation.edit"].tap()
         let reopenedSummitCard = fixtureApp.otherElements["fridge.brand.\(summitBrandID)"]
         scrollToElement(reopenedSummitCard, in: fixtureApp)
         XCTAssertEqual(reopenedSummitCard.value as? String, savedPosition)
+    }
+
+    func testBrandAndFridgeDeepLinkOpensCanonicalSettingsSection() {
+        let app = launchApp(
+            routeURL: "sipped://v1/settings/brands",
+            usesUserCreatedBrandFixture: true
+        )
+
+        // The stable route now remains in the navigation stack as the one canonical destination,
+        // while the former root-level management and editor buttons stay removed.
+        XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["brand-fridge.add"].exists)
+        XCTAssertTrue(app.buttons["brand-fridge.manage"].exists)
+        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
+        XCTAssertTrue(stylePicker.exists)
+        XCTAssertTrue(stylePicker.buttons["List"].exists)
+        XCTAssertFalse(app.segmentedControls["brand-fridge.presentation.picker"].exists)
+        XCTAssertTrue(app.buttons["brand-fridge.organisation.edit"].exists)
+        XCTAssertFalse(app.buttons["settings.brands-fridge.manage"].exists)
+        XCTAssertFalse(app.buttons["settings.fridge.edit"].exists)
+
+        // The manager and an individual brand's controls both disclose inline. No tap in this
+        // journey creates the obsolete Manage Brands or brand-detail navigation destinations.
+        app.buttons["brand-fridge.manage"].tap()
+        XCTAssertFalse(app.navigationBars["Manage Brands"].exists)
+        XCTAssertTrue(app.navigationBars["Brand & Fridge"].exists)
+        let brandSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
+        scrollToElement(brandSettings, in: app)
+        brandSettings.tap()
+        let themePicker = app.descendants(matching: .any)["brand-settings.theme.\(auroraBrandID)"]
+        scrollToElement(themePicker, in: app)
+        XCTAssertTrue(app.switches["brand-settings.texture.\(auroraBrandID)"].exists)
+        XCTAssertTrue(app.switches["brand-settings.stories.\(auroraBrandID)"].exists)
+        keepScreenshot(named: "Issue 138 - Inline themed brand management", from: app)
     }
 
     func testUnknownLegacyBrandRouteShowsExplicitRecovery() {
@@ -337,9 +389,26 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
             preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
         )
         openTab("Settings", in: app)
-        app.buttons["settings.brands-fridge.manage"].tap()
+        app.buttons["settings.brand-fridge.open"].tap()
+        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
+        let accessibilityOverrideExplanation = app.staticTexts[
+            "List is used automatically at accessibility text sizes so every brand remains readable."
+        ]
+        // Scroll using the enabled explanatory text because XCTest intentionally reports the
+        // disabled segmented control itself as non-hittable even when it is visible.
+        scrollToElement(accessibilityOverrideExplanation, in: app)
+        XCTAssertTrue(stylePicker.exists)
+        XCTAssertTrue(stylePicker.buttons["List"].exists)
+        XCTAssertFalse(stylePicker.isEnabled)
 
-        app.buttons["Add Brand"].tap()
+        // Reopening the canonical page resets the native List to its Brands group, proving brand
+        // creation remains reachable after the Dynamic Type explanation lower in the same page.
+        app.navigationBars["Brand & Fridge"].buttons["Settings"].tap()
+        app.buttons["settings.brand-fridge.open"].tap()
+        let addBrand = app.buttons["brand-fridge.add"]
+        XCTAssertTrue(addBrand.waitForExistence(timeout: 5))
+        XCTAssertTrue(addBrand.isHittable)
+        addBrand.tap()
         let nameField = app.textFields["Brand name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         nameField.tap()
@@ -357,7 +426,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(app.staticTexts[longBrandName].waitForExistence(timeout: 5))
 
-        app.buttons["Done"].tap()
+        let saveBrandChanges = app.buttons["brand-settings.save"]
+        scrollToElement(saveBrandChanges, in: app)
+        saveBrandChanges.tap()
         openTab("Fridge", in: app)
         let brand = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "fridge.brand.")
@@ -418,22 +489,53 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
     func testThreeFridgeStylesRenderPersistAndPreserveBrandNavigation() {
         let sessionID = UUID().uuidString
-        let app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
+        var app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
         XCTAssertTrue(app.descendants(matching: .any)["fridge.legacy"].waitForExistence(timeout: 8))
 
         openTab("Settings", in: app)
+        XCTAssertFalse(app.buttons["settings.brands-fridge.manage"].exists)
+        XCTAssertFalse(app.buttons["settings.fridge.edit"].exists)
+
+        // Appearance remains a dedicated destination but no longer exposes or resets fridge style.
         let appearanceDestination = app.buttons["settings.appearance.open"]
         scrollToElement(appearanceDestination, in: app)
         appearanceDestination.tap()
         XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.segmentedControls["appearance.fridge-style.picker"].exists)
+        XCTAssertFalse(app.buttons["Reset Fridge Style"].exists)
+        app.navigationBars["Appearance"].buttons["Settings"].tap()
 
-        let stylePicker = app.segmentedControls["appearance.fridge-style.picker"]
+        let brandAndFridge = app.buttons["settings.brand-fridge.open"]
+        scrollToElement(brandAndFridge, in: app)
+        brandAndFridge.tap()
+        XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
+
+        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
         scrollToElement(stylePicker, in: app)
         XCTAssertTrue(stylePicker.buttons["Legacy"].exists)
         XCTAssertTrue(stylePicker.buttons["By Brand"].exists)
         XCTAssertTrue(stylePicker.buttons["All Brands"].exists)
+        XCTAssertTrue(stylePicker.buttons["List"].exists)
         stylePicker.buttons["By Brand"].tap()
-        keepScreenshot(named: "Issue 116 - By Brand appearance choice", from: app)
+        stylePicker.buttons["List"].tap()
+        keepScreenshot(named: "Issue 138 - Unified fridge presentation settings", from: app)
+
+        openTab("Fridge", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["fridge.list"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Show visual fridge"].exists)
+        XCTAssertFalse(app.buttons["Show accessible brand list"].exists)
+        XCTAssertFalse(app.buttons["Edit Fridge"].exists)
+
+        // The existing UserDefaults key proves the moved List preference survives a real relaunch.
+        app.terminate()
+        app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
+        XCTAssertTrue(app.descendants(matching: .any)["fridge.list"].waitForExistence(timeout: 8))
+
+        openTab("Settings", in: app)
+        app.buttons["settings.brand-fridge.open"].tap()
+        let persistedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
+        scrollToElement(persistedStylePicker, in: app)
+        persistedStylePicker.buttons["By Brand"].tap()
 
         openTab("Fridge", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["fridge.display"].waitForExistence(timeout: 8))
@@ -442,11 +544,11 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(brand.isHittable)
         keepScreenshot(named: "Issue 116 - By Brand display fridges", from: app)
 
-        // Returning to the preserved Appearance stack lets the same journey select the third mode
-        // and proves that it is a separate presentation rather than an alias of By Brand.
+        // Returning to the preserved Brand & Fridge stack selects the third style without
+        // recreating either the layout binding or the Settings destination.
         openTab("Settings", in: app)
-        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
-        let preservedStylePicker = app.segmentedControls["appearance.fridge-style.picker"]
+        XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
+        let preservedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
         scrollToElement(preservedStylePicker, in: app)
         preservedStylePicker.buttons["All Brands"].tap()
 
@@ -457,7 +559,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["All brands together"].exists)
         keepScreenshot(named: "Issue 116 - All Brands shared display fridge", from: app)
 
-        // The same UI-test defaults suite proves the AppStorage choice survives a real relaunch.
+        // Style and the returned Fridge presentation both keep their established AppStorage values.
         app.terminate()
         let relaunched = launchApp(
             usesUserCreatedBrandFixture: true,

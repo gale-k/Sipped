@@ -30,13 +30,6 @@ private enum SettingsScrollTarget {
     static let exportSuccess = "settings-backup-export-success"
 }
 
-// A brand editor hands its verified draft to Settings before dismissing. Publishing from the
-// parent's sheet onDismiss callback guarantees the editor's NavigationStack is already gone.
-private struct DeferredBrandPreferencesCommit {
-    let draft: BrandPreferencesDocument
-    let source: BrandPreferencesDocument
-}
-
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) var colorScheme
@@ -89,9 +82,6 @@ struct SettingsView: View {
     @State private var achievementNotificationsExpanded: Bool = true
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
-    @State private var showingBrandsAndFridge: Bool = false
-    @State private var deferredBrandPreferencesCommit: DeferredBrandPreferencesCommit?
-    @State private var brandPreferencesCommitError: String?
     @State private var showingFridgeEditor: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
@@ -99,7 +89,6 @@ struct SettingsView: View {
     @AppStorage(SippedThemeMode.storageKey) var themeModeRaw: String = SippedThemeMode.constant.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     @AppStorage(DrinkDetailHeaderLayout.storageKey) var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
-    @AppStorage(FridgeHomeStyle.storageKey) var fridgeHomeStyleRaw: String = FridgeHomeStyle.defaultValue.rawValue
     @AppStorage(SippedBackgroundMotionPreference.storageKey) var reduceBackgroundMotion: Bool = false
     @AppStorage(SippedImageTintPreference.enabledStorageKey) var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
@@ -195,13 +184,6 @@ struct SettingsView: View {
 
     var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
-    }
-
-    var selectedFridgeHomeStyle: Binding<FridgeHomeStyle> {
-        Binding(
-            get: { FridgeHomeStyle.resolve(fridgeHomeStyleRaw) },
-            set: { fridgeHomeStyleRaw = $0.rawValue }
-        )
     }
 
     var selectedCollectionShelfFavouriteColour: Binding<CollectionShelfFavouriteColour> {
@@ -306,12 +288,10 @@ struct SettingsView: View {
         }
         .task {
             await achievementNotificationService.refreshAuthorisationStatus()
-            consumeBrandManagementRoute()
             #if DEBUG
             prepareUITestBackupRestorePreviewIfRequested()
             #endif
         }
-        .onChange(of: navigationPath) { _, _ in consumeBrandManagementRoute() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await achievementNotificationService.refreshAuthorisationStatus() }
@@ -324,29 +304,6 @@ struct SettingsView: View {
             guard enabled else { return }
             Task { await achievementNotificationService.requestAuthorisationIfNeeded() }
         }
-        .sheet(
-            isPresented: $showingBrandsAndFridge,
-            onDismiss: commitDeferredBrandPreferencesIfNeeded
-        ) {
-            // The sheet owns a draft until Done, so swiping it away or choosing Cancel cannot
-            // partially persist enablement, visibility or order changes.
-            BrandsAndFridgeSettingsView(
-                controller: brandPreferencesController,
-                footprints: brandDataFootprints,
-                initialDraft: deferredBrandPreferencesCommit?.draft,
-                stageCommit: { draft, source in
-                    deferredBrandPreferencesCommit = DeferredBrandPreferencesCommit(
-                        draft: draft,
-                        source: source
-                    )
-                },
-                cancelStagedCommit: { deferredBrandPreferencesCommit = nil }
-            )
-        }
-        .onChange(of: showingBrandsAndFridge) { _, isPresented in
-            // Root pauses process-route draining while this staged editor owns modal focus.
-            brandsAndFridgePresentationChanged(isPresented)
-        }
         .sheet(isPresented: $showingFridgeEditor) {
             // Layout editing owns copies of both local documents. Dismissing this sheet is
             // therefore equivalent to Cancel and cannot leak a partial visibility or move edit.
@@ -355,34 +312,6 @@ struct SettingsView: View {
                 layoutController: fridgeLayoutController
             )
         }
-        .alert("Couldn’t save brand settings", isPresented: brandPreferencesCommitErrorBinding) {
-            Button("Edit Again") { showingBrandsAndFridge = true }
-            Button("Discard Changes", role: .destructive) {
-                deferredBrandPreferencesCommit = nil
-                brandPreferencesCommitError = nil
-            }
-        } message: {
-            Text(brandPreferencesCommitError ?? "Please try again.")
-        }
-    }
-
-    private func commitDeferredBrandPreferencesIfNeeded() {
-        guard let commit = deferredBrandPreferencesCommit else { return }
-        do {
-            try brandPreferencesController.commit(commit.draft, expectedSource: commit.source)
-            deferredBrandPreferencesCommit = nil
-            brandPreferencesCommitError = nil
-        } catch {
-            // Preserve the exact draft so Edit Again never loses work after a disk or CAS failure.
-            brandPreferencesCommitError = error.localizedDescription
-        }
-    }
-
-    private var brandPreferencesCommitErrorBinding: Binding<Bool> {
-        Binding(
-            get: { brandPreferencesCommitError != nil },
-            set: { if !$0 { brandPreferencesCommitError = nil } }
-        )
     }
 
     private var navigableSettingsScreen: some View {
@@ -566,8 +495,17 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This restores the default theme, icon, fridge style, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
+                Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
+        case .brandManagement:
+            // The stable route opens the one canonical destination. Brand management now owns its
+            // draft inline, while focused Add/Edit forms and the fridge layout editor stay modal.
+            BrandAndFridgeSettingsView(
+                brandPreferencesController: brandPreferencesController,
+                brandDataFootprints: brandDataFootprints,
+                brandEditorPresentationChanged: brandsAndFridgePresentationChanged,
+                editFridge: { showingFridgeEditor = true }
+            )
         case .tagsSettings:
             TagsSettingsView(selectedBrandID: selectedBrandID)
         case .drinkTagsSettings:
@@ -595,14 +533,6 @@ struct SettingsView: View {
         default:
             UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
-    }
-
-    private func consumeBrandManagementRoute() {
-        guard navigationPath.last == .brandManagement else { return }
-        // Brand management is intentionally a staged sheet. The typed route is consumed once,
-        // then Cancel or interactive dismissal can discard its draft without altering the stack.
-        navigationPath.removeLast()
-        showingBrandsAndFridge = true
     }
 
     private var settingsScreenContent: some View {
@@ -696,52 +626,15 @@ struct SettingsView: View {
 
     private var brandsAndFridgeSettingsCard: AnyView {
         AnyView(
-            settingsCard(title: "Brands & Fridge", systemImage: "refrigerator.fill") {
-                Text("Choose which brands you track, which appear in your fridge and their saved order.")
-                    .font(.subheadline)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-
-                HStack(spacing: 10) {
-                    // The observed controller publishes after Done commits the staged editor, so
-                    // these totals update immediately without closing and reopening Settings.
-                    Label("\(enabledBrandCount) enabled", systemImage: "checkmark.circle.fill")
-                    Label("\(visibleBrandCount) visible", systemImage: "eye.fill")
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
-
-                Button {
-                    SippedHaptics.selection()
-                    showingBrandsAndFridge = true
-                } label: {
-                    HStack {
-                        Label("Manage Brands & Fridge", systemImage: "slider.horizontal.3")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("settings.brands-fridge.manage")
-                .accessibilityHint("Opens staged brand enablement, fridge visibility and ordering controls.")
-
-                Button {
-                    SippedHaptics.selection()
-                    showingFridgeEditor = true
-                } label: {
-                    HStack {
-                        Label("Edit Fridge Layout", systemImage: "square.grid.2x2")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("settings.fridge.edit")
-                .accessibilityHint("Opens staged shelf placement, move, hide and restore controls.")
+            settingsDestinationCard(
+                title: "Brand & Fridge",
+                subtitle: "Brand management, fridge style and organisation",
+                systemImage: "refrigerator.fill"
+            ) {
+                navigationPath.append(.brandManagement)
             }
+            .accessibilityIdentifier("settings.brand-fridge.open")
+            .accessibilityHint("Opens all brand and fridge settings.")
         )
     }
 
@@ -806,7 +699,7 @@ struct SettingsView: View {
                                 guard case .brand(let brandID) = scope else { return }
                                 selectBrand(brandID)
                             },
-                            manageBrands: { showingBrandsAndFridge = true }
+                            manageBrands: { navigationPath = [.brandManagement] }
                         )
                     }
 
@@ -823,8 +716,6 @@ struct SettingsView: View {
                         Text("Enable a brand before using its missing-data tools.")
                             .font(.subheadline)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                        Button("Manage Brands") { showingBrandsAndFridge = true }
-                            .buttonStyle(.borderedProminent)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -1739,13 +1630,6 @@ struct SettingsView: View {
         }
     }
 
-    private var enabledBrandCount: Int {
-        brandPreferencesController.document.enabledBrandCount
-    }
-
-    private var visibleBrandCount: Int {
-        brandPreferencesController.document.visibleBrandCount
-    }
 }
 
 

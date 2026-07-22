@@ -316,7 +316,7 @@ struct DrinkTagsSettingsView: View {
         ContentUnavailableView(
           "No brands yet",
           systemImage: "shippingbox",
-          description: Text("Create a brand in Brands & Fridge before adding drink tags.")
+          description: Text("Create a brand in Brand & Fridge before adding drink tags.")
         )
       } else {
         Picker("Brand", selection: $selectedBrandID) {

@@ -322,7 +322,7 @@ struct FridgeEditView: View {
       }
 
       if !disabledSupportedBrands.isEmpty {
-        Label("Additional supported brands can be enabled from Brands & Fridge in Settings.", systemImage: "gearshape.fill")
+        Label("Additional supported brands can be enabled from Brand & Fridge in Settings.", systemImage: "gearshape.fill")
           .font(.footnote)
           .foregroundStyle(SippedThemeColor.secondaryText)
       }

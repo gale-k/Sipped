@@ -14,7 +14,7 @@ unchanged.
 
 Hiding a brand only changes `isVisibleInFridge`. It remains enabled and its saved placement is
 retained, so no collection data or brand setup is lost. The Add section lists enabled hidden brands.
-Disabled supported brands must first be enabled through **Brands & Fridge**, where Sipped can show
+Disabled supported brands must first be enabled through **Brand & Fridge**, where Sipped can show
 the preservation warning or required onboarding.
 
 ## Logical placement

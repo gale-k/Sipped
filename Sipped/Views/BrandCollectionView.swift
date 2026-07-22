@@ -830,7 +830,7 @@ private struct UnifiedBrandCollectionView: View {
 
   private var emptyStateDescription: String {
     if hasNoEnabledBrands {
-      return "Enable a brand in Brands & Fridge before searching all collections."
+      return "Enable a brand from Brand & Fridge in Settings before searching all collections."
     }
     if filter.hasInvalidDateRange {
       return "The After date must be on or before the Before date. Correct the range in Filter & Sort."
@@ -860,11 +860,7 @@ private struct UnifiedBrandCollectionView: View {
       Text(emptyStateDescription)
         .sippedMacCollectionReadableText()
     } actions: {
-      if hasNoEnabledBrands {
-        Button("Open Brands & Fridge", action: manageBrands)
-          .buttonStyle(.borderedProminent)
-          .accessibilityIdentifier("collection.empty.primary-action")
-      } else if filter.isActive {
+      if filter.isActive {
         Button("Clear filters") { filter = BrandCollectionFilter() }
           .buttonStyle(.borderedProminent)
           .accessibilityIdentifier("collection.empty.primary-action")
