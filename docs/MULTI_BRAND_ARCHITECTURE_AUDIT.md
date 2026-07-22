@@ -4,10 +4,12 @@
 > built-in Monster or Red Bull brand, catalogue, onboarding flow, or expedition. Production now
 > starts with no brands or content; those stable IDs survive only in private compatibility paths.
 
-> Implementation status: issues #34–#53 have delivered the multi-brand architecture on the
-> integration branch. Issue #54 owns the final migration, regression, performance, accessibility and
-> platform evidence. Sections describing the pre-overhaul baseline remain intentionally historical;
-> their adjacent delivered-state notes describe the current contract. See
+> Historical implementation status: issues #34–#53 delivered the multi-brand architecture on the
+> integration branch, and issue #54 owned its migration, regression, performance, accessibility and
+> platform evidence. Sections describing the pre-overhaul baseline and adjacent delivered-state
+> notes are point-in-time records, not the current UI inventory. The current app subsequently moved
+> to three root tabs, nine icon choices and user-created brands with no bundled drink or expedition
+> content. See
 > [Multi-brand Verification](MULTI_BRAND_VERIFICATION.md) for the final release decision.
 >
 > Product amendment, 15 July 2026: Red Bull is user-managed and ships without a bundled product

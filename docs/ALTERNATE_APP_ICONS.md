@@ -66,7 +66,7 @@ Release verification checks that:
 
 - the catalogue contains nine ordered unique IDs and eight unique alternate names;
 - every normal preview asset loads from the compiled bundle;
-- the built iOS Info.plist contains all seven compiler-generated alternate entries;
+- the built iOS Info.plist contains all eight compiler-generated alternate entries;
 - success, failure, pending, concurrent, launch-reconciliation and unavailable-platform states are
   covered by unit tests;
 - each iOS icon and the return to Default is exercised on Simulator and a physical iPhone;

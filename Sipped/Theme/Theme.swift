@@ -144,7 +144,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 
     func accentText(for colorScheme: ColorScheme) -> Color {
-        // Decorative accents are tuned for fills, strokes, and charts, so the same color is not
+        // Decorative accents are tuned for fills, strokes, and charts, so the same colour is not
         // always legible when it is used for text on a themed surface. These closely related
         // variants preserve each theme's identity while meeting text contrast on its background
         // and card in both appearances.
@@ -178,7 +178,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 
     var lightPalette: SippedThemePalette {
-        // Each theme supplies the same semantic colors so app views stay theme-agnostic.
+        // Each theme supplies the same semantic colours so app views stay theme-agnostic.
         switch self {
         case .classic:
             SippedThemePalette(
@@ -374,7 +374,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 
     var darkPalette: SippedThemePalette {
-        // Dark palettes are tuned separately instead of dimming light colors, which keeps contrast readable.
+        // Dark palettes are tuned separately instead of dimming light colours, which keeps contrast readable.
         switch self {
         case .classic:
             SippedThemePalette(
@@ -571,7 +571,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
 
     var calendarHeatmapColor: Color {
         // The Sip Happens calendar uses a dedicated accent per theme so the tiny cells stay readable even
-        // when the selected theme has a background in a similar color family.
+        // when the selected theme has a background in a similar colour family.
         switch self {
         case .classic:
             return Color(red: 0.00, green: 0.56, blue: 0.66)
@@ -597,7 +597,7 @@ enum SippedAppTheme: String, CaseIterable, Identifiable {
     }
 
     func palette(for colorScheme: ColorScheme) -> SippedThemePalette {
-        // Explicit previews cannot rely on semantic UserDefaults-backed colors, so they resolve
+        // Explicit previews cannot rely on semantic UserDefaults-backed colours, so they resolve
         // the requested theme directly against the visible light or dark appearance.
         colorScheme == .dark ? darkPalette : lightPalette
     }
@@ -812,7 +812,7 @@ struct SippedThemePalette {
     }
     var accessibleSecondaryText: Color {
         // Supporting copy must remain readable on every themed surface. The existing semantic
-        // colors remain available for decorative marks; text uses this deliberately neutral ink.
+        // colours remain available for decorative marks; text uses this deliberately neutral ink.
         colorScheme == .dark
             ? Color(red: 0.82, green: 0.83, blue: 0.84)
             : Color(red: 0.24, green: 0.25, blue: 0.25)
@@ -875,7 +875,7 @@ struct SippedThemeBackground: View {
     }
 
     private var blobOpacityBoost: Double {
-        // Dark mode needs a softer layer because bright translucent colors stand out faster on deep backgrounds.
+        // Dark mode needs a softer layer because bright translucent colours stand out faster on deep backgrounds.
         colorScheme == .dark ? 0.82 : 1.0
     }
 
@@ -905,7 +905,7 @@ struct SippedThemeBackground: View {
                 endPoint: .bottomTrailing
             )
 
-            // A radial accent pushes the selected theme color into the upper corner without flattening the whole screen.
+            // A radial accent pushes the selected theme colour into the upper corner without flattening the whole screen.
             RadialGradient(
                 colors: [
                     accentColor.opacity(effectiveReduceTransparency ? 0.18 : 0.35),
@@ -986,7 +986,7 @@ struct SippedThemeBackground: View {
     }
 
     private var backgroundBlobSpecs: [SippedBackgroundBlobSpec] {
-        // The blobs use accent and semantic theme colors instead of background-adjacent colors, so they stay visible in every theme.
+        // The blobs use accent and semantic theme colours instead of background-adjacent colours, so they stay visible in every theme.
         [
             SippedBackgroundBlobSpec(
                 id: "accent-top-left",
@@ -1143,7 +1143,7 @@ extension Color {
     }
 
     static var monsterOnAccent: Color {
-        // Accent chips need their own foreground color because some themes use deep berry/grape accents and
+        // Accent chips need their own foreground colour because some themes use deep berry/grape accents and
         // others use bright citrus or blue accents.
         return SippedAppTheme.current.accentForeground
     }
@@ -1352,7 +1352,7 @@ extension View {
     }
 
     func sippedDestructiveAction() -> some View {
-        // Destructive actions keep the same shape language while switching to the danger semantic color.
+        // Destructive actions keep the same shape language while switching to the danger semantic colour.
         buttonStyle(SippedCapsuleButtonStyle(kind: .destructive))
     }
 

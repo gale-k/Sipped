@@ -125,7 +125,7 @@ Every valid archive is analysed before changes:
 
 All model changes save together. Preference stores use verified compare-and-swap writes; failure
 restores and rereads exact pre-restore documents. If compensation cannot be proven, writes are blocked
-in an explicit recovery state. Notification history merges exact identities and is rebaselined so an
+in an explicit recovery state. Notification history merges exact identities and is rebaselined so a
 restore never replays old achievements.
 
 ## Unsupported historical formats

@@ -14,4 +14,8 @@ The Stats status, edition, special, and flavour filters are applied before conte
 
 ## Storage and backups
 
-Backup format version 12 stores `moodTags` and `occasionTags` arrays. Older singular `moodTag` and `occasionTag` values are retained as migration fallbacks, so version 11 and earlier backups continue to import. Values are stored as strings so historical retired or renamed presets remain visible.
+Current v13 backups store `moodTags` and `occasionTags` arrays. The singular `moodTag` and
+`occasionTag` fields remain decodable inside v13 records so values preserved by an earlier app can
+migrate into those arrays. Active restore accepts only explicitly scoped v13 ZIP backups; it does
+not import backup versions 1–12. Values remain strings so retired or renamed presets continue to
+appear on historical records.

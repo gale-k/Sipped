@@ -81,7 +81,9 @@ Automated migration coverage includes empty data, every legacy field, external i
 arrays, dormant status metadata, duplicate `backupID` values, duplicate/case-colliding and unused
 tags, malformed multiple-active packs, mixed and unknown brand evidence, orphan items, missing
 association targets, interrupted ledgers, corrupt/missing recovery state and a 1,000-record store.
-The normal backup suite covers v1-v13 compatibility while the safety suite continues to assert v12.
+The archived compatibility suite records the former v1–v13 importer coverage, while the active
+restore suite accepts only explicitly scoped v13 ZIP backups. The safety suite continues to assert
+the private v12 migration archive.
 The app-hosted macOS unit-test process mounts an inert root, and every migration fixture uses its
 own store directories and preferences suite, so automated tests can never open the user's live
 store, recovery archive, migration ledger or app preferences.

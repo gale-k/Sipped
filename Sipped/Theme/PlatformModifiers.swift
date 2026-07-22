@@ -108,7 +108,7 @@ private struct SippedImageTintModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if shouldTint {
-            // The vignette keeps the center of the image clearer while the edges pick up the theme color.
+            // The vignette keeps the centre of the image clearer while the edges pick up the theme colour.
             content
                 .compositingGroup()
                 .overlay {

@@ -175,7 +175,7 @@ struct BrandAndFridgeSettingsView: View {
             SippedHaptics.selection()
           }
           // Home has always forced its semantic list at accessibility text sizes. Disabling the
-          // effective List selection preserves that behavior without offering an inapplicable mode.
+          // effective List selection preserves that behaviour without offering an inapplicable mode.
           .disabled(dynamicTypeSize.isAccessibilitySize)
           .accessibilityIdentifier("brand-fridge.style.picker")
 

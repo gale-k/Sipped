@@ -519,7 +519,7 @@ struct CanDetailView: View {
                 }
 
                 if detailCache.highestRatedDrinkID == can.persistentModelID {
-                    // The centered record callout stays below the whole rating row so awards never separate the two ratings.
+                    // The centred record callout stays below the whole rating row so awards never separate the two ratings.
                     HStack(alignment: .center, spacing: 8) {
                         RecordBadgePill(text: "New record")
                         Text("Highest rated drink in the collection")
@@ -1546,7 +1546,7 @@ private struct DrinkShareCardView: View {
     }
 
     private func tagTint(_ kind: TagKind) -> Color {
-        // Tag kind colors mirror the app's semantic mapping while resolving through the selected share-card theme.
+        // Tag kind colours mirror the app's semantic mapping while resolving through the selected share-card theme.
         switch kind {
         case .flavour:
             return style.palette.flavourTag

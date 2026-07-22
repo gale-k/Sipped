@@ -529,7 +529,7 @@ struct CollectionView: View {
     @ViewBuilder
     private func collectionTrailingToolbarActions(visibleCans: [Can]) -> some View {
         if isSelecting {
-            // Group selection actions on the trailing side so the centered title keeps its own stable space.
+            // Group selection actions on the trailing side so the centred title keeps its own stable space.
             Menu {
                 Button {
                     showingMassEdit = true

@@ -2,6 +2,9 @@
 
 > Historical implementation record: Issue #126 removed all runtime built-in brands. References
 > below to Monster or Red Bull describe the pre-#126 tree, not current selectable behaviour.
+> The permanent shell now has three root tabs, and active restore accepts only explicitly scoped
+> v13 ZIP backups. References below to five-tab journeys or v1–v13 import compatibility describe
+> the 18 July 2026 verification checkpoint.
 
 This document records the behaviour-preserving refactor completed after issue #54's release gate.
 It changes invalidation, scheduling and image-work boundaries without changing Sipped's screens,
@@ -54,8 +57,9 @@ stored data, backup semantics, brand rules or user-visible features.
 
 Backup/import parsing and expedition matching were not refactored in this change. Both areas have
 broad data semantics, and changing them alongside rendering/scheduling work would add avoidable
-regression risk. Import/export behaviour, v1-v13 compatibility and per-brand expedition ownership
-remain exactly as verified by the 342-test regression suite and final simulator journeys.
+regression risk. At this historical checkpoint, import/export behaviour, then-supported v1–v13
+compatibility and per-brand expedition ownership remained exactly as verified by the 342-test
+regression suite and final simulator journeys.
 
 ETTrace was skipped at the user's direction. No missing trace, hitch or memory measurement is
 represented as a passing result.

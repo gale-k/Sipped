@@ -66,7 +66,7 @@ struct LaunchLoadingView: View {
             // state and consequently rebuild the mounted navigation hierarchy.
             LaunchReadinessMarker(state: launchOverlayState)
         }
-        // Apply the saved appearance before RootView exists so loading colors match the chosen theme immediately.
+        // Apply the saved appearance before RootView exists so loading colours match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
         // Scope the first loading frame to the saved active brand, so its fridge colour is already
         // correct before navigation restoration mounts the brand-specific destination.
