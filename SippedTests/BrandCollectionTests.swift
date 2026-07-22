@@ -362,6 +362,49 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertTrue(filter.apply(to: [entry]).isEmpty)
   }
 
+  func testDefaultSortShowsMostRecentlyDrunkCansBeforeMissingDates() {
+    // A catalogue-only row exercises the nil-date path that must remain below tracked drinks.
+    let undated = BrandCollectionEntry(
+      id: .catalogue(DrinkKey(brandID: .redBull, catalogueDrinkID: "undated")),
+      brandID: .redBull,
+      definition: drink(id: "undated", name: "Undated"),
+      record: nil,
+      isAdditionalRecordForCatalogueDrink: false
+    )
+    let older = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: UUID(),
+      name: "Older",
+      status: .drank,
+      dateDrank: Date(timeIntervalSince1970: 100)
+    )
+    let newer = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: UUID(),
+      name: "Newer",
+      status: .drank,
+      dateDrank: Date(timeIntervalSince1970: 200)
+    )
+    let tracked = [older, newer].map { record in
+      BrandCollectionEntry(
+        id: .record(brandID: record.brandID, backupID: record.backupID),
+        brandID: record.brandID,
+        definition: nil,
+        record: record,
+        isAdditionalRecordForCatalogueDrink: false
+      )
+    }
+
+    let filter = BrandCollectionFilter()
+
+    XCTAssertEqual(filter.sortField, .dateDrank)
+    XCTAssertEqual(filter.sortDirection, .descending)
+    XCTAssertEqual(
+      filter.apply(to: [undated] + tracked).map(\.displayName),
+      ["Newer", "Older", "Undated"]
+    )
+  }
+
   func testTextureAndContextFiltersUseTrackedCanMetadata() {
     let matchingRecord = BrandCollectionRecordSnapshot(
       brandID: .redBull,

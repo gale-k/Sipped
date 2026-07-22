@@ -633,8 +633,10 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var textureFilter: BrandCollectionPresenceFilter = .any
   var storyFilter: BrandCollectionPresenceFilter = .any
   var includesUntracked = true
-  var sortField: CollectionSortField = .name
-  var sortDirection: CollectionSortDirection = .ascending
+  // New collection screens start with the most recently drunk cans, matching the established
+  // collection default while leaving the controls free to select another field or direction.
+  var sortField: CollectionSortField = .dateDrank
+  var sortDirection: CollectionSortDirection = .descending
 
   var isActive: Bool {
     !brandIDs.isEmpty || !statuses.isEmpty || !availabilities.isEmpty || buyAgainRaw != nil
@@ -764,9 +766,35 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   }
 
   private func sortPrecedes(_ lhs: BrandCollectionEntry, _ rhs: BrandCollectionEntry) -> Bool {
-    sortDirection == .ascending
+    // Missing dates always follow real dates; reversing the whole comparison for descending order
+    // would otherwise place untracked and undrunk entries ahead of the most recently drunk cans.
+    switch sortField {
+    case .dateDrank:
+      return datePrecedes(lhs.record?.dateDrank, rhs.record?.dateDrank, lhs, rhs)
+    case .dateBought:
+      return datePrecedes(lhs.record?.dateBought, rhs.record?.dateBought, lhs, rhs)
+    case .name, .rating:
+      break
+    }
+    return sortDirection == .ascending
       ? ascendingPrecedes(lhs, rhs)
       : ascendingPrecedes(rhs, lhs)
+  }
+
+  private func datePrecedes(
+    _ lhsDate: Date?,
+    _ rhsDate: Date?,
+    _ lhs: BrandCollectionEntry,
+    _ rhs: BrandCollectionEntry
+  ) -> Bool {
+    switch (lhsDate, rhsDate) {
+    case let (lhsDate?, rhsDate?):
+      if lhsDate == rhsDate { return namePrecedes(lhs, rhs) }
+      return sortDirection == .ascending ? lhsDate < rhsDate : lhsDate > rhsDate
+    case (_?, nil): return true
+    case (nil, _?): return false
+    case (nil, nil): return namePrecedes(lhs, rhs)
+    }
   }
 
   private func ascendingPrecedes(
@@ -779,10 +807,8 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
         return lhs.rating < rhs.rating
       }
       return namePrecedes(lhs, rhs)
-    case .dateDrank:
-      return optionalDatePrecedes(lhs.record?.dateDrank, rhs.record?.dateDrank, lhs, rhs)
-    case .dateBought:
-      return optionalDatePrecedes(lhs.record?.dateBought, rhs.record?.dateBought, lhs, rhs)
+    case .dateDrank, .dateBought:
+      return namePrecedes(lhs, rhs)
     case .name:
       return namePrecedes(lhs, rhs)
     }
@@ -793,20 +819,5 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     if comparison != .orderedSame { return comparison == .orderedAscending }
     if lhs.brandID != rhs.brandID { return lhs.brandID.rawValue < rhs.brandID.rawValue }
     return String(describing: lhs.id) < String(describing: rhs.id)
-  }
-
-  private func optionalDatePrecedes(
-    _ lhsDate: Date?,
-    _ rhsDate: Date?,
-    _ lhs: BrandCollectionEntry,
-    _ rhs: BrandCollectionEntry
-  ) -> Bool {
-    switch (lhsDate, rhsDate) {
-    case let (lhsDate?, rhsDate?):
-      return lhsDate == rhsDate ? namePrecedes(lhs, rhs) : lhsDate < rhsDate
-    case (_?, nil): return true
-    case (nil, _?): return false
-    case (nil, nil): return namePrecedes(lhs, rhs)
-    }
   }
 }
