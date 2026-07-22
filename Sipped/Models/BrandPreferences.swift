@@ -8,6 +8,12 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   var isVisibleInFridge: Bool
   var logicalOrder: Int
   var selectedThemeRawID: String?
+  // Raw storage preserves identifiers written by newer builds. Rendering resolves unsupported
+  // values to Classic without erasing them, matching the existing per-brand theme contract.
+  var selectedCanDesignRawID: String?
+  // The optional raw value gives older version-one documents a lossless migration path while
+  // keeping the design's secondary artwork independent from both preset and brand colour.
+  var selectedCanDesignSecondaryColourRawID: String?
   // Optional storage keeps existing version-one preference files decodable. The launch migration
   // fills nil values from the historical per-can switches before these become authoritative.
   var showsCanTexture: Bool?
@@ -19,6 +25,8 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   var symbolName: String?
   var customEmoji: String?
   var brandDescription: String?
+  // Older builds used this raw value to choose standard or slim geometry. Current renderers keep
+  // it only for downgrade compatibility because every preset now uses one Red Bull-sized frame.
   var defaultShelfStyleRaw: String?
   var createdAt: Date?
   var updatedAt: Date?
@@ -35,6 +43,8 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     isVisibleInFridge: Bool,
     logicalOrder: Int,
     selectedThemeRawID: String? = nil,
+    selectedCanDesignRawID: String? = CanDesignPreset.defaultValue.rawValue,
+    selectedCanDesignSecondaryColourRawID: String? = CanDesignSecondaryColour.defaultValue.rawValue,
     showsCanTexture: Bool? = nil,
     showsStories: Bool? = nil,
     displayName: String? = nil,
@@ -51,6 +61,8 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
     self.isVisibleInFridge = isVisibleInFridge
     self.logicalOrder = logicalOrder
     self.selectedThemeRawID = selectedThemeRawID
+    self.selectedCanDesignRawID = selectedCanDesignRawID
+    self.selectedCanDesignSecondaryColourRawID = selectedCanDesignSecondaryColourRawID
     self.showsCanTexture = showsCanTexture
     self.showsStories = showsStories
     self.displayName = displayName
@@ -157,6 +169,8 @@ nonisolated struct UserBrandDraft: Equatable, Sendable {
   var customEmoji: String?
   var brandDescription: String?
   var isEnabled: Bool
+  // Editing identity must round-trip the retired shelf-style value even though current UI no
+  // longer exposes or renders it, otherwise saving a brand could silently erase downgrade data.
   var defaultShelfStyleRaw: String?
 
   init(
@@ -300,6 +314,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         // Nil always means inherit the global theme. The legacy global value remains in AppStorage
         // and is not copied into a per-brand override during preference creation or repair.
         selectedThemeRawID: nil,
+        selectedCanDesignRawID: CanDesignPreset.defaultValue.rawValue,
+        selectedCanDesignSecondaryColourRawID: CanDesignSecondaryColour.defaultValue.rawValue,
         showsCanTexture: false,
         showsStories: true,
         displayName: definition.displayName,
@@ -359,6 +375,20 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
       ?? BrandDisplaySettings(showsCanTexture: false, showsStories: true)
   }
 
+  // Resolution happens once per brand summary or settings preview rather than once per decorative
+  // shelf can, keeping fridge rendering inexpensive even when many user-created brands exist.
+  func canDesign(for brandID: BrandID) -> CanDesignPreset {
+    CanDesignPreset.resolve(preference(for: brandID)?.selectedCanDesignRawID)
+  }
+
+  func canDesignSecondaryColour(for brandID: BrandID) -> CanDesignSecondaryColour {
+    // Resolve once at the brand boundary so every shelf can receives a cheap enum instead of
+    // repeatedly parsing the same open persistence value during SwiftUI rendering.
+    CanDesignSecondaryColour.resolve(
+      preference(for: brandID)?.selectedCanDesignSecondaryColourRawID
+    )
+  }
+
   var needsLegacyDisplaySettingsMigration: Bool {
     brands.contains { $0.showsCanTexture == nil || $0.showsStories == nil }
   }
@@ -385,6 +415,8 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
         isEnabled: draft.isEnabled,
         isVisibleInFridge: draft.isEnabled,
         logicalOrder: brands.count,
+        selectedCanDesignRawID: CanDesignPreset.defaultValue.rawValue,
+        selectedCanDesignSecondaryColourRawID: CanDesignSecondaryColour.defaultValue.rawValue,
         showsCanTexture: false,
         showsStories: true,
         displayName: name,
@@ -439,6 +471,27 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     // Nil means follow the global theme. Unknown non-empty IDs are preserved so a
     // preference written by a newer Sipped version survives a temporary downgrade.
     brands[index].selectedThemeRawID = themeRawID?.isEmpty == true ? nil : themeRawID
+  }
+
+  mutating func setSelectedCanDesignRawID(_ designRawID: String, for brandID: BrandID) {
+    guard let index = index(for: brandID) else { return }
+    // An empty picker value has no useful future meaning, so it receives the same safe default as a
+    // migrated brand. Unknown non-empty identifiers are deliberately retained for downgrade safety.
+    brands[index].selectedCanDesignRawID = designRawID.isEmpty
+      ? CanDesignPreset.defaultValue.rawValue
+      : designRawID
+  }
+
+  mutating func setSelectedCanDesignSecondaryColourRawID(
+    _ colourRawID: String,
+    for brandID: BrandID
+  ) {
+    guard let index = index(for: brandID) else { return }
+    // Keep unknown non-empty identifiers for downgrade safety, but normalise an empty picker value
+    // to the same adaptive default used for new and migrated brands.
+    brands[index].selectedCanDesignSecondaryColourRawID = colourRawID.isEmpty
+      ? CanDesignSecondaryColour.defaultValue.rawValue
+      : colourRawID
   }
 
   mutating func setShowsCanTexture(_ isShown: Bool, for brandID: BrandID) {
@@ -510,6 +563,18 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
       guard seen.insert(preference.brandIDRaw).inserted else { continue }
       if !preference.isEnabled { preference.isVisibleInFridge = false }
       if preference.selectedThemeRawID?.isEmpty == true { preference.selectedThemeRawID = nil }
+      if preference.selectedCanDesignRawID?.isEmpty != false {
+        // Existing v1 files decode the newly optional field as nil. Repairing the in-memory
+        // document gives every existing brand an explicit, deterministic design without touching
+        // identity, collection data, statistics, order or any other saved preference.
+        preference.selectedCanDesignRawID = CanDesignPreset.defaultValue.rawValue
+      }
+      if preference.selectedCanDesignSecondaryColourRawID?.isEmpty != false {
+        // Pre-feature documents have no second-colour field. Adaptive monochrome most closely
+        // matches the previous white/black decoration and remains legible in both appearances.
+        preference.selectedCanDesignSecondaryColourRawID =
+          CanDesignSecondaryColour.defaultValue.rawValue
+      }
       // Old preference files stored presentation only in BrandRegistry. Copy it into the durable
       // entry exactly once so the historical brands become ordinary editable user brands.
       if preference.displayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
@@ -644,6 +709,11 @@ nonisolated enum LegacyBuiltInBrandRetirement {
     var normalised = current
     normalised.displayName = normalised.displayName ?? seed.displayName
     normalised.colourHex = normalised.colourHex ?? seed.colourHex
+    normalised.selectedCanDesignRawID =
+      normalised.selectedCanDesignRawID ?? CanDesignPreset.defaultValue.rawValue
+    normalised.selectedCanDesignSecondaryColourRawID =
+      normalised.selectedCanDesignSecondaryColourRawID
+      ?? CanDesignSecondaryColour.defaultValue.rawValue
     normalised.showsCanTexture = normalised.showsCanTexture ?? false
     normalised.showsStories = normalised.showsStories ?? true
     return normalised == seed

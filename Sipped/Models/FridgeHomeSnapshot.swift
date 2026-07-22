@@ -6,11 +6,33 @@ nonisolated struct FridgeDrinkSnapshot: Equatable, Sendable {
   let brandID: BrandID
   let status: CanStatus
   let rating: Double
+  let isFavourite: Bool
+  let dateAdded: Date
+  let dateDrank: Date?
 
-  init(brandID: BrandID, status: CanStatus, rating: Double) {
+  init(
+    brandID: BrandID,
+    status: CanStatus,
+    rating: Double,
+    isFavourite: Bool = false,
+    dateAdded: Date = .distantPast,
+    dateDrank: Date? = nil
+  ) {
     self.brandID = brandID
     self.status = status
     self.rating = rating
+    self.isFavourite = isFavourite
+    // The default keeps existing fixtures source-compatible while live records always supply their
+    // saved creation date. No date is persisted or migrated by this transient Home snapshot.
+    self.dateAdded = dateAdded
+    self.dateDrank = dateDrank
+  }
+
+  // Recent fridge activity means either adding the record or drinking it, whichever happened
+  // later. Malformed imports with an older drank date therefore cannot displace a newer add date.
+  var latestFridgeActivityDate: Date {
+    guard let dateDrank else { return dateAdded }
+    return max(dateAdded, dateDrank)
   }
 }
 
@@ -23,11 +45,54 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
   let monogram: String
   let accentHex: String
   let configuredFridgeColourHex: String?
+  // This legacy resolution remains available to existing snapshot consumers, but current can
+  // artwork deliberately ignores it so every design uses one consistent Red Bull-sized frame.
   let canSilhouette: FridgeCanSilhouette
+  let canDesign: CanDesignPreset
+  let canDesignSecondaryColour: CanDesignSecondaryColour
   let trackedCount: Int
   let drankCount: Int
   let wishlistCount: Int
   let unratedCount: Int
+  let recentStockItems: [FridgeDisplayStockItem]
+  let recentDrankItems: [FridgeDisplayStockItem]
+
+  init(
+    id: BrandID,
+    displayName: String,
+    shortDisplayName: String?,
+    monogram: String,
+    accentHex: String,
+    configuredFridgeColourHex: String?,
+    canSilhouette: FridgeCanSilhouette,
+    canDesign: CanDesignPreset = .defaultValue,
+    canDesignSecondaryColour: CanDesignSecondaryColour = .defaultValue,
+    trackedCount: Int,
+    drankCount: Int,
+    wishlistCount: Int,
+    unratedCount: Int,
+    recentStockItems: [FridgeDisplayStockItem] = [],
+    recentDrankItems: [FridgeDisplayStockItem] = []
+  ) {
+    self.id = id
+    self.displayName = displayName
+    self.shortDisplayName = shortDisplayName
+    self.monogram = monogram
+    self.accentHex = accentHex
+    self.configuredFridgeColourHex = configuredFridgeColourHex
+    self.canSilhouette = canSilhouette
+    // The default keeps source compatibility for neutral summaries created outside Home while all
+    // real fridge snapshots still pass the brand's resolved preference explicitly.
+    self.canDesign = canDesign
+    self.canDesignSecondaryColour = canDesignSecondaryColour
+    self.trackedCount = trackedCount
+    self.drankCount = drankCount
+    self.wishlistCount = wishlistCount
+    self.unratedCount = unratedCount
+    // Ordered lightweight stock values remain independent from the exact totals shown in the footer.
+    self.recentStockItems = recentStockItems
+    self.recentDrankItems = recentDrankItems
+  }
 
   var primaryCountText: String {
     "\(trackedCount) tracked"
@@ -68,6 +133,28 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
 
       let visual = preference.resolvedFallbackVisual(registry: registry)
       let matchingDrinks = drinksByBrand[preference.id] ?? []
+      let recentStockItems = matchingDrinks.enumerated()
+        .sorted { lhs, rhs in
+          // Preserve incoming order for equal timestamps so old imports with coarse dates do not
+          // flicker between status treatments across otherwise identical snapshot rebuilds.
+          let lhsDate = lhs.element.latestFridgeActivityDate
+          let rhsDate = rhs.element.latestFridgeActivityDate
+          if lhsDate == rhsDate { return lhs.offset < rhs.offset }
+          return lhsDate > rhsDate
+        }
+        .map {
+          FridgeDisplayStockItem(
+            status: $0.element.status,
+            isFavourite: $0.element.isFavourite
+          )
+        }
+      // All Brands needs only the six newest drank records; precomputing that bounded subset keeps
+      // filtering out of every SwiftUI shelf-row reconstruction.
+      let recentDrankItems = Array(
+        recentStockItems.lazy
+          .filter { $0.status == .drank }
+          .prefix(FridgeAllBrandsStockPlan.slotsPerBrand)
+      )
       return FridgeBrandSummary(
         id: preference.id,
         displayName: preference.resolvedDisplayName(registry: registry),
@@ -79,12 +166,18 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
           preferredRaw: preference.defaultShelfStyleRaw,
           fallbackRaw: visual.silhouetteToken
         ),
+        // Resolve the open persistence value once per brand. Every bounded shelf can then receives
+        // the same cheap enum value, avoiding repeated string work inside SwiftUI's render tree.
+        canDesign: preferences.canDesign(for: preference.id),
+        canDesignSecondaryColour: preferences.canDesignSecondaryColour(for: preference.id),
         trackedCount: matchingDrinks.count,
         drankCount: matchingDrinks.lazy.filter { $0.status == .drank }.count,
         wishlistCount: matchingDrinks.lazy.filter { $0.status == .wishlist }.count,
         // Only consumed drinks are expected to have ratings; wishlist and bought rows therefore do
         // not inflate the useful "to rate" count shown on the fridge.
-        unratedCount: matchingDrinks.lazy.filter { $0.status == .drank && $0.rating <= 0 }.count
+        unratedCount: matchingDrinks.lazy.filter { $0.status == .drank && $0.rating <= 0 }.count,
+        recentStockItems: recentStockItems,
+        recentDrankItems: recentDrankItems
       )
     }
     return FridgeHomeSnapshot(brands: summaries)

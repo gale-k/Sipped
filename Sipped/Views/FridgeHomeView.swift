@@ -25,13 +25,20 @@ struct FridgeHomeView: View {
   let openRandom: () -> Void
 
   private var snapshot: FridgeHomeSnapshot {
-    // Mapping the already-fetched records copies only three scalar fields and never touches photos,
+    // Mapping the already-fetched records copies only scalar fields and never touches photos,
     // relationships or bundled catalogues during ordinary Home rendering.
     FridgeHomeSnapshot.make(
       preferences: brandPreferencesController.document,
       layout: fridgeLayoutController.document,
       drinks: cans.map {
-        FridgeDrinkSnapshot(brandID: $0.resolvedBrandID, status: $0.status, rating: $0.rating)
+        FridgeDrinkSnapshot(
+          brandID: $0.resolvedBrandID,
+          status: $0.status,
+          rating: $0.rating,
+          isFavourite: $0.isFavourite,
+          dateAdded: $0.dateAdded,
+          dateDrank: $0.dateDrank
+        )
       }
     )
   }
@@ -305,7 +312,7 @@ struct FridgeHomeView: View {
   }
 
   private var displayFridge: some View {
-    // Each brand owns a complete compact cabinet. The adaptive minimum keeps four upright cans
+    // Each brand owns a complete compact cabinet. The adaptive minimum keeps six upright cans
     // readable on iPhone while naturally adding columns on iPad and resizable Mac windows.
     LazyVGrid(columns: displayFridgeColumns, spacing: 18) {
       ForEach(snapshot.brands) { summary in
@@ -621,15 +628,12 @@ private struct DisplayFridgeBrandCard: View {
   }
 
   private var stockPlan: FridgeDisplayStockPlan {
-    // The plan is bounded to twelve decorative cans. Recomputing it when the preference changes
-    // removes wishlist cans immediately without touching the stored collection summary.
-    FridgeDisplayStockPlan.make(
-      trackedCount: wishlistFeaturesEnabled
-        ? summary.trackedCount
-        : max(summary.trackedCount - summary.wishlistCount, 0),
-      drankCount: summary.drankCount,
-      wishlistCount: wishlistFeaturesEnabled ? summary.wishlistCount : 0
-    )
+    // Filtering the already newest-first sequence preserves its relative dates while removing
+    // wishlist cans immediately when that presentation preference is disabled.
+    let visibleItems = wishlistFeaturesEnabled
+      ? summary.recentStockItems
+      : summary.recentStockItems.filter { $0.status != .wishlist }
+    return FridgeDisplayStockPlan.make(recentItems: visibleItems)
   }
 
   private var fridgeAccent: Color {
@@ -704,7 +708,8 @@ private struct DisplayFridgeBrandCard: View {
             slots: stockPlan.shelves[shelf],
             accent: fridgeAccent,
             monogram: summary.monogram,
-            silhouette: summary.canSilhouette
+            design: summary.canDesign,
+            secondaryColour: summary.canDesignSecondaryColour
           )
         }
       }
@@ -877,7 +882,7 @@ private struct AllBrandsDisplayFridgeCard: View {
       SippedThemeColor.accent.opacity(effectiveReduceTransparency ? 0.03 : 0.06)
 
       // One row per stable brand identity keeps every brand present even when its drank count is
-      // zero. Five bounded slots make relative stock levels obvious without scaling with history.
+      // zero. Six bounded slots make relative stock levels obvious without scaling with history.
       LazyVStack(spacing: 0) {
         ForEach(summaries) { summary in
           AllBrandsDisplayFridgeRow(summary: summary) {
@@ -996,8 +1001,11 @@ private struct AllBrandsDisplayFridgeRow: View {
   init(summary: FridgeBrandSummary, action: @escaping () -> Void) {
     self.summary = summary
     self.action = action
-    // The pure stock plan ensures that only drank records influence this shared-fridge shelf.
-    stockPlan = FridgeAllBrandsStockPlan.make(drankCount: summary.drankCount)
+    // The snapshot-supplied drank prefix preserves newest-first favourite badges without rescanning.
+    stockPlan = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: summary.recentDrankItems,
+      drankCount: summary.drankCount
+    )
   }
 
   private var fridgeAccent: Color {
@@ -1037,17 +1045,20 @@ private struct AllBrandsDisplayFridgeRow: View {
             slots: stockPlan.slots,
             accent: fridgeAccent,
             monogram: summary.monogram,
-            silhouette: summary.canSilhouette
+            design: summary.canDesign,
+            secondaryColour: summary.canDesignSecondaryColour
           )
 
           if stockPlan.overflowCount > 0 {
             Text("+\(stockPlan.overflowCount)")
-              .font(.caption2.weight(.black))
+              // The parent button announces exact drink totals, so this compact fixed-size label
+              // can stay visually subordinate without reducing accessibility information.
+              .font(.system(size: 10, weight: .black, design: .rounded))
               .foregroundStyle(SippedThemeColor.primaryText)
-              .padding(.horizontal, 6)
-              .padding(.vertical, 3)
+              .padding(.horizontal, 5)
+              .padding(.vertical, 2)
               .background(SippedThemeColor.fridgeFrame.opacity(0.92), in: Capsule())
-              .padding(.trailing, 7)
+              .padding(.trailing, 3)
               .padding(.bottom, 9)
           }
         }
@@ -1075,7 +1086,8 @@ private struct DisplayFridgeShelf: View {
   let slots: [FridgeDisplayStockSlot]
   let accent: Color
   let monogram: String
-  let silhouette: FridgeCanSilhouette
+  let design: CanDesignPreset
+  let secondaryColour: CanDesignSecondaryColour
 
   var body: some View {
     VStack(spacing: 0) {
@@ -1085,7 +1097,8 @@ private struct DisplayFridgeShelf: View {
             slot: slot,
             accent: accent,
             monogram: monogram,
-            silhouette: silhouette
+            design: design,
+            secondaryColour: secondaryColour
           )
           .frame(maxWidth: .infinity)
         }
@@ -1116,78 +1129,22 @@ private struct DisplayFridgeCan: View {
   let slot: FridgeDisplayStockSlot
   let accent: Color
   let monogram: String
-  let silhouette: FridgeCanSilhouette
-
-  private var canSize: CGSize {
-    switch silhouette {
-    case .standard: CGSize(width: 29, height: 41)
-    case .slim: CGSize(width: 24, height: 46)
-    }
-  }
+  let design: CanDesignPreset
+  let secondaryColour: CanDesignSecondaryColour
 
   var body: some View {
-    Group {
-      if slot.state == .empty {
-        RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-          .stroke(
-            accent.opacity(0.18),
-            style: StrokeStyle(lineWidth: 1, dash: [3, 3])
-          )
-          .frame(width: canSize.width, height: canSize.height)
-      } else {
-        filledCan
-      }
-    }
+    CanDesignView(
+      preset: design,
+      accent: accent,
+      monogram: monogram,
+      secondaryColour: secondaryColour,
+      badgeSystemImage: slot.badgeSystemImage,
+      isPlaceholder: slot.state == .empty
+    )
+    // Every preset occupies the same Red Bull-sized slot, regardless of historic brand silhouette.
+    .frame(width: CanDesignMetrics.width(forHeight: 46), height: 46)
     .frame(height: 46, alignment: .bottom)
     .accessibilityHidden(true)
-  }
-
-  private var filledCan: some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-        .fill(
-          LinearGradient(
-            colors: [accent.opacity(0.72), accent, accent.opacity(0.62)],
-            startPoint: .leading,
-            endPoint: .trailing
-          )
-        )
-      Capsule()
-        .fill(Color.white.opacity(0.50))
-        .frame(width: canSize.width * 0.56, height: 2)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, 2)
-      Capsule()
-        .fill(Color.white.opacity(0.34))
-        .frame(width: 2, height: canSize.height * 0.60)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 4)
-      VStack(spacing: 1) {
-        Text(monogram)
-          .font(.system(size: 9, weight: .black, design: .rounded))
-          .lineLimit(1)
-          .minimumScaleFactor(0.5)
-        Image(systemName: statusSymbol)
-          .font(.system(size: 6, weight: .bold))
-      }
-      .foregroundStyle(Color.white)
-      .shadow(color: Color.black.opacity(0.28), radius: 1, y: 1)
-    }
-    .frame(width: canSize.width, height: canSize.height)
-    .overlay {
-      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-        .stroke(Color.white.opacity(0.34), lineWidth: 0.75)
-    }
-    .shadow(color: Color.black.opacity(0.25), radius: 2, y: 2)
-  }
-
-  private var statusSymbol: String {
-    switch slot.state {
-    case .drank: "checkmark"
-    case .bought: "bag.fill"
-    case .wishlist: "star.fill"
-    case .empty: "circle"
-    }
   }
 }
 
@@ -1200,20 +1157,18 @@ private struct FridgeBrandMonogram: View {
   }
 
   var body: some View {
-    ZStack {
-      // Original Sipped-owned geometry provides a recognisable can silhouette without copying a
-      // manufacturer's logo, product artwork or trade dress.
-      RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-        .fill(accent.gradient)
-      Capsule()
-        .fill(.white.opacity(0.42))
-        .frame(width: size * 0.34, height: 3)
-        .offset(y: -size * 0.34)
-      Text(summary.monogram)
-        .font(.system(size: size * 0.40, weight: .black, design: .rounded))
-        .foregroundStyle(.white)
-    }
-    .frame(width: size * 0.68, height: size)
+    // Legacy fridge cards and the accessibility List now use the same selected artwork as every
+    // stocked shelf, so switching presentation never falls back to a generic brand can.
+    CanDesignView(
+      preset: summary.canDesign,
+      accent: accent,
+      monogram: summary.monogram,
+      secondaryColour: summary.canDesignSecondaryColour
+    )
+    // Legacy cards and the accessibility list do not otherwise establish per-row theme scopes.
+    // Scoping only the artwork makes Theme Accent honour this brand without recolouring the card.
+    .sippedThemeScope(.brand(summary.id))
+    .frame(width: CanDesignMetrics.width(forHeight: size), height: size)
     .shadow(color: accent.opacity(0.24), radius: 6, y: 3)
     .accessibilityHidden(true)
   }

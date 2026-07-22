@@ -243,6 +243,7 @@ private struct InlineBrandManagementView: View {
   @State private var pendingDisableBrandID: BrandID?
   @State private var saveErrorMessage: String?
   @State private var brandEditorTarget: BrandEditorTarget?
+  @State private var canDesignBrandID: BrandID?
   @State private var pendingDeleteBrandID: BrandID?
   @State private var pendingMoveBrandID: BrandID?
 
@@ -394,6 +395,26 @@ private struct InlineBrandManagementView: View {
           }
         )
       }
+      .sheet(item: $canDesignBrandID) { brandID in
+        // The picker edits the manager's isolated draft. Its own live preview updates on every tap,
+        // while the established Save Changes action remains the one atomic persistence boundary.
+        CanDesignPickerView(
+          brandName: draft.displayName(for: brandID, registry: registry),
+          accent: canDesignAccent(for: brandID),
+          monogram: draft.fallbackVisual(for: brandID, registry: registry).monogram,
+          selectedRawID: draft.preference(for: brandID)?.selectedCanDesignRawID,
+          selectedSecondaryColourRawID: draft.preference(for: brandID)?
+            .selectedCanDesignSecondaryColourRawID,
+          onSave: { designRawID, secondaryColourRawID in
+            draft.setSelectedCanDesignRawID(designRawID, for: brandID)
+            draft.setSelectedCanDesignSecondaryColourRawID(
+              secondaryColourRawID,
+              for: brandID
+            )
+          }
+        )
+        .sippedThemeScope(.brand(brandID))
+      }
       .sheet(isPresented: moveBrandSheetBinding) {
         if let sourceBrandID = pendingMoveBrandID {
           BrandMoveDestinationView(
@@ -537,6 +558,45 @@ private struct InlineBrandManagementView: View {
 
         if expandedBrandSettings.contains(brandID) {
           VStack(alignment: .leading, spacing: 12) {
+            Button {
+              canDesignBrandID = brandID
+              SippedHaptics.selection()
+            } label: {
+              HStack(spacing: 12) {
+                CanDesignView(
+                  preset: draft.canDesign(for: brandID),
+                  accent: canDesignAccent(for: brandID),
+                  monogram: draft.fallbackVisual(for: brandID, registry: registry).monogram,
+                  secondaryColour: draft.canDesignSecondaryColour(for: brandID)
+                )
+                .frame(width: CanDesignMetrics.width(forHeight: 44), height: 44)
+                .sippedThemeScope(.brand(brandID))
+
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Can Design")
+                    .font(.subheadline.weight(.semibold))
+                  Text(
+                    "\(draft.canDesign(for: brandID).title) · \(draft.canDesignSecondaryColour(for: brandID).title)"
+                  )
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(SippedThemeColor.secondaryText)
+              }
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+              "Can Design, \(draft.canDesign(for: brandID).title), \(draft.canDesignSecondaryColour(for: brandID).title) second colour"
+            )
+            .accessibilityHint("Opens reusable can designs for this brand.")
+            .accessibilityIdentifier("brand-settings.can-design.\(brandID.rawValue)")
+
+            Divider()
+
             if let definition {
               Picker("Preferred theme", selection: themeBinding(for: brandID)) {
                 Text("Use global app theme").tag(String?.none)
@@ -764,6 +824,7 @@ private struct InlineBrandManagementView: View {
     pendingDisableBrandID = nil
     pendingDeleteBrandID = nil
     pendingMoveBrandID = nil
+    canDesignBrandID = nil
     saveErrorMessage = nil
     isExpanded = false
     SippedHaptics.selection()
@@ -799,6 +860,7 @@ private struct InlineBrandManagementView: View {
 
   private var isPresentingModalFlow: Bool {
     brandEditorTarget != nil
+      || canDesignBrandID != nil
       || pendingMoveBrandID != nil
       || pendingDisableBrandID != nil
       || pendingDeleteBrandID != nil
@@ -902,6 +964,13 @@ private struct InlineBrandManagementView: View {
       ? "Enabled · visible in fridge" : "Enabled · hidden from fridge"
   }
 
+  private func canDesignAccent(for brandID: BrandID) -> Color {
+    // The draft's fallback visual already normalises valid saved hex colours and applies the same
+    // neutral fallback used by Home, so Settings previews react to unsaved colour edits correctly.
+    let hex = draft.fallbackVisual(for: brandID, registry: registry).accentHex
+    return Color(sippedHex: hex) ?? .gray
+  }
+
   private func enablementHint(
     for preference: BrandPreference,
     definition: BrandDefinition?
@@ -963,11 +1032,8 @@ private struct BrandEditorView: View {
         Section("Details") {
           TextField("Description (optional)", text: optionalBinding(\.brandDescription), axis: .vertical)
             .lineLimit(3...8)
-          Picker("Default fridge appearance", selection: optionalBinding(\.defaultShelfStyleRaw)) {
-            Text("Automatic").tag("")
-            Text("Standard can").tag("standard-can")
-            Text("Slim can").tag("slim-can")
-          }
+          // Historic shelf-style data remains in the draft for downgrade compatibility, but every
+          // current design now intentionally renders at one consistent Red Bull can size.
           Toggle("Brand is enabled", isOn: $draft.isEnabled)
         }
         .listRowBackground(SippedThemeColor.elevatedCard)

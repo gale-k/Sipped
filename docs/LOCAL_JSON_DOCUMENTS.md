@@ -21,8 +21,11 @@ included in backup v13, the backup contract—not the local file—is authoritat
 `BrandPreferencesDocument` contains `formatVersion`, `brands`, optional `lastOpenedBrandIDRaw`,
 optional `startupModeRaw`, and optional `lastNavigationSnapshot`. Each brand entry contains
 `brandIDRaw`, `isEnabled`, `isVisibleInFridge`, `logicalOrder`, and optional
-`selectedThemeRawID`. Unknown brand and theme raw IDs are retained. Navigation is convenience state:
-if a newer route cannot decode, only that snapshot is discarded.
+`selectedThemeRawID`, `selectedCanDesignRawID`, and `selectedCanDesignSecondaryColourRawID`. Unknown
+brand, theme, can-design, and secondary-colour raw IDs are retained. A missing can design migrates to
+`classic`; a missing secondary colour migrates to `adaptive-monochrome`. Both repairs happen in
+memory without changing the version-one envelope. Navigation is convenience state: if a newer route
+cannot decode, only that snapshot is discarded.
 
 `FridgeLayoutDocument` contains `formatVersion`, positive `layoutVersion`, and `placements`. A
 placement has `brandIDRaw`, non-negative `shelf` and `slot`, plus optional positive `span`. Brand IDs

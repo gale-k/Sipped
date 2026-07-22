@@ -71,6 +71,66 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     XCTAssertEqual(redBull.unratedCount, 0)
   }
 
+  func testSummaryOrdersDecorativeStockByMostRecentAddedOrDrankActivity() throws {
+    let brandID = BrandID(rawValue: "recent-stock")
+    let preferences = BrandPreferencesDocument(brands: [
+      BrandPreference(
+        brandIDRaw: brandID.rawValue,
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 0,
+        displayName: "Recent Stock"
+      )
+    ])
+    let oldest = Date(timeIntervalSinceReferenceDate: 100)
+    let middle = Date(timeIntervalSinceReferenceDate: 200)
+    let newest = Date(timeIntervalSinceReferenceDate: 300)
+    let mostRecentlyDrank = Date(timeIntervalSinceReferenceDate: 400)
+    let drinks = [
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .drank,
+        rating: 4,
+        dateAdded: oldest,
+        dateDrank: mostRecentlyDrank
+      ),
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .bought,
+        rating: 0,
+        isFavourite: true,
+        dateAdded: middle
+      ),
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .wishlist,
+        rating: 0,
+        isFavourite: true,
+        dateAdded: newest
+      ),
+    ]
+
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: drinks
+    )
+
+    // Drinking an older record is newer activity than merely adding either of the other records.
+    XCTAssertEqual(
+      try XCTUnwrap(snapshot.brands.first).recentStockItems,
+      [
+        FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        FridgeDisplayStockItem(status: .wishlist, isFavourite: true),
+        FridgeDisplayStockItem(status: .bought, isFavourite: true),
+      ]
+    )
+    XCTAssertEqual(
+      try XCTUnwrap(snapshot.brands.first).recentDrankItems,
+      [FridgeDisplayStockItem(status: .drank, isFavourite: false)]
+    )
+  }
+
   func testUnknownVisibleBrandUsesNeutralTextualFallback() {
     let preferences = BrandPreferencesDocument(brands: [
       BrandPreference(brandIDRaw: "future-brand", isEnabled: true, isVisibleInFridge: true, logicalOrder: 0),
@@ -86,6 +146,51 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     XCTAssertEqual(brand.id, BrandID(rawValue: "future-brand"))
     XCTAssertEqual(brand.displayName, "Unknown brand")
     XCTAssertEqual(brand.monogram, "?")
+    XCTAssertEqual(brand.canDesign, .classic)
+    XCTAssertEqual(brand.canDesignSecondaryColour, .adaptiveMonochrome)
+  }
+
+  func testSummaryCarriesEachBrandsResolvedCanDesignIndependently() throws {
+    let firstID = BrandID(rawValue: "first-brand")
+    let secondID = BrandID(rawValue: "second-brand")
+    let preferences = BrandPreferencesDocument(brands: [
+      BrandPreference(
+        brandIDRaw: firstID.rawValue,
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 0,
+        selectedCanDesignRawID: CanDesignPreset.stripe.rawValue,
+        selectedCanDesignSecondaryColourRawID: CanDesignSecondaryColour.themeAccent.rawValue,
+        displayName: "First Brand"
+      ),
+      BrandPreference(
+        brandIDRaw: secondID.rawValue,
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 1,
+        selectedCanDesignRawID: CanDesignPreset.minimal.rawValue,
+        selectedCanDesignSecondaryColourRawID:
+          CanDesignSecondaryColour.adaptiveMonochrome.rawValue,
+        displayName: "Second Brand"
+      ),
+    ])
+
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
+
+    XCTAssertEqual(snapshot.brands.first { $0.id == firstID }?.canDesign, .stripe)
+    XCTAssertEqual(snapshot.brands.first { $0.id == secondID }?.canDesign, .minimal)
+    XCTAssertEqual(
+      snapshot.brands.first { $0.id == firstID }?.canDesignSecondaryColour,
+      .themeAccent
+    )
+    XCTAssertEqual(
+      snapshot.brands.first { $0.id == secondID }?.canDesignSecondaryColour,
+      .adaptiveMonochrome
+    )
   }
 
   func testNoVisibleBrandsProducesEmptySnapshotWithoutMutatingPreferences() {
