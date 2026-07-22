@@ -6,6 +6,7 @@ import UIKit
 
 struct AchievementsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
@@ -49,7 +50,7 @@ struct AchievementsView: View {
     var body: some View {
         let calendar = Calendar.current
         let revision = achievementSnapshotRevision(calendar: calendar)
-        let snapshot = snapshotCache.snapshot(revision: revision) {
+        let dataSnapshot = snapshotCache.snapshot(revision: revision) {
             AchievementEngine.makeSnapshot(
                 cans: cans,
                 allTags: allTags,
@@ -58,6 +59,12 @@ struct AchievementsView: View {
                 calendar: calendar
             )
         }
+        // Filtering the immutable snapshot keeps achievement truth and stored notification history
+        // intact while every count, category and focus route uses the same visible achievement set.
+        let snapshot = WishlistFeatureVisibility.achievementSnapshot(
+            dataSnapshot,
+            isEnabled: wishlistFeaturesEnabled
+        )
         let visibleAchievements = filteredAchievements(from: snapshot)
         let groupedAchievements = groupedAchievements(from: visibleAchievements)
         let nearCompletionAchievements = nearCompletionAchievements(from: visibleAchievements)

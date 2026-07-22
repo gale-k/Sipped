@@ -8,6 +8,7 @@ struct CanGridItem: View {
     var isRecentlyAdded: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -73,8 +74,13 @@ struct CanGridItem: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(alignment: .topTrailing) {
-                statusBadge
-                    .padding(8)
+                if WishlistFeatureVisibility.presents(
+                    status: can.status,
+                    isEnabled: wishlistFeaturesEnabled
+                ) {
+                    statusBadge
+                        .padding(8)
+                }
             }
             .overlay(alignment: .topLeading) {
                 if can.isFavourite {
@@ -139,7 +145,14 @@ struct CanGridItem: View {
     private var tagSummary: some View {
         Group {
             if orderedTags.isEmpty {
-                Text(can.status.rawValue)
+                // A hidden wishlist record keeps a useful metadata row without exposing its
+                // private status or leaving a badge-sized placeholder behind.
+                Text(
+                    WishlistFeatureVisibility.presents(
+                        status: can.status,
+                        isEnabled: wishlistFeaturesEnabled
+                    ) ? can.status.rawValue : "No tags"
+                )
                     .font(.caption)
                     .foregroundStyle(SippedThemeColor.secondaryText)
                     .lineLimit(1)

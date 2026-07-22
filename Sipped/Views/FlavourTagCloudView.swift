@@ -530,6 +530,7 @@ struct FlavourMatchingCanList: View {
 }
 
 private struct FlavourMatchingCanRow: View {
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     let can: Can
 
     private var thumbnailKey: String? {
@@ -546,7 +547,10 @@ private struct FlavourMatchingCanRow: View {
         if can.status == .drank, let dateDrank = can.dateDrank {
             return dateDrank.formatted(date: .abbreviated, time: .omitted)
         }
-        return can.status.rawValue.capitalized
+        return WishlistFeatureVisibility.presents(
+            status: can.status,
+            isEnabled: wishlistFeaturesEnabled
+        ) ? can.status.rawValue.capitalized : "Tracked drink"
     }
 
     private var tertiaryText: String? {
@@ -563,7 +567,10 @@ private struct FlavourMatchingCanRow: View {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(SippedThemeColor.elevatedCard)
                         .overlay {
-                            Image(systemName: can.status.systemImage)
+                            Image(systemName: WishlistFeatureVisibility.presents(
+                                status: can.status,
+                                isEnabled: wishlistFeaturesEnabled
+                            ) ? can.status.systemImage : "bolt.fill")
                                 .font(.headline.weight(.bold))
                                 .foregroundStyle(SippedThemeColor.accent.opacity(0.85))
                         }

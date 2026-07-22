@@ -17,7 +17,11 @@ struct SaveToastPayload: Equatable, Identifiable {
 
     // Rotating through a short message pool keeps repeated saves feeling playful
     // without requiring each caller to hand-pick copy for every status.
-    static func make(for status: CanStatus, isEditing: Bool) -> SaveToastPayload {
+    static func make(
+        for status: CanStatus,
+        isEditing: Bool,
+        wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
+    ) -> SaveToastPayload {
         let variants: [(message: String, systemImage: String)]
 
         switch status {
@@ -34,11 +38,15 @@ struct SaveToastPayload: Equatable, Identifiable {
                 ("Can archived", "archivebox.fill")
             ]
         case .wishlist:
-            variants = [
-                ("Wish added", "star.fill"),
-                ("Collection updated", "shippingbox.fill"),
-                ("Future sip noted", "sparkles")
-            ]
+            // Editing a preserved hidden record still confirms the save, but it cannot reveal the
+            // hidden feature through playful copy or a wishlist-specific symbol.
+            variants = wishlistFeaturesEnabled
+                ? [
+                    ("Wish added", "star.fill"),
+                    ("Collection updated", "shippingbox.fill"),
+                    ("Future sip noted", "sparkles")
+                ]
+                : [("Collection updated", "shippingbox.fill")]
         }
 
         let offset = isEditing ? 1 : 0

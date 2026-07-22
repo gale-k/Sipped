@@ -11,6 +11,10 @@ struct RootView: View {
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject private var dailyAppearanceController: DailyAppearanceController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
+    // RootView subscribes once and injects the value into every tab, destination, sheet and
+    // notification observer so feature visibility changes stay coherent across open windows.
+    @AppStorage(WishlistFeaturePreference.storageKey) private var wishlistFeaturesEnabled =
+        WishlistFeaturePreference.defaultValue
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
     @StateObject private var routeInbox = AppRouteInbox.shared
@@ -107,6 +111,7 @@ struct RootView: View {
         .sippedThemeTint()
         .sippedThemeResponsive()
         .sippedThemeScope(.global)
+        .environment(\.wishlistFeaturesEnabled, wishlistFeaturesEnabled)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
     }

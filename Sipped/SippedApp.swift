@@ -14,6 +14,13 @@ struct SippedApp: App {
     @StateObject private var dailyAppearanceController: DailyAppearanceController
 
     init() {
+        #if DEBUG
+        // Apply an explicit UI-test preference before RootView constructs its AppStorage wrapper;
+        // production launches and UI tests without the override retain the normal saved value.
+        if SippedUITestConfiguration.isActive {
+            SippedUITestConfiguration.applyWishlistFeatureOverrideIfRequested()
+        }
+        #endif
         let brandController: BrandPreferencesController
         #if DEBUG
         if SippedTestHostIsolation.isActive {
@@ -275,7 +282,12 @@ enum SippedUITestConfiguration {
         do {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
-            if ["user-created-brands", "user-created-populated", "photo-navigation"].contains(
+            if [
+                "user-created-brands",
+                "user-created-populated",
+                "photo-navigation",
+                "wishlist-hidden",
+            ].contains(
                 ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
             ) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
@@ -359,7 +371,8 @@ enum SippedUITestConfiguration {
 
     static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
         let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
-        guard ["user-created-populated", "photo-navigation"].contains(fixture) else { return }
+        guard ["user-created-populated", "photo-navigation", "wishlist-hidden"].contains(fixture)
+        else { return }
 
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
@@ -414,9 +427,33 @@ enum SippedUITestConfiguration {
         // The isolated store uses stable synthetic records so accessibility and navigation tests
         // exercise populated UI without importing private backups or bundled product catalogues.
         context.insert(can)
+        if fixture == "wishlist-hidden" {
+            // The second stable record proves disabled presentation is independent from stored
+            // status data; it remains in the fixture for collection navigation and later relaunch.
+            context.insert(Can(
+                name: "Aurora Future",
+                backupID: UUID(uuidString: "66666666-6666-4666-8666-666666666666")!,
+                brandIDRaw: auroraID,
+                status: .wishlist,
+                dateAdded: Date(timeIntervalSince1970: 1_700_000_200)
+            ))
+        }
         context.insert(tag)
         context.insert(pack)
         try context.saveWithRollback()
+    }
+
+    static func applyWishlistFeatureOverrideIfRequested() {
+        guard let rawValue = ProcessInfo.processInfo.environment[
+            "SIPPED_TEST_WISHLIST_FEATURES"
+        ] else { return }
+        // Only explicit zero/one values are recognised so a malformed test cannot silently force a
+        // production-incompatible default into its isolated preference suite.
+        if rawValue == "0" {
+            userDefaults.set(false, forKey: WishlistFeaturePreference.storageKey)
+        } else if rawValue == "1" {
+            userDefaults.set(true, forKey: WishlistFeaturePreference.storageKey)
+        }
     }
 
     #if os(iOS)

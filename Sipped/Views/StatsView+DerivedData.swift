@@ -12,6 +12,7 @@ extension StatsView {
         // Brand names are embedded in combined-scope labels, so a Settings rename must publish a
         // fresh derived snapshot even when the underlying cans and tags did not change.
         hasher.combine(brandStatisticsPreferencesRevision)
+        hasher.combine(wishlistFeaturesEnabled)
         for can in cans {
             hasher.combine(String(describing: can.persistentModelID))
             hasher.combine(can.backupID)
@@ -193,8 +194,15 @@ extension StatsView {
         ]
     }
     var statusBreakdown: [StatusBucket] {
-        if let value = currentStatsSnapshot?.statusBreakdown { return value }
-        return CanStatus.allCases.map { status in
+        if let value = currentStatsSnapshot?.statusBreakdown {
+            return value.filter {
+                WishlistFeatureVisibility.presents(
+                    status: $0.status,
+                    isEnabled: wishlistFeaturesEnabled
+                )
+            }
+        }
+        return WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled).map { status in
             StatusBucket(status: status, count: filteredCans.filter { $0.status == status }.count)
         }
     }

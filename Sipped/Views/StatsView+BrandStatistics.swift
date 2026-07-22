@@ -108,7 +108,12 @@ extension StatsView {
     let request = brandStatisticsRequestIdentity
     // Snapshot every record before crossing the actor boundary. The repository applies scope so an
     // all-enabled result can also include enabled brands that currently have zero records.
-    let records = allCans.map { BrandStatisticsRecordSnapshot(can: $0) }
+    let records = allCans.filter {
+      WishlistFeatureVisibility.presents(
+        status: $0.status,
+        isEnabled: wishlistFeaturesEnabled
+      )
+    }.map { BrandStatisticsRecordSnapshot(can: $0) }
     let brandRevisions = brandStatisticsBrandRevisions(records: records)
     let result = await BrandStatisticsRepository.shared.statistics(
       scope: request.scope,

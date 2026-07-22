@@ -69,6 +69,8 @@ Fridge-owned feature sheets, and compatibility behaviour for old state and deep 
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
+- Hide wishlist-specific controls, filters, labels, summaries, statistics, achievements and
+  expedition states from **Settings → Appearance** without deleting or rewriting wishlist records
 - Search, filter, and sort by status, buy-again decision, edition, flavour, rating, date, and favourites
 - Bulk select and mass-edit multiple cans at once
 - Create any personal brand, including a familiar real-world name, without generating drinks or expeditions
@@ -78,7 +80,8 @@ Fridge-owned feature sheets, and compatibility behaviour for old state and deep 
 - See tracked and Drank record totals for every brand
 
 See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, filtering and route
-behaviour.
+behaviour, and [Optional Wishlist Features](docs/OPTIONAL_WISHLIST_FEATURES.md) for the shared
+visibility policy and data-preservation contract.
 
 ### Appearance
 - Open a dedicated Appearance page from Settings for theme, app appearance, can-header, collection,

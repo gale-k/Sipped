@@ -7,6 +7,7 @@ struct FilterSortSheet: View {
     let brandScope: BrandScope?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query(sort: \Tag.name) private var allTags: [Tag]
 
@@ -99,6 +100,13 @@ struct FilterSortSheet: View {
         .sippedThemeTint()
         .sippedThemeResponsive()
         .presentationBackground(SippedThemeColor.background.opacity(0.86))
+        .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+            // Remove a now-hidden draft criterion so Apply cannot preserve an invisible filter.
+            workingFilter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
+                workingFilter.statuses,
+                isEnabled: isEnabled
+            )
+        }
     }
 
     // MARK: - Match Mode
@@ -171,7 +179,7 @@ struct FilterSortSheet: View {
                                 workingFilter.statuses.removeAll()
                             }
                         }
-                        ForEach(CanStatus.allCases) { status in
+                        ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
                             OptionChip(
                                 label: status.rawValue,
                                 systemImage: status.systemImage,

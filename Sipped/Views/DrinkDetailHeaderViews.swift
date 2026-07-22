@@ -504,18 +504,25 @@ private extension View {
 
 private struct DrinkDetailStatusBadge: View {
     let status: CanStatus
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
+    @ViewBuilder
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: status.systemImage)
-            Text(status.rawValue)
+        if WishlistFeatureVisibility.presents(
+            status: status,
+            isEnabled: wishlistFeaturesEnabled
+        ) {
+            HStack(spacing: 6) {
+                Image(systemName: status.systemImage)
+                Text(status.rawValue)
+            }
+            .font(.subheadline.weight(.bold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(status.tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(status.tint)
+            .overlay(Capsule().stroke(status.tint.opacity(0.6), lineWidth: 1))
         }
-        .font(.subheadline.weight(.bold))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(status.tint.opacity(0.18), in: Capsule())
-        .foregroundStyle(status.tint)
-        .overlay(Capsule().stroke(status.tint.opacity(0.6), lineWidth: 1))
     }
 }
 

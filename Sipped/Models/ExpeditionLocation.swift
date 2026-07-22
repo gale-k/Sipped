@@ -131,7 +131,14 @@ nonisolated struct ExpeditionPresentation: Equatable, Sendable {
 }
 
 nonisolated enum ExpeditionPresentationFormatter {
-    static func presentation(packType: ExpeditionPackType, geography: String?, homeIdentifier: String, missing: Int, wishlisted: Int) -> ExpeditionPresentation {
+    static func presentation(
+        packType: ExpeditionPackType,
+        geography: String?,
+        homeIdentifier: String,
+        missing: Int,
+        wishlisted: Int,
+        wishlistFeaturesEnabled: Bool = true
+    ) -> ExpeditionPresentation {
         let expedition = packType.requiresGeography ? ExpeditionLocationCatalogue.resolve(geography) : nil
         let home = ExpeditionHomeBasePreference.resolvedLocation(rawIdentifier: homeIdentifier)
         let relationship: ExpeditionHomeRelationship
@@ -165,7 +172,11 @@ nonisolated enum ExpeditionPresentationFormatter {
         return ExpeditionPresentation(
             relationship: relationship,
             availabilityText: availability,
-            progressText: "\(missing) missing • \(wishlisted) wishlisted",
+            // The caller supplies the presentation-only missing total. Hiding the second phrase
+            // removes wishlist terminology without changing expedition matches or saved links.
+            progressText: wishlistFeaturesEnabled
+                ? "\(missing) missing • \(wishlisted) wishlisted"
+                : "\(missing) missing",
             contextText: context ?? ""
         )
     }

@@ -622,6 +622,37 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(relaunched.buttons["brand-scope.switcher"].waitForExistence(timeout: 8))
     }
 
+    func testWishlistFeaturesCanBeHiddenWithoutRemovingStoredRecords() {
+        let app = launchApp(
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "wishlist-hidden",
+                "SIPPED_TEST_WISHLIST_FEATURES": "0",
+            ]
+        )
+
+        // The fixture contains one real Wishlist record. It remains navigable as a neutral tracked
+        // drink while the fridge summary and accessibility tree omit wishlist-specific wording.
+        let auroraBrand = app.descendants(matching: .any)["fridge.brand.\(auroraBrandID)"]
+        XCTAssertTrue(auroraBrand.waitForExistence(timeout: 8))
+        XCTAssertFalse(
+            (auroraBrand.value as? String ?? "").localizedCaseInsensitiveContains("wishlist")
+        )
+        auroraBrand.tap()
+        XCTAssertTrue(app.staticTexts["Aurora Future"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Wishlist"].exists)
+
+        openTab("Stats", in: app)
+        XCTAssertFalse(app.staticTexts["Wishlist"].exists)
+
+        openTab("Settings", in: app)
+        let appearanceDestination = app.buttons["settings.appearance.open"]
+        scrollToElement(appearanceDestination, in: app)
+        appearanceDestination.tap()
+        let wishlistToggle = app.switches["appearance.wishlist-features.toggle"]
+        scrollToElement(wishlistToggle, in: app)
+        XCTAssertEqual(wishlistToggle.value as? String, "0")
+    }
+
     private func launchApp(
         routeURL: String? = nil,
         backupRestorePreview: Bool = false,

@@ -3,6 +3,7 @@ import SwiftData
 
 struct DrinkLogView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @Query private var allCans: [Can]
     @State private var trackingCategory: TrackingLogCategory = .history
     @State private var recentActivity: [TrackingActivityEvent] = []
@@ -275,6 +276,13 @@ struct DrinkLogView: View {
             // activity immediately instead of waiting for a new event or a scope switch.
             Task { await refreshRecentActivity() }
         }
+        .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+            // A category selected before the preference changed cannot leave a hidden menu value
+            // active, so return to the ordinary history timeline without altering any records.
+            if !isEnabled, trackingCategory == .wishlist {
+                trackingCategory = .history
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -294,13 +302,19 @@ struct DrinkLogView: View {
 
     private var trackingCategoryPicker: some View {
         Picker("Tracking view", selection: $trackingCategory) {
-            ForEach(TrackingLogCategory.allCases) { category in
+            ForEach(visibleTrackingCategories) { category in
                 Label(category.rawValue, systemImage: category.systemImage).tag(category)
             }
         }
         .pickerStyle(.menu)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityHint("Filters the current brand scope without changing stored records")
+    }
+
+    private var visibleTrackingCategories: [TrackingLogCategory] {
+        wishlistFeaturesEnabled
+            ? TrackingLogCategory.allCases
+            : TrackingLogCategory.allCases.filter { $0 != .wishlist }
     }
 
     private var emptyStateDescription: String {
@@ -381,7 +395,12 @@ struct DrinkLogView: View {
     private func activitySubtitle(_ event: TrackingActivityEvent) -> String {
         let brand = brandPreferencesController.document.preference(for: event.brandID)?
             .resolvedDisplayName() ?? "Unknown brand"
-        let status = event.statusRaw.map { " • \($0)" } ?? ""
+        let status = event.statusRaw.flatMap { rawValue in
+            WishlistFeatureVisibility.presents(
+                statusRawValue: rawValue,
+                isEnabled: wishlistFeaturesEnabled
+            ) ? " • \(rawValue)" : nil
+        } ?? ""
         return "\(event.kind.displayName) • \(brand)\(status)"
     }
 

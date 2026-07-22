@@ -60,6 +60,7 @@ private struct UnifiedBrandCollectionView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Query private var allCans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
   @Query private var expeditionAssociations: [GlobalDrinkAssociation]
@@ -220,6 +221,7 @@ private struct UnifiedBrandCollectionView: View {
     hasher.combine(loadIdentity)
     hasher.combine(filter)
     hasher.combine(debouncedSearchText)
+    hasher.combine(wishlistFeaturesEnabled)
     hasher.combine(recordsRevision)
     for (brandID, pack) in catalogueLoad.packsByBrand.sorted(by: {
       $0.key.rawValue < $1.key.rawValue
@@ -381,6 +383,13 @@ private struct UnifiedBrandCollectionView: View {
     .onChange(of: recordMembershipIdentity, initial: true) { _, _ in
       installRecordObservation()
     }
+    .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+      // A deep link or already-open filter cannot retain a now-invisible wishlist criterion.
+      filter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
+        filter.statuses,
+        isEnabled: isEnabled
+      )
+    }
     .onChange(of: scope) { oldScope, newScope in
       guard oldScope != newScope else { return }
       // A brand-specific phrase should not silently constrain an unrelated brand after switching.
@@ -430,7 +439,7 @@ private struct UnifiedBrandCollectionView: View {
         }
         .disabled(selectedCanIDs.isEmpty)
 
-        ForEach(CanStatus.allCases) { status in
+        ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
           Button {
             bulkChangeStatus(to: status)
           } label: {
@@ -493,7 +502,7 @@ private struct UnifiedBrandCollectionView: View {
         .disabled(selectedCanIDs.isEmpty)
 
         Divider()
-        ForEach(CanStatus.allCases) { status in
+        ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
           Button {
             bulkChangeStatus(to: status)
           } label: {
@@ -623,7 +632,7 @@ private struct UnifiedBrandCollectionView: View {
       .sippedPrimaryAction()
 
       Menu {
-        ForEach(CanStatus.allCases) { status in
+        ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
           Button {
             bulkChangeStatus(to: status)
           } label: {
@@ -996,7 +1005,8 @@ private struct UnifiedBrandCollectionView: View {
       cataloguePacks: packs,
       catalogueErrorsByBrand: errors,
       filter: requestedFilter,
-      searchText: requestedSearch
+      searchText: requestedSearch,
+      wishlistFeaturesEnabled: wishlistFeaturesEnabled
     )
     guard !Task.isCancelled else { return }
     overlay = result.overlay
@@ -1107,6 +1117,7 @@ private struct UnifiedBrandCollectionView: View {
 
 private struct BrandCollectionCard: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   let entry: BrandCollectionEntry
   let brandName: String
   let alwaysShowsBrand: Bool
@@ -1138,15 +1149,17 @@ private struct BrandCollectionCard: View {
           }
         }
         .overlay(alignment: .topTrailing) {
-          Image(systemName: entry.status?.systemImage ?? "circle.dashed")
-            .font(.caption2.bold())
-            .foregroundStyle(SippedThemeColor.onAccent)
-            .padding(6)
-            .background(
-              entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
-              in: Circle()
-            )
-            .padding(8)
+          if entry.status == nil || presentedStatus != nil {
+            Image(systemName: presentedStatus?.systemImage ?? "circle.dashed")
+              .font(.caption2.bold())
+              .foregroundStyle(SippedThemeColor.onAccent)
+              .padding(6)
+              .background(
+                presentedStatus.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
+                in: Circle()
+              )
+              .padding(8)
+          }
         }
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
 
@@ -1171,12 +1184,14 @@ private struct BrandCollectionCard: View {
       )
       .padding(.horizontal, 4)
       HStack {
-        Label(statusText, systemImage: entry.status?.systemImage ?? "circle.dashed")
-          .font(.caption.bold())
-          .foregroundStyle(
-            entry.status.map { AnyShapeStyle(SippedThemeColor.text(for: $0.tintRole)) }
-              ?? AnyShapeStyle(SippedThemeColor.accentText)
-          )
+        if let statusText {
+          Label(statusText, systemImage: presentedStatus?.systemImage ?? "circle.dashed")
+            .font(.caption.bold())
+            .foregroundStyle(
+              presentedStatus.map { AnyShapeStyle(SippedThemeColor.text(for: $0.tintRole)) }
+                ?? AnyShapeStyle(SippedThemeColor.accentText)
+            )
+        }
         Spacer()
         if entry.rating > 0 {
           Label(entry.rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
@@ -1197,8 +1212,17 @@ private struct BrandCollectionCard: View {
         : "Opens the tracked drink record.")
   }
 
-  private var statusText: String {
-    entry.hasAmbiguousRecordIdentity ? "Identity needs recovery" : (entry.status?.rawValue ?? "Not tracked")
+  private var presentedStatus: CanStatus? {
+    guard let status = entry.status,
+      WishlistFeatureVisibility.presents(status: status, isEnabled: wishlistFeaturesEnabled)
+    else { return nil }
+    return status
+  }
+
+  private var statusText: String? {
+    if entry.hasAmbiguousRecordIdentity { return "Identity needs recovery" }
+    if entry.status == nil { return "Not tracked" }
+    return presentedStatus?.rawValue
   }
 
   private var metadata: String {
@@ -1209,7 +1233,7 @@ private struct BrandCollectionCard: View {
   }
 
   private var accessibilityValue: String {
-    var parts = [statusText]
+    var parts = statusText.map { [$0] } ?? []
     if entry.rating > 0 { parts.append("rating \(entry.rating.formatted()) out of 5") }
     if entry.isFavourite { parts.append("favourite") }
     parts.append(contentsOf: entry.editionNames + entry.flavourNames + entry.specialTagNames)
@@ -1226,6 +1250,7 @@ private struct BrandCollectionShelfCard: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dailyAppearance) private var dailyAppearance
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
   private var favouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
   let entry: BrandCollectionEntry
@@ -1307,15 +1332,17 @@ private struct BrandCollectionShelfCard: View {
           }
         }
         .overlay(alignment: .topTrailing) {
-          Image(systemName: entry.status?.systemImage ?? "circle.dashed")
-            .font(.caption2.bold())
-            .foregroundStyle(SippedThemeColor.onAccent)
-            .padding(6)
-            .background(
-              entry.status.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
-              in: Circle()
-            )
-            .padding(7)
+          if entry.status == nil || presentedStatus != nil {
+            Image(systemName: presentedStatus?.systemImage ?? "circle.dashed")
+              .font(.caption2.bold())
+              .foregroundStyle(SippedThemeColor.onAccent)
+              .padding(6)
+              .background(
+                presentedStatus.map { AnyShapeStyle($0.tint) } ?? AnyShapeStyle(accent),
+                in: Circle()
+              )
+              .padding(7)
+          }
         }
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
 
@@ -1389,13 +1416,25 @@ private struct BrandCollectionShelfCard: View {
     .opacity(isTried || entry.isFavourite ? 1 : 0.78)
     .accessibilityElement(children: .combine)
     .accessibilityLabel("\(brandName), \(entry.displayName)")
-    .accessibilityValue(entry.status?.rawValue ?? "Not tracked")
+    .accessibilityValue(accessibilityStatusValue)
     .accessibilityHint(entry.hasAmbiguousRecordIdentity
       ? "This record cannot open until its duplicate identity is repaired."
       : entry.record == nil
         ? "Opens factual catalogue details."
         : "Opens the tracked drink record.")
     .sippedThemeResponsive()
+  }
+
+  private var presentedStatus: CanStatus? {
+    guard let status = entry.status,
+      WishlistFeatureVisibility.presents(status: status, isEnabled: wishlistFeaturesEnabled)
+    else { return nil }
+    return status
+  }
+
+  private var accessibilityStatusValue: String {
+    if let presentedStatus { return presentedStatus.rawValue }
+    return entry.status == nil ? "Not tracked" : "Tracked drink"
   }
 }
 
@@ -1423,6 +1462,7 @@ private struct CatalogueCanSilhouette: View {
 }
 
 struct CatalogueDrinkDetailView: View {
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @State private var showingTrackingForm = false
   let key: DrinkKey
   let definition: DrinkDefinition
@@ -1478,9 +1518,14 @@ struct CatalogueDrinkDetailView: View {
                         .foregroundStyle(SippedThemeColor.secondaryText)
                     }
                     Spacer()
-                    Label(can.status.rawValue, systemImage: can.status.systemImage)
-                      .font(.caption.bold())
-                      .foregroundStyle(can.status.tint)
+                    if WishlistFeatureVisibility.presents(
+                      status: can.status,
+                      isEnabled: wishlistFeaturesEnabled
+                    ) {
+                      Label(can.status.rawValue, systemImage: can.status.systemImage)
+                        .font(.caption.bold())
+                        .foregroundStyle(can.status.tint)
+                    }
                   }
                   .padding(10)
                   .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
@@ -1632,6 +1677,7 @@ struct CatalogueRouteDestinationView: View {
 struct TrackedBrandDrinkDetailView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @State private var load: CollectionCatalogueLoad?
   @State private var showingEdit = false
@@ -1675,9 +1721,14 @@ struct TrackedBrandDrinkDetailView: View {
             VStack(alignment: .leading, spacing: 5) {
               Text(brandName.uppercased()).font(.caption.bold()).foregroundStyle(SippedThemeColor.accentText)
               Text(can.name).font(.title.bold())
-              Label(can.status.rawValue, systemImage: can.status.systemImage)
-                .font(.subheadline.bold())
-                .foregroundStyle(can.status.tint)
+              if WishlistFeatureVisibility.presents(
+                status: can.status,
+                isEnabled: wishlistFeaturesEnabled
+              ) {
+                Label(can.status.rawValue, systemImage: can.status.systemImage)
+                  .font(.subheadline.bold())
+                  .foregroundStyle(can.status.tint)
+              }
               if can.isFavourite {
                 Label("Favourite", systemImage: "heart.fill")
                   .font(.caption.bold())
@@ -1687,7 +1738,12 @@ struct TrackedBrandDrinkDetailView: View {
           }
 
           detailSection("Personal tracking") {
-            factRow("Status", can.status.rawValue)
+            if WishlistFeatureVisibility.presents(
+              status: can.status,
+              isEnabled: wishlistFeaturesEnabled
+            ) {
+              factRow("Status", can.status.rawValue)
+            }
             if can.rating > 0 { factRow("Rating", "\(can.rating.formatted()) out of 5") }
             factRow("Size", selectedSize.map { "\($0) ml" } ?? "Not recorded")
             factRow("Price", can.customPrice.map { String(format: "£%.2f", $0) } ?? "Not recorded")
@@ -1695,8 +1751,13 @@ struct TrackedBrandDrinkDetailView: View {
               factRow("Can texture", "Shown for this brand")
             }
 
-            Divider()
-            statusActions
+            if WishlistFeatureVisibility.presents(
+              status: can.status,
+              isEnabled: wishlistFeaturesEnabled
+            ) {
+              Divider()
+              statusActions
+            }
           }
 
           detailSection("Nutrition") {
@@ -1835,7 +1896,7 @@ struct TrackedBrandDrinkDetailView: View {
     VStack(alignment: .leading, spacing: 8) {
       Text("Move to").font(.caption.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
       FlowLayout(spacing: 8, lineSpacing: 8) {
-        ForEach(CanStatus.allCases) { status in
+        ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
           Button {
             updateStatus(status)
           } label: {
@@ -1888,6 +1949,7 @@ struct TrackedBrandDrinkDetailView: View {
 
 private struct BrandCollectionFilterSheet: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Binding var filter: BrandCollectionFilter
   let scope: BrandScope
   let brandIDs: Set<BrandID>
@@ -1916,7 +1978,7 @@ private struct BrandCollectionFilterSheet: View {
           if hasCatalogueEntries {
             Toggle("Include untracked catalogue drinks", isOn: $filter.includesUntracked)
           }
-          ForEach(CanStatus.allCases) { status in
+          ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
             Toggle(status.rawValue, isOn: setBinding(status, in: \BrandCollectionFilter.statuses))
           }
           Toggle("Favourites only", isOn: $filter.favouritesOnly)
@@ -2107,6 +2169,7 @@ private extension View {
 // The unified collection keeps the full BrandCollectionFilter model, but presents it with the
 // compact chip-and-card controls used by the collection before the full-width Form redesign.
 private struct CompactBrandCollectionFilterSheet: View {
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Environment(\.dismiss) private var dismiss
   @Binding var filter: BrandCollectionFilter
   let scope: BrandScope
@@ -2212,7 +2275,7 @@ private struct CompactBrandCollectionFilterSheet: View {
             BrandCollectionFilterChip(label: "Any", isSelected: filter.statuses.isEmpty) {
               filter.statuses.removeAll()
             }
-            ForEach(CanStatus.allCases) { status in
+            ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
               BrandCollectionFilterChip(
                 label: status.rawValue,
                 systemImage: status.systemImage,

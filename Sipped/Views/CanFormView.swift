@@ -84,6 +84,7 @@ struct CanFormView: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
     private var isEditing: Bool { can != nil }
@@ -337,16 +338,23 @@ struct CanFormView: View {
                                 }
                             }
 
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Status")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
-                                Picker("Status", selection: $status) {
-                                    ForEach(CanStatus.allCases) { status in
-                                        Text(status.rawValue).tag(status)
+                            if WishlistFeatureVisibility.presents(
+                                status: status,
+                                isEnabled: wishlistFeaturesEnabled
+                            ) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Status")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
+                                    Picker("Status", selection: $status) {
+                                        ForEach(WishlistFeatureVisibility.statuses(
+                                            isEnabled: wishlistFeaturesEnabled
+                                        )) { status in
+                                            Text(status.rawValue).tag(status)
+                                        }
                                     }
+                                    .pickerStyle(.segmented)
                                 }
-                                .pickerStyle(.segmented)
                             }
 
                             if showsConsumedFields {
@@ -494,6 +502,13 @@ struct CanFormView: View {
                         .fontWeight(.bold)
                         .disabled(isSaveDisabled)
                         .opacity(isSaveDisabled ? 0.45 : 1)
+                }
+            }
+            .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+                // A newly staged wishlist choice cannot survive feature disablement. Existing
+                // wishlist records keep their exact status so editing another field is data-safe.
+                if !isEnabled, status == .wishlist, can?.status != .wishlist {
+                    status = .drank
                 }
             }
             .onChange(of: status) { _, newStatus in
@@ -1100,7 +1115,11 @@ struct CanFormView: View {
             return
         }
         SippedHaptics.notification(.success)
-        let toast = SaveToastPayload.make(for: status, isEditing: isEditing)
+        let toast = SaveToastPayload.make(
+            for: status,
+            isEditing: isEditing,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
+        )
         var savedCan: Can?
 
         insertStagedTagsIfNeeded()

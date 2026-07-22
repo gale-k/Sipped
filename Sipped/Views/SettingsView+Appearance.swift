@@ -12,6 +12,7 @@ private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
     case appIcon
     case detailHeader
     case collectionShelf
+    case wishlistFeatures
     case flavourCloud
     case imageTint
     case motion
@@ -69,6 +70,7 @@ extension SettingsView {
                     .disabled(dailyAppearanceController.isEnabled)
                     .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
             )
+        case .wishlistFeatures: AnyView(wishlistFeatureSettings)
         case .flavourCloud: AnyView(flavourTagCloudSettings)
         case .imageTint: imageTintSettings
         case .motion: reduceMotionSettings
@@ -370,6 +372,45 @@ extension SettingsView {
         .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 
+    var wishlistFeatureSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "bookmark.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.rating)
+                    .frame(width: 30, height: 30)
+                    .background(
+                        SippedThemeColor.rating.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show Wishlist Features")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                    Text("Show wishlist controls, filters, and collection information throughout the app.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Toggle("", isOn: $wishlistFeaturesEnabled)
+                    .labelsHidden()
+                    .sippedThemeTint()
+                    .accessibilityIdentifier("appearance.wishlist-features.toggle")
+            }
+
+            appearanceResetButton("Reset Wishlist Features") {
+                // Reset restores the compatibility default without touching any stored statuses.
+                wishlistFeaturesEnabled = WishlistFeaturePreference.defaultValue
+            }
+        }
+        .padding(12)
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+    }
+
     var collectionShelfSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -630,6 +671,7 @@ extension SettingsView {
         imageTintIntensity = 0.25
         reduceBackgroundMotion = false
         showFlavourTagCloud = true
+        wishlistFeaturesEnabled = WishlistFeaturePreference.defaultValue
 
         if let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
             Task { await appIconController.select(defaultIcon) }
