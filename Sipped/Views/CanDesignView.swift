@@ -84,7 +84,7 @@ struct CanDesignView: View {
     case .classic, .stripe, .wave, .label, .chevron, .burst, .bolt:
       shape.fill(
         LinearGradient(
-          colors: [accent.opacity(0.74), accent, accent.opacity(0.62)],
+          colors: colouredBodyGradient,
           startPoint: .leading,
           endPoint: .trailing
         )
@@ -100,7 +100,7 @@ struct CanDesignView: View {
     case .gradient, .orbit:
       shape.fill(
         LinearGradient(
-          colors: [accent.opacity(0.96), accent.opacity(0.64), deepNeutral],
+          colors: deepBodyGradient,
           startPoint: .topLeading,
           endPoint: .bottomTrailing
         )
@@ -241,6 +241,28 @@ struct CanDesignView: View {
     colorScheme == .dark ? Color.black : Color(white: 0.16)
   }
 
+  private var colouredBodyGradient: [Color] {
+    switch secondaryColour {
+    case .adaptiveMonochrome:
+      // White / Black remains a decoration choice, preserving the original brand-colour sheen.
+      [accent.opacity(0.74), accent, accent.opacity(0.62)]
+    case .themeAccent:
+      // Put the resolved theme accent in the brightest central stop so it is visible without
+      // replacing the independent brand colour at either edge of the can.
+      [accent.opacity(0.74), resolvedThemeAccent, accent.opacity(0.62)]
+    }
+  }
+
+  private var deepBodyGradient: [Color] {
+    switch secondaryColour {
+    case .adaptiveMonochrome:
+      [accent.opacity(0.96), accent.opacity(0.64), deepNeutral]
+    case .themeAccent:
+      // Gradient and Orbit retain their dark depth while blending through the selected theme.
+      [accent.opacity(0.96), resolvedThemeAccent.opacity(0.78), deepNeutral]
+    }
+  }
+
   private var identityForeground: Color {
     switch preset {
     case .label:
@@ -271,8 +293,13 @@ struct CanDesignView: View {
     case .themeAccent:
       // Reading the nearest resolved scope means an All Brands shelf can display multiple brand
       // themes without consulting global process state or rebuilding the preset renderer.
-      themeResolution.theme.palette(for: colorScheme).accent
+      resolvedThemeAccent
     }
+  }
+
+  private var resolvedThemeAccent: Color {
+    // One semantic source keeps gradient stops and decorative layers in exact agreement.
+    themeResolution.theme.palette(for: colorScheme).accent
   }
 
   private var secondaryDecorationForeground: Color {
