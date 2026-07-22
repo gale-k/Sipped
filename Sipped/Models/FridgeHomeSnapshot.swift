@@ -8,13 +8,15 @@ nonisolated struct FridgeDrinkSnapshot: Equatable, Sendable {
   let rating: Double
   let isFavourite: Bool
   let dateAdded: Date
+  let dateDrank: Date?
 
   init(
     brandID: BrandID,
     status: CanStatus,
     rating: Double,
     isFavourite: Bool = false,
-    dateAdded: Date = .distantPast
+    dateAdded: Date = .distantPast,
+    dateDrank: Date? = nil
   ) {
     self.brandID = brandID
     self.status = status
@@ -23,6 +25,14 @@ nonisolated struct FridgeDrinkSnapshot: Equatable, Sendable {
     // The default keeps existing fixtures source-compatible while live records always supply their
     // saved creation date. No date is persisted or migrated by this transient Home snapshot.
     self.dateAdded = dateAdded
+    self.dateDrank = dateDrank
+  }
+
+  // Recent fridge activity means either adding the record or drinking it, whichever happened
+  // later. Malformed imports with an older drank date therefore cannot displace a newer add date.
+  var latestFridgeActivityDate: Date {
+    guard let dateDrank else { return dateAdded }
+    return max(dateAdded, dateDrank)
   }
 }
 
@@ -127,8 +137,10 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
         .sorted { lhs, rhs in
           // Preserve incoming order for equal timestamps so old imports with coarse dates do not
           // flicker between status treatments across otherwise identical snapshot rebuilds.
-          if lhs.element.dateAdded == rhs.element.dateAdded { return lhs.offset < rhs.offset }
-          return lhs.element.dateAdded > rhs.element.dateAdded
+          let lhsDate = lhs.element.latestFridgeActivityDate
+          let rhsDate = rhs.element.latestFridgeActivityDate
+          if lhsDate == rhsDate { return lhs.offset < rhs.offset }
+          return lhsDate > rhsDate
         }
         .map {
           FridgeDisplayStockItem(

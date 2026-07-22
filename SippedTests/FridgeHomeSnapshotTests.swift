@@ -71,7 +71,7 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     XCTAssertEqual(redBull.unratedCount, 0)
   }
 
-  func testSummaryOrdersDecorativeStockByMostRecentlyAddedFirst() throws {
+  func testSummaryOrdersDecorativeStockByMostRecentAddedOrDrankActivity() throws {
     let brandID = BrandID(rawValue: "recent-stock")
     let preferences = BrandPreferencesDocument(brands: [
       BrandPreference(
@@ -85,14 +85,21 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     let oldest = Date(timeIntervalSinceReferenceDate: 100)
     let middle = Date(timeIntervalSinceReferenceDate: 200)
     let newest = Date(timeIntervalSinceReferenceDate: 300)
+    let mostRecentlyDrank = Date(timeIntervalSinceReferenceDate: 400)
     let drinks = [
-      FridgeDrinkSnapshot(brandID: brandID, status: .drank, rating: 4, dateAdded: middle),
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .drank,
+        rating: 4,
+        dateAdded: oldest,
+        dateDrank: mostRecentlyDrank
+      ),
       FridgeDrinkSnapshot(
         brandID: brandID,
         status: .bought,
         rating: 0,
         isFavourite: true,
-        dateAdded: oldest
+        dateAdded: middle
       ),
       FridgeDrinkSnapshot(
         brandID: brandID,
@@ -109,12 +116,12 @@ final class FridgeHomeSnapshotTests: XCTestCase {
       drinks: drinks
     )
 
-    // The SwiftData query order is deliberately irrelevant: saved dates define the shelf order.
+    // Drinking an older record is newer activity than merely adding either of the other records.
     XCTAssertEqual(
       try XCTUnwrap(snapshot.brands.first).recentStockItems,
       [
-        FridgeDisplayStockItem(status: .wishlist, isFavourite: true),
         FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        FridgeDisplayStockItem(status: .wishlist, isFavourite: true),
         FridgeDisplayStockItem(status: .bought, isFavourite: true),
       ]
     )

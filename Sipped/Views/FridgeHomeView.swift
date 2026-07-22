@@ -36,7 +36,8 @@ struct FridgeHomeView: View {
           status: $0.status,
           rating: $0.rating,
           isFavourite: $0.isFavourite,
-          dateAdded: $0.dateAdded
+          dateAdded: $0.dateAdded,
+          dateDrank: $0.dateDrank
         )
       }
     )
