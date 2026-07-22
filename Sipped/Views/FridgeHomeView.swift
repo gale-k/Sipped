@@ -25,13 +25,18 @@ struct FridgeHomeView: View {
   let openRandom: () -> Void
 
   private var snapshot: FridgeHomeSnapshot {
-    // Mapping the already-fetched records copies only three scalar fields and never touches photos,
+    // Mapping the already-fetched records copies only scalar fields and never touches photos,
     // relationships or bundled catalogues during ordinary Home rendering.
     FridgeHomeSnapshot.make(
       preferences: brandPreferencesController.document,
       layout: fridgeLayoutController.document,
       drinks: cans.map {
-        FridgeDrinkSnapshot(brandID: $0.resolvedBrandID, status: $0.status, rating: $0.rating)
+        FridgeDrinkSnapshot(
+          brandID: $0.resolvedBrandID,
+          status: $0.status,
+          rating: $0.rating,
+          dateAdded: $0.dateAdded
+        )
       }
     )
   }
@@ -305,7 +310,7 @@ struct FridgeHomeView: View {
   }
 
   private var displayFridge: some View {
-    // Each brand owns a complete compact cabinet. The adaptive minimum keeps four upright cans
+    // Each brand owns a complete compact cabinet. The adaptive minimum keeps six upright cans
     // readable on iPhone while naturally adding columns on iPad and resizable Mac windows.
     LazyVGrid(columns: displayFridgeColumns, spacing: 18) {
       ForEach(snapshot.brands) { summary in
@@ -621,15 +626,12 @@ private struct DisplayFridgeBrandCard: View {
   }
 
   private var stockPlan: FridgeDisplayStockPlan {
-    // The plan is bounded to twelve decorative cans. Recomputing it when the preference changes
-    // removes wishlist cans immediately without touching the stored collection summary.
-    FridgeDisplayStockPlan.make(
-      trackedCount: wishlistFeaturesEnabled
-        ? summary.trackedCount
-        : max(summary.trackedCount - summary.wishlistCount, 0),
-      drankCount: summary.drankCount,
-      wishlistCount: wishlistFeaturesEnabled ? summary.wishlistCount : 0
-    )
+    // Filtering the already newest-first sequence preserves its relative dates while removing
+    // wishlist cans immediately when that presentation preference is disabled.
+    let visibleStates = wishlistFeaturesEnabled
+      ? summary.recentStockStates
+      : summary.recentStockStates.filter { $0 != .wishlist }
+    return FridgeDisplayStockPlan.make(recentStates: visibleStates)
   }
 
   private var fridgeAccent: Color {
@@ -878,7 +880,7 @@ private struct AllBrandsDisplayFridgeCard: View {
       SippedThemeColor.accent.opacity(effectiveReduceTransparency ? 0.03 : 0.06)
 
       // One row per stable brand identity keeps every brand present even when its drank count is
-      // zero. Five bounded slots make relative stock levels obvious without scaling with history.
+      // zero. Six bounded slots make relative stock levels obvious without scaling with history.
       LazyVStack(spacing: 0) {
         ForEach(summaries) { summary in
           AllBrandsDisplayFridgeRow(summary: summary) {

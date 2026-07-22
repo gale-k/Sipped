@@ -16,14 +16,17 @@ accessibility identifier. The display styles change only that button's presentat
 ### By Brand
 
 - A complete outer cabinet frame, lit header, glass door, reflection and handle stay visible.
-- Three wire-style shelves hold four upright decorative cans each.
+- Three wire-style shelves hold six upright decorative cans each.
 - Empty brands retain all shelves and show an intentional **Ready to stock** treatment.
 - Partially filled brands show cans followed by explicit empty shelf spaces.
-- Collections above twelve records show a full cabinet and an overflow count while the footer
+- Collections above eighteen records show a full cabinet and an overflow count while the footer
   continues to report the exact tracked, drank, wishlist and unrated totals.
 
-The By Brand stock plan reflects tracked records: drank, bought and wishlist records receive their
-own decorative state in that order.
+The By Brand stock plan reflects tracked records in descending `dateAdded` order. The newest saved
+record occupies the leftmost position on the top shelf, followed row-by-row by older records. Drank,
+bought and wishlist records retain their own decorative states without being regrouped by status.
+Hiding Wishlist presentation removes those cans while preserving the relative date order of every
+remaining record.
 
 ### All Brands
 
@@ -31,9 +34,9 @@ One outer frame, marquee, glass door, reflection and handle surround all visible
 has one labelled, selectable wire shelf inside the shared cabinet. Its decorative stock is driven
 only by that brand's drank count:
 
-- Zero drinks keeps five intentional empty can positions.
-- One through five drinks show the same number of upright cans.
-- More than five drinks fill the shelf and show the exact remaining overflow count.
+- Zero drinks keeps six intentional empty can positions.
+- One through six drinks show the same number of upright cans.
+- More than six drinks fill the shelf and show the exact remaining overflow count.
 
 The cabinet footer reports the exact number of visible brands and total drank records. Keeping one
 row for a zero-drink brand ensures that **All Brands** really includes every fridge-visible brand.
@@ -50,8 +53,9 @@ uses the active semantic theme accent. This provides the global fridge colour by
 respects a saved per-brand theme when Theme Behaviour is set to **Per Brand**. Unknown colour or
 theme values are retained by persistence and render through the safe theme fallback.
 
-The existing brand **Default fridge appearance** value selects a standard or slim can silhouette.
-Automatic uses the brand fallback silhouette; unknown future values also fall back safely.
+Every selected design uses the same 24:46 Red Bull can proportion. Historic **Default fridge
+appearance** values remain in saved brand data for downgrade compatibility but no longer alter the
+current can geometry.
 
 ## Adaptation, accessibility and performance
 
@@ -62,9 +66,9 @@ Dynamic Type continues to use the existing semantic brand list, so long names an
 never forced into decorative cabinet geometry.
 
 Reduce Transparency removes reflections and uses the existing opaque semantic fridge surfaces. The
-cabinets have no continuous animation, blur or image decoding. `FridgeHomeSnapshot` still copies
-only scalar brand/status/rating values. `FridgeDisplayStockPlan` caps By Brand at twelve cans per
-brand, while `FridgeAllBrandsStockPlan` caps All Brands at five cans per brand regardless of
+cabinets have no continuous animation, blur or image decoding. `FridgeHomeSnapshot` copies only
+scalar brand, status, rating and date values. `FridgeDisplayStockPlan` caps By Brand at eighteen
+cans per brand, while `FridgeAllBrandsStockPlan` caps All Brands at six cans per brand regardless of
 collection size. The existing 1,000-record aggregation gate therefore remains unchanged.
 
 ## Persistence and backup

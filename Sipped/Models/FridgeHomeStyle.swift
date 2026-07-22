@@ -156,7 +156,7 @@ nonisolated enum FridgeLayoutEditingMode: Equatable, Sendable {
 // The shared display fridge gives every visible brand one bounded shelf. Drank totals alone drive
 // its fill, matching the user's requested meaning while capping decorative work for large histories.
 nonisolated struct FridgeAllBrandsStockPlan: Equatable, Sendable {
-  static let slotsPerBrand = 5
+  static let slotsPerBrand = 6
 
   let slots: [FridgeDisplayStockSlot]
   let drankCount: Int
@@ -201,6 +201,16 @@ nonisolated enum FridgeDisplayStockState: Equatable, Sendable {
   case bought
   case wishlist
   case empty
+
+  // A tracked record's saved status maps directly to its inexpensive decorative shelf treatment.
+  // Keeping this conversion in the model prevents the SwiftUI shelf from reading full Can values.
+  init(status: CanStatus) {
+    switch status {
+    case .drank: self = .drank
+    case .bought: self = .bought
+    case .wishlist: self = .wishlist
+    }
+  }
 }
 
 nonisolated struct FridgeDisplayStockSlot: Equatable, Sendable, Identifiable {
@@ -214,10 +224,10 @@ nonisolated struct FridgeDisplayStockSlot: Equatable, Sendable, Identifiable {
 }
 
 // A bounded plan turns arbitrarily large collections into three predictable shelves. Exact counts
-// remain visible in the cabinet footer, while the view creates at most twelve inexpensive cans.
+// remain visible in the cabinet footer, while the view creates at most eighteen inexpensive cans.
 nonisolated struct FridgeDisplayStockPlan: Equatable, Sendable {
   static let shelfCount = 3
-  static let slotsPerShelf = 4
+  static let slotsPerShelf = 6
   static let capacity = shelfCount * slotsPerShelf
 
   let shelves: [[FridgeDisplayStockSlot]]
@@ -226,29 +236,11 @@ nonisolated struct FridgeDisplayStockPlan: Equatable, Sendable {
   var filledCount: Int { min(max(trackedCount, 0), Self.capacity) }
   var overflowCount: Int { max(trackedCount - Self.capacity, 0) }
 
-  static func make(
-    trackedCount: Int,
-    drankCount: Int,
-    wishlistCount: Int
-  ) -> FridgeDisplayStockPlan {
-    let safeTrackedCount = max(trackedCount, 0)
-    let visibleCount = min(safeTrackedCount, capacity)
-    var remaining = visibleCount
-
-    // Clamp each status independently so malformed imported totals can never overrun the cabinet.
-    let visibleDrank = min(max(drankCount, 0), remaining)
-    remaining -= visibleDrank
-    let inferredBought = max(safeTrackedCount - max(drankCount, 0) - max(wishlistCount, 0), 0)
-    let visibleBought = min(inferredBought, remaining)
-    remaining -= visibleBought
-    let visibleWishlist = min(max(wishlistCount, 0), remaining)
-    remaining -= visibleWishlist
-
-    // Any inconsistent remainder receives a neutral bought treatment rather than disappearing.
-    let states =
-      Array(repeating: FridgeDisplayStockState.drank, count: visibleDrank)
-      + Array(repeating: .bought, count: visibleBought + remaining)
-      + Array(repeating: .wishlist, count: visibleWishlist)
+  static func make(recentStates: [FridgeDisplayStockState]) -> FridgeDisplayStockPlan {
+    // Empty is a rendered placeholder rather than a record status, so ignoring accidental empty
+    // inputs keeps counts and overflow tied to real tracked cans.
+    let orderedStates = recentStates.filter { $0 != .empty }
+    let visibleStates = Array(orderedStates.prefix(capacity))
 
     let shelves = (0..<shelfCount).map { shelf in
       (0..<slotsPerShelf).map { position in
@@ -256,10 +248,11 @@ nonisolated struct FridgeDisplayStockPlan: Equatable, Sendable {
         return FridgeDisplayStockSlot(
           shelf: shelf,
           position: position,
-          state: linearIndex < states.count ? states[linearIndex] : .empty
+          // Row-major placement makes the newest record the first can on the top shelf.
+          state: linearIndex < visibleStates.count ? visibleStates[linearIndex] : .empty
         )
       }
     }
-    return FridgeDisplayStockPlan(shelves: shelves, trackedCount: safeTrackedCount)
+    return FridgeDisplayStockPlan(shelves: shelves, trackedCount: orderedStates.count)
   }
 }

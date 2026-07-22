@@ -15,7 +15,8 @@ by a brand.
 fridge cards, By Brand shelves, and All Brands shelves. It accepts only a resolved preset, brand
 colour, secondary-colour mode, monogram, optional status symbol, and placeholder state. It does not
 read SwiftData, images, or a brand controller. The fridge therefore keeps its existing bounded work:
-twelve decorative cans per visible By Brand cabinet and five per visible All Brands shelf.
+eighteen decorative cans per visible By Brand cabinet and six per visible All Brands shelf. The
+picker's live shelf also shows six full-sized cans so its spacing matches the real fridge.
 
 Every call site derives its width from the same 24:46 Red Bull can aspect ratio. Historic
 `defaultShelfStyleRaw` values remain in saved brand data for downgrade compatibility, but no longer

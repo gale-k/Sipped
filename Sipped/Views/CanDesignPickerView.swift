@@ -171,11 +171,15 @@ struct CanDesignPickerView: View {
 
   private var liveShelfPreview: some View {
     VStack(spacing: 0) {
-      HStack(alignment: .bottom, spacing: 12) {
+      // Six samples mirror the real fridge shelf while the tighter gap preserves full can size at
+      // the picker's narrowest supported iPhone content width.
+      HStack(alignment: .bottom, spacing: 6) {
         previewCan(badge: "checkmark")
         previewCan(badge: "bag.fill")
         previewCan(badge: "star.fill")
         previewCan(badge: nil)
+        previewCan(badge: "checkmark")
+        previewCan(badge: "bag.fill")
       }
       .frame(height: 92, alignment: .bottom)
       .padding(.horizontal, 14)
