@@ -1051,12 +1051,14 @@ private struct AllBrandsDisplayFridgeRow: View {
 
           if stockPlan.overflowCount > 0 {
             Text("+\(stockPlan.overflowCount)")
-              .font(.caption2.weight(.black))
+              // The parent button announces exact drink totals, so this compact fixed-size label
+              // can stay visually subordinate without reducing accessibility information.
+              .font(.system(size: 10, weight: .black, design: .rounded))
               .foregroundStyle(SippedThemeColor.primaryText)
-              .padding(.horizontal, 6)
-              .padding(.vertical, 3)
+              .padding(.horizontal, 5)
+              .padding(.vertical, 2)
               .background(SippedThemeColor.fridgeFrame.opacity(0.92), in: Capsule())
-              .padding(.trailing, 7)
+              .padding(.trailing, 3)
               .padding(.bottom, 9)
           }
         }
