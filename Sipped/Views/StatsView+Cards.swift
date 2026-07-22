@@ -9,7 +9,7 @@ extension StatsView {
             VStack(spacing: 12) {
                 Picker("Status", selection: $selectedStatus) {
                     Label("All", systemImage: "square.grid.2x2.fill").tag(CanStatus?.none)
-                    ForEach(CanStatus.allCases) { status in
+                    ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
                         Label(status.rawValue, systemImage: status.systemImage).tag(CanStatus?.some(status))
                     }
                 }
@@ -75,7 +75,7 @@ extension StatsView {
 
     var summaryCard: some View {
         let total = filteredCans.count
-        let knownTotal = drankCount + boughtCount + wishlistCount
+        let knownTotal = drankCount + boughtCount + (wishlistFeaturesEnabled ? wishlistCount : 0)
         // The scope caption follows the same saved identity as the selector and comparison rows.
         let scopeName = BrandScopePresentation.displayName(
             for: brandScope,
@@ -141,7 +141,9 @@ extension StatsView {
     private var collectionSummaryItems: some View {
         SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .success)
         SummaryStat(label: "Bought", systemImage: CanStatus.bought.systemImage, count: boughtCount, color: .warning)
-        SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .rating)
+        if wishlistFeaturesEnabled {
+            SummaryStat(label: "Wishlist", systemImage: CanStatus.wishlist.systemImage, count: wishlistCount, color: .rating)
+        }
     }
 
     @ViewBuilder

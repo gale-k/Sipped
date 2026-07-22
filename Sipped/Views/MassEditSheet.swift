@@ -8,6 +8,7 @@ struct MassEditSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
     @State private var showingDeleteConfirmation = false
     @State private var changeStatus = false
@@ -82,7 +83,7 @@ struct MassEditSheet: View {
 
                     massEditRow(title: "Status", systemImage: "arrow.triangle.2.circlepath", isOn: $changeStatus) {
                         Picker("Status", selection: $newStatus) {
-                            ForEach(CanStatus.allCases) { s in
+                            ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { s in
                                 Label(s.rawValue, systemImage: s.systemImage).tag(s)
                             }
                         }
@@ -214,6 +215,12 @@ struct MassEditSheet: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+            // A hidden status can never be applied from an already-presented bulk editor.
+            if !isEnabled, newStatus == .wishlist {
+                newStatus = .drank
+            }
+        }
     }
 
     @ViewBuilder

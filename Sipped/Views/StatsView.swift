@@ -9,6 +9,7 @@ struct StatsView: View {
     // Extensions that own the value-only statistics pipeline need these shared query inputs. They
     // remain internal to the app target and are not passed further down the view hierarchy.
     @EnvironmentObject var brandPreferencesController: BrandPreferencesController
+    @Environment(\.wishlistFeaturesEnabled) var wishlistFeaturesEnabled
     @Query var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]
 
@@ -79,10 +80,13 @@ struct StatsView: View {
     // Stats cards continue to consume one shared array, but the array is now derived from the
     // explicit navigation scope. Hidden enabled brands remain eligible for All Enabled Brands.
     var cans: [Can] {
-        allCans.filter {
+        allCans.filter { can in
             brandScope.includes(
-                brandID: $0.resolvedBrandID,
+                brandID: can.resolvedBrandID,
                 preferences: brandPreferencesController.document
+            ) && WishlistFeatureVisibility.presents(
+                status: can.status,
+                isEnabled: wishlistFeaturesEnabled
             )
         }
     }
@@ -141,6 +145,15 @@ struct StatsView: View {
         .onChange(of: brandScope) { _, _ in
             // Scope-specific selections cannot leak into another brand's filter vocabulary.
             resetScopedSelections()
+        }
+        .onChange(of: wishlistFeaturesEnabled) { _, isEnabled in
+            // A disabled feature cannot leave either the segmented filter or chart selection on
+            // the hidden bucket; all other Stats selections remain untouched.
+            selectedStatus = WishlistFeatureVisibility.sanitisedSelection(
+                selectedStatus,
+                isEnabled: isEnabled
+            )
+            selectedStatusAngle = nil
         }
         .onChange(of: brandStatisticsPreferencesRevision) { _, _ in
             // Combined filter labels contain configured brand names. Clear only those name-backed

@@ -17,13 +17,22 @@ final class CollectionDerivedResults: ObservableObject {
         searchText: String,
         filter: CollectionFilter,
         dataSignature: Int,
-        brandSearchTerms: [BrandID: [String]]
+        brandSearchTerms: [BrandID: [String]],
+        wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
     ) {
+        var visibleFilter = filter
+        // The worker never receives a criterion for a hidden status, even during the render pass
+        // where an open collection first observes the preference change.
+        visibleFilter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
+            visibleFilter.statuses,
+            isEnabled: wishlistFeaturesEnabled
+        )
         let signature = CollectionSignature(
             searchText: searchText,
-            filter: filter,
+            filter: visibleFilter,
             dataSignature: dataSignature,
-            brandSearchTerms: brandSearchTerms
+            brandSearchTerms: brandSearchTerms,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
         guard signature != lastSignature else { return }
         lastSignature = signature
@@ -36,10 +45,11 @@ final class CollectionDerivedResults: ObservableObject {
             CollectionSnapshot(
                 indexedCan,
                 backupIDCount: backupIDCounts[indexedCan.element.backupID, default: 0],
-                brandSearchTerms: brandSearchTerms[indexedCan.element.resolvedBrandID, default: []]
+                brandSearchTerms: brandSearchTerms[indexedCan.element.resolvedBrandID, default: []],
+                wishlistFeaturesEnabled: wishlistFeaturesEnabled
             )
         }
-        let filterSnapshot = CollectionFilterSnapshot(filter)
+        let filterSnapshot = CollectionFilterSnapshot(visibleFilter)
 
         pendingUpdateTask = Task(priority: .userInitiated) { [signature, snapshot, filterSnapshot, searchText, cans] in
             let startedAt = CFAbsoluteTimeGetCurrent()
@@ -126,6 +136,7 @@ private struct CollectionSignature: Equatable {
     let filter: CollectionFilter
     let dataSignature: Int
     let brandSearchTerms: [BrandID: [String]]
+    let wishlistFeaturesEnabled: Bool
 }
 
 struct CollectionSnapshot: Sendable {
@@ -161,7 +172,8 @@ struct CollectionSnapshot: Sendable {
     init(
         _ indexedCan: EnumeratedSequence<[Can]>.Element,
         backupIDCount: Int,
-        brandSearchTerms: [String]
+        brandSearchTerms: [String],
+        wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
     ) {
         let (sourceIndex, can) = indexedCan
         self.sourceIndex = sourceIndex
@@ -198,9 +210,14 @@ struct CollectionSnapshot: Sendable {
         self.moodNames = can.displayMoodTags
         self.sizeMillilitres = can.displaySizeMilliliters
         self.brandSearchTerms = brandSearchTerms
+        self.includesStatusSearchTerm = WishlistFeatureVisibility.presents(
+            status: can.status,
+            isEnabled: wishlistFeaturesEnabled
+        )
     }
 
     let brandSearchTerms: [String]
+    let includesStatusSearchTerm: Bool
 
     var searchDocument: BrandSearchDocument {
         return BrandSearchDocument(
@@ -215,7 +232,8 @@ struct CollectionSnapshot: Sendable {
                 + contextNames
                 + occasionNames
                 + moodNames
-                + [statusRawValue, "\(sizeMillilitres) ml", "\(sizeMillilitres)ml"],
+                + (includesStatusSearchTerm ? [statusRawValue] : [])
+                + ["\(sizeMillilitres) ml", "\(sizeMillilitres)ml"],
             privateTerms: [notes, story],
             barcodes: manuallyStoredBarcodes,
             isCollected: true,

@@ -10,6 +10,29 @@ struct ExpeditionProgressSummary {
     var total: Int { found + wishlisted + missing }
     var fraction: Double { total == 0 ? 0 : Double(found) / Double(total) }
 
+    func presented(wishlistFeaturesEnabled: Bool) -> ExpeditionProgressSummary {
+        // A wishlist match behaves like a missing item only in presentation while the feature is
+        // hidden. The original match and association remain untouched for instant restoration.
+        ExpeditionProgressSummary(
+            found: found,
+            wishlisted: WishlistFeatureVisibility.expeditionWishlistedCount(
+                wishlisted,
+                isEnabled: wishlistFeaturesEnabled
+            ),
+            missing: WishlistFeatureVisibility.expeditionMissingCount(
+                missing: missing,
+                wishlisted: wishlisted,
+                isEnabled: wishlistFeaturesEnabled
+            )
+        )
+    }
+
+    private init(found: Int, wishlisted: Int, missing: Int) {
+        self.found = found
+        self.wishlisted = wishlisted
+        self.missing = missing
+    }
+
     @MainActor
     init(pack: ExpeditionPack, cans: [Can], associations: [GlobalDrinkAssociation]) {
         var found = 0
@@ -29,19 +52,25 @@ struct ExpeditionProgressSummary {
 }
 
 struct ActiveExpeditionCard: View {
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     let pack: ExpeditionPack
     let cans: [Can]
     let associations: [GlobalDrinkAssociation]
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
     var body: some View {
-        let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
+        let summary = ExpeditionProgressSummary(
+            pack: pack,
+            cans: cans,
+            associations: associations
+        ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
             geography: pack.countryOrRegion,
             homeIdentifier: homeBaseIdentifier,
             missing: summary.missing,
-            wishlisted: summary.wishlisted
+            wishlisted: summary.wishlisted,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
         let previewTitle = presentation.relationship == .exactHome ? "Home Base" : "Active Expedition"
         VStack(alignment: .leading, spacing: 9) {
@@ -85,6 +114,7 @@ struct ActiveExpeditionCard: View {
 
 struct ExpeditionPacksView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query(sort: \ExpeditionPack.importedAt, order: .reverse) private var packs: [ExpeditionPack]
     @Query private var cans: [Can]
@@ -215,13 +245,18 @@ struct ExpeditionPacksView: View {
 
     private func packCard(_ pack: ExpeditionPack) -> some View {
         let isActive = ExpeditionStore.activePack(for: brandID, among: packs) === pack
-        let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
+        let summary = ExpeditionProgressSummary(
+            pack: pack,
+            cans: cans,
+            associations: associations
+        ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
             geography: pack.countryOrRegion,
             homeIdentifier: homeBaseIdentifier,
             missing: summary.missing,
-            wishlisted: summary.wishlisted
+            wishlisted: summary.wishlisted,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
         return VStack(alignment: .leading, spacing: 12) {
             Button {
@@ -332,7 +367,9 @@ struct ExpeditionPacksView: View {
     @ViewBuilder
     private func packMetrics(_ summary: ExpeditionProgressSummary) -> some View {
         metric("Found", summary.found, .success)
-        metric("Wishlisted", summary.wishlisted, .rating)
+        if wishlistFeaturesEnabled {
+            metric("Wishlisted", summary.wishlisted, .rating)
+        }
         metric("Missing", summary.missing, .danger)
     }
 
@@ -587,6 +624,7 @@ private struct ExpeditionDisplayRow: Identifiable {
 
 struct ExpeditionPackDetailView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @Query private var cans: [Can]
     @Query private var associations: [GlobalDrinkAssociation]
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
@@ -608,17 +646,18 @@ struct ExpeditionPackDetailView: View {
             )
         }
         let filtered = mapped.filter { row in
-            switch filter {
+            let state = presentedState(for: row)
+            return switch filter {
             case .all: true
-            case .missing: row.match.state == .missing
-            case .found: row.match.state == .found
-            case .wishlisted: row.match.state == .wishlisted
+            case .missing: state == .missing
+            case .found: state == .found
+            case .wishlisted: state == .wishlisted
             case .highPriority: row.item.priority >= 4
             }
         }
         return ExpeditionMatchingEngine.sorted(
             filtered,
-            state: { $0.match.state },
+            state: { presentedState(for: $0) },
             priority: { $0.item.priority },
             originalOrder: { $0.item.originalOrder }
         )
@@ -660,6 +699,13 @@ struct ExpeditionPackDetailView: View {
                 context: modelContext
             )
         }
+        .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+            // A previously selected wishlist-only filter falls back to Missing, where those
+            // preserved matches are presented while the feature is disabled.
+            if !isEnabled, filter == .wishlisted {
+                filter = .missing
+            }
+        }
         .sheet(item: $presentedSheet, onDismiss: resetPresentedSheet) { sheet in
             switch sheet {
             case .link(let request):
@@ -698,13 +744,18 @@ struct ExpeditionPackDetailView: View {
     }
 
     private var header: some View {
-        let summary = ExpeditionProgressSummary(pack: pack, cans: cans, associations: associations)
+        let summary = ExpeditionProgressSummary(
+            pack: pack,
+            cans: cans,
+            associations: associations
+        ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
             geography: pack.countryOrRegion,
             homeIdentifier: homeBaseIdentifier,
             missing: summary.missing,
-            wishlisted: summary.wishlisted
+            wishlisted: summary.wishlisted,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -739,7 +790,7 @@ struct ExpeditionPackDetailView: View {
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(ExpeditionDetailFilter.allCases) { option in
+                ForEach(visibleFilters) { option in
                     Button(option.rawValue) { filter = option }
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -751,13 +802,14 @@ struct ExpeditionPackDetailView: View {
     }
 
     private func itemCard(_ row: ExpeditionDisplayRow) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let state = presentedState(for: row)
+        return VStack(alignment: .leading, spacing: 12) {
             Button {
                 if let can = row.can { openCan(can) }
             } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: stateImage(row.match.state))
-                        .foregroundStyle(SippedThemeColor(stateColour(row.match.state)))
+                    Image(systemName: stateImage(state))
+                        .foregroundStyle(SippedThemeColor(stateColour(state)))
                         .font(.title3.weight(.bold))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.item.canonicalName).font(.headline.weight(.bold)).foregroundStyle(SippedThemeColor.primaryText)
@@ -765,9 +817,9 @@ struct ExpeditionPackDetailView: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text(row.match.state.displayName)
+                        Text(state.displayName)
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(SippedThemeColor(stateColour(row.match.state)))
+                            .foregroundStyle(SippedThemeColor(stateColour(state)))
                         Text("Priority \(row.item.priority)").font(.caption2.weight(.semibold)).foregroundStyle(SippedThemeColor.secondaryText)
                     }
                 }
@@ -794,7 +846,9 @@ struct ExpeditionPackDetailView: View {
                     Menu {
                         Button("Add to Collection", systemImage: "checkmark.seal.fill") { presentedSheet = .add(.init(item: row.item, status: .drank)) }
                         Button("Add as Bought", systemImage: "cart.fill") { presentedSheet = .add(.init(item: row.item, status: .bought)) }
-                        Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
+                        if wishlistFeaturesEnabled {
+                            Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
+                        }
                         Divider()
                         Button("Link to Existing Drink", systemImage: "link") { presentedSheet = .link(linkRequest(for: row.item)) }
                         Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
@@ -827,6 +881,19 @@ struct ExpeditionPackDetailView: View {
         do {
             try ExpeditionStore.link(globalDrinkKey: item.globalDrinkKey, to: can, source: .manual, associations: associations, context: modelContext)
         } catch { message = error.localizedDescription }
+    }
+
+    private var visibleFilters: [ExpeditionDetailFilter] {
+        wishlistFeaturesEnabled
+            ? ExpeditionDetailFilter.allCases
+            : ExpeditionDetailFilter.allCases.filter { $0 != .wishlisted }
+    }
+
+    private func presentedState(for row: ExpeditionDisplayRow) -> ExpeditionItemState {
+        WishlistFeatureVisibility.expeditionState(
+            row.match.state,
+            isEnabled: wishlistFeaturesEnabled
+        )
     }
 
     private func homeAwareAvailability(for item: ExpeditionItem) -> String {
@@ -971,6 +1038,7 @@ private enum ExpeditionAssociationSheet: Identifiable {
 private struct DrinkLinkPicker: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @Query(sort: \Can.name) private var cans: [Can]
     @Query private var associations: [GlobalDrinkAssociation]
     let request: ExpeditionLinkRequest
@@ -1088,9 +1156,14 @@ private struct DrinkLinkPicker: View {
                     Text(can.name)
                         .font(.headline)
                         .foregroundStyle(SippedThemeColor.primaryText)
-                    Text(can.status.rawValue)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(can.status.tint)
+                    if WishlistFeatureVisibility.presents(
+                        status: can.status,
+                        isEnabled: wishlistFeaturesEnabled
+                    ) {
+                        Text(can.status.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(can.status.tint)
+                    }
                 }
                 Spacer()
             }

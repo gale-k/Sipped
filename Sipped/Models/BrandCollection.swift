@@ -455,7 +455,8 @@ actor BrandCollectionResultsRepository {
     cataloguePacks: [BrandID: CataloguePack],
     catalogueErrorsByBrand: [BrandID: String],
     filter: BrandCollectionFilter,
-    searchText: String
+    searchText: String,
+    wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
   ) async -> BrandCollectionComputedResults {
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
     var entries: [BrandCollectionEntry] = []
@@ -517,7 +518,14 @@ actor BrandCollectionResultsRepository {
     })
     let availableContextTags = Set(entries.flatMap(\.contextTagNames))
     let availableAvailabilities = Set(entries.compactMap(\.availability))
-    let reconciled = filter.reconciled(
+    var visibleFilter = filter
+    // Repository-level sanitising protects restored/deep-linked state before SwiftUI has a chance
+    // to reconcile its local draft and prevents an invisible wishlist-only filter.
+    visibleFilter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
+      visibleFilter.statuses,
+      isEnabled: wishlistFeaturesEnabled
+    )
+    let reconciled = visibleFilter.reconciled(
       scope: scope,
       availableBrandIDs: availableIDs,
       availableFlavourTokens: availableFlavours,
@@ -542,7 +550,12 @@ actor BrandCollectionResultsRepository {
       searchResponse = .empty
       visible = filtered
     } else {
-      let documents = entries.map { BrandSearchDocument(entry: $0) }
+      let documents = entries.map {
+        BrandSearchDocument(
+          entry: $0,
+          wishlistFeaturesEnabled: wishlistFeaturesEnabled
+        )
+      }
       searchResponse = await BrandSearchIndexRepository.shared.search(
         query: searchText,
         documents: documents,
@@ -550,7 +563,10 @@ actor BrandCollectionResultsRepository {
       )
       let filteredByIdentity = Dictionary(
         uniqueKeysWithValues: filtered.map { entry in
-          let document = BrandSearchDocument(entry: entry)
+          let document = BrandSearchDocument(
+            entry: entry,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
+          )
           return (document.identity, entry)
         }
       )

@@ -33,8 +33,16 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
     "\(trackedCount) tracked"
   }
 
-  var accessibilityValue: String {
-    "\(trackedCount) tracked, \(drankCount) drank, \(wishlistCount) wishlisted, \(unratedCount) unrated"
+  func accessibilityValue(wishlistFeaturesEnabled: Bool = true) -> String {
+    // Wishlist records remain part of the neutral tracked total, while the dedicated phrase is
+    // omitted with the rest of the feature's presentation when the preference is disabled.
+    let visibleParts = [
+      "\(trackedCount) tracked",
+      "\(drankCount) drank",
+      wishlistFeaturesEnabled ? "\(wishlistCount) wishlisted" : nil,
+      "\(unratedCount) unrated",
+    ]
+    return visibleParts.compactMap(\.self).joined(separator: ", ")
   }
 }
 

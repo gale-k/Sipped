@@ -7,6 +7,7 @@ struct FridgeHomeView: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
@@ -288,7 +289,9 @@ struct FridgeHomeView: View {
     .buttonStyle(.plain)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(summary.displayName)
-    .accessibilityValue(summary.accessibilityValue)
+    .accessibilityValue(
+      summary.accessibilityValue(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
+    )
     .accessibilityHint("Opens the \(summary.displayName) collection.")
     .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
   }
@@ -326,7 +329,9 @@ struct FridgeHomeView: View {
     .sippedThemeScope(.brand(summary.id))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(summary.displayName)
-    .accessibilityValue(summary.accessibilityValue)
+    .accessibilityValue(
+      summary.accessibilityValue(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
+    )
     .accessibilityHint("Opens the \(summary.displayName) collection.")
     .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
   }
@@ -360,7 +365,9 @@ struct FridgeHomeView: View {
             FridgeBrandMonogram(summary: summary, size: 46)
             VStack(alignment: .leading, spacing: 4) {
               Text(summary.displayName).font(.headline)
-              Text(summary.accessibilityValue)
+              Text(summary.accessibilityValue(
+                wishlistFeaturesEnabled: wishlistFeaturesEnabled
+              ))
                 .font(.subheadline)
                 .foregroundStyle(SippedThemeColor.secondaryText)
             }
@@ -376,7 +383,9 @@ struct FridgeHomeView: View {
         .sippedPrimaryCardStyle()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary.displayName)
-        .accessibilityValue(summary.accessibilityValue)
+        .accessibilityValue(
+          summary.accessibilityValue(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
+        )
         .accessibilityIdentifier("fridge.brand.\(summary.id.rawValue)")
         .accessibilityHint("Opens the \(summary.displayName) collection.")
       }
@@ -403,6 +412,7 @@ struct FridgeHomeView: View {
 // expanding every destination branch while registering the root. The closures preserve Home's
 // ownership of route state and duplicate-record selection without introducing another router.
 private struct FridgeRouteDestinationView: View {
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   let route: AppRoute
   @Binding var navigationPath: [AppRoute]
   let activeScope: BrandScope
@@ -424,7 +434,12 @@ private struct FridgeRouteDestinationView: View {
     case .allEnabledCollection:
       collection(scope: .allEnabled)
     case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
-      collection(scope: .brand(brandID), initialStatus: .wishlist)
+      // A saved/deep-linked Wishlist route remains valid, but opens the unfiltered collection when
+      // the feature is hidden so the route cannot resurrect a wishlist-only presentation.
+      collection(
+        scope: .brand(brandID),
+        initialStatus: wishlistFeaturesEnabled ? .wishlist : nil
+      )
     case .drink(let brandID, let backupID) where routeBrandIsAvailable(brandID):
       if let can = uniqueTrackingRecord(
         brandID: brandID,
@@ -525,6 +540,7 @@ private struct FridgeQuickAction: View {
 private struct FridgeBrandCard: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   let summary: FridgeBrandSummary
   let isSingleBrand: Bool
 
@@ -553,7 +569,9 @@ private struct FridgeBrandCard: View {
       }
       HStack(spacing: 10) {
         Label("\(summary.drankCount)", systemImage: "checkmark.seal.fill")
-        Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        if wishlistFeaturesEnabled {
+          Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        }
         if summary.unratedCount > 0 {
           Label("\(summary.unratedCount)", systemImage: "star.slash")
         }
@@ -592,20 +610,25 @@ private struct DisplayFridgeBrandCard: View {
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   @Environment(\.sippedThemeResolution) private var themeResolution
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
   let summary: FridgeBrandSummary
   let isSingleBrand: Bool
-  private let stockPlan: FridgeDisplayStockPlan
 
   init(summary: FridgeBrandSummary, isSingleBrand: Bool) {
     self.summary = summary
     self.isSingleBrand = isSingleBrand
-    // Building the bounded plan once keeps status arithmetic out of the view body and guarantees
-    // that even a very large collection creates only twelve decorative can views.
-    stockPlan = FridgeDisplayStockPlan.make(
-      trackedCount: summary.trackedCount,
+  }
+
+  private var stockPlan: FridgeDisplayStockPlan {
+    // The plan is bounded to twelve decorative cans. Recomputing it when the preference changes
+    // removes wishlist cans immediately without touching the stored collection summary.
+    FridgeDisplayStockPlan.make(
+      trackedCount: wishlistFeaturesEnabled
+        ? summary.trackedCount
+        : max(summary.trackedCount - summary.wishlistCount, 0),
       drankCount: summary.drankCount,
-      wishlistCount: summary.wishlistCount
+      wishlistCount: wishlistFeaturesEnabled ? summary.wishlistCount : 0
     )
   }
 
@@ -758,7 +781,9 @@ private struct DisplayFridgeBrandCard: View {
 
       HStack(spacing: 9) {
         Label("\(summary.drankCount)", systemImage: "checkmark.seal.fill")
-        Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        if wishlistFeaturesEnabled {
+          Label("\(summary.wishlistCount)", systemImage: "star.fill")
+        }
         if summary.unratedCount > 0 {
           Label("\(summary.unratedCount)", systemImage: "star.slash")
         }
@@ -1204,6 +1229,31 @@ private struct FridgeBrandMonogram: View {
     openLog: {},
     openRandom: {}
   )
+  .environmentObject(BrandPreferencesController(document: .defaultDocument()))
+  .environmentObject(
+    FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))
+  )
+  .modelContainer(
+    for: [
+      Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self,
+    ],
+    inMemory: true
+  )
+}
+
+#Preview("Wishlist features hidden") {
+  @Previewable @State var navigationPath: [AppRoute] = []
+  // The disabled preview keeps production's full responsive Home hierarchy while making it easy
+  // to inspect that conditional metrics collapse without reserved gaps.
+  FridgeHomeView(
+    navigationPath: $navigationPath,
+    activeScope: .brand(.monsterEnergy),
+    selectScope: { _ in },
+    manageBrands: {},
+    openLog: {},
+    openRandom: {}
+  )
+  .environment(\.wishlistFeaturesEnabled, false)
   .environmentObject(BrandPreferencesController(document: .defaultDocument()))
   .environmentObject(
     FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))

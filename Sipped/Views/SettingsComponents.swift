@@ -326,12 +326,17 @@ struct MissingDataDrinkListView: View {
 }
 
 private struct MissingDataDrinkRow: View {
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     let can: Can
     let category: MissingDataCategory
 
     private var tagSummary: String {
         let names = (can.editionTags + can.specialTags + can.flavourTags).map(\.name)
-        return names.isEmpty ? can.status.rawValue : names.joined(separator: ", ")
+        if !names.isEmpty { return names.joined(separator: ", ") }
+        return WishlistFeatureVisibility.presents(
+            status: can.status,
+            isEnabled: wishlistFeaturesEnabled
+        ) ? can.status.rawValue : "No tags"
     }
 
     var body: some View {
@@ -674,6 +679,7 @@ private struct BackupRestorePreviewMetric: View {
 }
 
 struct BackupRestoreConflictRow: View {
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     let duplicate: BackupRestoreConflictItem
     @Binding var decision: BackupRestoreConflictDecision
     let brandName: String
@@ -728,7 +734,10 @@ struct BackupRestoreConflictRow: View {
     private var comparisonCards: some View {
         BackupRestoreCanSummary(
             title: "Existing",
-            status: duplicate.existing.status.rawValue,
+            status: WishlistFeatureVisibility.presents(
+                status: duplicate.existing.status,
+                isEnabled: wishlistFeaturesEnabled
+            ) ? duplicate.existing.status.rawValue : nil,
             rating: duplicate.existing.rating,
             size: duplicate.existing.displaySizeDescription,
             tags: (duplicate.existing.editionTags + duplicate.existing.specialTags
@@ -736,7 +745,10 @@ struct BackupRestoreConflictRow: View {
         )
         BackupRestoreCanSummary(
             title: "From backup",
-            status: duplicate.incoming.status,
+            status: WishlistFeatureVisibility.presents(
+                statusRawValue: duplicate.incoming.status,
+                isEnabled: wishlistFeaturesEnabled
+            ) ? duplicate.incoming.status : nil,
             rating: duplicate.incoming.rating,
             size: duplicate.incoming.size ?? CanSize.ml500.rawValue,
             tags: duplicate.incoming.editionTags + duplicate.incoming.specialTags
@@ -989,7 +1001,7 @@ struct BackupExportOptionsView: View {
 
 struct BackupRestoreCanSummary: View {
     let title: String
-    let status: String
+    let status: String?
     let rating: Double
     let size: String
     let tags: [String]
@@ -999,8 +1011,10 @@ struct BackupRestoreCanSummary: View {
             Text(title)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(SippedThemeColor.accentText)
-            Text(status)
-                .font(.subheadline.weight(.semibold))
+            if let status {
+                Text(status)
+                    .font(.subheadline.weight(.semibold))
+            }
             Text(size)
                 .font(.caption)
                 .foregroundStyle(SippedThemeColor.secondaryText)

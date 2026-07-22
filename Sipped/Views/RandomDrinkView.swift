@@ -3,6 +3,7 @@ import SwiftData
 
 struct RandomDrinkView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @Query private var allCans: [Can]
 
     @State private var filter: CollectionFilter = CollectionFilter()
@@ -526,17 +527,27 @@ struct RandomDrinkView: View {
                         )
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: can.status.systemImage)
-                                .foregroundStyle(can.status.tint)
-                                .frame(width: 24)
+                            if WishlistFeatureVisibility.presents(
+                                status: can.status,
+                                isEnabled: wishlistFeaturesEnabled
+                            ) {
+                                Image(systemName: can.status.systemImage)
+                                    .foregroundStyle(can.status.tint)
+                                    .frame(width: 24)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(can.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(SippedThemeColor.primaryText)
                                     .lineLimit(1)
-                                Text(can.status.rawValue)
-                                    .font(.caption)
-                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                                if WishlistFeatureVisibility.presents(
+                                    status: can.status,
+                                    isEnabled: wishlistFeaturesEnabled
+                                ) {
+                                    Text(can.status.rawValue)
+                                        .font(.caption)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
+                                }
                             }
                             Spacer()
                             Image(systemName: "chevron.right")

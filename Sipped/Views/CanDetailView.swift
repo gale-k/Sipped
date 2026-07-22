@@ -19,6 +19,7 @@ struct CanDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dailyAppearance) private var dailyAppearance
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Namespace private var photoViewerNamespace
@@ -282,7 +283,10 @@ struct CanDetailView: View {
                 // Transferable renders the large card only after Share is tapped, keeping ordinary
                 // detail navigation and scrolling free of ImageRenderer work.
                 ShareLink(
-                    item: CanDetailShareItem(can: can),
+                    item: CanDetailShareItem(
+                        can: can,
+                        wishlistFeaturesEnabled: wishlistFeaturesEnabled
+                    ),
                     preview: SharePreview(can.name)
                 ) {
                     Image(systemName: "square.and.arrow.up")
@@ -485,7 +489,12 @@ struct CanDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             FlowLayout(spacing: 8, lineSpacing: 8) {
-                statusBadge
+                if WishlistFeatureVisibility.presents(
+                    status: detail.status,
+                    isEnabled: wishlistFeaturesEnabled
+                ) {
+                    statusBadge
+                }
                 if detail.hasBuyAgainBadge {
                     buyAgainBadge
                 }
@@ -560,13 +569,15 @@ struct CanDetailView: View {
             }
             .sippedPrimaryAction()
         case .wishlist:
-            Button {
-                markBought()
-            } label: {
-                Label("Mark as Bought", systemImage: CanStatus.bought.systemImage)
-                    .frame(maxWidth: .infinity)
+            if wishlistFeaturesEnabled {
+                Button {
+                    markBought()
+                } label: {
+                    Label("Mark as Bought", systemImage: CanStatus.bought.systemImage)
+                        .frame(maxWidth: .infinity)
+                }
+                .sippedPrimaryAction()
             }
-            .sippedPrimaryAction()
         }
     }
 
@@ -1151,12 +1162,17 @@ struct CanDetailView: View {
 // unchecked allows Transferable's sendable export closure without moving SwiftData access off actor.
 private struct CanDetailShareItem: Transferable, @unchecked Sendable {
     let can: Can
+    let wishlistFeaturesEnabled: Bool
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { item in
             try await MainActor.run {
                 let renderer = ImageRenderer(
-                    content: DrinkShareCardView(can: item.can, style: SippedShareCardStyle.current)
+                    content: DrinkShareCardView(
+                        can: item.can,
+                        style: SippedShareCardStyle.current,
+                        wishlistFeaturesEnabled: item.wishlistFeaturesEnabled
+                    )
                         .frame(width: 460, height: 700)
                         .background(Color.clear)
                 )
@@ -1285,6 +1301,7 @@ private extension View {
 
 private struct SimilarDrinkCard: View {
     let can: Can
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
     private let cardWidth: CGFloat = 112
     private let photoSize: CGFloat = 112
@@ -1316,8 +1333,13 @@ private struct SimilarDrinkCard: View {
             .frame(width: photoSize, height: photoSize)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topTrailing) {
-                statusBadge
-                    .padding(7)
+                if WishlistFeatureVisibility.presents(
+                    status: can.status,
+                    isEnabled: wishlistFeaturesEnabled
+                ) {
+                    statusBadge
+                        .padding(7)
+                }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
@@ -1397,6 +1419,7 @@ private struct SimilarDrinkCard: View {
 private struct DrinkShareCardView: View {
     let can: Can
     let style: SippedShareCardStyle
+    let wishlistFeaturesEnabled: Bool
 
     private var visibleTags: [Tag] {
         Array((can.editionTags + can.specialTags + can.flavourTags).prefix(6))
@@ -1421,7 +1444,12 @@ private struct DrinkShareCardView: View {
                     .minimumScaleFactor(0.75)
 
                 HStack(spacing: 8) {
-                    statusBadge
+                    if WishlistFeatureVisibility.presents(
+                        status: can.status,
+                        isEnabled: wishlistFeaturesEnabled
+                    ) {
+                        statusBadge
+                    }
                     if can.status == .drank, can.rating > 0 {
                         StarRatingDisplay(rating: can.rating, size: 18, spacing: 3)
                     }

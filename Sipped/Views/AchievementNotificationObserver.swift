@@ -7,6 +7,7 @@ import SwiftUI
 struct AchievementNotificationObserver: View, Equatable {
     let notificationService: AchievementNotificationService
 
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @Query private var cans: [Can]
     @Query(sort: \Tag.name) private var allTags: [Tag]
     @AppStorage(AchievementNotificationPreference.normalEnabledKey)
@@ -66,6 +67,12 @@ struct AchievementNotificationObserver: View, Equatable {
         }
 
         for achievement in unlockTracker.newlyEligibleAchievements(in: snapshot) {
+            // The tracker still consumes hidden unlocks so re-enabling the UI cannot deliver a
+            // delayed wishlist notification for work completed while the feature was hidden.
+            guard WishlistFeatureVisibility.presents(
+                achievementID: achievement.definitionID,
+                isEnabled: wishlistFeaturesEnabled
+            ) else { continue }
             let isEnabled = achievement.notificationCategory == .normal
                 ? normalNotificationsEnabled
                 : sillyNotificationsEnabled

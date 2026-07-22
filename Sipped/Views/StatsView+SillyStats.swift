@@ -600,31 +600,22 @@ extension StatsView {
     var statusChartCard: some View {
         StatsCard(title: "Status Breakdown", initiallyCollapsed: true) {
             StatsRevealProgress { revealProgress in
-            Chart(statusBreakdown) { bucket in
-                SectorMark(
-                    angle: .value("Count", animatedChartValue(Double(bucket.count), progress: revealProgress)),
-                    innerRadius: .ratio(0.58),
-                    angularInset: 2
-                )
-                .cornerRadius(4)
-                .foregroundStyle(by: .value("Status", bucket.status.rawValue))
-                .opacity(selectedStatusBucket == nil || selectedStatusBucket?.status == bucket.status ? 1 : 0.4)
-                .annotation(position: .overlay) {
-                    if bucket.count > 0 {
-                        Text("\(bucket.count)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(SippedThemeColor.onAccent)
-                    }
+                // KeyValuePairs-backed Chart scales are statically shaped, so branch around the
+                // shared chart to remove the hidden category from both the marks and the legend.
+                if wishlistFeaturesEnabled {
+                    statusChart(revealProgress: revealProgress)
+                        .chartForegroundStyleScale([
+                            CanStatus.drank.rawValue: SippedThemeColor.success,
+                            CanStatus.bought.rawValue: SippedThemeColor.warning,
+                            CanStatus.wishlist.rawValue: SippedThemeColor.rating
+                        ])
+                } else {
+                    statusChart(revealProgress: revealProgress)
+                        .chartForegroundStyleScale([
+                            CanStatus.drank.rawValue: SippedThemeColor.success,
+                            CanStatus.bought.rawValue: SippedThemeColor.warning
+                        ])
                 }
-            }
-            .chartForegroundStyleScale([
-                CanStatus.drank.rawValue: SippedThemeColor.success,
-                CanStatus.bought.rawValue: SippedThemeColor.warning,
-                CanStatus.wishlist.rawValue: SippedThemeColor.rating
-            ])
-            .chartLegend(position: .bottom, alignment: .center, spacing: 12)
-            .chartAngleSelection(value: $selectedStatusAngle)
-            .frame(height: 260)
             }
 
             if let bucket = selectedStatusBucket {
@@ -635,6 +626,35 @@ extension StatsView {
                 .transition(.opacity)
             }
         }
+    }
+
+    private func statusChart(revealProgress: Double) -> some View {
+        Chart(statusBreakdown) { bucket in
+            SectorMark(
+                angle: .value(
+                    "Count",
+                    animatedChartValue(Double(bucket.count), progress: revealProgress)
+                ),
+                innerRadius: .ratio(0.58),
+                angularInset: 2
+            )
+            .cornerRadius(4)
+            .foregroundStyle(by: .value("Status", bucket.status.rawValue))
+            .opacity(
+                selectedStatusBucket == nil || selectedStatusBucket?.status == bucket.status
+                    ? 1 : 0.4
+            )
+            .annotation(position: .overlay) {
+                if bucket.count > 0 {
+                    Text("\(bucket.count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.onAccent)
+                }
+            }
+        }
+        .chartLegend(position: .bottom, alignment: .center, spacing: 12)
+        .chartAngleSelection(value: $selectedStatusAngle)
+        .frame(height: 260)
     }
 
     var flavourChartCard: some View {

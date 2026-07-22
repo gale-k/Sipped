@@ -95,6 +95,10 @@ struct SettingsView: View {
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
     @AppStorage(CollectionShelfFavouriteColour.storageKey) var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
     @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
+    // The default-on AppStorage binding is the only writable UI for the shared wishlist feature
+    // preference; RootView republishes changes through the environment to every presentation.
+    @AppStorage(WishlistFeaturePreference.storageKey) var wishlistFeaturesEnabled =
+        WishlistFeaturePreference.defaultValue
     @AppStorage(AchievementNotificationPreference.normalEnabledKey) private var normalAchievementNotificationsEnabled = false
     @AppStorage(AchievementNotificationPreference.sillyEnabledKey) private var sillyAchievementNotificationsEnabled = false
     @State var draftThemeRaw: String

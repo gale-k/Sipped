@@ -12,6 +12,7 @@ struct CollectionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dailyAppearance) private var dailyAppearance
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled: Bool = false
     @AppStorage(CollectionShelfFavouriteColour.storageKey) private var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
 
@@ -158,6 +159,14 @@ struct CollectionView: View {
             // view closure inside the equatable membership leaf after SwiftUI rebuilds this view.
             guard isCollectionObservationActive else { return }
             installCollectionObservation()
+        }
+        .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
+            // Remove a restored/deep-linked wishlist filter before refreshing the visible grid.
+            filter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
+                filter.statuses,
+                isEnabled: isEnabled
+            )
+            updateDerivedResults()
         }
     }
 
@@ -540,7 +549,7 @@ struct CollectionView: View {
 
                 Divider()
 
-                ForEach(CanStatus.allCases) { status in
+                ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
                     Button {
                         bulkChangeStatus(to: status)
                     } label: {
@@ -670,12 +679,17 @@ struct CollectionView: View {
 
     @ViewBuilder
     private func canQuickActions(for can: Can) -> some View {
-        Button {
-            markDrank(can)
-        } label: {
-            Label(can.status == .drank ? "Already Drank" : "Mark Drank", systemImage: "checkmark.seal.fill")
+        if WishlistFeatureVisibility.presents(
+            status: can.status,
+            isEnabled: wishlistFeaturesEnabled
+        ) {
+            Button {
+                markDrank(can)
+            } label: {
+                Label(can.status == .drank ? "Already Drank" : "Mark Drank", systemImage: "checkmark.seal.fill")
+            }
+            .disabled(can.status == .drank)
         }
-        .disabled(can.status == .drank)
 
         Button {
             editingCan = can
@@ -750,7 +764,7 @@ struct CollectionView: View {
             .sippedPrimaryAction()
 
             Menu {
-                ForEach(CanStatus.allCases) { status in
+                ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
                     Button {
                         bulkChangeStatus(to: status)
                     } label: {
@@ -953,7 +967,7 @@ struct CollectionView: View {
                         draft.favouritesOnly = false
                     }
                 }
-                ForEach(CanStatus.allCases) { status in
+                ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
                     FilterChip(
                         title: status.rawValue,
                         systemImage: status.systemImage,
@@ -1059,7 +1073,8 @@ struct CollectionView: View {
             searchText: debouncedSearchText,
             filter: filter,
             dataSignature: dataSignature ?? recordsRevision,
-            brandSearchTerms: persistedBrandSearchTerms
+            brandSearchTerms: persistedBrandSearchTerms,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
     }
 
@@ -1306,6 +1321,7 @@ struct FilterChip: View {
 
 private struct CanCardPreview: View {
     let can: Can
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
     var body: some View {
         VStack(spacing: 12) {
@@ -1319,9 +1335,14 @@ private struct CanCardPreview: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(SippedThemeColor.primaryText)
 
-                Text(can.status.rawValue)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.secondaryText)
+                if WishlistFeatureVisibility.presents(
+                    status: can.status,
+                    isEnabled: wishlistFeaturesEnabled
+                ) {
+                    Text(can.status.rawValue)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
             }
         }
         .padding(18)

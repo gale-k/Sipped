@@ -8,6 +8,18 @@
     "Removed from favourites" : {
       "comment" : "Confirmation after unfavouriting a can",
       "extractionState" : "manual"
+    },
+    "Reset Wishlist Features" : {
+      "comment" : "Button that restores the optional wishlist UI preference to its default enabled state",
+      "extractionState" : "manual"
+    },
+    "Show Wishlist Features" : {
+      "comment" : "Settings toggle that controls whether wishlist-specific UI is visible",
+      "extractionState" : "manual"
+    },
+    "Show wishlist controls, filters, and collection information throughout the app." : {
+      "comment" : "Explanation below the optional wishlist UI toggle",
+      "extractionState" : "manual"
     }
   },
   "version" : "1.0"

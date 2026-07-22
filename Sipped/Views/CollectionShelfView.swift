@@ -34,6 +34,7 @@ struct CollectionShelfCard: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @State private var isHovered: Bool = false
 
     private var isTried: Bool {
@@ -135,8 +136,13 @@ struct CollectionShelfCard: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                semanticIconBadge(systemImage: can.status.systemImage, color: can.status.tint)
-                    .padding(7)
+                if WishlistFeatureVisibility.presents(
+                    status: can.status,
+                    isEnabled: wishlistFeaturesEnabled
+                ) {
+                    semanticIconBadge(systemImage: can.status.systemImage, color: can.status.tint)
+                        .padding(7)
+                }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)

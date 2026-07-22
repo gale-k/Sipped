@@ -316,7 +316,11 @@ actor BrandSearchIndexRepository {
 }
 
 extension BrandSearchDocument {
-  nonisolated init(entry: BrandCollectionEntry, registry: BrandRegistry = .supported) {
+  nonisolated init(
+    entry: BrandCollectionEntry,
+    registry: BrandRegistry = .supported,
+    wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
+  ) {
     let identity: BrandSearchIdentity
     switch entry.id {
     case .catalogue(let key):
@@ -334,26 +338,43 @@ extension BrandSearchDocument {
     let brand = registry.definition(for: entry.brandID)
     let sizes = entry.sizeMillilitres.flatMap { ["\($0) ml", "\($0)ml"] }
     let availability = entry.availability.map { [$0.rawValue] } ?? []
-    let status = entry.status.map { [$0.rawValue] } ?? []
+    // Hidden wishlist terminology is excluded from the in-memory search corpus as well as the
+    // rendered result, so typing the hidden feature name cannot reveal preserved record state.
+    let status: [String]
+    if let entryStatus = entry.status,
+      WishlistFeatureVisibility.presents(
+        status: entryStatus,
+        isEnabled: wishlistFeaturesEnabled
+      )
+    {
+      status = [entryStatus.rawValue]
+    } else {
+      status = []
+    }
+    // Named arrays keep the search-document initialiser inexpensive for Swift's type checker while
+    // preserving the exact term order used by index equality and tests.
+    let brandTerms = [entry.brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
+      .compactMap { $0 } + (brand?.aliases ?? [])
+    var detailTerms: [String] = entry.flavourNames
+    detailTerms.append(contentsOf: entry.editionNames)
+    detailTerms.append(contentsOf: entry.specialTagNames)
+    detailTerms.append(contentsOf: sizes)
+    detailTerms.append(contentsOf: availability)
+    detailTerms.append(contentsOf: status)
+    var privateTerms = [entry.record?.notes, entry.record?.story].compactMap { $0 }
+    privateTerms.append(contentsOf: entry.record?.occasionNames ?? [])
+    privateTerms.append(contentsOf: entry.record?.moodNames ?? [])
+    let barcodes = (entry.definition?.verifiedBarcodes.map(\.value) ?? [])
+      + (entry.record?.manuallyStoredBarcodes ?? [])
     self.init(
       identity: identity,
       kind: entry.record == nil ? .catalogueDrink : .trackedDrink,
       canonicalName: entry.displayName,
       aliases: entry.aliases,
-      brandTerms: [entry.brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
-        .compactMap { $0 } + (brand?.aliases ?? []),
-      detailTerms: entry.flavourNames
-        + entry.editionNames
-        + entry.specialTagNames
-        + sizes
-        + availability
-        + status,
-      privateTerms: [entry.record?.notes, entry.record?.story]
-        .compactMap { $0 }
-        + (entry.record?.occasionNames ?? [])
-        + (entry.record?.moodNames ?? []),
-      barcodes: (entry.definition?.verifiedBarcodes.map(\.value) ?? [])
-        + (entry.record?.manuallyStoredBarcodes ?? []),
+      brandTerms: brandTerms,
+      detailTerms: detailTerms,
+      privateTerms: privateTerms,
+      barcodes: barcodes,
       isCollected: entry.record != nil,
       isFavourite: entry.isFavourite
     )
