@@ -87,7 +87,7 @@ nonisolated enum CanDesignSecondaryColour: String, Codable, CaseIterable, Hashab
     case .adaptiveMonochrome:
       "Uses black artwork in Light Mode and white artwork in Dark Mode."
     case .themeAccent:
-      "Uses the accent colour from the current Sipped theme in artwork and can gradients."
+      "Uses the theme accent for artwork, dark fills, and the dark end of gradients."
     }
   }
 

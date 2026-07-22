@@ -84,7 +84,7 @@ struct CanDesignView: View {
     case .classic, .stripe, .wave, .label, .chevron, .burst, .bolt:
       shape.fill(
         LinearGradient(
-          colors: colouredBodyGradient,
+          colors: [accent.opacity(0.74), accent, accent.opacity(0.62)],
           startPoint: .leading,
           endPoint: .trailing
         )
@@ -96,7 +96,7 @@ struct CanDesignView: View {
         secondaryDecoration.opacity(colorScheme == .dark ? 0.82 : 0.72)
       }
     case .minimal, .outlined:
-      shape.fill(neutralBody)
+      shape.fill(neutralDesignBody)
     case .gradient, .orbit:
       shape.fill(
         LinearGradient(
@@ -144,14 +144,14 @@ struct CanDesignView: View {
           .fill(accent)
           .frame(width: max(2, size.width * 0.13))
         Rectangle()
-          .fill(secondaryDecoration.opacity(0.82))
+          .fill(neutralDesignDetail.opacity(0.82))
           .frame(width: max(1, size.width * 0.06))
         Spacer(minLength: 0)
       }
       .padding(.leading, size.width * 0.14)
     case .outlined:
       RoundedRectangle(cornerRadius: size.width * 0.14, style: .continuous)
-        .stroke(secondaryDecoration.opacity(0.72), lineWidth: max(1, size.width * 0.035))
+        .stroke(neutralDesignDetail.opacity(0.72), lineWidth: max(1, size.width * 0.035))
         .padding(size.width * 0.17)
     case .gradient:
       Circle()
@@ -237,20 +237,29 @@ struct CanDesignView: View {
     colorScheme == .dark ? Color(white: 0.16) : Color(white: 0.90)
   }
 
-  private var deepNeutral: Color {
-    colorScheme == .dark ? Color.black : Color(white: 0.16)
-  }
-
-  private var colouredBodyGradient: [Color] {
+  private var neutralDesignBody: Color {
     switch secondaryColour {
     case .adaptiveMonochrome:
-      // White / Black remains a decoration choice, preserving the original brand-colour sheen.
-      [accent.opacity(0.74), accent, accent.opacity(0.62)]
+      neutralBody
     case .themeAccent:
-      // Put the resolved theme accent in the brightest central stop so it is visible without
-      // replacing the independent brand colour at either edge of the can.
-      [accent.opacity(0.74), resolvedThemeAccent, accent.opacity(0.62)]
+      // Minimal and Outlined use the theme accent in place of their original neutral dark body.
+      resolvedThemeAccent
     }
+  }
+
+  private var neutralDesignDetail: Color {
+    switch secondaryColour {
+    case .adaptiveMonochrome:
+      secondaryDecoration
+    case .themeAccent:
+      // A theme's matching foreground keeps the thin Minimal stripe and Outlined inset visible
+      // after the body itself becomes that theme's accent colour.
+      secondaryDecorationForeground
+    }
+  }
+
+  private var deepNeutral: Color {
+    colorScheme == .dark ? Color.black : Color(white: 0.16)
   }
 
   private var deepBodyGradient: [Color] {
@@ -258,8 +267,9 @@ struct CanDesignView: View {
     case .adaptiveMonochrome:
       [accent.opacity(0.96), accent.opacity(0.64), deepNeutral]
     case .themeAccent:
-      // Gradient and Orbit retain their dark depth while blending through the selected theme.
-      [accent.opacity(0.96), resolvedThemeAccent.opacity(0.78), deepNeutral]
+      // Theme Accent replaces only the original black endpoint; both leading stops remain the
+      // independent brand colour exactly as they are in the White / Black version.
+      [accent.opacity(0.96), accent.opacity(0.64), resolvedThemeAccent]
     }
   }
 

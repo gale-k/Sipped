@@ -25,9 +25,11 @@ The brand colour remains a separate preference. Changing the colour alters the s
 without changing its identifier; changing the design leaves the colour untouched. The second colour
 is independently selectable as `adaptive-monochrome` (black in Light Mode, white in Dark Mode) or
 `theme-accent` (the nearest resolved Sipped theme accent, including a brand-scoped theme). Theme
-accent colours participate in both decorative artwork and the can's gradient stops while preserving
-the independent brand colour. Fixed highlights, rims, shadows, and readable foregrounds remain
-structural rather than user-selectable.
+accent colours participate in decorative artwork, replace the neutral body of Minimal and Outlined,
+and replace the dark endpoint of the Gradient and Orbit fills while the other gradient stops preserve
+the independent brand colour. Contrasting theme foregrounds keep the Minimal and Outlined details
+visible. Fixed highlights, rims, shadows, and readable foregrounds remain structural rather than
+user-selectable.
 
 ## Persistence and migration
 
