@@ -721,7 +721,8 @@ private struct DisplayFridgeBrandCard: View {
         .shadow(color: fridgeAccent.opacity(0.60), radius: 7, y: 3)
     }
     .overlay(alignment: .topLeading) {
-      if !effectiveReduceTransparency {
+      // The diagonal light ray adds depth in dark mode but is too bright over a light interior.
+      if colorScheme == .dark && !effectiveReduceTransparency {
         DisplayFridgeDoorSheen(accent: fridgeAccent, height: 118)
       }
     }
@@ -874,7 +875,8 @@ private struct AllBrandsDisplayFridgeCard: View {
         .allowsHitTesting(false)
     }
     .overlay(alignment: .topLeading) {
-      if !effectiveReduceTransparency {
+      // Keep the shared fridge's light ray consistent with the per-brand cabinets.
+      if colorScheme == .dark && !effectiveReduceTransparency {
         DisplayFridgeDoorSheen(accent: fridgeAccent, height: 168)
       }
     }
