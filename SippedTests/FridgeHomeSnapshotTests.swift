@@ -87,8 +87,20 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     let newest = Date(timeIntervalSinceReferenceDate: 300)
     let drinks = [
       FridgeDrinkSnapshot(brandID: brandID, status: .drank, rating: 4, dateAdded: middle),
-      FridgeDrinkSnapshot(brandID: brandID, status: .bought, rating: 0, dateAdded: oldest),
-      FridgeDrinkSnapshot(brandID: brandID, status: .wishlist, rating: 0, dateAdded: newest),
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .bought,
+        rating: 0,
+        isFavourite: true,
+        dateAdded: oldest
+      ),
+      FridgeDrinkSnapshot(
+        brandID: brandID,
+        status: .wishlist,
+        rating: 0,
+        isFavourite: true,
+        dateAdded: newest
+      ),
     ]
 
     let snapshot = FridgeHomeSnapshot.make(
@@ -99,8 +111,16 @@ final class FridgeHomeSnapshotTests: XCTestCase {
 
     // The SwiftData query order is deliberately irrelevant: saved dates define the shelf order.
     XCTAssertEqual(
-      try XCTUnwrap(snapshot.brands.first).recentStockStates,
-      [.wishlist, .drank, .bought]
+      try XCTUnwrap(snapshot.brands.first).recentStockItems,
+      [
+        FridgeDisplayStockItem(status: .wishlist, isFavourite: true),
+        FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        FridgeDisplayStockItem(status: .bought, isFavourite: true),
+      ]
+    )
+    XCTAssertEqual(
+      try XCTUnwrap(snapshot.brands.first).recentDrankItems,
+      [FridgeDisplayStockItem(status: .drank, isFavourite: false)]
     )
   }
 

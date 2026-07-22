@@ -52,20 +52,36 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertEqual(FridgeLayoutEditingMode.list.settingsActionTitle, "Customise List Order")
   }
 
-  func testAllBrandsStockUsesOnlyDrankCountAndKeepsIntentionalEmptySlots() {
-    let lightlyDrank = FridgeAllBrandsStockPlan.make(drankCount: 1)
-    let oftenDrank = FridgeAllBrandsStockPlan.make(drankCount: 4)
+  func testAllBrandsStockKeepsRecentDrankFavouriteMetadata() {
+    let lightlyDrank = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: [FridgeDisplayStockItem(status: .drank, isFavourite: true)],
+      drankCount: 1
+    )
+    let oftenDrank = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: Array(
+        repeating: FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        count: 4
+      ),
+      drankCount: 4
+    )
 
     XCTAssertEqual(lightlyDrank.filledCount, 1)
     XCTAssertEqual(lightlyDrank.slots.filter { $0.state == .drank }.count, 1)
     XCTAssertEqual(lightlyDrank.slots.filter { $0.state == .empty }.count, 5)
+    XCTAssertEqual(lightlyDrank.slots.first?.badgeSystemImage, "heart.fill")
     XCTAssertEqual(oftenDrank.filledCount, 4)
     XCTAssertEqual(oftenDrank.slots.filter { $0.state == .drank }.count, 4)
     XCTAssertEqual(oftenDrank.slots.filter { $0.state == .empty }.count, 2)
   }
 
   func testAllBrandsStockCapsLargeHistoriesAndReportsExactOverflow() {
-    let plan = FridgeAllBrandsStockPlan.make(drankCount: 1_000)
+    let plan = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: Array(
+        repeating: FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        count: FridgeAllBrandsStockPlan.slotsPerBrand
+      ),
+      drankCount: 1_000
+    )
 
     XCTAssertEqual(plan.slots.count, FridgeAllBrandsStockPlan.slotsPerBrand)
     XCTAssertEqual(plan.filledCount, FridgeAllBrandsStockPlan.slotsPerBrand)
@@ -74,7 +90,10 @@ final class FridgeHomeStyleTests: XCTestCase {
   }
 
   func testAllBrandsStockClampsMalformedNegativeCountToEmpty() {
-    let plan = FridgeAllBrandsStockPlan.make(drankCount: -8)
+    let plan = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: [FridgeDisplayStockItem(status: .drank, isFavourite: true)],
+      drankCount: -8
+    )
 
     XCTAssertEqual(plan.drankCount, 0)
     XCTAssertEqual(plan.filledCount, 0)
@@ -98,7 +117,7 @@ final class FridgeHomeStyleTests: XCTestCase {
   }
 
   func testEmptyCollectionKeepsThreeIntentionalEmptyShelves() {
-    let plan = FridgeDisplayStockPlan.make(recentStates: [])
+    let plan = FridgeDisplayStockPlan.make(recentItems: [])
 
     XCTAssertEqual(plan.shelves.count, 3)
     XCTAssertTrue(plan.shelves.allSatisfy { $0.count == 6 })
@@ -107,15 +126,25 @@ final class FridgeHomeStyleTests: XCTestCase {
   }
 
   func testPartialCollectionKeepsRecentOrderAndEmptyShelfSpaces() {
-    let recentStates: [FridgeDisplayStockState] = [
-      .wishlist, .bought, .drank, .bought, .drank,
+    let recentItems: [FridgeDisplayStockItem] = [
+      FridgeDisplayStockItem(status: .wishlist, isFavourite: true),
+      FridgeDisplayStockItem(status: .bought, isFavourite: false),
+      FridgeDisplayStockItem(status: .drank, isFavourite: false),
+      FridgeDisplayStockItem(status: .bought, isFavourite: true),
+      FridgeDisplayStockItem(status: .drank, isFavourite: false),
     ]
-    let plan = FridgeDisplayStockPlan.make(recentStates: recentStates)
-    let states = plan.shelves.flatMap { $0 }.map(\.state)
+    let plan = FridgeDisplayStockPlan.make(recentItems: recentItems)
+    let slots = plan.shelves.flatMap { $0 }
+    let states = slots.map(\.state)
 
     XCTAssertEqual(plan.filledCount, 5)
     // The model fills row-major, so the exact newest-first sequence starts at the top-left slot.
-    XCTAssertEqual(Array(states.prefix(recentStates.count)), recentStates)
+    XCTAssertEqual(Array(states.prefix(recentItems.count)), [
+      .wishlist, .bought, .drank, .bought, .drank,
+    ])
+    XCTAssertEqual(Array(slots.prefix(recentItems.count)).map(\.isFavourite), [
+      true, false, false, true, false,
+    ])
     XCTAssertEqual(states.filter { $0 == .drank }.count, 2)
     XCTAssertEqual(states.filter { $0 == .bought }.count, 2)
     XCTAssertEqual(states.filter { $0 == .wishlist }.count, 1)
@@ -124,7 +153,10 @@ final class FridgeHomeStyleTests: XCTestCase {
 
   func testLargeCollectionCapsRenderedCansAndReportsOverflow() {
     let plan = FridgeDisplayStockPlan.make(
-      recentStates: Array(repeating: .drank, count: 1_000)
+      recentItems: Array(
+        repeating: FridgeDisplayStockItem(status: .drank, isFavourite: false),
+        count: 1_000
+      )
     )
 
     XCTAssertEqual(plan.shelves.flatMap { $0 }.count, FridgeDisplayStockPlan.capacity)
@@ -133,14 +165,20 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertFalse(plan.shelves.flatMap { $0 }.contains { $0.state == .empty })
   }
 
-  func testPlaceholderInputsDoNotInflateTrackedCount() {
-    let plan = FridgeDisplayStockPlan.make(
-      recentStates: [.bought, .empty, .wishlist, .empty]
+  func testFavouriteHeartOverridesStatusBadgeWithoutChangingState() {
+    let favouriteWishlist = FridgeDisplayStockSlot(
+      shelf: 0,
+      position: 0,
+      state: .wishlist,
+      isFavourite: true
     )
+    let regularWishlist = FridgeDisplayStockSlot(shelf: 0, position: 1, state: .wishlist)
+    let empty = FridgeDisplayStockSlot(shelf: 0, position: 2, state: .empty)
 
-    XCTAssertEqual(plan.trackedCount, 2)
-    XCTAssertEqual(plan.filledCount, 2)
-    XCTAssertEqual(plan.shelves.flatMap { $0 }.filter { $0.state != .empty }.count, 2)
+    XCTAssertEqual(favouriteWishlist.state, .wishlist)
+    XCTAssertEqual(favouriteWishlist.badgeSystemImage, "heart.fill")
+    XCTAssertEqual(regularWishlist.badgeSystemImage, "star.fill")
+    XCTAssertNil(empty.badgeSystemImage)
   }
 
   func testSnapshotCarriesValidatedBrandColourAndShelfChoice() throws {

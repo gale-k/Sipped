@@ -95,7 +95,7 @@ visibility policy and data-preservation contract.
 - Reuse the same bundle throughout a local calendar day and safely regenerate retired saved options
 - Choose one of twelve reusable can designs independently for every brand, pair it with adaptive
   monochrome or the active theme accent, and preview the same Red Bull-sized artwork used throughout
-  every visual fridge layout
+  every visual fridge layout; favourited fridge cans use a filled heart instead of their status badge
 
 See [Daily Random Appearance](docs/DAILY_RANDOM_APPEARANCE.md) for lifecycle, accessibility,
 persistence, backup and manual-preference guarantees, and [Display Fridges](docs/DISPLAY_FRIDGE.md)

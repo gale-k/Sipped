@@ -35,6 +35,7 @@ struct FridgeHomeView: View {
           brandID: $0.resolvedBrandID,
           status: $0.status,
           rating: $0.rating,
+          isFavourite: $0.isFavourite,
           dateAdded: $0.dateAdded
         )
       }
@@ -628,10 +629,10 @@ private struct DisplayFridgeBrandCard: View {
   private var stockPlan: FridgeDisplayStockPlan {
     // Filtering the already newest-first sequence preserves its relative dates while removing
     // wishlist cans immediately when that presentation preference is disabled.
-    let visibleStates = wishlistFeaturesEnabled
-      ? summary.recentStockStates
-      : summary.recentStockStates.filter { $0 != .wishlist }
-    return FridgeDisplayStockPlan.make(recentStates: visibleStates)
+    let visibleItems = wishlistFeaturesEnabled
+      ? summary.recentStockItems
+      : summary.recentStockItems.filter { $0.status != .wishlist }
+    return FridgeDisplayStockPlan.make(recentItems: visibleItems)
   }
 
   private var fridgeAccent: Color {
@@ -999,8 +1000,11 @@ private struct AllBrandsDisplayFridgeRow: View {
   init(summary: FridgeBrandSummary, action: @escaping () -> Void) {
     self.summary = summary
     self.action = action
-    // The pure stock plan ensures that only drank records influence this shared-fridge shelf.
-    stockPlan = FridgeAllBrandsStockPlan.make(drankCount: summary.drankCount)
+    // The snapshot-supplied drank prefix preserves newest-first favourite badges without rescanning.
+    stockPlan = FridgeAllBrandsStockPlan.make(
+      recentDrankItems: summary.recentDrankItems,
+      drankCount: summary.drankCount
+    )
   }
 
   private var fridgeAccent: Color {
@@ -1131,22 +1135,13 @@ private struct DisplayFridgeCan: View {
       accent: accent,
       monogram: monogram,
       secondaryColour: secondaryColour,
-      badgeSystemImage: slot.state == .empty ? nil : statusSymbol,
+      badgeSystemImage: slot.badgeSystemImage,
       isPlaceholder: slot.state == .empty
     )
     // Every preset occupies the same Red Bull-sized slot, regardless of historic brand silhouette.
     .frame(width: CanDesignMetrics.width(forHeight: 46), height: 46)
     .frame(height: 46, alignment: .bottom)
     .accessibilityHidden(true)
-  }
-
-  private var statusSymbol: String {
-    switch slot.state {
-    case .drank: "checkmark"
-    case .bought: "bag.fill"
-    case .wishlist: "star.fill"
-    case .empty: "circle"
-    }
   }
 }
 

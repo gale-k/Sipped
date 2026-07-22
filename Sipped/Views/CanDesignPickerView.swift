@@ -174,7 +174,7 @@ struct CanDesignPickerView: View {
       // Six samples mirror the real fridge shelf while the tighter gap preserves full can size at
       // the picker's narrowest supported iPhone content width.
       HStack(alignment: .bottom, spacing: 6) {
-        previewCan(badge: "checkmark")
+        previewCan(badge: "heart.fill")
         previewCan(badge: "bag.fill")
         previewCan(badge: "star.fill")
         previewCan(badge: nil)
@@ -242,7 +242,8 @@ struct CanDesignPickerView: View {
             accent: accent,
             monogram: monogram,
             secondaryColour: selectedSecondaryColour,
-            badgeSystemImage: "checkmark"
+            // A heart demonstrates the favourite override consistently across every preset card.
+            badgeSystemImage: "heart.fill"
           )
           .frame(width: CanDesignMetrics.width(forHeight: 78), height: 78)
 

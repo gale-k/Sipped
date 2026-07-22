@@ -153,8 +153,8 @@ nonisolated enum FridgeLayoutEditingMode: Equatable, Sendable {
   }
 }
 
-// The shared display fridge gives every visible brand one bounded shelf. Drank totals alone drive
-// its fill, matching the user's requested meaning while capping decorative work for large histories.
+// The shared display fridge gives every visible brand one bounded shelf. Drank records alone drive
+// its fill, while lightweight favourite metadata lets their visible badges remain truthful.
 nonisolated struct FridgeAllBrandsStockPlan: Equatable, Sendable {
   static let slotsPerBrand = 6
 
@@ -164,14 +164,22 @@ nonisolated struct FridgeAllBrandsStockPlan: Equatable, Sendable {
   var filledCount: Int { min(max(drankCount, 0), Self.slotsPerBrand) }
   var overflowCount: Int { max(drankCount - Self.slotsPerBrand, 0) }
 
-  static func make(drankCount: Int) -> FridgeAllBrandsStockPlan {
+  static func make(
+    recentDrankItems: [FridgeDisplayStockItem],
+    drankCount: Int
+  ) -> FridgeAllBrandsStockPlan {
     let safeDrankCount = max(drankCount, 0)
-    let visibleCount = min(safeDrankCount, slotsPerBrand)
+    // The snapshot supplies a pre-filtered newest-first prefix, keeping repeated SwiftUI row
+    // construction bounded even for brands with very large histories.
+    let visibleCount = min(safeDrankCount, recentDrankItems.count, slotsPerBrand)
+    let visibleItems = Array(recentDrankItems.prefix(visibleCount))
     let slots = (0..<slotsPerBrand).map { position in
-      FridgeDisplayStockSlot(
+      let item = position < visibleItems.count ? visibleItems[position] : nil
+      return FridgeDisplayStockSlot(
         shelf: 0,
         position: position,
-        state: position < visibleCount ? .drank : .empty
+        state: item == nil ? .empty : .drank,
+        isFavourite: item?.isFavourite ?? false
       )
     }
     return FridgeAllBrandsStockPlan(slots: slots, drankCount: safeDrankCount)
@@ -213,14 +221,47 @@ nonisolated enum FridgeDisplayStockState: Equatable, Sendable {
   }
 }
 
+// Status and favourite are deliberately independent: a favourite wishlist record must still
+// disappear when Wishlist presentation is disabled, even though its visible badge becomes a heart.
+nonisolated struct FridgeDisplayStockItem: Equatable, Sendable {
+  let status: CanStatus
+  let isFavourite: Bool
+}
+
 nonisolated struct FridgeDisplayStockSlot: Equatable, Sendable, Identifiable {
   let shelf: Int
   let position: Int
   let state: FridgeDisplayStockState
+  let isFavourite: Bool
+
+  init(
+    shelf: Int,
+    position: Int,
+    state: FridgeDisplayStockState,
+    isFavourite: Bool = false
+  ) {
+    self.shelf = shelf
+    self.position = position
+    self.state = state
+    self.isFavourite = isFavourite
+  }
 
   // Shelf and position are fixed physical coordinates, providing stable SwiftUI identity even
   // when collection counts change between renders.
   var id: Int { (shelf * FridgeDisplayStockPlan.slotsPerShelf) + position }
+
+  // A filled heart takes visual priority for favourites while the underlying state remains
+  // available to filtering, counts and placeholder rendering.
+  var badgeSystemImage: String? {
+    guard state != .empty else { return nil }
+    if isFavourite { return "heart.fill" }
+    switch state {
+    case .drank: return "checkmark"
+    case .bought: return "bag.fill"
+    case .wishlist: return "star.fill"
+    case .empty: return nil
+    }
+  }
 }
 
 // A bounded plan turns arbitrarily large collections into three predictable shelves. Exact counts
@@ -236,23 +277,22 @@ nonisolated struct FridgeDisplayStockPlan: Equatable, Sendable {
   var filledCount: Int { min(max(trackedCount, 0), Self.capacity) }
   var overflowCount: Int { max(trackedCount - Self.capacity, 0) }
 
-  static func make(recentStates: [FridgeDisplayStockState]) -> FridgeDisplayStockPlan {
-    // Empty is a rendered placeholder rather than a record status, so ignoring accidental empty
-    // inputs keeps counts and overflow tied to real tracked cans.
-    let orderedStates = recentStates.filter { $0 != .empty }
-    let visibleStates = Array(orderedStates.prefix(capacity))
+  static func make(recentItems: [FridgeDisplayStockItem]) -> FridgeDisplayStockPlan {
+    let visibleItems = Array(recentItems.prefix(capacity))
 
     let shelves = (0..<shelfCount).map { shelf in
       (0..<slotsPerShelf).map { position in
         let linearIndex = (shelf * slotsPerShelf) + position
+        let item = linearIndex < visibleItems.count ? visibleItems[linearIndex] : nil
         return FridgeDisplayStockSlot(
           shelf: shelf,
           position: position,
           // Row-major placement makes the newest record the first can on the top shelf.
-          state: linearIndex < visibleStates.count ? visibleStates[linearIndex] : .empty
+          state: item.map { FridgeDisplayStockState(status: $0.status) } ?? .empty,
+          isFavourite: item?.isFavourite ?? false
         )
       }
     }
-    return FridgeDisplayStockPlan(shelves: shelves, trackedCount: orderedStates.count)
+    return FridgeDisplayStockPlan(shelves: shelves, trackedCount: recentItems.count)
   }
 }

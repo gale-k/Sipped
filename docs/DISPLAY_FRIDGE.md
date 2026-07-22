@@ -26,17 +26,21 @@ The By Brand stock plan reflects tracked records in descending `dateAdded` order
 record occupies the leftmost position on the top shelf, followed row-by-row by older records. Drank,
 bought and wishlist records retain their own decorative states without being regrouped by status.
 Hiding Wishlist presentation removes those cans while preserving the relative date order of every
-remaining record.
+remaining record. A favourite displays a filled heart in place of its normal status badge without
+changing that underlying status.
 
 ### All Brands
 
 One outer frame, marquee, glass door, reflection and handle surround all visible brands. Each brand
-has one labelled, selectable wire shelf inside the shared cabinet. Its decorative stock is driven
-only by that brand's drank count:
+has one labelled, selectable wire shelf inside the shared cabinet. Its decorative stock uses that
+brand's newest drank records while its exact capacity and overflow remain driven by the drank count:
 
 - Zero drinks keeps six intentional empty can positions.
 - One through six drinks show the same number of upright cans.
 - More than six drinks fill the shelf and show the exact remaining overflow count.
+
+The six newest visible drank records retain favourite hearts in All Brands; older drinks remain
+represented by the exact overflow count.
 
 The cabinet footer reports the exact number of visible brands and total drank records. Keeping one
 row for a zero-drink brand ensures that **All Brands** really includes every fridge-visible brand.
@@ -67,7 +71,8 @@ never forced into decorative cabinet geometry.
 
 Reduce Transparency removes reflections and uses the existing opaque semantic fridge surfaces. The
 cabinets have no continuous animation, blur or image decoding. `FridgeHomeSnapshot` copies only
-scalar brand, status, rating and date values. `FridgeDisplayStockPlan` caps By Brand at eighteen
+scalar brand, status, favourite, rating and date values. It precomputes the bounded All Brands drank
+subset so shelf rows never rescan a large history. `FridgeDisplayStockPlan` caps By Brand at eighteen
 cans per brand, while `FridgeAllBrandsStockPlan` caps All Brands at six cans per brand regardless of
 collection size. The existing 1,000-record aggregation gate therefore remains unchanged.
 

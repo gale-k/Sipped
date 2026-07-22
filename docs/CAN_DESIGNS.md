@@ -18,6 +18,11 @@ read SwiftData, images, or a brand controller. The fridge therefore keeps its ex
 eighteen decorative cans per visible By Brand cabinet and six per visible All Brands shelf. The
 picker's live shelf also shows six full-sized cans so its spacing matches the real fridge.
 
+Fridge stock keeps status and favourite metadata separate. A favourited tracked drink replaces its
+usual checkmark, bag or star badge with `heart.fill`, while its saved status continues to control
+counts, Wishlist visibility and All Brands eligibility. The live shelf and every preset card include
+the same heart treatment, so the picker previews the artwork used by a real favourite.
+
 Every call site derives its width from the same 24:46 Red Bull can aspect ratio. Historic
 `defaultShelfStyleRaw` values remain in saved brand data for downgrade compatibility, but no longer
 alter can geometry or appear as a current setting.

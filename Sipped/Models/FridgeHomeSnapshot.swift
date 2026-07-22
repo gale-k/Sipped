@@ -6,17 +6,20 @@ nonisolated struct FridgeDrinkSnapshot: Equatable, Sendable {
   let brandID: BrandID
   let status: CanStatus
   let rating: Double
+  let isFavourite: Bool
   let dateAdded: Date
 
   init(
     brandID: BrandID,
     status: CanStatus,
     rating: Double,
+    isFavourite: Bool = false,
     dateAdded: Date = .distantPast
   ) {
     self.brandID = brandID
     self.status = status
     self.rating = rating
+    self.isFavourite = isFavourite
     // The default keeps existing fixtures source-compatible while live records always supply their
     // saved creation date. No date is persisted or migrated by this transient Home snapshot.
     self.dateAdded = dateAdded
@@ -41,7 +44,8 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
   let drankCount: Int
   let wishlistCount: Int
   let unratedCount: Int
-  let recentStockStates: [FridgeDisplayStockState]
+  let recentStockItems: [FridgeDisplayStockItem]
+  let recentDrankItems: [FridgeDisplayStockItem]
 
   init(
     id: BrandID,
@@ -57,7 +61,8 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
     drankCount: Int,
     wishlistCount: Int,
     unratedCount: Int,
-    recentStockStates: [FridgeDisplayStockState] = []
+    recentStockItems: [FridgeDisplayStockItem] = [],
+    recentDrankItems: [FridgeDisplayStockItem] = []
   ) {
     self.id = id
     self.displayName = displayName
@@ -74,8 +79,9 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
     self.drankCount = drankCount
     self.wishlistCount = wishlistCount
     self.unratedCount = unratedCount
-    // This bounded-render input remains independent from the exact totals shown in the footer.
-    self.recentStockStates = recentStockStates
+    // Ordered lightweight stock values remain independent from the exact totals shown in the footer.
+    self.recentStockItems = recentStockItems
+    self.recentDrankItems = recentDrankItems
   }
 
   var primaryCountText: String {
@@ -117,14 +123,26 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
 
       let visual = preference.resolvedFallbackVisual(registry: registry)
       let matchingDrinks = drinksByBrand[preference.id] ?? []
-      let recentStockStates = matchingDrinks.enumerated()
+      let recentStockItems = matchingDrinks.enumerated()
         .sorted { lhs, rhs in
           // Preserve incoming order for equal timestamps so old imports with coarse dates do not
           // flicker between status treatments across otherwise identical snapshot rebuilds.
           if lhs.element.dateAdded == rhs.element.dateAdded { return lhs.offset < rhs.offset }
           return lhs.element.dateAdded > rhs.element.dateAdded
         }
-        .map { FridgeDisplayStockState(status: $0.element.status) }
+        .map {
+          FridgeDisplayStockItem(
+            status: $0.element.status,
+            isFavourite: $0.element.isFavourite
+          )
+        }
+      // All Brands needs only the six newest drank records; precomputing that bounded subset keeps
+      // filtering out of every SwiftUI shelf-row reconstruction.
+      let recentDrankItems = Array(
+        recentStockItems.lazy
+          .filter { $0.status == .drank }
+          .prefix(FridgeAllBrandsStockPlan.slotsPerBrand)
+      )
       return FridgeBrandSummary(
         id: preference.id,
         displayName: preference.resolvedDisplayName(registry: registry),
@@ -146,7 +164,8 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
         // Only consumed drinks are expected to have ratings; wishlist and bought rows therefore do
         // not inflate the useful "to rate" count shown on the fridge.
         unratedCount: matchingDrinks.lazy.filter { $0.status == .drank && $0.rating <= 0 }.count,
-        recentStockStates: recentStockStates
+        recentStockItems: recentStockItems,
+        recentDrankItems: recentDrankItems
       )
     }
     return FridgeHomeSnapshot(brands: summaries)
