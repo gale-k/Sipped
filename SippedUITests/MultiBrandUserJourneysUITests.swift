@@ -304,6 +304,71 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 138 - Inline themed brand management", from: app)
     }
 
+    func testCanDesignAndSecondaryColourPersistForAUserBrand() {
+        let sessionID = UUID().uuidString
+        var app = launchApp(
+            routeURL: "sipped://v1/settings/brands",
+            usesUserCreatedBrandFixture: true,
+            sessionID: sessionID
+        )
+
+        // Open the existing inline brand manager and the reusable design picker through the same
+        // controls a person uses, ensuring the feature does not depend on a test-only route.
+        let manageBrands = app.buttons["brand-fridge.manage"]
+        scrollToElement(manageBrands, in: app)
+        manageBrands.tap()
+        let brandSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
+        scrollToElement(brandSettings, in: app)
+        brandSettings.tap()
+        let canDesign = app.buttons["brand-settings.can-design.\(auroraBrandID)"]
+        scrollToElement(canDesign, in: app)
+        canDesign.tap()
+
+        XCTAssertTrue(app.navigationBars["Can Design"].waitForExistence(timeout: 8))
+        let secondColour = app.descendants(matching: .any)["can-design.secondary-colour"]
+        XCTAssertTrue(secondColour.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondColour.buttons["White / Black"].isSelected)
+        XCTAssertTrue(secondColour.buttons["Theme Accent"].exists)
+        keepScreenshot(named: "Issue 142 - Adaptive second colour", from: app)
+        secondColour.buttons["Theme Accent"].tap()
+
+        // Bolt is one of the four additional vector presets. Scrolling to its stable identifier also
+        // proves the adaptive grid exposes the complete twelve-design catalogue on compact iPhone.
+        let bolt = app.buttons["can-design.bolt"]
+        scrollToElement(bolt, in: app)
+        bolt.tap()
+        keepScreenshot(named: "Issue 142 - Can design picker", from: app)
+        app.buttons["Done"].tap()
+
+        let stagedDesign = app.buttons["brand-settings.can-design.\(auroraBrandID)"]
+        XCTAssertTrue(stagedDesign.waitForExistence(timeout: 5))
+        XCTAssertTrue(stagedDesign.label.contains("Bolt"))
+        XCTAssertTrue(stagedDesign.label.contains("Theme Accent"))
+        let saveChanges = app.buttons["brand-settings.save"]
+        scrollToElement(saveChanges, in: app)
+        saveChanges.tap()
+        XCTAssertTrue(manageBrands.waitForExistence(timeout: 5))
+        app.terminate()
+
+        // Relaunching the same isolated fixture session verifies file-store persistence rather than
+        // accepting only the manager's transient draft state. Omitting the seed flag is deliberate:
+        // the second process must load the file written by Save Changes instead of recreating it.
+        app = launchApp(
+            routeURL: "sipped://v1/settings/brands",
+            sessionID: sessionID
+        )
+        let reopenedManager = app.buttons["brand-fridge.manage"]
+        scrollToElement(reopenedManager, in: app)
+        reopenedManager.tap()
+        let reopenedSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
+        scrollToElement(reopenedSettings, in: app)
+        reopenedSettings.tap()
+        let persistedDesign = app.buttons["brand-settings.can-design.\(auroraBrandID)"]
+        scrollToElement(persistedDesign, in: app)
+        XCTAssertTrue(persistedDesign.label.contains("Bolt"))
+        XCTAssertTrue(persistedDesign.label.contains("Theme Accent"))
+    }
+
     func testUnknownLegacyBrandRouteShowsExplicitRecovery() {
         let app = launchApp(routeURL: "sipped://v1/brand/red-bull/collection")
         XCTAssertTrue(app.staticTexts["Brand is not supported"].waitForExistence(timeout: 15))

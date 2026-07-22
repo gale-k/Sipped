@@ -93,10 +93,15 @@ visibility policy and data-preservation contract.
 - Shuffle the current day on demand while retaining every manual choice underneath for instant
   restoration when daily mode is disabled
 - Reuse the same bundle throughout a local calendar day and safely regenerate retired saved options
+- Choose one of twelve reusable can designs independently for every brand, pair it with adaptive
+  monochrome or the active theme accent, and preview the same Red Bull-sized artwork used throughout
+  every visual fridge layout
 
 See [Daily Random Appearance](docs/DAILY_RANDOM_APPEARANCE.md) for lifecycle, accessibility,
 persistence, backup and manual-preference guarantees, and [Display Fridges](docs/DISPLAY_FRIDGE.md)
-for the optional per-brand and shared stocked-cabinet presentations.
+for the optional per-brand and shared stocked-cabinet presentations. See
+[Reusable Can Designs](docs/CAN_DESIGNS.md) for preset identity, migration, rendering, and backup
+guarantees.
 
 ### Settings organisation
 - Manage brand-scoped Edition and Flavour tags, global Special tags, and reusable Context presets

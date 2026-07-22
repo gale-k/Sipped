@@ -192,7 +192,9 @@
         "isEnabled": {"type": "boolean"},
         "isVisibleInFridge": {"type": "boolean"},
         "logicalOrder": {"type": "integer"},
-        "selectedThemeRawID": {"$ref": "#/$defs/nullableString"}
+        "selectedThemeRawID": {"$ref": "#/$defs/nullableString"},
+        "selectedCanDesignRawID": {"$ref": "#/$defs/nullableString"},
+        "selectedCanDesignSecondaryColourRawID": {"$ref": "#/$defs/nullableString"}
       },
       "additionalProperties": true
     },

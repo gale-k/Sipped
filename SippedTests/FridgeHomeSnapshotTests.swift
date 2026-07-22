@@ -86,6 +86,51 @@ final class FridgeHomeSnapshotTests: XCTestCase {
     XCTAssertEqual(brand.id, BrandID(rawValue: "future-brand"))
     XCTAssertEqual(brand.displayName, "Unknown brand")
     XCTAssertEqual(brand.monogram, "?")
+    XCTAssertEqual(brand.canDesign, .classic)
+    XCTAssertEqual(brand.canDesignSecondaryColour, .adaptiveMonochrome)
+  }
+
+  func testSummaryCarriesEachBrandsResolvedCanDesignIndependently() throws {
+    let firstID = BrandID(rawValue: "first-brand")
+    let secondID = BrandID(rawValue: "second-brand")
+    let preferences = BrandPreferencesDocument(brands: [
+      BrandPreference(
+        brandIDRaw: firstID.rawValue,
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 0,
+        selectedCanDesignRawID: CanDesignPreset.stripe.rawValue,
+        selectedCanDesignSecondaryColourRawID: CanDesignSecondaryColour.themeAccent.rawValue,
+        displayName: "First Brand"
+      ),
+      BrandPreference(
+        brandIDRaw: secondID.rawValue,
+        isEnabled: true,
+        isVisibleInFridge: true,
+        logicalOrder: 1,
+        selectedCanDesignRawID: CanDesignPreset.minimal.rawValue,
+        selectedCanDesignSecondaryColourRawID:
+          CanDesignSecondaryColour.adaptiveMonochrome.rawValue,
+        displayName: "Second Brand"
+      ),
+    ])
+
+    let snapshot = FridgeHomeSnapshot.make(
+      preferences: preferences,
+      layout: .defaultDocument(preferences: preferences),
+      drinks: []
+    )
+
+    XCTAssertEqual(snapshot.brands.first { $0.id == firstID }?.canDesign, .stripe)
+    XCTAssertEqual(snapshot.brands.first { $0.id == secondID }?.canDesign, .minimal)
+    XCTAssertEqual(
+      snapshot.brands.first { $0.id == firstID }?.canDesignSecondaryColour,
+      .themeAccent
+    )
+    XCTAssertEqual(
+      snapshot.brands.first { $0.id == secondID }?.canDesignSecondaryColour,
+      .adaptiveMonochrome
+    )
   }
 
   func testNoVisibleBrandsProducesEmptySnapshotWithoutMutatingPreferences() {

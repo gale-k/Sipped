@@ -506,7 +506,8 @@ enum CollectionExporter {
             }
             guard scopedPreferences != nil || scopedLayout != nil else { return nil }
             // Global settings and navigation history are omitted because they cannot be attributed
-            // to one brand. The per-brand theme remains in the scoped preference entry.
+            // to one brand. Per-brand theme, can-design, and secondary-colour choices remain in the
+            // scoped entry because the complete preference value is portable by stable brand ID.
             return BackupPersonalisation(
                 brandPreferences: scopedPreferences,
                 fridgeLayout: scopedLayout,

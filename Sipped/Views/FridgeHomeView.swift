@@ -704,7 +704,8 @@ private struct DisplayFridgeBrandCard: View {
             slots: stockPlan.shelves[shelf],
             accent: fridgeAccent,
             monogram: summary.monogram,
-            silhouette: summary.canSilhouette
+            design: summary.canDesign,
+            secondaryColour: summary.canDesignSecondaryColour
           )
         }
       }
@@ -1037,7 +1038,8 @@ private struct AllBrandsDisplayFridgeRow: View {
             slots: stockPlan.slots,
             accent: fridgeAccent,
             monogram: summary.monogram,
-            silhouette: summary.canSilhouette
+            design: summary.canDesign,
+            secondaryColour: summary.canDesignSecondaryColour
           )
 
           if stockPlan.overflowCount > 0 {
@@ -1075,7 +1077,8 @@ private struct DisplayFridgeShelf: View {
   let slots: [FridgeDisplayStockSlot]
   let accent: Color
   let monogram: String
-  let silhouette: FridgeCanSilhouette
+  let design: CanDesignPreset
+  let secondaryColour: CanDesignSecondaryColour
 
   var body: some View {
     VStack(spacing: 0) {
@@ -1085,7 +1088,8 @@ private struct DisplayFridgeShelf: View {
             slot: slot,
             accent: accent,
             monogram: monogram,
-            silhouette: silhouette
+            design: design,
+            secondaryColour: secondaryColour
           )
           .frame(maxWidth: .infinity)
         }
@@ -1116,69 +1120,22 @@ private struct DisplayFridgeCan: View {
   let slot: FridgeDisplayStockSlot
   let accent: Color
   let monogram: String
-  let silhouette: FridgeCanSilhouette
-
-  private var canSize: CGSize {
-    switch silhouette {
-    case .standard: CGSize(width: 29, height: 41)
-    case .slim: CGSize(width: 24, height: 46)
-    }
-  }
+  let design: CanDesignPreset
+  let secondaryColour: CanDesignSecondaryColour
 
   var body: some View {
-    Group {
-      if slot.state == .empty {
-        RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-          .stroke(
-            accent.opacity(0.18),
-            style: StrokeStyle(lineWidth: 1, dash: [3, 3])
-          )
-          .frame(width: canSize.width, height: canSize.height)
-      } else {
-        filledCan
-      }
-    }
+    CanDesignView(
+      preset: design,
+      accent: accent,
+      monogram: monogram,
+      secondaryColour: secondaryColour,
+      badgeSystemImage: slot.state == .empty ? nil : statusSymbol,
+      isPlaceholder: slot.state == .empty
+    )
+    // Every preset occupies the same Red Bull-sized slot, regardless of historic brand silhouette.
+    .frame(width: CanDesignMetrics.width(forHeight: 46), height: 46)
     .frame(height: 46, alignment: .bottom)
     .accessibilityHidden(true)
-  }
-
-  private var filledCan: some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-        .fill(
-          LinearGradient(
-            colors: [accent.opacity(0.72), accent, accent.opacity(0.62)],
-            startPoint: .leading,
-            endPoint: .trailing
-          )
-        )
-      Capsule()
-        .fill(Color.white.opacity(0.50))
-        .frame(width: canSize.width * 0.56, height: 2)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, 2)
-      Capsule()
-        .fill(Color.white.opacity(0.34))
-        .frame(width: 2, height: canSize.height * 0.60)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 4)
-      VStack(spacing: 1) {
-        Text(monogram)
-          .font(.system(size: 9, weight: .black, design: .rounded))
-          .lineLimit(1)
-          .minimumScaleFactor(0.5)
-        Image(systemName: statusSymbol)
-          .font(.system(size: 6, weight: .bold))
-      }
-      .foregroundStyle(Color.white)
-      .shadow(color: Color.black.opacity(0.28), radius: 1, y: 1)
-    }
-    .frame(width: canSize.width, height: canSize.height)
-    .overlay {
-      RoundedRectangle(cornerRadius: canSize.width * 0.23, style: .continuous)
-        .stroke(Color.white.opacity(0.34), lineWidth: 0.75)
-    }
-    .shadow(color: Color.black.opacity(0.25), radius: 2, y: 2)
   }
 
   private var statusSymbol: String {
@@ -1200,20 +1157,18 @@ private struct FridgeBrandMonogram: View {
   }
 
   var body: some View {
-    ZStack {
-      // Original Sipped-owned geometry provides a recognisable can silhouette without copying a
-      // manufacturer's logo, product artwork or trade dress.
-      RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-        .fill(accent.gradient)
-      Capsule()
-        .fill(.white.opacity(0.42))
-        .frame(width: size * 0.34, height: 3)
-        .offset(y: -size * 0.34)
-      Text(summary.monogram)
-        .font(.system(size: size * 0.40, weight: .black, design: .rounded))
-        .foregroundStyle(.white)
-    }
-    .frame(width: size * 0.68, height: size)
+    // Legacy fridge cards and the accessibility List now use the same selected artwork as every
+    // stocked shelf, so switching presentation never falls back to a generic brand can.
+    CanDesignView(
+      preset: summary.canDesign,
+      accent: accent,
+      monogram: summary.monogram,
+      secondaryColour: summary.canDesignSecondaryColour
+    )
+    // Legacy cards and the accessibility list do not otherwise establish per-row theme scopes.
+    // Scoping only the artwork makes Theme Accent honour this brand without recolouring the card.
+    .sippedThemeScope(.brand(summary.id))
+    .frame(width: CanDesignMetrics.width(forHeight: size), height: size)
     .shadow(color: accent.opacity(0.24), radius: 6, y: 3)
     .accessibilityHidden(true)
   }

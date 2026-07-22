@@ -23,11 +23,47 @@ nonisolated struct FridgeBrandSummary: Identifiable, Equatable, Sendable {
   let monogram: String
   let accentHex: String
   let configuredFridgeColourHex: String?
+  // This legacy resolution remains available to existing snapshot consumers, but current can
+  // artwork deliberately ignores it so every design uses one consistent Red Bull-sized frame.
   let canSilhouette: FridgeCanSilhouette
+  let canDesign: CanDesignPreset
+  let canDesignSecondaryColour: CanDesignSecondaryColour
   let trackedCount: Int
   let drankCount: Int
   let wishlistCount: Int
   let unratedCount: Int
+
+  init(
+    id: BrandID,
+    displayName: String,
+    shortDisplayName: String?,
+    monogram: String,
+    accentHex: String,
+    configuredFridgeColourHex: String?,
+    canSilhouette: FridgeCanSilhouette,
+    canDesign: CanDesignPreset = .defaultValue,
+    canDesignSecondaryColour: CanDesignSecondaryColour = .defaultValue,
+    trackedCount: Int,
+    drankCount: Int,
+    wishlistCount: Int,
+    unratedCount: Int
+  ) {
+    self.id = id
+    self.displayName = displayName
+    self.shortDisplayName = shortDisplayName
+    self.monogram = monogram
+    self.accentHex = accentHex
+    self.configuredFridgeColourHex = configuredFridgeColourHex
+    self.canSilhouette = canSilhouette
+    // The default keeps source compatibility for neutral summaries created outside Home while all
+    // real fridge snapshots still pass the brand's resolved preference explicitly.
+    self.canDesign = canDesign
+    self.canDesignSecondaryColour = canDesignSecondaryColour
+    self.trackedCount = trackedCount
+    self.drankCount = drankCount
+    self.wishlistCount = wishlistCount
+    self.unratedCount = unratedCount
+  }
 
   var primaryCountText: String {
     "\(trackedCount) tracked"
@@ -79,6 +115,10 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
           preferredRaw: preference.defaultShelfStyleRaw,
           fallbackRaw: visual.silhouetteToken
         ),
+        // Resolve the open persistence value once per brand. Every bounded shelf can then receives
+        // the same cheap enum value, avoiding repeated string work inside SwiftUI's render tree.
+        canDesign: preferences.canDesign(for: preference.id),
+        canDesignSecondaryColour: preferences.canDesignSecondaryColour(for: preference.id),
         trackedCount: matchingDrinks.count,
         drankCount: matchingDrinks.lazy.filter { $0.status == .drank }.count,
         wishlistCount: matchingDrinks.lazy.filter { $0.status == .wishlist }.count,

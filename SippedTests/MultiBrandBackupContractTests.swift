@@ -114,6 +114,14 @@ final class MultiBrandBackupContractTests: XCTestCase {
             analysis.export.personalisation?.brandPreferences?.brands.map(\.brandIDRaw),
             [BrandID.redBull.rawValue]
         )
+        let selectedBrandPreference = try XCTUnwrap(
+            analysis.export.personalisation?.brandPreferences?.preference(for: .redBull)
+        )
+        XCTAssertEqual(selectedBrandPreference.selectedCanDesignRawID, CanDesignPreset.bolt.rawValue)
+        XCTAssertEqual(
+            selectedBrandPreference.selectedCanDesignSecondaryColourRawID,
+            CanDesignSecondaryColour.themeAccent.rawValue
+        )
         XCTAssertEqual(
             analysis.export.personalisation?.fridgeLayout?.placements.map(\.brandIDRaw),
             [BrandID.redBull.rawValue]
@@ -149,6 +157,11 @@ final class MultiBrandBackupContractTests: XCTestCase {
         XCTAssertTrue(analysis.export.expeditions?.associations.isEmpty ?? false)
         XCTAssertNil(analysis.export.achievementNotificationHistory)
         XCTAssertEqual(analysis.export.personalisation?.brandPreferences, fixture.preferences)
+        XCTAssertEqual(
+            analysis.export.personalisation?.brandPreferences?
+                .canDesignSecondaryColour(for: .monsterEnergy),
+            .adaptiveMonochrome
+        )
         XCTAssertEqual(analysis.export.personalisation?.fridgeLayout, fixture.layout)
         XCTAssertEqual(analysis.export.personalisation?.appSettings, settings)
     }
@@ -609,14 +622,20 @@ final class MultiBrandBackupContractTests: XCTestCase {
                     isEnabled: true,
                     isVisibleInFridge: true,
                     logicalOrder: 0,
-                    selectedThemeRawID: "classic-sipped"
+                    selectedThemeRawID: "classic-sipped",
+                    selectedCanDesignRawID: CanDesignPreset.orbit.rawValue,
+                    selectedCanDesignSecondaryColourRawID:
+                        CanDesignSecondaryColour.adaptiveMonochrome.rawValue
                 ),
                 BrandPreference(
                     brandIDRaw: BrandID.redBull.rawValue,
                     isEnabled: true,
                     isVisibleInFridge: true,
                     logicalOrder: 1,
-                    selectedThemeRawID: "berry-pop"
+                    selectedThemeRawID: "berry-pop",
+                    selectedCanDesignRawID: CanDesignPreset.bolt.rawValue,
+                    selectedCanDesignSecondaryColourRawID:
+                        CanDesignSecondaryColour.themeAccent.rawValue
                 ),
             ],
             lastOpenedBrandIDRaw: BrandID.redBull.rawValue,
