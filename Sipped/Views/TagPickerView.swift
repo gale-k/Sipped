@@ -136,8 +136,8 @@ struct TagPickerView: View {
             }
         } else {
             SippedHaptics.impact()
-            // Brand-local taxonomy uses the form's immutable identity. Special tags remain global
-            // and can therefore be reused without crossing flavour or edition vocabularies.
+            // Brand-local taxonomy uses the form's currently selected identity. The Fridge form
+            // clears these staged tags if that identity changes; special tags remain global.
             let tag = Tag(
                 name: trimmed,
                 kind: kind,

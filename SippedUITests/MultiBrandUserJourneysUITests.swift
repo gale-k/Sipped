@@ -27,15 +27,36 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Your fridge"].exists)
         XCTAssertFalse(app.navigationBars["Sipped"].exists)
 
-        let logAction = app.buttons["Log a drink"]
+        let logAction = app.buttons["Log a new can"]
+        let timelineAction = app.buttons["Open timeline"]
         let randomAction = app.buttons["Choose a random drink"]
         XCTAssertTrue(logAction.waitForExistence(timeout: 5))
+        XCTAssertTrue(timelineAction.waitForExistence(timeout: 5))
         XCTAssertTrue(randomAction.waitForExistence(timeout: 5))
-        // Compact actions stay on one row and no longer stack extra padding above a full tap target.
+        // Compact actions stay on one row and retain the same full-height tap target.
+        XCTAssertEqual(logAction.frame.midY, timelineAction.frame.midY, accuracy: 1)
         XCTAssertEqual(logAction.frame.midY, randomAction.frame.midY, accuracy: 1)
         XCTAssertLessThanOrEqual(logAction.frame.height, 60)
+        XCTAssertLessThanOrEqual(timelineAction.frame.height, 60)
         XCTAssertLessThanOrEqual(randomAction.frame.height, 60)
+
+        // The Fridge opens the existing new-can form directly, then uniquely lets this entry point
+        // change the durable brand before Save without altering other fixed-brand forms.
         logAction.tap()
+        XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 5))
+        let brandPicker = app.descendants(matching: .any)["can-form.brand"]
+        XCTAssertTrue(brandPicker.waitForExistence(timeout: 5))
+        XCTAssertEqual(brandPicker.value as? String, "Aurora Energy")
+        brandPicker.tap()
+        let summitLogOption = app.buttons["Summit Charge"]
+        XCTAssertTrue(summitLogOption.waitForExistence(timeout: 5))
+        summitLogOption.tap()
+        XCTAssertEqual(brandPicker.value as? String, "Summit Charge")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
+
+        XCTAssertTrue(timelineAction.waitForExistence(timeout: 5))
+        timelineAction.tap()
         XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
         let switcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(switcher.waitForExistence(timeout: 5))
@@ -62,8 +83,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         )
         // At the largest accessibility category the actions reflow vertically but retain their
         // full semantic labels and usable hit targets above the same three-item tab bar.
-        XCTAssertTrue(accessibilityApp.buttons["Log a drink"].waitForExistence(timeout: 8))
-        XCTAssertTrue(accessibilityApp.buttons["Log a drink"].isHittable)
+        XCTAssertTrue(accessibilityApp.buttons["Log a new can"].waitForExistence(timeout: 8))
+        XCTAssertTrue(accessibilityApp.buttons["Log a new can"].isHittable)
+        XCTAssertTrue(accessibilityApp.buttons["Open timeline"].isHittable)
         XCTAssertTrue(accessibilityApp.buttons["Choose a random drink"].isHittable)
         XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
@@ -239,7 +261,8 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
                 let label = issue.element?.label ?? ""
                 let isIssue126Target = identifier.hasPrefix("fridge.brand.")
                     || identifier == "brand-scope.switcher"
-                    || label == "Log a drink"
+                    || label == "Log a new can"
+                    || label == "Open timeline"
                     || label == "Choose a random drink"
                 if isIssue126Target {
                     targetIssues.append("\(issue.compactDescription): \(label) [\(identifier)]")

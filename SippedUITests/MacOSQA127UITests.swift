@@ -91,9 +91,9 @@ final class MacOSQA127UITests: XCTestCase {
   func testMonthlyReportIconIsVisibleAndNamedTwice() throws {
     for attempt in 1...2 {
       let app = launchApp(sessionID: "issue-127-monthly-report-\(attempt)")
-      let logAction = app.buttons["Log a drink"]
-      XCTAssertTrue(logAction.waitForExistence(timeout: 8))
-      logAction.click()
+      let timelineAction = app.buttons["Open timeline"]
+      XCTAssertTrue(timelineAction.waitForExistence(timeout: 8))
+      timelineAction.click()
       XCTAssertTrue(app.staticTexts["Drink Log"].waitForExistence(timeout: 5))
 
       let monthlyReport = app.buttons["Monthly report"]

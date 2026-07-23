@@ -337,7 +337,10 @@ struct RootView: View {
                     activeScope: homeRouter.scope,
                     selectScope: { selectScope($0, in: .home) },
                     manageBrands: openBrandManagement,
-                    openLog: { presentFridgeFeature(.log) },
+                    // The durable `.log` presentation still owns the historical activity screen;
+                    // the Fridge exposes it under the clearer Timeline action without rewriting
+                    // restoration snapshots or external links.
+                    openTimeline: { presentFridgeFeature(.log) },
                     openRandom: { presentFridgeFeature(.random) }
                 )
                 .onAppear {

@@ -31,9 +31,10 @@ struct CanFormView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
 
     let can: Can?
-    // Identity is immutable for the lifetime of the form. The value is explicit even for Monster
-    // so a future entry point cannot accidentally create a record under the storage default.
-    let trackingContext: TrackingRecordContext
+    // Most entry points keep identity fixed. The Fridge Log action can opt into a short list of
+    // user-managed brands, with this local value becoming immutable again when Save begins.
+    @State private var trackingContext: TrackingRecordContext
+    let selectableBrandIDs: [BrandID]
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
@@ -202,6 +203,7 @@ struct CanFormView: View {
         can: Can? = nil,
         draft: CanFormDraft? = nil,
         trackingContext: TrackingRecordContext? = nil,
+        selectableBrandIDs: [BrandID] = [],
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil
@@ -211,7 +213,12 @@ struct CanFormView: View {
             ?? draft?.trackingContext
             ?? .monsterUserManaged
         self.can = can
-        self.trackingContext = resolvedTrackingContext
+        _trackingContext = State(initialValue: resolvedTrackingContext)
+        // Editing and catalogue forms never permit identity changes. Callers must opt in with a
+        // concrete list, and the current context remains available even if a malformed list omits it.
+        self.selectableBrandIDs = can == nil
+            ? Self.uniqueBrandIDs([resolvedTrackingContext.brandID] + selectableBrandIDs)
+            : []
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
@@ -279,8 +286,20 @@ struct CanFormView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     formCard(title: "Brand", systemImage: "building.2.fill") {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(brandDisplayName)
-                                .font(.headline)
+                            if selectableBrandIDs.count > 1 {
+                                Picker("Brand", selection: selectedBrandID) {
+                                    ForEach(selectableBrandIDs, id: \.self) { brandID in
+                                        Text(brandPreferencesController.document.displayName(for: brandID))
+                                            .tag(brandID)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .accessibilityIdentifier("can-form.brand")
+                                .accessibilityValue(brandDisplayName)
+                            } else {
+                                Text(brandDisplayName)
+                                    .font(.headline)
+                            }
                             if trackingContext.catalogueDrinkID != nil {
                                 // Imported and older records retain catalogue identity even when
                                 // this build does not ship the original definition.
@@ -293,7 +312,9 @@ struct CanFormView: View {
                                     .foregroundStyle(SippedThemeColor.secondaryText)
                             }
                         }
-                        .accessibilityElement(children: .combine)
+                        .accessibilityElement(
+                            children: selectableBrandIDs.count > 1 ? .contain : .combine
+                        )
                     }
 
                     formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
@@ -1009,6 +1030,29 @@ struct CanFormView: View {
         }
     }
 
+    private var selectedBrandID: Binding<BrandID> {
+        Binding(
+            get: { trackingContext.brandID },
+            set: switchTrackingBrand
+        )
+    }
+
+    private func switchTrackingBrand(to brandID: BrandID) {
+        guard can == nil,
+              selectableBrandIDs.contains(brandID),
+              brandID != trackingContext.brandID
+        else { return }
+
+        // Flavour and edition tags belong to one brand taxonomy. A Fridge-only brand change keeps
+        // global special tags and the person's other staged form values while preventing cross-brand
+        // relationships or unsaved brand-local tags from following the record.
+        discardStagedTags()
+        flavourTags.removeAll()
+        editionTags.removeAll()
+        stagedTags.removeAll { $0.kind != .special }
+        trackingContext = TrackingRecordContext(brandID: brandID)
+    }
+
     private func stageTag(_ tag: Tag) {
         // New tags remain local to this form until the parent can has passed validation and saved.
         guard !stagedTags.contains(where: { $0 === tag }) else { return }
@@ -1316,6 +1360,11 @@ struct CanFormView: View {
         // Custom brand identity lives in the saved preferences document rather than the legacy
         // compiled registry, so add/edit forms show exactly the name chosen in Settings.
         brandPreferencesController.document.displayName(for: trackingContext.brandID)
+    }
+
+    nonisolated private static func uniqueBrandIDs(_ brandIDs: [BrandID]) -> [BrandID] {
+        var seen: Set<BrandID> = []
+        return brandIDs.filter { seen.insert($0).inserted }
     }
 
     private func storedRating(_ rating: Double) -> Double? {

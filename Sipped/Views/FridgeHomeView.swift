@@ -1,6 +1,12 @@
 import SwiftData
 import SwiftUI
 
+private struct FridgeCanLogRequest: Identifiable {
+  let brandID: BrandID
+
+  var id: BrandID { brandID }
+}
+
 struct FridgeHomeView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
@@ -17,11 +23,14 @@ struct FridgeHomeView: View {
   @Binding var navigationPath: [AppRoute]
   @State private var visibleRecordOrder: [PersistentIdentifier] = []
   @State private var trackingSelectionHint: TrackingRouteSelectionHint?
+  @State private var canLogRequest: FridgeCanLogRequest?
+  @State private var showingMissingLogBrandAlert = false
+  @State private var saveToast: SaveToastPayload?
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
-  let openLog: () -> Void
+  let openTimeline: () -> Void
   let openRandom: () -> Void
 
   private var snapshot: FridgeHomeSnapshot {
@@ -109,6 +118,22 @@ struct FridgeHomeView: View {
     }
     .sippedThemeTint()
     .sippedThemeResponsive()
+    .alert("Add a brand first", isPresented: $showingMissingLogBrandAlert) {
+      Button("Manage Brands", action: manageBrands)
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Sipped needs a brand before it can log a new can.")
+    }
+    .sheet(item: $canLogRequest) { request in
+      // The request captures the initial brand before the form opens. Only the explicit Fridge
+      // picker below can change it; later navigation changes cannot move the saved record.
+      CanFormView(
+        trackingContext: TrackingRecordContext(brandID: request.brandID),
+        selectableBrandIDs: enabledLogBrands.map(\.id),
+        onSave: { saveToast = $0 }
+      )
+    }
+    .saveToast($saveToast)
   }
 
   private func openBrand(_ brandID: BrandID) {
@@ -196,9 +221,16 @@ struct FridgeHomeView: View {
     FridgeQuickAction(
       title: "Log",
       systemImage: "plus.circle.fill",
-      accessibilityLabel: "Log a drink",
-      accessibilityHint: "Opens the drink logging screen",
-      action: openLog
+      accessibilityLabel: "Log a new can",
+      accessibilityHint: "Opens the new can form",
+      action: beginLoggingCan
+    )
+    FridgeQuickAction(
+      title: "Timeline",
+      systemImage: "calendar.badge.clock",
+      accessibilityLabel: "Open timeline",
+      accessibilityHint: "Shows your existing drink log timeline",
+      action: openTimeline
     )
     FridgeQuickAction(
       title: "Random",
@@ -207,6 +239,33 @@ struct FridgeHomeView: View {
       accessibilityHint: "Selects a drink using your random selection settings",
       action: openRandom
     )
+  }
+
+  private var enabledLogBrands: [BrandPreference] {
+    // A new tracking record needs one durable brand identity. Disabled and incomplete preferences
+    // remain preserved in Settings but are not offered as destinations for a fresh can.
+    brandPreferencesController.document.orderedBrands.filter {
+      $0.isEnabled && $0.hasUserManagedIdentity
+    }
+  }
+
+  private func beginLoggingCan() {
+    guard !enabledLogBrands.isEmpty else {
+      showingMissingLogBrandAlert = true
+      return
+    }
+
+    // Start with the active brand when possible, while the Fridge-only picker inside CanFormView
+    // remains available for changing the destination before saving.
+    let initialBrandID: BrandID
+    if case .brand(let brandID) = activeScope,
+      enabledLogBrands.contains(where: { $0.id == brandID })
+    {
+      initialBrandID = brandID
+    } else {
+      initialBrandID = enabledLogBrands[0].id
+    }
+    canLogRequest = FridgeCanLogRequest(brandID: initialBrandID)
   }
 
   private var fridge: some View {
@@ -1179,7 +1238,7 @@ private struct FridgeBrandMonogram: View {
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },
     manageBrands: {},
-    openLog: {},
+    openTimeline: {},
     openRandom: {}
   )
   .environmentObject(BrandPreferencesController(document: .defaultDocument()))
@@ -1203,7 +1262,7 @@ private struct FridgeBrandMonogram: View {
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },
     manageBrands: {},
-    openLog: {},
+    openTimeline: {},
     openRandom: {}
   )
   .environment(\.wishlistFeaturesEnabled, false)
