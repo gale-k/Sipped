@@ -217,6 +217,8 @@ struct StatsView: View {
                             // This icon is a top-level action, so it should inherit the app accent rather than the default system colour.
                             .foregroundStyle(SippedThemeColor.accentText)
                     }
+                    .accessibilityLabel("Achievements")
+                    .accessibilityIdentifier("stats.achievements")
                 }
                 ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
                     if showFlavourTagCloud, brandScope.brandID != nil {

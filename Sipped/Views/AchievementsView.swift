@@ -19,6 +19,7 @@ struct AchievementsView: View {
     @State private var previousUnlockedIDs: Set<AchievementInstanceID> = []
     @State private var didSeedUnlockTracking = false
     @State private var consumedFocusPresentationID: UUID?
+    @State private var achievementTileHeight: CGFloat = 0
     @StateObject private var snapshotCache = AchievementSnapshotCache()
     let scope: BrandScope
     let focusedAchievementID: AchievementInstanceID?
@@ -124,6 +125,13 @@ struct AchievementsView: View {
         }
         .task(id: filterSignature) {
             trackUnlockTransitions(snapshot)
+        }
+        .onPreferenceChange(AchievementTileHeightPreferenceKey.self) { measuredHeight in
+            // Retaining the largest measured value makes every grid section use one card height,
+            // including rows mounted later by LazyVGrid as the person scrolls.
+            if measuredHeight > achievementTileHeight {
+                achievementTileHeight = measuredHeight
+            }
         }
         .task(id: focusPresentationID) {
             guard consumedFocusPresentationID != focusPresentationID,
@@ -381,6 +389,7 @@ struct AchievementsView: View {
                             achievement,
                             preferences: brandPreferencesController.document
                         ),
+                        equalizedHeight: achievementTileHeight,
                         isCelebrating: celebratingAchievementIDs.contains(achievement.id)
                     ) {
                         selectedAchievement = achievement
@@ -416,6 +425,7 @@ struct AchievementsView: View {
                             achievement,
                             preferences: brandPreferencesController.document
                         ),
+                        equalizedHeight: achievementTileHeight,
                         isCelebrating: celebratingAchievementIDs.contains(achievement.id)
                     ) {
                         selectedAchievement = achievement
@@ -594,6 +604,7 @@ func achievementScopeName(
 private struct AchievementTile: View {
     let achievement: Achievement
     let scopeName: String
+    let equalizedHeight: CGFloat
     let isCelebrating: Bool
     let action: () -> Void
 
@@ -603,82 +614,156 @@ private struct AchievementTile: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
-                ZStack {
-                    if isCelebrating {
-                        // The extra sparkles sit behind the badge so the unlock reads as a quick burst, not a full-screen effect.
-                        unlockedSparkles
-                    }
+            VStack(alignment: .leading, spacing: 10) {
+                achievementHeader
 
-                    Image(systemName: achievement.systemImage)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.onAccent : SippedThemeColor.secondaryText)
-                        .frame(width: 40, height: 40)
-                        .background(
-                            achievement.isUnlocked ? SippedThemeColor.accent : SippedThemeColor.card,
-                            in: RoundedRectangle(cornerRadius: 10)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(achievement.isUnlocked ? SippedThemeColor.accent.opacity(0.7) : SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
-                        )
-                        .scaleEffect((achievement.isUnlocked ? 1 : 0.96) * badgeScale)
-                        .shadow(
-                            color: SippedThemeColor.accent.opacity(
-                                achievement.isUnlocked ? (isCelebrating ? 0.35 : 0.16) : 0
-                            ),
-                            radius: isCelebrating ? 10 : 0
-                        )
-                }
+                // With the icon moved into its own top row, the description receives the complete
+                // card width instead of wrapping inside the former narrow trailing column.
+                Text(achievement.description)
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(achievement.name)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(achievement.isUnlocked ? SippedThemeColor.primaryText : SippedThemeColor.secondaryText)
-                        if achievement.isUnlocked {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(SippedThemeColor.successText)
-                        }
-                    }
-                    Text(achievement.description)
-                        .font(.caption)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .lineLimit(2)
-                    Text(scopeName)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accentText)
-                    if let unlockedAt = achievement.unlockedAt {
-                        Text("Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.accentText)
-                    } else if let progress = achievement.progress {
-                        ProgressView(value: progress.fraction)
-                            .tint(SippedThemeColor.accent)
-                        Text(progress.label)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                    } else {
-                        Label("Locked", systemImage: "lock.fill")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                    }
-                }
                 Spacer(minLength: 0)
+
+                achievementProgressRow
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
-            .background(achievement.isUnlocked ? SippedThemeColor.elevatedCard : SippedThemeColor.card.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
+            .frame(
+                maxWidth: .infinity,
+                minHeight: equalizedHeight > 0 ? equalizedHeight : nil,
+                alignment: .topLeading
+            )
+            .background {
+                GeometryReader { geometry in
+                    // The preference only grows to the page's natural maximum, avoiding fixed
+                    // heights that would clip longer copy or larger accessibility text.
+                    Color.clear.preference(
+                        key: AchievementTileHeightPreferenceKey.self,
+                        value: geometry.size.height
+                    )
+                }
+            }
+            .background(
+                achievement.isUnlocked
+                    ? SippedThemeColor.elevatedCard
+                    : SippedThemeColor.card.opacity(0.62),
+                in: RoundedRectangle(cornerRadius: 12)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(achievement.isUnlocked ? SippedThemeColor.accent.opacity(0.38) : SippedThemeColor.primaryText.opacity(0.1), lineWidth: achievement.isUnlocked ? 1.5 : 1)
+                    .stroke(
+                        achievement.isUnlocked
+                            ? SippedThemeColor.accent.opacity(0.38)
+                            : SippedThemeColor.primaryText.opacity(0.1),
+                        lineWidth: achievement.isUnlocked ? 1.5 : 1
+                    )
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("achievement.card.\(achievement.id.stableRawValue)")
         .onChange(of: isCelebrating) { _, newValue in
             guard newValue else { return }
             runCelebrationAnimation()
+        }
+    }
+
+    private var achievementHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                if isCelebrating {
+                    // The extra sparkles sit behind the badge so the unlock reads as a quick burst, not a full-screen effect.
+                    unlockedSparkles
+                }
+
+                Image(systemName: achievement.systemImage)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(
+                        achievement.isUnlocked
+                            ? SippedThemeColor.onAccent
+                            : SippedThemeColor.secondaryText
+                    )
+                    .frame(width: 40, height: 40)
+                    .background(
+                        achievement.isUnlocked ? SippedThemeColor.accent : SippedThemeColor.card,
+                        in: RoundedRectangle(cornerRadius: 10)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(
+                                achievement.isUnlocked
+                                    ? SippedThemeColor.accent.opacity(0.7)
+                                    : SippedThemeColor.strongSurfaceStroke,
+                                lineWidth: 1
+                            )
+                    )
+                    .scaleEffect((achievement.isUnlocked ? 1 : 0.96) * badgeScale)
+                    .shadow(
+                        color: SippedThemeColor.accent.opacity(
+                            achievement.isUnlocked ? (isCelebrating ? 0.35 : 0.16) : 0
+                        ),
+                        radius: isCelebrating ? 10 : 0
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(achievement.name)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(
+                            achievement.isUnlocked
+                                ? SippedThemeColor.primaryText
+                                : SippedThemeColor.secondaryText
+                        )
+                    if achievement.isUnlocked {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(SippedThemeColor.successText)
+                    }
+                }
+
+                Text(scopeName)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var achievementProgressRow: some View {
+        if let progress = achievement.progress {
+            // A horizontal progress footer keeps both the bar and its value on the last full-width
+            // line for locked and unlocked cards alike.
+            HStack(spacing: 8) {
+                ProgressView(value: progress.fraction)
+                    .tint(SippedThemeColor.accent)
+                    .frame(maxWidth: .infinity)
+
+                Text(progress.label)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            HStack {
+                if let unlockedAt = achievement.unlockedAt {
+                    Label(
+                        "Unlocked \(unlockedAt.formatted(date: .abbreviated, time: .omitted))",
+                        systemImage: "checkmark.seal.fill"
+                    )
+                    .foregroundStyle(SippedThemeColor.accentText)
+                } else {
+                    Label("Locked", systemImage: "lock.fill")
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.caption2.weight(.semibold))
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -720,6 +805,14 @@ private struct AchievementTile: View {
                 sparkleOpacity = 0
             }
         }
+    }
+}
+
+private struct AchievementTileHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 

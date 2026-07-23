@@ -185,6 +185,30 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Silly Stats - Taste vs Chaos series", from: app)
     }
 
+    func testAchievementCardsUseEqualFullWidthRows() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Stats", in: app)
+
+        let achievements = app.buttons["stats.achievements"]
+        XCTAssertTrue(achievements.waitForExistence(timeout: 8))
+        achievements.tap()
+        XCTAssertTrue(app.navigationBars["Achievements"].waitForExistence(timeout: 8))
+
+        let cards = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "achievement.card.")
+        )
+        let firstCard = cards.element(boundBy: 0)
+        let secondCard = cards.element(boundBy: 1)
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 8))
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 8))
+
+        // The page-level maximum-height preference makes unrelated grid rows adopt the same
+        // dimensions, while the screenshot records the header/description/progress row structure.
+        XCTAssertEqual(firstCard.frame.width, secondCard.frame.width, accuracy: 1)
+        XCTAssertEqual(firstCard.frame.height, secondCard.frame.height, accuracy: 1)
+        keepScreenshot(named: "Achievements - Equal three-row cards", from: app)
+    }
+
     func testPopulatedUserBrandAccessibilityConfigurations() throws {
         let configurations: [(name: String, arguments: [String], environment: [String: String])] = [
             // The simulator baseline is Light. Avoid reapplying the same UIKit style during
