@@ -80,11 +80,11 @@ struct FridgeHomeView: View {
       .navigationTitle("Your fridge")
       .sippedInlineNavigationTitle()
       .toolbar {
-        #if os(macOS)
-          ToolbarItem(placement: .principal) {
-            SippedNavigationTitle(title: "Your fridge")
-          }
-        #endif
+        // Reuse the same explicit principal-title typography as Settings so the two root tabs
+        // remain the same visible size instead of relying on platform-specific title rendering.
+        ToolbarItem(placement: .principal) {
+          SippedNavigationTitle(title: "Your fridge")
+        }
       }
       .navigationDestination(for: AppRoute.self) { route in
         // Registration returns one concrete view type. The route switch lives inside that view and

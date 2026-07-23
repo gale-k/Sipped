@@ -28,9 +28,9 @@ extension StatsView {
 
     private var statsTagFilterLayout: AnyLayout {
         if dynamicTypeSize.isAccessibilitySize {
-            return AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            return AnyLayout(VStackLayout(alignment: .center, spacing: 10))
         }
-        return AnyLayout(HStackLayout(alignment: .top, spacing: 2))
+        return AnyLayout(HStackLayout(alignment: .center, spacing: 2))
     }
 
     private func statsTagFilterMenu(
@@ -63,8 +63,8 @@ extension StatsView {
                 }
             }
         } label: {
-            // Owning the compact label avoids Picker's intrinsic label reflow. Two-point gaps keep
-            // the category-specific icon, complete word and menu indicator on one line.
+            // Equal-width centred labels keep the taxonomy row visually balanced. Retaining the
+            // compact caption size leaves each complete icon-and-word label room on one line.
             HStack(spacing: 2) {
                 Image(systemName: systemImage)
                     .frame(width: 14)
@@ -82,7 +82,7 @@ extension StatsView {
                     .accessibilityHidden(true)
             }
             .font(.caption)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("\(title) filter")

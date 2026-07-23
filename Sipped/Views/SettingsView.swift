@@ -329,13 +329,11 @@ struct SettingsView: View {
                     AnyView(settingsDestinationView(for: destination))
                 }
                 .toolbar {
-                    #if os(macOS)
-                    // Keep the custom principal title on macOS, where toolbar titles do not inherit
-                    // the same inline navigation styling as iOS.
+                    // Root Fridge and Settings both use this shared title view so their centred
+                    // navigation titles have identical typography on every supported platform.
                     ToolbarItem(placement: .principal) {
                         SippedNavigationTitle(title: "Settings")
                     }
-                    #endif
                 }
                 .fileExporter(
                     isPresented: $showingExporter,
