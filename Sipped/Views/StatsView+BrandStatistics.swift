@@ -252,27 +252,22 @@ extension StatsView {
       ?? "size unavailable"
 
     return VStack(alignment: .leading, spacing: 8) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(brandName)
-          .font(.subheadline.weight(.bold))
-          .foregroundStyle(SippedThemeColor.primaryText)
-          .fixedSize(horizontal: false, vertical: true)
+      Text(brandName)
+        .font(.subheadline.weight(.bold))
+        .foregroundStyle(SippedThemeColor.primaryText)
+        .fixedSize(horizontal: false, vertical: true)
+
+      // Keep the three headline comparison metrics on one compact line beneath the brand name.
+      HStack(spacing: 0) {
         Text("\(summary.drankCount) logged")
-          .font(.caption.weight(.bold))
+          .fontWeight(.bold)
           .foregroundStyle(SippedThemeColor.accentText)
+        Text(" · \(summary.trackedCount) tracked · \(rating)")
+          .foregroundStyle(SippedThemeColor.secondaryText)
       }
-
-      // Keep comparison cards focused on the requested high-level collection and quality signals;
-      // unique-drink, logging-day and spend aggregates remain available to the statistics model.
-      Text("\(summary.trackedCount) tracked")
-        .font(.caption)
-        .foregroundStyle(SippedThemeColor.secondaryText)
-        .fixedSize(horizontal: false, vertical: true)
-
-      Text(rating)
-        .font(.caption)
-        .foregroundStyle(SippedThemeColor.secondaryText)
-        .fixedSize(horizontal: false, vertical: true)
+      .font(.caption)
+      .lineLimit(1)
+      .minimumScaleFactor(0.8)
 
       Text("Longest streak \(summary.longestLoggingStreak) days · \(sizeText) · \(summary.missingNutritionOrPriceCount) logs missing nutrition or price")
         .font(.caption)
