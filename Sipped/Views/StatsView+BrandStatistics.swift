@@ -248,9 +248,6 @@ extension StatsView {
     )
     let rating = summary.averageRating.map { String(format: "%.1f stars from %d", $0, summary.ratedCount) }
       ?? "No ratings"
-    let spend = summary.spendSampleCount > 0
-      ? String(format: "£%.2f from %d logged", summary.knownSpend, summary.spendSampleCount)
-      : "Spend unavailable"
     let sizeText = summary.mostConsumedSizeMillilitres.map { "most common size \($0)ml" }
       ?? "size unavailable"
 
@@ -265,12 +262,14 @@ extension StatsView {
           .foregroundStyle(SippedThemeColor.accentText)
       }
 
-      Text("\(summary.trackedCount) tracked · \(summary.uniqueConsumedCount) unique consumed · \(summary.loggingDayCount) logging days")
+      // Keep comparison cards focused on the requested high-level collection and quality signals;
+      // unique-drink, logging-day and spend aggregates remain available to the statistics model.
+      Text("\(summary.trackedCount) tracked")
         .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
 
-      Text("\(rating) · \(spend)")
+      Text(rating)
         .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
