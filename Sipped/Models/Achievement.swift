@@ -402,6 +402,10 @@ private struct AchievementContext {
     let totalCaffeine: Int
     let totalSugar: Int
     let zeroSugarCans: [Can]
+    let zeroSugarDrankCans: [Can]
+    let buyAgainYesCans: [Can]
+    let buyAgainUnsureCans: [Can]
+    let buyAgainNoCans: [Can]
     let purchasedCans: [Can]
     let totalSpend: Double
     let collectionEvidenceDate: Date?
@@ -431,6 +435,15 @@ private struct AchievementContext {
         self.totalCaffeine = drankSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +)
         self.totalSugar = drankSnapshots.compactMap(\.sugarGrams).reduce(0, +)
         self.zeroSugarCans = cans.filter { recordSnapshotsByID[$0.persistentModelID]?.sugarGrams == 0 }
+        self.zeroSugarDrankCans = drankCans.filter {
+            recordSnapshotsByID[$0.persistentModelID]?.sugarGrams == 0
+        }
+        // Buy Again is current tracking data only while a record is Drank. Status changes retain
+        // its historical value for reversibility, so every related achievement must use these
+        // shared eligible arrays instead of accidentally counting hidden Bought/Wishlist history.
+        self.buyAgainYesCans = drankCans.filter { $0.buyAgain == .yes }
+        self.buyAgainUnsureCans = drankCans.filter { $0.buyAgain == .unsure }
+        self.buyAgainNoCans = drankCans.filter { $0.buyAgain == .no }
         self.purchasedCans = cans.filter { $0.status != .wishlist }
         self.totalSpend = purchasedCans
             .compactMap { recordSnapshotsByID[$0.persistentModelID] }
@@ -447,7 +460,7 @@ private struct AchievementContext {
                 name: "First Sip",
                 description: "Add your first Drank drink.",
                 systemImage: "cup.and.saucer.fill",
-                unlockedAt: nthDate(from: drankCans, threshold: 1, date: \.dateDrank)
+                unlockedAt: nthDate(from: drankCans, threshold: 1, date: Self.relevantDate)
             ),
             Achievement(
                 id: .brandNew,
@@ -503,7 +516,7 @@ private struct AchievementContext {
                 name: "Zero Stars",
                 description: "Mark at least one drink with Buy Again: No.",
                 systemImage: BuyAgain.no.systemImage,
-                unlockedAt: firstEvidenceDate(in: cans.filter { $0.buyAgain == .no })
+                unlockedAt: firstEvidenceDate(in: buyAgainNoCans)
             ),
             Achievement(
                 id: .topShelf,
@@ -517,7 +530,7 @@ private struct AchievementContext {
                 name: "Critic",
                 description: "Rate 10 drinks.",
                 systemImage: "text.bubble.fill",
-                unlockedAt: nthDate(from: ratedCans, threshold: 10, date: \.dateDrank)
+                unlockedAt: nthDate(from: ratedCans, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
                 id: .wishfulThinking,
@@ -608,28 +621,28 @@ private struct AchievementContext {
                 name: "No Sugar, Still Dramatic",
                 description: "Rate a zero sugar drink 5 stars for Chaos.",
                 systemImage: "sparkles",
-                unlockedAt: firstEvidenceDate(in: zeroSugarCans.filter { $0.chaosRating == 5 })
+                unlockedAt: firstEvidenceDate(in: zeroSugarDrankCans.filter { $0.chaosRating == 5 })
             ),
             Achievement(
                 id: .sweetNothing,
                 name: "Sweet Nothing",
                 description: "Log a zero sugar drink as Buy Again: Yes.",
                 systemImage: BuyAgain.yes.systemImage,
-                unlockedAt: firstEvidenceDate(in: zeroSugarCans.filter { $0.buyAgain == .yes })
+                unlockedAt: firstEvidenceDate(in: zeroSugarDrankCans.filter { $0.buyAgain == .yes })
             ),
             Achievement(
                 id: .loyalCustomer,
                 name: "Loyal Customer",
                 description: "Mark 10 drinks with Buy Again: Yes.",
                 systemImage: BuyAgain.yes.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .yes }, threshold: 10, date: \.dateDrank)
+                unlockedAt: nthDate(from: buyAgainYesCans, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
                 id: .onTheFence,
                 name: "On the Fence",
                 description: "Mark 5 drinks with Buy Again: Unsure.",
                 systemImage: BuyAgain.unsure.systemImage,
-                unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .unsure }, threshold: 5, date: \.dateDrank)
+                unlockedAt: nthDate(from: buyAgainUnsureCans, threshold: 5, date: Self.relevantDate)
             ),
             Achievement(
                 id: .shutterbug,
@@ -734,14 +747,14 @@ private struct AchievementContext {
                 name: "Harsh Critic",
                 description: "Rate 10 drinks with 2 stars or lower.",
                 systemImage: "hand.thumbsdown.circle.fill",
-                unlockedAt: nthDate(from: ratedCans.filter { $0.rating <= 2 }, threshold: 10, date: \.dateDrank)
+                unlockedAt: nthDate(from: ratedCans.filter { $0.rating <= 2 }, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
                 id: .generousCritic,
                 name: "Generous Critic",
                 description: "Rate 10 drinks with 4 stars or higher.",
                 systemImage: "hand.thumbsup.circle.fill",
-                unlockedAt: nthDate(from: ratedCans.filter { $0.rating >= 4 }, threshold: 10, date: \.dateDrank)
+                unlockedAt: nthDate(from: ratedCans.filter { $0.rating >= 4 }, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
                 id: .fiveStarFreak,
@@ -770,7 +783,7 @@ private struct AchievementContext {
                 name: "Extremely Opinionated",
                 description: "Rate 25 drinks.",
                 systemImage: "bubble.left.and.bubble.right.fill",
-                unlockedAt: nthDate(from: ratedCans, threshold: 25, date: \.dateDrank)
+                unlockedAt: nthDate(from: ratedCans, threshold: 25, date: Self.relevantDate)
             ),
             Achievement(
                 id: .tasteProfessional,
@@ -808,7 +821,7 @@ private struct AchievementContext {
                 name: "Never Again",
                 description: "Mark 10 drinks with Would Buy Again: No.",
                 systemImage: "hand.thumbsdown.fill",
-                unlockedAt: nthDate(from: cans.filter { $0.buyAgain == .no }, threshold: 10, date: Self.relevantDate)
+                unlockedAt: nthDate(from: buyAgainNoCans, threshold: 10, date: Self.relevantDate)
             ),
             Achievement(
                 id: .cabinetGremlin,
@@ -937,8 +950,8 @@ private struct AchievementContext {
         case .syrupLedger: AchievementProgress(current: totalSugar, target: 1_000)
         case .zeroEvidence: AchievementProgress(current: zeroSugarCans.count, target: 5)
         case .zeroArchivist: AchievementProgress(current: zeroSugarCans.count, target: 15)
-        case .loyalCustomer: AchievementProgress(current: cans.filter { $0.buyAgain == .yes }.count, target: 10)
-        case .onTheFence: AchievementProgress(current: cans.filter { $0.buyAgain == .unsure }.count, target: 5)
+        case .loyalCustomer: AchievementProgress(current: buyAgainYesCans.count, target: 10)
+        case .onTheFence: AchievementProgress(current: buyAgainUnsureCans.count, target: 5)
         case .shutterbug: AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 10)
         case .wordsmith: AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 10)
         case .theLibrarian: AchievementProgress(current: uniqueTagCount, target: 20)
@@ -949,7 +962,7 @@ private struct AchievementContext {
         case .extremelyOpinionated: AchievementProgress(current: ratedCans.count, target: 25)
         case .tasteProfessional: AchievementProgress(current: drankCans.filter { $0.tasteRating != nil }.count, target: 20)
         case .chaosResearcher: AchievementProgress(current: drankCans.filter { $0.chaosRating != nil }.count, target: 20)
-        case .neverAgain: AchievementProgress(current: cans.filter { $0.buyAgain == .no }.count, target: 10)
+        case .neverAgain: AchievementProgress(current: buyAgainNoCans.count, target: 10)
         case .museumCurator: AchievementProgress(current: cans.filter { $0.photoData != nil }.count, target: 25)
         case .loreKeeper: AchievementProgress(current: cans.filter { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, target: 25)
         case .receiptKeeper: AchievementProgress(current: cans.filter { $0.customPrice != nil }.count, target: 10)
@@ -971,7 +984,9 @@ private struct AchievementContext {
     }
 
     private func firstEvidenceDate(in cans: [Can]) -> Date? {
-        cans.compactMap(\.dateDrank).min()
+        // A Drank record may intentionally omit its consumption date. Its added date still proves
+        // the completed action and keeps count-based progress aligned with the unlocked state.
+        cans.map(Self.relevantDate).min()
     }
 
     private func nthDate(from cans: [Can], threshold: Int, date: (Can) -> Date) -> Date? {
