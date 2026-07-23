@@ -5,19 +5,21 @@ import SwiftUI
 // This UI-only option deliberately owns no storage key; it translates back to the two established
 // preferences so existing style and List/Fridge values continue to round-trip unchanged.
 private enum FridgeSettingsOption: String, CaseIterable, Identifiable {
+  // Declaration order is the visible segmented-control order. The cases still translate to the
+  // established presentation and style raw values, so reordering them changes no saved setting.
+  case list
   case legacy
   case byBrand
   case allBrands
-  case list
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
-    case .legacy: "Legacy"
-    case .byBrand: "By Brand"
-    case .allBrands: "All Brands"
     case .list: "List"
+    case .legacy: "Legacy"
+    case .byBrand: "Stylised Brands"
+    case .allBrands: "Mini Fridge"
     }
   }
 
@@ -88,7 +90,7 @@ struct BrandAndFridgeSettingsView: View {
 
   private var layoutEditingMode: FridgeLayoutEditingMode {
     // Resolve from the same two persisted values as Home so the customisation entry changes as
-    // soon as the person chooses Legacy, By Brand, All Brands or List.
+    // soon as the person chooses List, Legacy, Stylised Brands or Mini Fridge.
     FridgeLayoutEditingMode.resolve(
       presentationRaw: fridgeHomePresentationRaw,
       styleRaw: fridgeHomeStyleRaw
@@ -170,29 +172,27 @@ struct BrandAndFridgeSettingsView: View {
       .listRowBackground(SippedThemeColor.elevatedCard)
 
       Section {
-        VStack(alignment: .leading, spacing: 8) {
-          Picker("Fridge Style", selection: selectedFridgeOption) {
-            ForEach(FridgeSettingsOption.allCases) { option in
-              Text(option.title).tag(option)
-            }
+        Picker("Fridge Style", selection: selectedFridgeOption) {
+          ForEach(FridgeSettingsOption.allCases) { option in
+            Text(option.title).tag(option)
           }
-          // One control makes the mutually exclusive relationship explicit: List replaces the
-          // visual fridge instead of combining with Legacy, By Brand or All Brands.
-          .pickerStyle(.segmented)
-          .onChange(of: selectedFridgeOption.wrappedValue) {
-            SippedHaptics.selection()
-          }
-          // Home has always forced its semantic list at accessibility text sizes. Disabling the
-          // effective List selection preserves that behaviour without offering an inapplicable mode.
-          .disabled(dynamicTypeSize.isAccessibilitySize)
-          .accessibilityIdentifier("brand-fridge.style.picker")
-
-          Text(selectedFridgeOptionExplanation)
-            .font(.caption)
-            .foregroundStyle(SippedThemeColor.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 4)
+        // The four full names do not fit reliably into compact horizontal segments. Keeping the
+        // native inline picker directly in the Section gives every option a full List-row target.
+        .pickerStyle(.inline)
+        .labelsHidden()
+        .onChange(of: selectedFridgeOption.wrappedValue) {
+          SippedHaptics.selection()
+        }
+        // Home has always forced its semantic list at accessibility text sizes. Disabling the
+        // effective List selection preserves that behaviour without offering an inapplicable mode.
+        .disabled(dynamicTypeSize.isAccessibilitySize)
+        .accessibilityIdentifier("brand-fridge.style.picker")
+
+        Text(selectedFridgeOptionExplanation)
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
 
         Button("Reset Fridge Style") {
           fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue

@@ -34,12 +34,12 @@ and before/after evidence.
   data-bearing brands and **Cancel Changes** available inline
 - Keep unknown or temporarily unavailable brand preferences intact across app versions
 - Open the glass-front **Fridge** to see enabled, visible brands in saved order
-- Choose exactly one of **Legacy**, **By Brand**, **All Brands**, or semantic **List** in Brand &
+- Choose exactly one of **List**, **Legacy**, **Stylised Brands**, or **Mini Fridge** in Brand &
   Fridge; List replaces the visual fridge rather than combining with one of its styles
 - The display styles provide lit glass cabinets, upright cans, wire shelves, colour fallback and
   intentional empty spaces
-- Use **By Brand** for one cabinet per brand, or **All Brands** for one shared cabinet whose shelf
-  stock is based on how many drinks have been finished from each visible brand
+- Use **Stylised Brands** for one cabinet per brand, or **Mini Fridge** for one shared cabinet whose
+  shelf stock is based on how many drinks have been finished from each visible brand
 - Use the three root tabs—**Fridge**, **Stats**, and **Settings**—while opening Log and Random as
   complete Fridge-owned flows from their labelled quick actions
 - Switch brands from Fridge, Log, Random, or Stats with a compact searchable control; hidden enabled
@@ -48,7 +48,7 @@ and before/after evidence.
   **Last Brand**, or **Last Destination** startup behaviour
 - Open versioned `sipped://v1` routes and exact achievement notifications through one cold-launch
   safe queue, with explicit recovery for disabled, unknown, missing or ambiguous destinations
-- Customise the selected Legacy, By Brand, All Brands or List layout with matching order controls,
+- Customise the selected List, Legacy, Stylised Brands or Mini Fridge layout with matching controls,
   drag, keyboard and VoiceOver actions, plus Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 

@@ -30,14 +30,14 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
 - Imported and user-created brand IDs, future theme IDs, and positions remain round-trippable.
 - Deletion always asks first. A data-bearing brand can move all associated records to another
   brand, delete those records explicitly, or cancel.
-- One Fridge Style picker offers the mutually exclusive **Legacy**, **By Brand**, **All Brands**,
-  and **List** choices. Underneath, the three visual choices keep using `fridgeHomeStyle`, while
-  List keeps using the established `fridgeHomePresentation` preference. Moving and unifying the
-  controls did not rename, rewrite, or default either saved value.
+- One Fridge Style picker presents the mutually exclusive choices in this order: **List**,
+  **Legacy**, **Stylised Brands**, and **Mini Fridge**. Underneath, the three visual choices keep
+  using `fridgeHomeStyle`, while List keeps using the established `fridgeHomePresentation`
+  preference. Reordering and renaming the options does not rewrite or default either saved value.
 - The customisation action and editor resolve from the selected option: Legacy uses its two-bay
-  shelf controls, while By Brand, All Brands and List use their matching one-dimensional order.
-  Appearance and the Fridge tab no longer contain fridge configuration controls or reset those
-  preferences.
+  shelf controls, while Stylised Brands, Mini Fridge and List use their matching one-dimensional
+  order. Appearance and the Fridge tab no longer contain fridge configuration controls or reset
+  those preferences.
 
 The **Brand Settings** disclosure on the Manage Brands page contains the staged per-brand theme,
 texture and story choices. In **Per Brand** mode that theme is resolved within concrete brand

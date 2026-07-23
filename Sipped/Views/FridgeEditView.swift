@@ -318,8 +318,8 @@ struct FridgeEditView: View {
         moveButton(brandID, direction: .left, displayName: displayName)
         moveButton(brandID, direction: .right, displayName: displayName)
       }
-      // By Brand, All Brands and List are ordered sequences; one-step Up/Down controls match their
-      // rendered reading order and avoid implying shelf columns that those styles do not have.
+      // Stylised Brands, Mini Fridge and List are ordered sequences; one-step Up/Down controls
+      // match their rendered order and avoid implying shelf columns those styles do not have.
       moveButton(brandID, direction: .up, displayName: displayName)
       moveButton(brandID, direction: .down, displayName: displayName)
     }

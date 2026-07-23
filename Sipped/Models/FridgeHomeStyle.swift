@@ -45,11 +45,11 @@ nonisolated enum FridgeHomeStyle: String, Codable, CaseIterable, Hashable, Senda
 
   var title: String {
     switch self {
-    // Short labels keep all three native segments readable on compact iPhone widths. The
-    // surrounding Fridge Style heading and explanation provide the full context.
+    // These labels match the combined Fridge Style picker. The stable raw values remain unchanged,
+    // including the historic `display` value now presented as Stylised Brands.
     case .legacy: "Legacy"
-    case .display: "By Brand"
-    case .allBrands: "All Brands"
+    case .display: "Stylised Brands"
+    case .allBrands: "Mini Fridge"
     }
   }
 
@@ -93,8 +93,8 @@ nonisolated enum FridgeLayoutEditingMode: Equatable, Sendable {
   var settingsActionTitle: String {
     switch self {
     case .legacy: "Customise Legacy Layout"
-    case .byBrand: "Customise By Brand Layout"
-    case .allBrands: "Customise All Brands Layout"
+    case .byBrand: "Customise Stylised Brands Layout"
+    case .allBrands: "Customise Mini Fridge Layout"
     case .list: "Customise List Order"
     }
   }
@@ -102,8 +102,8 @@ nonisolated enum FridgeLayoutEditingMode: Equatable, Sendable {
   var editorTitle: String {
     switch self {
     case .legacy: "Legacy Layout"
-    case .byBrand: "By Brand Layout"
-    case .allBrands: "All Brands Layout"
+    case .byBrand: "Stylised Brands Layout"
+    case .allBrands: "Mini Fridge Layout"
     case .list: "List Order"
     }
   }

@@ -12,7 +12,10 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertEqual(FridgeHomeStyle.resolve("all-brands"), .allBrands)
     XCTAssertEqual(FridgeHomeStyle.resolve("future-fridge"), .legacy)
     XCTAssertEqual(FridgeHomeStyle.resolve(nil), .legacy)
-    XCTAssertEqual(FridgeHomeStyle.allCases.map(\.title), ["Legacy", "By Brand", "All Brands"])
+    XCTAssertEqual(
+      FridgeHomeStyle.allCases.map(\.title),
+      ["Legacy", "Stylised Brands", "Mini Fridge"]
+    )
   }
 
   func testPresentationUsesExistingStorageContractAndSafeFallback() {
@@ -50,6 +53,14 @@ final class FridgeHomeStyleTests: XCTestCase {
     XCTAssertEqual(FridgeLayoutEditingMode.allBrands.logicalMoveColumns, 1)
     XCTAssertEqual(FridgeLayoutEditingMode.list.logicalMoveColumns, 1)
     XCTAssertEqual(FridgeLayoutEditingMode.list.settingsActionTitle, "Customise List Order")
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.byBrand.settingsActionTitle,
+      "Customise Stylised Brands Layout"
+    )
+    XCTAssertEqual(
+      FridgeLayoutEditingMode.allBrands.settingsActionTitle,
+      "Customise Mini Fridge Layout"
+    )
   }
 
   func testAllBrandsStockKeepsRecentDrankFavouriteMetadata() {

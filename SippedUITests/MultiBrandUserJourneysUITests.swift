@@ -412,9 +412,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
                 .matching(identifier: "brand-fridge.startup.picker").count,
             1
         )
-        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
-        XCTAssertTrue(stylePicker.exists)
-        XCTAssertTrue(stylePicker.buttons["List"].exists)
+        let styleOptions = app.buttons.matching(identifier: "brand-fridge.style.picker")
+        XCTAssertEqual(styleOptions.count, 4)
+        XCTAssertTrue(app.buttons["List"].exists)
         XCTAssertFalse(app.segmentedControls["brand-fridge.presentation.picker"].exists)
         XCTAssertTrue(app.buttons["brand-fridge.organisation.edit"].exists)
         XCTAssertEqual(
@@ -630,16 +630,18 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         )
         openTab("Settings", in: app)
         app.buttons["settings.brand-fridge.open"].tap()
-        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
+        let styleOptions = app.buttons.matching(identifier: "brand-fridge.style.picker")
         let accessibilityOverrideExplanation = app.staticTexts[
             "List is used automatically at accessibility text sizes so every brand remains readable."
         ]
         // Scroll using the enabled explanatory text because XCTest intentionally reports the
-        // disabled segmented control itself as non-hittable even when it is visible.
+        // disabled picker rows as non-hittable even when they are visible.
         scrollToElement(accessibilityOverrideExplanation, in: app)
-        XCTAssertTrue(stylePicker.exists)
-        XCTAssertTrue(stylePicker.buttons["List"].exists)
-        XCTAssertFalse(stylePicker.isEnabled)
+        XCTAssertEqual(styleOptions.count, 4)
+        XCTAssertTrue(app.buttons["List"].exists)
+        for index in 0..<styleOptions.count {
+            XCTAssertFalse(styleOptions.element(boundBy: index).isEnabled)
+        }
 
         // Reopening the canonical page resets the native List to its Brands group. Brand creation
         // then remains reachable from the dedicated management page at this Dynamic Type size.
@@ -755,18 +757,30 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         brandAndFridge.tap()
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
 
-        let stylePicker = app.segmentedControls["brand-fridge.style.picker"]
-        scrollToElement(stylePicker, in: app)
-        XCTAssertTrue(stylePicker.buttons["Legacy"].exists)
-        XCTAssertTrue(stylePicker.buttons["By Brand"].exists)
-        XCTAssertTrue(stylePicker.buttons["All Brands"].exists)
-        XCTAssertTrue(stylePicker.buttons["List"].exists)
-        stylePicker.buttons["By Brand"].tap()
-        stylePicker.buttons["List"].tap()
-        XCTAssertEqual(
-            app.buttons["brand-fridge.organisation.edit"].label,
-            "Customise List Order"
+        let styleOptions = app.buttons.matching(identifier: "brand-fridge.style.picker")
+        let listStyleOption = app.buttons["List"]
+        scrollToElement(listStyleOption, in: app)
+        XCTAssertEqual(styleOptions.count, 4)
+        let orderedStyleTitles = ["List", "Legacy", "Stylised Brands", "Mini Fridge"]
+        orderedStyleTitles.forEach { title in
+            XCTAssertTrue(app.buttons[title].exists)
+        }
+        // Comparing the row frames proves CaseIterable order reaches the visible picker rather
+        // than merely checking that all four renamed options are present.
+        let styleOptionPositions = orderedStyleTitles.map {
+            app.buttons[$0].frame.minY
+        }
+        XCTAssertEqual(styleOptionPositions, styleOptionPositions.sorted())
+        app.buttons["Stylised Brands"].tap()
+        XCTAssertTrue(
+            app.buttons["Customise Stylised Brands Layout"].waitForExistence(timeout: 5)
         )
+        // The explanation changes height with the selection, so reacquire List after SwiftUI has
+        // settled instead of tapping a row coordinate captured before that layout update.
+        let settledListStyleOption = app.buttons["List"]
+        scrollToElement(settledListStyleOption, in: app)
+        settledListStyleOption.tap()
+        XCTAssertTrue(app.buttons["Customise List Order"].waitForExistence(timeout: 5))
         let listLayoutEditor = app.buttons["brand-fridge.organisation.edit"]
         scrollToElement(listLayoutEditor, in: app)
         listLayoutEditor.tap()
@@ -794,12 +808,13 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         openTab("Settings", in: app)
         app.buttons["settings.brand-fridge.open"].tap()
-        let persistedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
-        scrollToElement(persistedStylePicker, in: app)
-        persistedStylePicker.buttons["By Brand"].tap()
-        XCTAssertEqual(
-            app.buttons["brand-fridge.organisation.edit"].label,
-            "Customise By Brand Layout"
+        let persistedStyleOptions = app.buttons.matching(identifier: "brand-fridge.style.picker")
+        let stylisedBrandsOption = app.buttons["Stylised Brands"]
+        scrollToElement(stylisedBrandsOption, in: app)
+        XCTAssertEqual(persistedStyleOptions.count, 4)
+        stylisedBrandsOption.tap()
+        XCTAssertTrue(
+            app.buttons["Customise Stylised Brands Layout"].waitForExistence(timeout: 5)
         )
 
         openTab("Fridge", in: app)
@@ -807,26 +822,25 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let brand = app.descendants(matching: .any)["fridge.brand.\(auroraBrandID)"]
         XCTAssertTrue(brand.waitForExistence(timeout: 8))
         XCTAssertTrue(brand.isHittable)
-        keepScreenshot(named: "Issue 116 - By Brand display fridges", from: app)
+        keepScreenshot(named: "Fridge Style - Stylised Brands", from: app)
 
-        // Returning to the preserved Brand & Fridge stack selects the third style without
+        // Returning to the preserved Brand & Fridge stack selects Mini Fridge without
         // recreating either the layout binding or the Settings destination.
         openTab("Settings", in: app)
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
-        let preservedStylePicker = app.segmentedControls["brand-fridge.style.picker"]
-        scrollToElement(preservedStylePicker, in: app)
-        preservedStylePicker.buttons["All Brands"].tap()
-        XCTAssertEqual(
-            app.buttons["brand-fridge.organisation.edit"].label,
-            "Customise All Brands Layout"
-        )
+        let preservedStyleOptions = app.buttons.matching(identifier: "brand-fridge.style.picker")
+        let miniFridgeOption = app.buttons["Mini Fridge"]
+        scrollToElement(miniFridgeOption, in: app)
+        XCTAssertEqual(preservedStyleOptions.count, 4)
+        miniFridgeOption.tap()
+        XCTAssertTrue(app.buttons["Customise Mini Fridge Layout"].waitForExistence(timeout: 5))
 
         openTab("Fridge", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["fridge.all-brands"].waitForExistence(timeout: 8)
         )
         XCTAssertTrue(app.staticTexts["All brands together"].exists)
-        keepScreenshot(named: "Issue 116 - All Brands shared display fridge", from: app)
+        keepScreenshot(named: "Fridge Style - Mini Fridge", from: app)
 
         // Style and the returned Fridge presentation both keep their established AppStorage values.
         app.terminate()

@@ -22,8 +22,8 @@ the preservation warning or required onboarding.
 The editor resolves the same `fridgeHomePresentation` and `fridgeHomeStyle` values used by Home:
 
 - **Legacy** presents a two-column bay grid with Left, Right, Up and Down movement;
-- **By Brand** presents the individual cabinet order with one-step Up and Down movement;
-- **All Brands** presents the top-to-bottom shelves in the shared fridge; and
+- **Stylised Brands** presents the individual cabinet order with one-step Up and Down movement;
+- **Mini Fridge** presents the top-to-bottom shelves in the shared fridge; and
 - **List** presents the top-to-bottom semantic list order.
 
 The Settings action, editor title, explanatory copy, position labels and move controls update as
@@ -32,9 +32,9 @@ layout draft, not another saved layout or preference.
 
 Version one stores `brandIDRaw`, zero-based `shelf`, zero-based `slot` and an optional logical span.
 These are not screen coordinates. Persistence maintains one canonical two-slot logical shelf order.
-Legacy edits that geometry directly; By Brand, All Brands and List project the same ordered brand
-sequence into one column and move one item at a time. Accessibility sizes also collapse to one
-column without changing the saved sequence.
+Legacy edits that geometry directly; Stylised Brands, Mini Fridge and List project the same ordered
+brand sequence into one column and move one item at a time. Accessibility sizes also collapse to
+one column without changing the saved sequence.
 
 The resolver is deterministic:
 
