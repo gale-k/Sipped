@@ -21,6 +21,45 @@ final class AchievementMetadataTests: XCTestCase {
         XCTAssertEqual(global.count + reusable.count + monsterSpecific.count, AchievementID.allCases.count)
     }
 
+    func testAchievementScopeNameUsesSavedCustomBrandIdentity() {
+        let customBrandID = BrandID(rawValue: "aurora-fizz")
+        let preferences = BrandPreferencesDocument(brands: [
+            BrandPreference(
+                brandIDRaw: customBrandID.rawValue,
+                isEnabled: true,
+                isVisibleInFridge: true,
+                logicalOrder: 0,
+                displayName: "Aurora Fizz"
+            )
+        ])
+        let brandAchievement = Achievement(
+            id: .collector,
+            name: "Collector",
+            description: "Test",
+            systemImage: "square.grid.2x2.fill",
+            unlockedAt: nil,
+            scope: .brand(customBrandID)
+        )
+        let globalAchievement = Achievement(
+            id: .firstSip,
+            name: "First Sip",
+            description: "Test",
+            systemImage: "cup.and.saucer.fill",
+            unlockedAt: nil
+        )
+
+        // Cards, search and detail sheets all use this shared label, so testing it protects every
+        // achievement surface from falling back to "Unknown brand" for a configured custom brand.
+        XCTAssertEqual(
+            achievementScopeName(brandAchievement, preferences: preferences),
+            "Aurora Fizz"
+        )
+        XCTAssertEqual(
+            achievementScopeName(globalAchievement, preferences: preferences),
+            "Lifetime global"
+        )
+    }
+
     func testSillyAchievementClassificationMatchesExistingSillyRatings() {
         let expectedSillyIDs: Set<AchievementID> = [
             .noSugarStillDramatic,

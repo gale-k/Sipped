@@ -114,7 +114,13 @@ struct AchievementsView: View {
         .sippedThemeTint()
         .sippedThemeResponsive()
         .sheet(item: $selectedAchievement) { achievement in
-            AchievementDetailSheet(achievement: achievement)
+            AchievementDetailSheet(
+                achievement: achievement,
+                scopeName: achievementScopeName(
+                    achievement,
+                    preferences: brandPreferencesController.document
+                )
+            )
         }
         .task(id: filterSignature) {
             trackUnlockTransitions(snapshot)
@@ -148,7 +154,10 @@ struct AchievementsView: View {
     }
 
     private var scopeHeader: some View {
-        let name = BrandScopePresentation.displayName(for: scope)
+        let name = BrandScopePresentation.displayName(
+            for: scope,
+            preferences: brandPreferencesController.document
+        )
         return Label(name, systemImage: scope.brandID == nil ? "square.stack.3d.up.fill" : "tag.fill")
             .font(.subheadline.weight(.bold))
             .foregroundStyle(SippedThemeColor.accentText)
@@ -368,6 +377,10 @@ struct AchievementsView: View {
                 ForEach(achievements) { achievement in
                     AchievementTile(
                         achievement: achievement,
+                        scopeName: achievementScopeName(
+                            achievement,
+                            preferences: brandPreferencesController.document
+                        ),
                         isCelebrating: celebratingAchievementIDs.contains(achievement.id)
                     ) {
                         selectedAchievement = achievement
@@ -399,6 +412,10 @@ struct AchievementsView: View {
                 ForEach(section.achievements) { achievement in
                     AchievementTile(
                         achievement: achievement,
+                        scopeName: achievementScopeName(
+                            achievement,
+                            preferences: brandPreferencesController.document
+                        ),
                         isCelebrating: celebratingAchievementIDs.contains(achievement.id)
                     ) {
                         selectedAchievement = achievement
@@ -491,7 +508,10 @@ struct AchievementsView: View {
         return achievement.name.lowercased().contains(query)
             || achievement.description.lowercased().contains(query)
             || achievement.category.title.lowercased().contains(query)
-            || achievementScopeName(achievement).lowercased().contains(query)
+            || achievementScopeName(
+                achievement,
+                preferences: brandPreferencesController.document
+            ).lowercased().contains(query)
     }
 
     private func matchesCategory(_ achievement: Achievement) -> Bool {
@@ -554,17 +574,26 @@ struct AchievementsView: View {
     }
 }
 
-private func achievementScopeName(_ achievement: Achievement) -> String {
+func achievementScopeName(
+    _ achievement: Achievement,
+    preferences: BrandPreferencesDocument
+) -> String {
+    // Reusable achievements retain a stable BrandID, while their visible identity comes from the
+    // saved preference document so user-created brands never fall through to the registry fallback.
     switch achievement.scope {
     case .global:
         return "Lifetime global"
     case .brand(let brandID):
-        return BrandScopePresentation.displayName(for: .brand(brandID))
+        return BrandScopePresentation.displayName(
+            for: .brand(brandID),
+            preferences: preferences
+        )
     }
 }
 
 private struct AchievementTile: View {
     let achievement: Achievement
+    let scopeName: String
     let isCelebrating: Bool
     let action: () -> Void
 
@@ -617,7 +646,7 @@ private struct AchievementTile: View {
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .lineLimit(2)
-                    Text(achievementScopeName(achievement))
+                    Text(scopeName)
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(SippedThemeColor.accentText)
                     if let unlockedAt = achievement.unlockedAt {
@@ -696,6 +725,7 @@ private struct AchievementTile: View {
 
 private struct AchievementDetailSheet: View {
     let achievement: Achievement
+    let scopeName: String
 
     var body: some View {
         ScrollView {
@@ -764,7 +794,7 @@ private struct AchievementDetailSheet: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(SippedThemeColor.accentText)
                         .textCase(.uppercase)
-                    Text(achievementScopeName(achievement))
+                    Text(scopeName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.secondaryText)
                 }
