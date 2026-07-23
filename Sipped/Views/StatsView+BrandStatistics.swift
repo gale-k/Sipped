@@ -276,6 +276,9 @@ extension StatsView {
 
     }
     .padding(12)
+    // Fill the Scoped Overview content width so every brand comparison card has the same
+    // enclosing-card width regardless of how short its text happens to be.
+    .frame(maxWidth: .infinity, alignment: .leading)
     .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
     .accessibilityElement(children: .combine)
   }
