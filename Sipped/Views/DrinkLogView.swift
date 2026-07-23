@@ -150,13 +150,22 @@ struct DrinkLogView: View {
                         }
                     }
 
-                    ToolbarItem(placement: sippedLogLeadingToolbarPlacement) {
+                    ToolbarItemGroup(placement: sippedLogTrailingToolbarPlacement) {
+                        // Keep both report destinations together in Timeline's top-right action
+                        // group while preserving their existing AppRoute navigation state.
                         NavigationLink(value: AppRoute.yearInReview(brandScope)) {
+                            #if os(macOS)
                             Label("Year in Review", systemImage: "rosette")
+                                .labelStyle(.iconOnly)
+                                .accessibilityLabel("Year in Review")
+                                .foregroundStyle(SippedThemeColor.onAccent)
+                            #else
+                            Image(systemName: "rosette")
+                                .foregroundStyle(SippedThemeColor.accentText)
+                                .accessibilityLabel("Year in Review")
+                            #endif
                         }
-                    }
 
-                    ToolbarItem(placement: sippedLogTrailingToolbarPlacement) {
                         NavigationLink(value: AppRoute.monthlyReport(brandScope)) {
                             #if os(macOS)
                             // calendar.badge.clock renders without artwork in the macOS toolbar,
@@ -451,14 +460,6 @@ struct DrinkLogView: View {
             )
             .accessibilityHidden(true)
     }
-}
-
-private var sippedLogLeadingToolbarPlacement: ToolbarItemPlacement {
-    #if os(iOS)
-    .topBarLeading
-    #else
-    .navigation
-    #endif
 }
 
 private var sippedLogTrailingToolbarPlacement: ToolbarItemPlacement {

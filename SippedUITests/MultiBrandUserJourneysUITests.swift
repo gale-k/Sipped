@@ -58,6 +58,15 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(timelineAction.waitForExistence(timeout: 5))
         timelineAction.tap()
         XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
+        let yearReviewAction = app.buttons["Year in Review"]
+        let monthlyReportAction = app.buttons["Monthly report"]
+        XCTAssertTrue(yearReviewAction.waitForExistence(timeout: 5))
+        XCTAssertTrue(monthlyReportAction.waitForExistence(timeout: 5))
+        // Both reports belong to the same top-right toolbar group rather than splitting Year in
+        // Review onto the leading side of the Timeline navigation bar.
+        XCTAssertEqual(yearReviewAction.frame.midY, monthlyReportAction.frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(yearReviewAction.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(monthlyReportAction.frame.midX, app.frame.midX)
         let switcher = app.buttons["brand-scope.switcher"]
         XCTAssertTrue(switcher.waitForExistence(timeout: 5))
         switcher.tap()
