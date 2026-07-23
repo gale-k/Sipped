@@ -31,8 +31,8 @@ private enum FridgeSettingsOption: String, CaseIterable, Identifiable {
   }
 }
 
-// This is the single discoverable home for brand and fridge preferences. Brand management expands
-// in place, while the unified picker writes the exact AppStorage keys already read by Home.
+// This is the single discoverable home for brand and fridge preferences. Brand management pushes
+// to its own page, while the unified picker writes the exact AppStorage keys already read by Home.
 struct BrandAndFridgeSettingsView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
@@ -126,11 +126,19 @@ struct BrandAndFridgeSettingsView: View {
   var body: some View {
     List {
       Section {
-        InlineBrandManagementView(
-          controller: brandPreferencesController,
-          footprints: brandDataFootprints,
-          presentationChanged: brandEditorPresentationChanged
-        )
+        // Keep the combined Brand & Fridge route stable while giving the staged brand editor enough
+        // room on a dedicated child page. The destination receives the existing controller and
+        // draft workflow, so this navigation change does not introduce a second source of truth.
+        NavigationLink {
+          BrandManagementView(
+            controller: brandPreferencesController,
+            footprints: brandDataFootprints,
+            presentationChanged: brandEditorPresentationChanged
+          )
+        } label: {
+          Label("Manage Brands", systemImage: "slider.horizontal.3")
+        }
+        .accessibilityIdentifier("brand-fridge.manage")
       } header: {
         Text("Brands")
       } footer: {
@@ -225,15 +233,10 @@ struct BrandAndFridgeSettingsView: View {
   }
 }
 
-// Brand changes keep using one isolated draft, but the manager now expands inside the canonical
-// Settings section. Only the focused Add/Edit and move-data forms remain modal.
-private enum InlineBrandManagementLayout {
-  // SwiftUI indents DisclosureGroup content on the leading edge only. Reclaiming that inset gives
-  // expanded brand cards equal List margins without changing the disclosure label or row itself.
-  static let disclosureContentLeadingInset: CGFloat = 20
-}
-
-private struct InlineBrandManagementView: View {
+// Brand changes keep using one isolated draft on a dedicated Settings page. Only the focused
+// Add/Edit, can-design and move-data forms remain modal above this page.
+private struct BrandManagementView: View {
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.modelContext) private var modelContext
   @ObservedObject private var controller: BrandPreferencesController
@@ -244,7 +247,6 @@ private struct InlineBrandManagementView: View {
 
   @State private var draft: BrandPreferencesDocument
   @State private var sourceDocument: BrandPreferencesDocument
-  @State private var isExpanded = false
   @State private var expandedBrandSettings: Set<BrandID> = []
   @State private var pendingDisableBrandID: BrandID?
   @State private var saveErrorMessage: String?
@@ -268,52 +270,51 @@ private struct InlineBrandManagementView: View {
   }
 
   var body: some View {
-    Button {
-      // Add Brand opens the established focused editor, and expands Manage Brands so its staged
-      // result is visible before the person chooses Save Changes.
-      isExpanded = true
-      brandEditorTarget = BrandEditorTarget(brandID: nil, draft: UserBrandDraft())
-      SippedHaptics.selection()
-    } label: {
-      Label("Add Brand", systemImage: "plus.circle.fill")
-    }
-    .disabled(controller.loadErrorMessage != nil)
-    .accessibilityIdentifier("brand-fridge.add")
-    // The new-brand sheet is anchored to the row that launched it, before the disclosure's
-    // expanding content changes the List's geometry.
-    .sheet(item: newBrandEditorTargetBinding) { target in
-      BrandEditorView(
-        title: "Add Brand",
-        initialDraft: target.draft,
-        onSave: { editorDraft in
-          _ = try draft.addBrand(editorDraft)
+    List {
+      Section {
+        Button {
+          // Add Brand opens the established focused editor. Its result joins this page's isolated
+          // draft and remains staged until the person explicitly chooses Save Changes.
+          brandEditorTarget = BrandEditorTarget(brandID: nil, draft: UserBrandDraft())
+          SippedHaptics.selection()
+        } label: {
+          Label("Add Brand", systemImage: "plus.circle.fill")
         }
-      )
-    }
+        .disabled(controller.loadErrorMessage != nil)
+        .accessibilityIdentifier("brand-fridge.add")
+        // Anchor the focused editor to the page action that launches it while keeping persistence
+        // inside the manager's existing draft rather than saving from the sheet.
+        .sheet(item: newBrandEditorTargetBinding) { target in
+          BrandEditorView(
+            title: "Add Brand",
+            initialDraft: target.draft,
+            onSave: { editorDraft in
+              _ = try draft.addBrand(editorDraft)
+            }
+          )
+        }
+      }
+      .listRowBackground(SippedThemeColor.elevatedCard)
 
-    DisclosureGroup(isExpanded: $isExpanded) {
-      Group {
+      Section {
         if let loadErrorMessage = controller.loadErrorMessage {
           loadFailureContent(loadErrorMessage)
         } else {
           managementContentWithPresentations
         }
       }
-      .padding(.top, 12)
-      .padding(
-        .leading,
-        -InlineBrandManagementLayout.disclosureContentLeadingInset
-      )
-    } label: {
-      Label("Manage Brands", systemImage: "slider.horizontal.3")
-        .accessibilityIdentifier("brand-fridge.manage")
+      .listRowBackground(SippedThemeColor.elevatedCard)
     }
-    .onChange(of: isExpanded) { _, expanded in
-      guard expanded, draft == sourceDocument else { return }
-      // A collapsed, clean manager can safely adopt changes made elsewhere before reopening.
+    .scrollContentBackground(.hidden)
+    .sippedScreenBackground()
+    .navigationTitle("Manage Brands")
+    .sippedInlineNavigationTitle()
+    .onAppear {
+      guard draft == sourceDocument else { return }
+      // A clean page can safely adopt preference changes made after SwiftUI prepared its
+      // NavigationLink destination but before the person opened it.
       sourceDocument = controller.document
       draft = controller.document
-      SippedHaptics.selection()
     }
     .onChange(of: controller.document) { _, incomingDocument in
       guard incomingDocument != sourceDocument else { return }
@@ -377,8 +378,8 @@ private struct InlineBrandManagementView: View {
 
   private var managementContentWithPresentations: some View {
     managementContent
-      // Once expanded, the manager is one List cell whose lifetime covers every inline brand row.
-      // Anchoring edit, warning and deletion flows here keeps them alive while that cell scrolls.
+      // The manager is one List cell whose lifetime covers every brand card. Anchoring edit,
+      // warning and deletion flows here keeps them alive while the dedicated page scrolls.
       .confirmationDialog(
         disableDialogTitle,
         isPresented: disableDialogBinding,
@@ -814,13 +815,13 @@ private struct InlineBrandManagementView: View {
   private func saveChanges() {
     guard draft != sourceDocument else { return }
     do {
-      // The inline editor can commit directly because no manager NavigationStack is being torn
-      // down in the same frame; the controller keeps its established optimistic-source check.
+      // Commit through the established optimistic-source check before returning to Brand & Fridge,
+      // so the page is never dismissed when persistence reports a conflict or write failure.
       try controller.commit(draft, expectedSource: sourceDocument)
       sourceDocument = controller.document
       draft = controller.document
-      isExpanded = false
       SippedHaptics.selection()
+      dismiss()
     } catch {
       saveErrorMessage = error.localizedDescription
     }
@@ -828,7 +829,8 @@ private struct InlineBrandManagementView: View {
 
   private func cancelChanges() {
     // Cancel discards only the local draft. Saved brands and every persisted display preference
-    // remain exactly as they were before the disclosure was opened.
+    // remain exactly as they were before the page was opened, then navigation returns to the
+    // combined Brand & Fridge destination.
     sourceDocument = controller.document
     draft = controller.document
     expandedBrandSettings.removeAll()
@@ -837,8 +839,8 @@ private struct InlineBrandManagementView: View {
     pendingMoveBrandID = nil
     canDesignBrandID = nil
     saveErrorMessage = nil
-    isExpanded = false
     SippedHaptics.selection()
+    dismiss()
   }
 
   private var disableDialogBinding: Binding<Bool> {

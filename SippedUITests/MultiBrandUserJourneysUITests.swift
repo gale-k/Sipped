@@ -338,17 +338,18 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         brandAndFridge.tap()
         XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
 
-        // Manage Brands expands inside the canonical page, preserving the navigation bar and the
-        // staged Save/Cancel contract without presenting a second destination.
+        // Manage Brands now pushes a dedicated page while preserving the staged Save/Cancel
+        // contract and the canonical Brand & Fridge parent destination.
         freshApp.buttons["brand-fridge.manage"].tap()
-        XCTAssertFalse(freshApp.navigationBars["Manage Brands"].exists)
-        XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].exists)
+        XCTAssertTrue(freshApp.navigationBars["Manage Brands"].waitForExistence(timeout: 5))
         XCTAssertTrue(freshApp.staticTexts["No brands yet"].waitForExistence(timeout: 5))
         XCTAssertFalse(freshApp.staticTexts["Monster Energy"].exists)
         XCTAssertFalse(freshApp.staticTexts["Red Bull"].exists)
         freshApp.buttons["brand-settings.cancel"].tap()
         XCTAssertTrue(freshApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
 
+        freshApp.buttons["brand-fridge.manage"].tap()
+        XCTAssertTrue(freshApp.navigationBars["Manage Brands"].waitForExistence(timeout: 5))
         freshApp.buttons["brand-fridge.add"].tap()
         let nameField = freshApp.textFields["Brand name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
@@ -401,8 +402,8 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         // The stable route now remains in the navigation stack as the one canonical destination,
         // while the former root-level management and editor buttons stay removed.
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["brand-fridge.add"].exists)
         XCTAssertTrue(app.buttons["brand-fridge.manage"].exists)
+        XCTAssertFalse(app.buttons["brand-fridge.add"].exists)
         let startupPicker = app.descendants(matching: .any)["brand-fridge.startup.picker"]
         scrollToElement(startupPicker, in: app)
         XCTAssertTrue(startupPicker.exists)
@@ -423,19 +424,18 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertFalse(app.buttons["settings.brands-fridge.manage"].exists)
         XCTAssertFalse(app.buttons["settings.fridge.edit"].exists)
 
-        // The manager and an individual brand's controls both disclose inline. No tap in this
-        // journey creates the obsolete Manage Brands or brand-detail navigation destinations.
+        // The manager now has its own page, while an individual brand's controls continue to
+        // disclose in place so the staged draft remains visible as one editing surface.
         let manageBrands = app.buttons["brand-fridge.manage"]
         scrollToElement(manageBrands, in: app)
         manageBrands.tap()
-        XCTAssertFalse(app.navigationBars["Manage Brands"].exists)
-        XCTAssertTrue(app.navigationBars["Brand & Fridge"].exists)
+        XCTAssertTrue(app.navigationBars["Manage Brands"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["brand-fridge.add"].exists)
         let firstBrandCard = app.descendants(matching: .any)[
             "brand-settings.card.\(auroraBrandID)"
         ]
         XCTAssertTrue(firstBrandCard.waitForExistence(timeout: 5))
-        // Expanded disclosure content should share the window centre rather than retaining the
-        // system's otherwise one-sided 20-point leading indentation.
+        // The dedicated page keeps brand cards centred within the standard List margins.
         XCTAssertEqual(
             firstBrandCard.frame.midX,
             app.windows.firstMatch.frame.midX,
@@ -454,7 +454,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Position 1"].exists)
         XCTAssertFalse(app.buttons["Move Aurora Energy up"].exists)
         XCTAssertFalse(app.buttons["Move Aurora Energy down"].exists)
-        keepScreenshot(named: "Issue 138 - Inline themed brand management", from: app)
+        keepScreenshot(named: "Manage Brands - Dedicated themed page", from: app)
     }
 
     func testCanDesignAndSecondaryColourPersistForAUserBrand() {
@@ -465,7 +465,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
             sessionID: sessionID
         )
 
-        // Open the existing inline brand manager and the reusable design picker through the same
+        // Open the dedicated brand manager and the reusable design picker through the same
         // controls a person uses, ensuring the feature does not depend on a test-only route.
         let manageBrands = app.buttons["brand-fridge.manage"]
         scrollToElement(manageBrands, in: app)
@@ -641,10 +641,15 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(stylePicker.buttons["List"].exists)
         XCTAssertFalse(stylePicker.isEnabled)
 
-        // Reopening the canonical page resets the native List to its Brands group, proving brand
-        // creation remains reachable after the Dynamic Type explanation lower in the same page.
+        // Reopening the canonical page resets the native List to its Brands group. Brand creation
+        // then remains reachable from the dedicated management page at this Dynamic Type size.
         app.navigationBars["Brand & Fridge"].buttons["Settings"].tap()
         app.buttons["settings.brand-fridge.open"].tap()
+        let manageBrands = app.buttons["brand-fridge.manage"]
+        XCTAssertTrue(manageBrands.waitForExistence(timeout: 5))
+        XCTAssertTrue(manageBrands.isHittable)
+        manageBrands.tap()
+        XCTAssertTrue(app.navigationBars["Manage Brands"].waitForExistence(timeout: 5))
         let addBrand = app.buttons["brand-fridge.add"]
         XCTAssertTrue(addBrand.waitForExistence(timeout: 5))
         XCTAssertTrue(addBrand.isHittable)

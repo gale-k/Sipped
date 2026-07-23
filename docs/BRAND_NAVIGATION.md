@@ -41,10 +41,10 @@ collection or the fridge. Cold-launch validation never enables a brand or infers
 
 ## Settings and notifications
 
-Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The stable brand-management
-route now opens the canonical Brand & Fridge destination, whose Manage Brands control expands in
-place. It does not push or present another Settings destination; **Cancel Changes** continues to
-leave preferences unchanged. Issue #51 adds the versioned `sipped://v1`
+Missing-data and drink-detail paths in Settings use `AppRoute` stable IDs. The stable
+brand-management route opens the canonical Brand & Fridge destination, whose Manage Brands control
+pushes a dedicated child page. **Cancel Changes** returns to Brand & Fridge and continues to leave
+preferences unchanged. Issue #51 adds the versioned `sipped://v1`
 codec, a process-owned cold-launch inbox and exact achievement focus around the same typed route
 seam. See [Brand-aware Routing](BRAND_ROUTING.md) for the URL grammar, validation and recovery UI.
 

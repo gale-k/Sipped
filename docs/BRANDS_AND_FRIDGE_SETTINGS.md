@@ -10,9 +10,11 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
 - Settings exposes one **Brand & Fridge** destination with **Brands**, **Startup**, **Fridge
   Style**, and **Fridge Organisation** groups. The main Settings page contains no direct
   management controls.
-- A new installation starts with no predefined brands and offers **Add Brand** in this destination.
-- **Manage Brands** is an inline disclosure, not another sheet or navigation destination. Each
-  brand’s theme, texture, story, tracking and fridge controls expand inside that manager.
+- A new installation starts with no predefined brands and offers **Add Brand** on the dedicated
+  **Manage Brands** child page.
+- **Manage Brands** is a navigation destination beneath Brand & Fridge rather than an inline
+  disclosure. Each brand’s theme, texture, story, tracking and fridge controls still expand
+  inside that manager.
 - Every section row, nested management card, Add/Edit form section and move-data row uses the
   active theme’s semantic card colours rather than an opaque system-white background.
 - Any number of local brands can be created; only a trimmed, non-empty name is required.
@@ -37,10 +39,10 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
   Appearance and the Fridge tab no longer contain fridge configuration controls or reset those
   preferences.
 
-The inline **Brand Settings** disclosure contains the staged per-brand theme, texture and story
-choices. In **Per Brand** mode that theme is resolved within concrete brand screens; **Use global
-app theme** inherits the global palette. Startup is outside Manage Brands and saves immediately
-through the same existing preference document.
+The **Brand Settings** disclosure on the Manage Brands page contains the staged per-brand theme,
+texture and story choices. In **Per Brand** mode that theme is resolved within concrete brand
+screens; **Use global app theme** inherits the global palette. Startup is outside Manage Brands
+and saves immediately through the same existing preference document.
 
 ## Local document contracts
 

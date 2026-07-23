@@ -500,8 +500,9 @@ struct SettingsView: View {
                 Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
         case .brandManagement:
-            // The stable route opens the one canonical destination. Brand management now owns its
-            // draft inline, while focused Add/Edit forms and the fridge layout editor stay modal.
+            // The stable route opens the canonical combined destination. Its Manage Brands row
+            // then pushes the existing staged editor as a child page, preserving deep links that
+            // intentionally target Brand & Fridge rather than the editor itself.
             BrandAndFridgeSettingsView(
                 brandPreferencesController: brandPreferencesController,
                 brandDataFootprints: brandDataFootprints,

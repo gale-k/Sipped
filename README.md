@@ -26,8 +26,8 @@ and before/after evidence.
 - Delete an empty brand, move all associated records to another brand, or explicitly confirm
   deletion of the brand and its associated data; Sipped never silently deletes drink records
 - Choose fridge visibility and a preferred theme for each brand
-- Expand **Manage Brands** in place, including each brand’s settings, without opening another
-  Settings destination; themed cards follow the selected light or dark Sipped palette
+- Open **Manage Brands** as a dedicated child page, while each brand’s settings still expand
+  within its themed card using the selected light or dark Sipped palette
 - Choose **Always Fridge**, **Last Brand**, or **Last Destination** from a separate top-level
   **Startup** group that keeps the existing saved launch preference
 - Stage every brand edit until **Save Changes**, with preservation warnings before disabling
@@ -52,8 +52,9 @@ and before/after evidence.
   drag, keyboard and VoiceOver actions, plus Done/Cancel staging
 - Hide and re-add enabled brands without disabling them, and restore a collision-free default layout
 
-New installations contain no predefined real-world brands. **Add Brand** lives in Brand & Fridge,
-and the empty fridge guides people there without exposing a second management control. Existing
+New installations contain no predefined real-world brands. **Add Brand** lives on the Manage Brands
+page under Brand & Fridge, and the empty fridge guides people there without exposing a second
+management control. Existing
 two-brand preference files are upgraded in place by copying their display metadata into ordinary
 editable brand records. See
 [User-created brands](docs/USER_CREATED_BRANDS.md) and
