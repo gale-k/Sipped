@@ -70,19 +70,19 @@ struct FridgeHomeView: View {
         SippedThemeBackground()
         ScrollView {
           VStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
-            homeHeader
+            homeIntroduction
             quickActions
             brandContent
           }
           .sippedPrimaryContentLayout(topPadding: 8)
         }
       }
-      .navigationTitle("Sipped")
+      .navigationTitle("Your fridge")
       .sippedInlineNavigationTitle()
       .toolbar {
         #if os(macOS)
           ToolbarItem(placement: .principal) {
-            SippedNavigationTitle(title: "Sipped")
+            SippedNavigationTitle(title: "Your fridge")
           }
         #endif
       }
@@ -166,16 +166,13 @@ struct FridgeHomeView: View {
     )
   }
 
-  private var homeHeader: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Text("Your fridge")
-        .font(.largeTitle.bold())
-        .foregroundStyle(SippedThemeColor.primaryText)
-      Text("Pick a brand to open its collection.")
-        .font(.subheadline)
-        .foregroundStyle(SippedThemeColor.secondaryText)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
+  private var homeIntroduction: some View {
+    // The navigation bar owns the screen title, leaving this line to explain the fridge without
+    // repeating a second large heading and consuming the first screenful.
+    Text("Pick a brand to open its collection.")
+      .font(.subheadline)
+      .foregroundStyle(SippedThemeColor.secondaryText)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var quickActions: some View {
@@ -530,15 +527,16 @@ private struct FridgeQuickAction: View {
     Button(action: action) {
       Label(title, systemImage: systemImage)
         .font(.subheadline.weight(.semibold))
-        // Let the action grow vertically instead of reducing its text below the user's chosen size.
+        // Let the action grow vertically instead of reducing its text below the chosen size.
         .lineLimit(2)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        // A 44-point minimum keeps every action comfortably tappable across themes and sizes.
+        // The label itself supplies the complete tap target; avoiding extra vertical padding keeps
+        // the bordered control compact while retaining Apple's 44-point accessibility minimum.
         .frame(maxWidth: .infinity, minHeight: 44)
-        .padding(.vertical, 10)
     }
     .buttonStyle(.bordered)
+    .controlSize(.small)
     .accessibilityLabel(accessibilityLabel ?? title)
     .accessibilityHint(accessibilityHint ?? "Opens \(title).")
   }

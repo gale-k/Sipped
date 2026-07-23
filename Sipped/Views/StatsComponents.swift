@@ -311,13 +311,18 @@ struct TopRatingCard: View {
         let semanticColor = SippedThemeColor(bucket.color)
         let semanticText = SippedThemeColor.text(for: bucket.color)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 5) {
                 Image(systemName: "crown.fill")
                     .foregroundStyle(semanticText)
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
-                Spacer()
+                    // Compacting the label keeps “Top Edition” and “Top Flavour” intact
+                    // when the two summary cards share one phone-width row.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .allowsTightening(true)
+                Spacer(minLength: 2)
                 if isRecord {
                     // The top summary cards only need a tiny celebratory marker, not the full text pill.
                     RecordEmojiBadge(accent: bucket.color)
@@ -327,6 +332,8 @@ struct TopRatingCard: View {
             Text(bucket.category)
                 .font(.headline.weight(.bold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .allowsTightening(true)
 
             HStack(spacing: 8) {
                 StarRatingDisplay(rating: bucket.average, size: 13, spacing: 1)
@@ -340,7 +347,7 @@ struct TopRatingCard: View {
                 .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .background(semanticColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)

@@ -395,8 +395,14 @@ enum SippedUITestConfiguration {
             dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
             dateDrank: Date(timeIntervalSince1970: 1_700_000_100)
         )
-        let tag = Tag(name: "Citrus", kind: .flavour, brandIDRaw: auroraID)
-        can.flavourTags = [tag]
+        // The three tag kinds keep compact Stats filter geometry covered by the UI fixture, while
+        // the rated flavour and edition also exercise the paired top-rating cards.
+        let flavourTag = Tag(name: "Citrus", kind: .flavour, brandIDRaw: auroraID)
+        let editionTag = Tag(name: "Reserve", kind: .edition, brandIDRaw: auroraID)
+        let specialTag = Tag(name: "Limited", kind: .special, brandIDRaw: nil)
+        can.flavourTags = [flavourTag]
+        can.editionTags = [editionTag]
+        can.specialTags = [specialTag]
         let item = ExpeditionItem(
             storageID: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
             itemID: "aurora-citrus",
@@ -438,7 +444,9 @@ enum SippedUITestConfiguration {
                 dateAdded: Date(timeIntervalSince1970: 1_700_000_200)
             ))
         }
-        context.insert(tag)
+        context.insert(flavourTag)
+        context.insert(editionTag)
+        context.insert(specialTag)
         context.insert(pack)
         try context.saveWithRollback()
     }

@@ -9,6 +9,7 @@ struct StatsView: View {
     // Extensions that own the value-only statistics pipeline need these shared query inputs. They
     // remain internal to the app target and are not passed further down the view hierarchy.
     @EnvironmentObject var brandPreferencesController: BrandPreferencesController
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.wishlistFeaturesEnabled) var wishlistFeaturesEnabled
     @Query var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]

@@ -24,9 +24,17 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(app.tabBars.buttons.count, 3)
         XCTAssertFalse(app.tabBars.buttons["Log"].exists)
         XCTAssertFalse(app.tabBars.buttons["Random"].exists)
+        XCTAssertTrue(app.navigationBars["Your fridge"].exists)
+        XCTAssertFalse(app.navigationBars["Sipped"].exists)
 
         let logAction = app.buttons["Log a drink"]
+        let randomAction = app.buttons["Choose a random drink"]
         XCTAssertTrue(logAction.waitForExistence(timeout: 5))
+        XCTAssertTrue(randomAction.waitForExistence(timeout: 5))
+        // Compact actions stay on one row and no longer stack extra padding above a full tap target.
+        XCTAssertEqual(logAction.frame.midY, randomAction.frame.midY, accuracy: 1)
+        XCTAssertLessThanOrEqual(logAction.frame.height, 60)
+        XCTAssertLessThanOrEqual(randomAction.frame.height, 60)
         logAction.tap()
         XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
         let switcher = app.buttons["brand-scope.switcher"]
@@ -42,7 +50,6 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 5))
 
-        let randomAction = app.buttons["Choose a random drink"]
         XCTAssertTrue(randomAction.waitForExistence(timeout: 5))
         randomAction.tap()
         XCTAssertTrue(app.navigationBars["Random"].waitForExistence(timeout: 5))
@@ -88,6 +95,54 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
             XCTAssertEqual(frame.minX, settingsFrame.minX, accuracy: 1, "\(name) left edge")
             XCTAssertEqual(frame.maxX, settingsFrame.maxX, accuracy: 1, "\(name) right edge")
         }
+    }
+
+    func testCompactStatsControlsStayOnSingleRows() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Stats", in: app)
+
+        // The populated fixture exposes all three tag menus so their equal flexible thirds are
+        // measured together instead of relying on a source-only assertion.
+        let editionFilter = app.descendants(matching: .any)["stats.filter.edition"]
+        let specialFilter = app.descendants(matching: .any)["stats.filter.special"]
+        let flavourFilter = app.descendants(matching: .any)["stats.filter.flavour"]
+        for filter in [editionFilter, specialFilter, flavourFilter] {
+            XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        }
+        XCTAssertEqual(editionFilter.frame.midY, specialFilter.frame.midY, accuracy: 1)
+        XCTAssertEqual(specialFilter.frame.midY, flavourFilter.frame.midY, accuracy: 1)
+        XCTAssertLessThan(editionFilter.frame.maxX, specialFilter.frame.minX)
+        XCTAssertLessThan(specialFilter.frame.maxX, flavourFilter.frame.minX)
+        keepScreenshot(named: "UI Fix - Stats filter row", from: app)
+
+        // Scroll until the lazy summary is mounted, then verify both rating highlights share a row.
+        let topEdition = app.descendants(matching: .any)["stats.top-rating.edition"]
+        let topFlavour = app.descendants(matching: .any)["stats.top-rating.flavour"]
+        XCTAssertTrue(topEdition.waitForExistence(timeout: 8))
+        XCTAssertTrue(topFlavour.waitForExistence(timeout: 8))
+        let visibleWindowFrame = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 100)
+        for _ in 0..<8 {
+            let editionIsVisible = visibleWindowFrame.contains(
+                CGPoint(x: topEdition.frame.midX, y: topEdition.frame.midY)
+            )
+            let flavourIsVisible = visibleWindowFrame.contains(
+                CGPoint(x: topFlavour.frame.midX, y: topFlavour.frame.midY)
+            )
+            if editionIsVisible && flavourIsVisible { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(
+            visibleWindowFrame.contains(CGPoint(x: topEdition.frame.midX, y: topEdition.frame.midY))
+        )
+        XCTAssertTrue(
+            visibleWindowFrame.contains(CGPoint(x: topFlavour.frame.midX, y: topFlavour.frame.midY))
+        )
+        XCTAssertEqual(topEdition.frame.midY, topFlavour.frame.midY, accuracy: 1)
+        XCTAssertLessThan(topEdition.frame.maxX, topFlavour.frame.minX)
+        // Let the final swipe finish decelerating so the retained image records settled text rather
+        // than Core Animation's transient scroll snapshot.
+        Thread.sleep(forTimeInterval: 0.5)
+        keepScreenshot(named: "UI Fix - Top rating row", from: app)
     }
 
     func testPopulatedUserBrandAccessibilityConfigurations() throws {
@@ -288,6 +343,17 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         manageBrands.tap()
         XCTAssertFalse(app.navigationBars["Manage Brands"].exists)
         XCTAssertTrue(app.navigationBars["Brand & Fridge"].exists)
+        let firstBrandCard = app.descendants(matching: .any)[
+            "brand-settings.card.\(auroraBrandID)"
+        ]
+        XCTAssertTrue(firstBrandCard.waitForExistence(timeout: 5))
+        // Expanded disclosure content should share the window centre rather than retaining the
+        // system's otherwise one-sided 20-point leading indentation.
+        XCTAssertEqual(
+            firstBrandCard.frame.midX,
+            app.windows.firstMatch.frame.midX,
+            accuracy: 1
+        )
         let brandSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
         scrollToElement(brandSettings, in: app)
         brandSettings.tap()

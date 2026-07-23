@@ -15,15 +15,10 @@ extension StatsView {
                 }
                 .pickerStyle(.segmented)
 
-                // Prefer the compact row only when each menu keeps its intrinsic label width.
-                // ViewThatFits switches to a vertical stack before iOS hyphenates short words.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 10) {
-                        statsTagFilterControls(usesFullWidth: false)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        statsTagFilterControls(usesFullWidth: true)
-                    }
+                // Normal text sizes deliberately share one flexible row. Accessibility sizes still
+                // reflow vertically so the three complete menu labels remain readable and tappable.
+                statsTagFilterLayout {
+                    statsTagFilterControls
                 }
             }
         }
@@ -31,46 +26,110 @@ extension StatsView {
         .accessibilityIdentifier("stats.filters")
     }
 
+    private var statsTagFilterLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        }
+        return AnyLayout(HStackLayout(alignment: .top, spacing: 2))
+    }
+
+    private func statsTagFilterMenu(
+        title: String,
+        systemImage: String,
+        options: [String],
+        selection: Binding<String>,
+        accessibilityIdentifier: String
+    ) -> some View {
+        Menu {
+            Button {
+                selection.wrappedValue = Self.allTagSelection
+                SippedHaptics.selection()
+            } label: {
+                statsTagFilterOptionLabel(
+                    title,
+                    isSelected: selection.wrappedValue == Self.allTagSelection
+                )
+            }
+
+            ForEach(options, id: \.self) { option in
+                Button {
+                    selection.wrappedValue = option
+                    SippedHaptics.selection()
+                } label: {
+                    statsTagFilterOptionLabel(
+                        option,
+                        isSelected: selection.wrappedValue == option
+                    )
+                }
+            }
+        } label: {
+            // Owning the compact label avoids Picker's intrinsic label reflow. Two-point gaps keep
+            // the category-specific icon, complete word and menu indicator on one line.
+            HStack(spacing: 2) {
+                Image(systemName: systemImage)
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+                Text(
+                    selection.wrappedValue == Self.allTagSelection
+                        ? title
+                        : selection.wrappedValue
+                )
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(title) filter")
+        .accessibilityValue(selection.wrappedValue)
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
     @ViewBuilder
-    private func statsTagFilterControls(usesFullWidth: Bool) -> some View {
-                    if !editionNames.isEmpty {
-                        Picker("Edition", selection: $selectedEditionName) {
-                            Label("Editions", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                            ForEach(editionNames, id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .font(.caption)
-                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
-                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
-                        .accessibilityIdentifier("stats.filter.edition")
-                    }
+    private func statsTagFilterOptionLabel(_ title: String, isSelected: Bool) -> some View {
+        if isSelected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
 
-                    if !specialNames.isEmpty {
-                        Picker("Special", selection: $selectedSpecialName) {
-                            Label("Special", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                            ForEach(specialNames, id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .font(.caption)
-                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
-                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
-                        .accessibilityIdentifier("stats.filter.special")
-                    }
+    @ViewBuilder
+    private var statsTagFilterControls: some View {
+        if !editionNames.isEmpty {
+            statsTagFilterMenu(
+                title: "Editions",
+                systemImage: "sparkles",
+                options: editionNames,
+                selection: $selectedEditionName,
+                accessibilityIdentifier: "stats.filter.edition"
+            )
+        }
 
-                    if !flavourNames.isEmpty {
-                        Picker("Flavour", selection: $selectedFlavourName) {
-                            Label("Flavours", systemImage: "square.grid.2x2.fill").tag(Self.allTagSelection)
-                            ForEach(flavourNames, id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .font(.caption)
-                        .fixedSize(horizontal: !usesFullWidth, vertical: false)
-                        .frame(maxWidth: usesFullWidth ? .infinity : nil, alignment: .leading)
-                        .accessibilityIdentifier("stats.filter.flavour")
-                    }
+        if !specialNames.isEmpty {
+            statsTagFilterMenu(
+                title: "Special",
+                systemImage: "seal.fill",
+                options: specialNames,
+                selection: $selectedSpecialName,
+                accessibilityIdentifier: "stats.filter.special"
+            )
+        }
+
+        if !flavourNames.isEmpty {
+            statsTagFilterMenu(
+                title: "Flavours",
+                systemImage: "tag",
+                options: flavourNames,
+                selection: $selectedFlavourName,
+                accessibilityIdentifier: "stats.filter.flavour"
+            )
+        }
     }
 
     var summaryCard: some View {
@@ -120,9 +179,10 @@ extension StatsView {
 
             // Keep the strongest rating takeaways inside the collection summary so they read as part of the headline stats.
             if topEditionRating != nil || topFlavourRating != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 12) { topRatingItems }
-                    VStack(alignment: .leading, spacing: 12) { topRatingItems }
+                // Like the filters, regular text keeps both highlights in one flexible row while
+                // accessibility text receives full-width cards in reading order.
+                topRatingLayout {
+                    topRatingItems
                 }
                 .padding(.top, 2)
             }
@@ -137,6 +197,13 @@ extension StatsView {
         )
     }
 
+    private var topRatingLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        }
+        return AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+    }
+
     @ViewBuilder
     private var collectionSummaryItems: some View {
         SummaryStat(label: "Drank", systemImage: CanStatus.drank.systemImage, count: drankCount, color: .success)
@@ -148,12 +215,16 @@ extension StatsView {
 
     @ViewBuilder
     private var topRatingItems: some View {
-                    if let topEditionRating {
-                        TopRatingCard(title: "Top Edition", bucket: topEditionRating, isRecord: true)
-                    }
-                    if let topFlavourRating {
-                        TopRatingCard(title: "Top Flavour", bucket: topFlavourRating, isRecord: true)
-                    }
+        if let topEditionRating {
+            TopRatingCard(title: "Top Edition", bucket: topEditionRating, isRecord: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("stats.top-rating.edition")
+        }
+        if let topFlavourRating {
+            TopRatingCard(title: "Top Flavour", bucket: topFlavourRating, isRecord: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("stats.top-rating.flavour")
+        }
     }
 
     var collectionBreakdownCard: some View {

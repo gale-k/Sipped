@@ -227,6 +227,12 @@ struct BrandAndFridgeSettingsView: View {
 
 // Brand changes keep using one isolated draft, but the manager now expands inside the canonical
 // Settings section. Only the focused Add/Edit and move-data forms remain modal.
+private enum InlineBrandManagementLayout {
+  // SwiftUI indents DisclosureGroup content on the leading edge only. Reclaiming that inset gives
+  // expanded brand cards equal List margins without changing the disclosure label or row itself.
+  static let disclosureContentLeadingInset: CGFloat = 20
+}
+
 private struct InlineBrandManagementView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.modelContext) private var modelContext
@@ -294,6 +300,10 @@ private struct InlineBrandManagementView: View {
         }
       }
       .padding(.top, 12)
+      .padding(
+        .leading,
+        -InlineBrandManagementLayout.disclosureContentLeadingInset
+      )
     } label: {
       Label("Manage Brands", systemImage: "slider.horizontal.3")
         .accessibilityIdentifier("brand-fridge.manage")
@@ -656,6 +666,7 @@ private struct InlineBrandManagementView: View {
     .padding(12)
     .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
     .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("brand-settings.card.\(brandID.rawValue)")
   }
 
   @ViewBuilder
