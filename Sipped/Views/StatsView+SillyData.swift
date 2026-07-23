@@ -3,9 +3,13 @@ import SwiftData
 import Charts
 
 extension StatsView {
-    // Silly-stat calculations are isolated from the general collection analytics.
+    // One shared analytics value keeps the screen and its tests on the same eligibility rules.
+    var sillyStatsAnalytics: SillyStatsAnalytics {
+        SillyStatsAnalytics(cans: drankCansForStats)
+    }
+
     var sillyRatedCans: [Can] {
-        drankCansForStats.filter { !$0.vibeRatings.isEmpty }
+        sillyStatsAnalytics.ratedCans
     }
 
     var sillyHighlightCategories: [SillyHighlightCategory] {
@@ -25,43 +29,28 @@ extension StatsView {
     }
 
     var topSillyAverageRows: [SillyDrinkScore] {
-        sillyRatedCans
-            .compactMap { can in
-                sillyAverage(for: can).map { SillyDrinkScore(can: can, score: $0) }
-            }
-            .sorted(by: sillyScoreSort)
-            .prefix(5)
-            .map { $0 }
+        sillyStatsAnalytics.topSillyAverageRows
     }
 
     var topCanDesignRows: [SillyDrinkScore] {
-        topSillyRows(for: \.canDesignRating)
+        sillyStatsAnalytics.topCanDesignRows
     }
 
     var ratingVsSillyAverageRows: [DrinkRatingComparison] {
-        sillyRatedCans
-            .filter { $0.rating > 0 }
-            .compactMap { can -> [DrinkRatingComparison]? in
-                guard let sillyAverage = sillyAverage(for: can) else { return nil }
-                return [
-                    DrinkRatingComparison(can: can, series: "Rating", score: can.rating),
-                    DrinkRatingComparison(can: can, series: "Silly Avg", score: sillyAverage)
-                ]
-            }
-            .flatMap { $0 }
-            .sorted {
-                let nameComparison = $0.can.name.localizedCaseInsensitiveCompare($1.can.name)
-                if nameComparison == .orderedSame { return $0.series < $1.series }
-                return nameComparison == .orderedAscending
-            }
+        // Combined scopes need a saved brand label to distinguish equal product names in both the
+        // live chart and its exported share image.
+        sillyStatsAnalytics.ratingVsSillyAverageRows.map { row in
+            DrinkRatingComparison(
+                can: row.can,
+                series: row.series,
+                score: row.score,
+                displayName: statsDrinkDisplayName(for: row.can)
+            )
+        }
     }
 
     var sillyScatterRows: [SillyScatterPoint] {
-        sillyRatedCans.compactMap { can in
-            guard let taste = can.tasteRating,
-                  let chaos = can.chaosRating else { return nil }
-            return SillyScatterPoint(id: sillyKey(for: can), can: can, taste: taste, chaos: chaos)
-        }
+        sillyStatsAnalytics.scatterRows
     }
 
     var selectedSillyScatterPoint: SillyScatterPoint? {
@@ -70,42 +59,10 @@ extension StatsView {
     }
 
     var sillyCategoryAverages: [SillyCategoryAverage] {
-        var values: [String: (taste: [Double], chaos: [Double], design: [Double], attachment: [Double])] = [:]
-
-        for can in sillyRatedCans {
-            let rawCategories = can.editionTags.isEmpty ? ["Unspecified"] : can.editionTags.map(\.name)
-            // Edition names are only brand-local. Prefixing them in combined scope prevents two
-            // brands with the same label from being aggregated into one misleading series.
-            let categories = rawCategories.map { category in
-                guard brandScope.brandID == nil else { return category }
-                // Combined Silly Stats labels also use the configured brand identity so a rename is
-                // reflected consistently across every Stats surface.
-                let brandName = BrandScopePresentation.displayName(
-                    for: .brand(can.resolvedBrandID),
-                    preferences: brandPreferencesController.document
-                )
-                return "\(brandName) · \(category)"
-            }
-            for category in categories {
-                if let taste = can.tasteRating { values[category, default: ([], [], [], [])].taste.append(taste) }
-                if let chaos = can.chaosRating { values[category, default: ([], [], [], [])].chaos.append(chaos) }
-                if let design = can.canDesignRating { values[category, default: ([], [], [], [])].design.append(design) }
-                if let attachment = can.emotionalAttachmentRating { values[category, default: ([], [], [], [])].attachment.append(attachment) }
-            }
-        }
-
-        return values.flatMap { category, ratings in
-            [
-                sillyAverage(ratings.taste).map { SillyCategoryAverage(category: category, metric: "Taste", average: $0, color: .rating) },
-                sillyAverage(ratings.chaos).map { SillyCategoryAverage(category: category, metric: "Chaos", average: $0, color: .danger) },
-                sillyAverage(ratings.design).map { SillyCategoryAverage(category: category, metric: "Design", average: $0, color: .flavourTag) },
-                sillyAverage(ratings.attachment).map { SillyCategoryAverage(category: category, metric: "Attachment", average: $0, color: .warning) }
-            ].compactMap { $0 }
-        }
-        .sorted {
-            if $0.category == $1.category { return $0.metric < $1.metric }
-            return $0.category.localizedCaseInsensitiveCompare($1.category) == .orderedAscending
-        }
+        sillyStatsAnalytics.categoryAverages(
+            labelsBrands: brandScope.brandID == nil,
+            preferences: brandPreferencesController.document
+        )
     }
 
     var sillySelectedCan: Can? {
@@ -117,31 +74,149 @@ extension StatsView {
     }
 
     var sillyHighlights: [SillyHighlight] {
-        let highestTaste = highestCan(for: \.tasteRating)
-        let highestDesign = highestCan(for: \.canDesignRating)
-        let highestChaos = highestCan(for: \.chaosRating)
-        let mostAttached = highestCan(for: \.emotionalAttachmentRating)
-        let topSillyAverage = topSillyAverageRows.first
+        let analytics = sillyStatsAnalytics
+        let winners = analytics.awardWinners
+        let topSillyAverage = analytics.topSillyAverageRows.first
+
+        // Award cards and share images carry the same scope-aware drink label as the charts.
+        func highlight(
+            _ title: String,
+            _ systemImage: String,
+            _ can: Can?,
+            _ value: Double?,
+            _ color: SippedThemeColor.Role,
+            _ categories: [SillyHighlightCategory],
+            _ unlockPrompt: String,
+            _ criteria: String
+        ) -> SillyHighlight {
+            SillyHighlight(
+                title: title,
+                systemImage: systemImage,
+                can: can,
+                canDisplayName: can.map(statsDrinkDisplayName(for:)),
+                value: value,
+                color: color,
+                categories: categories,
+                unlockPrompt: unlockPrompt,
+                criteria: criteria
+            )
+        }
 
         return [
-            SillyHighlight(title: "Highest Taste", systemImage: "mouth.fill", can: highestTaste, value: highestTaste?.tasteRating, color: .rating, categories: [.taste], unlockPrompt: "Rate at least one drank drink for Taste.", criteria: "Highest Taste rating among drank drinks"),
-            SillyHighlight(title: "Best Can Design", systemImage: "paintpalette.fill", can: highestDesign, value: highestDesign?.canDesignRating, color: .flavourTag, categories: [.design], unlockPrompt: "Rate at least one drank drink for Can Design.", criteria: "Highest Can Design rating among drank drinks"),
-            SillyHighlight(title: "Highest Chaos", systemImage: "sparkles", can: highestChaos, value: highestChaos?.chaosRating, color: .danger, categories: [.chaos], unlockPrompt: "Give a drank drink a Chaos Level rating.", criteria: "Highest Chaos Level rating among drank drinks"),
-            SillyHighlight(title: "Most Attached", systemImage: "heart.fill", can: mostAttached, value: mostAttached?.emotionalAttachmentRating, color: .warning, categories: [.attachment], unlockPrompt: "Rate emotional attachment for a drank drink.", criteria: "Highest Emotional Attachment rating among drank drinks"),
-            SillyHighlight(title: "Highest Silly Avg", systemImage: "star.circle.fill", can: topSillyAverage?.can, value: topSillyAverage?.score, color: .accent, categories: [.taste, .chaos, .design, .attachment], unlockPrompt: "Add one or more vibe ratings to a drank drink.", criteria: "Highest average across all vibe ratings"),
-            SillyHighlight(title: "Biggest Betrayal", systemImage: "hand.thumbsdown.fill", can: biggestBetrayal, value: biggestBetrayal?.tasteRating, color: .editionTag, categories: [.taste, .betrayal], unlockPrompt: "Find a drink with Taste 4+ and Wouldn't Buy Again.", criteria: "Taste 4+, Wouldn't Buy Again"),
-            SillyHighlight(title: "Certified Banger", systemImage: "checkmark.seal.fill", can: certifiedBanger, value: certifiedBanger.flatMap { sillyAverage(for: $0) }, color: .success, categories: [.taste, .chaos, .design, .attachment], unlockPrompt: "Get a drink to an average silly score of 4.5+.", criteria: "Silly average 4.5 or higher"),
-            SillyHighlight(title: "Evidence Bag", systemImage: "archivebox.fill", can: evidenceBag, value: evidenceBag.flatMap { sillyAverage(for: $0) }, color: .secondaryText, categories: [.betrayal], unlockPrompt: "Log a drink with an average silly score of 2.0 or lower.", criteria: "Silly average 2.0 or lower"),
-            SillyHighlight(title: "Delicious Menace", systemImage: "flame.fill", can: deliciousMenace, value: deliciousMenace.map { (($0.tasteRating ?? 0) + ($0.chaosRating ?? 0)) / 2 }, color: .warning, categories: [.taste, .chaos], unlockPrompt: "Find a drink that tastes good and causes narrative problems.", criteria: "Taste 4+, Chaos 4+"),
-            SillyHighlight(title: "Pretty Privilege", systemImage: "wand.and.stars", can: prettyPrivilege, value: prettyPrivilege?.canDesignRating, color: .editionTag, categories: [.design, .betrayal], unlockPrompt: "Rate a gorgeous drink that does not fully deserve its confidence.", criteria: "Can Design 4+, Taste 3 or lower"),
-            SillyHighlight(title: "Stockholm Syndrome Can", systemImage: "heart.slash.fill", can: stockholmSyndromeCan, value: stockholmSyndromeCan?.emotionalAttachmentRating, color: .flavourRating, categories: [.attachment, .betrayal], unlockPrompt: "Find a drink you do not like but somehow love.", criteria: "Taste 2 or lower, Emotional Attachment 4+"),
-            SillyHighlight(title: "The Safe Choice", systemImage: "shield.fill", can: theSafeChoice, value: theSafeChoice.flatMap { sillyAverage(for: $0) }, color: .success, categories: [.chaos], unlockPrompt: "Find a reliable little guy.", criteria: "Would Buy Again, Chaos 2 or lower"),
-            SillyHighlight(title: "Can Crimes", systemImage: "exclamationmark.triangle.fill", can: canCrimes, value: canCrimes?.canDesignRating, color: .danger, categories: [.design, .betrayal], unlockPrompt: "Rate a drink with a visually criminal can.", criteria: "Lowest Can Design rating among drank drinks"),
-            SillyHighlight(title: "Main Character Juice", systemImage: "crown.fill", can: mainCharacterJuice, value: mainCharacterJuice?.emotionalAttachmentRating, color: .rating, categories: [.attachment], unlockPrompt: "Find a drink with protagonist energy.", criteria: "Emotional Attachment 4+, Would Buy Again"),
-            SillyHighlight(title: "The Beige Threat", systemImage: "minus.circle.fill", can: beigeThreat, value: beigeThreat.flatMap { sillyAverage(for: $0) }, color: .secondaryText, categories: [.taste, .chaos, .design, .attachment], unlockPrompt: "Rate a drink that is aggressively fine.", criteria: "Silly average closest to 3.0"),
-            SillyHighlight(title: "Collector's Curse", systemImage: "key.fill", can: collectorsCurse, value: collectorsCurse?.tasteRating, color: .flavourTag, categories: [.taste, .betrayal], unlockPrompt: "Find a rare drink that unfortunately tastes like regret.", criteria: "Edition tag, Taste 2 or lower"),
-            SillyHighlight(title: "Shelf Royalty", systemImage: "trophy.fill", can: shelfRoyalty, value: shelfRoyalty?.canDesignRating, color: .accent, categories: [.design], unlockPrompt: "Find a drink that belongs on display.", criteria: "Can Design 4+, Edition tag"),
-            SillyHighlight(title: "Goblin Tax", systemImage: "sterlingsign.circle.fill", can: goblinTax, value: goblinTax.flatMap { sillyAverage(for: $0) }, color: .flavourRating, categories: [.betrayal], unlockPrompt: "Log a pricey disappointment.", criteria: "Silly average 2.5 or lower, highest logged price")
+            highlight(
+                "Highest Taste", "mouth.fill", winners.highestTaste,
+                winners.highestTaste?.tasteRating, .rating, [.taste],
+                "Rate at least one drank drink for Taste.",
+                "Highest Taste rating among drank drinks"
+            ),
+            highlight(
+                "Best Can Design", "paintpalette.fill", winners.highestDesign,
+                winners.highestDesign?.canDesignRating, .flavourTag, [.design],
+                "Rate at least one drank drink for Can Design.",
+                "Highest Can Design rating among drank drinks"
+            ),
+            highlight(
+                "Highest Chaos", "sparkles", winners.highestChaos,
+                winners.highestChaos?.chaosRating, .danger, [.chaos],
+                "Give a drank drink a Chaos Level rating.",
+                "Highest Chaos Level rating among drank drinks"
+            ),
+            highlight(
+                "Most Attached", "heart.fill", winners.mostAttached,
+                winners.mostAttached?.emotionalAttachmentRating, .warning, [.attachment],
+                "Rate emotional attachment for a drank drink.",
+                "Highest Emotional Attachment rating among drank drinks"
+            ),
+            highlight(
+                "Highest Silly Avg", "star.circle.fill", topSillyAverage?.can,
+                topSillyAverage?.score, .accent, [.taste, .chaos, .design, .attachment],
+                "Add one or more vibe ratings to a drank drink.",
+                "Highest average across all vibe ratings"
+            ),
+            highlight(
+                "Biggest Betrayal", "hand.thumbsdown.fill", winners.biggestBetrayal,
+                winners.biggestBetrayal?.tasteRating, .editionTag, [.taste, .betrayal],
+                "Find a drink with Taste 4+ and Wouldn't Buy Again.",
+                "Taste 4+, Wouldn't Buy Again"
+            ),
+            highlight(
+                "Certified Banger", "checkmark.seal.fill", winners.certifiedBanger,
+                winners.certifiedBanger.flatMap(analytics.average(for:)), .success,
+                [.taste, .chaos, .design, .attachment],
+                "Get a drink to an average silly score of 4.5+.",
+                "Silly average 4.5 or higher"
+            ),
+            highlight(
+                "Evidence Bag", "archivebox.fill", winners.evidenceBag,
+                winners.evidenceBag.flatMap(analytics.average(for:)), .secondaryText, [.betrayal],
+                "Log a drink with an average silly score of 2.0 or lower.",
+                "Silly average 2.0 or lower"
+            ),
+            highlight(
+                "Delicious Menace", "flame.fill", winners.deliciousMenace,
+                winners.deliciousMenace.map {
+                    (($0.tasteRating ?? 0) + ($0.chaosRating ?? 0)) / 2
+                },
+                .warning, [.taste, .chaos],
+                "Find a drink that tastes good and causes narrative problems.",
+                "Taste 4+, Chaos 4+"
+            ),
+            highlight(
+                "Pretty Privilege", "wand.and.stars", winners.prettyPrivilege,
+                winners.prettyPrivilege?.canDesignRating, .editionTag, [.design, .betrayal],
+                "Rate a gorgeous drink that does not fully deserve its confidence.",
+                "Can Design 4+, Taste 3 or lower"
+            ),
+            highlight(
+                "Stockholm Syndrome Can", "heart.slash.fill", winners.stockholmSyndromeCan,
+                winners.stockholmSyndromeCan?.emotionalAttachmentRating, .flavourRating,
+                [.attachment, .betrayal],
+                "Find a drink you do not like but somehow love.",
+                "Taste 2 or lower, Emotional Attachment 4+"
+            ),
+            highlight(
+                "The Safe Choice", "shield.fill", winners.safeChoice,
+                winners.safeChoice.flatMap(analytics.average(for:)), .success, [.chaos],
+                "Find a reliable little guy.",
+                "Would Buy Again, Chaos 2 or lower"
+            ),
+            highlight(
+                "Can Crimes", "exclamationmark.triangle.fill", winners.canCrimes,
+                winners.canCrimes?.canDesignRating, .danger, [.design, .betrayal],
+                "Rate a drink with a visually criminal can.",
+                "Lowest Can Design rating among drank drinks"
+            ),
+            highlight(
+                "Main Character Juice", "crown.fill", winners.mainCharacterJuice,
+                winners.mainCharacterJuice?.emotionalAttachmentRating, .rating, [.attachment],
+                "Find a drink with protagonist energy.",
+                "Emotional Attachment 4+, Would Buy Again"
+            ),
+            highlight(
+                "The Beige Threat", "minus.circle.fill", winners.beigeThreat,
+                winners.beigeThreat.flatMap(analytics.average(for:)), .secondaryText,
+                [.taste, .chaos, .design, .attachment],
+                "Rate a drink that is aggressively fine.",
+                "Silly average closest to 3.0"
+            ),
+            highlight(
+                "Collector's Curse", "key.fill", winners.collectorsCurse,
+                winners.collectorsCurse?.tasteRating, .flavourTag, [.taste, .betrayal],
+                "Find a rare drink that unfortunately tastes like regret.",
+                "Edition tag, Taste 2 or lower"
+            ),
+            highlight(
+                "Shelf Royalty", "trophy.fill", winners.shelfRoyalty,
+                winners.shelfRoyalty?.canDesignRating, .accent, [.design],
+                "Find a drink that belongs on display.",
+                "Can Design 4+, Edition tag"
+            ),
+            highlight(
+                "Goblin Tax", "sterlingsign.circle.fill", winners.goblinTax,
+                winners.goblinTax.flatMap(analytics.average(for:)), .flavourRating, [.betrayal],
+                "Log a pricey disappointment.",
+                "Silly average 2.5 or lower, highest logged price"
+            )
         ]
     }
 
@@ -150,129 +225,24 @@ extension StatsView {
         return visibleSillyHighlights.first { $0.id == selectedSillyHighlightID }
     }
 
-    var biggestBetrayal: Can? {
-        sillyRatedCans
-            .filter { ($0.tasteRating ?? 0) >= 4 && $0.buyAgain == .no }
-            .sorted { ($0.tasteRating ?? 0) > ($1.tasteRating ?? 0) }
-            .first
-    }
-
-    var certifiedBanger: Can? {
-        topSillyAverageRows.first { $0.score >= 4.5 }?.can
-    }
-
-    var evidenceBag: Can? {
-        sillyRatedCans
-            .compactMap { can in sillyAverage(for: can).map { SillyDrinkScore(can: can, score: $0) } }
-            .filter { $0.score <= 2 }
-            .sorted { $0.score < $1.score }
-            .first?.can
-    }
-
-    var deliciousMenace: Can? {
-        sillyRatedCans
-            .filter { ($0.tasteRating ?? 0) >= 4 && ($0.chaosRating ?? 0) >= 4 }
-            .max { (($0.tasteRating ?? 0) + ($0.chaosRating ?? 0)) < (($1.tasteRating ?? 0) + ($1.chaosRating ?? 0)) }
-    }
-
-    var prettyPrivilege: Can? {
-        sillyRatedCans
-            .filter { ($0.canDesignRating ?? 0) >= 4 && ($0.tasteRating ?? 5) <= 3 }
-            .max { ($0.canDesignRating ?? 0) < ($1.canDesignRating ?? 0) }
-    }
-
-    var stockholmSyndromeCan: Can? {
-        sillyRatedCans
-            .filter { ($0.tasteRating ?? 5) <= 2 && ($0.emotionalAttachmentRating ?? 0) >= 4 }
-            .max { ($0.emotionalAttachmentRating ?? 0) < ($1.emotionalAttachmentRating ?? 0) }
-    }
-
-    var theSafeChoice: Can? {
-        sillyRatedCans
-            .filter { $0.buyAgain == .yes && ($0.chaosRating ?? 0) <= 2 }
-            .sorted(by: Can.topRatedPrecedes)
-            .first
-    }
-
-    var canCrimes: Can? {
-        sillyRatedCans
-            .filter { $0.canDesignRating != nil }
-            .min { ($0.canDesignRating ?? 5) < ($1.canDesignRating ?? 5) }
-    }
-
-    var mainCharacterJuice: Can? {
-        sillyRatedCans
-            .filter { ($0.emotionalAttachmentRating ?? 0) >= 4 && $0.buyAgain == .yes }
-            .max { ($0.emotionalAttachmentRating ?? 0) < ($1.emotionalAttachmentRating ?? 0) }
-    }
-
-    var beigeThreat: Can? {
-        sillyRatedCans
-            .compactMap { can -> (Can, Double)? in sillyAverage(for: can).map { (can, $0) } }
-            .min { abs($0.1 - 3.0) < abs($1.1 - 3.0) }
-            .map { $0.0 }
-    }
-
-    var collectorsCurse: Can? {
-        sillyRatedCans
-            .filter { !$0.editionTags.isEmpty && $0.tasteRating != nil && ($0.tasteRating ?? 5) <= 2 }
-            .min { ($0.tasteRating ?? 5) < ($1.tasteRating ?? 5) }
-    }
-
-    var shelfRoyalty: Can? {
-        sillyRatedCans
-            .filter { ($0.canDesignRating ?? 0) >= 4 && !$0.editionTags.isEmpty }
-            .max { ($0.canDesignRating ?? 0) < ($1.canDesignRating ?? 0) }
-    }
-
-    var goblinTax: Can? {
-        sillyRatedCans
-            .filter {
-                let ratings = $0.vibeRatings
-                guard !ratings.isEmpty else { return false }
-                return ratings.reduce(0, +) / Double(ratings.count) <= 2.5
-            }
-            .max { $0.estimatedPrice < $1.estimatedPrice }
-    }
-
-    func highestCan(for keyPath: KeyPath<Can, Double?>) -> Can? {
-        sillyRatedCans.max { ($0[keyPath: keyPath] ?? 0) < ($1[keyPath: keyPath] ?? 0) }
-    }
-
-    func topSillyRows(for keyPath: KeyPath<Can, Double?>) -> [SillyDrinkScore] {
-        sillyRatedCans
-            .compactMap { can in can[keyPath: keyPath].map { SillyDrinkScore(can: can, score: $0) } }
-            .sorted(by: sillyScoreSort)
-            .prefix(5)
-            .map { $0 }
-    }
-
     func sillyAverage(for can: Can) -> Double? {
-        sillyAverage(can.vibeRatings)
+        sillyStatsAnalytics.average(for: can)
     }
 
     func sillyAverage(_ ratings: [Double]) -> Double? {
-        guard !ratings.isEmpty else { return nil }
-        return ratings.reduce(0, +) / Double(ratings.count)
+        sillyStatsAnalytics.average(ratings)
     }
 
-    func sillyKey(for can: Can) -> String {
-        // Brand plus durable record identity cannot collide when equal names and dates are logged.
-        "\(can.resolvedBrandID.rawValue)|\(can.backupID.uuidString.lowercased())"
-    }
-
-    func sillyScoreSort(_ lhs: SillyDrinkScore, _ rhs: SillyDrinkScore) -> Bool {
-        if lhs.score == rhs.score {
-            return lhs.can.name.localizedCaseInsensitiveCompare(rhs.can.name) == .orderedAscending
-        }
-        return lhs.score > rhs.score
+    func sillyKey(for can: Can) -> PersistentIdentifier {
+        // Store identity remains unique even when migrated records share a brand and backup UUID.
+        can.persistentModelID
     }
 
     func nearestScatterKey(
         at location: CGPoint,
         proxy: ChartProxy,
         geometry: GeometryProxy
-    ) -> String? {
+    ) -> PersistentIdentifier? {
         guard let plotFrame = proxy.plotFrame else { return nil }
         let origin = geometry[plotFrame].origin
         let plotLocation = CGPoint(x: location.x - origin.x, y: location.y - origin.y)

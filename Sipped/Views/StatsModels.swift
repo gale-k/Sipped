@@ -47,15 +47,34 @@ struct DrinkRatingComparison: Identifiable {
     let can: Can
     let series: String
     let score: Double
+    let displayName: String
     var id: String { "\(can.persistentModelID)-\(series)" }
+
+    init(can: Can, series: String, score: Double, displayName: String? = nil) {
+        self.can = can
+        self.series = series
+        self.score = score
+        self.displayName = displayName ?? can.name
+    }
 }
 
 struct SillyScatterPoint: Identifiable {
-    let id: String
     let can: Can
     let taste: Double
     let chaos: Double
-    var buyAgainLabel: String { can.buyAgain?.displayLabel ?? "Unsure" }
+    var id: PersistentIdentifier { can.persistentModelID }
+    var buyAgain: BuyAgain { can.buyAgain ?? .unsure }
+    var buyAgainLabel: String { buyAgain.shortLabel }
+
+    // Map the stored decision rather than its user-facing copy so wording changes cannot silently
+    // collapse Yes and No points into the Unsure series again.
+    var buyAgainColorRole: SippedThemeColor.Role {
+        switch buyAgain {
+        case .yes: .success
+        case .no: .danger
+        case .unsure: .warning
+        }
+    }
 }
 
 struct SillyCategoryAverage: Identifiable {
@@ -99,12 +118,35 @@ struct SillyHighlight: Identifiable {
     let title: String
     let systemImage: String
     let can: Can?
+    let canDisplayName: String?
     let value: Double?
     let color: SippedThemeColor.Role
     let categories: [SillyHighlightCategory]
     let unlockPrompt: String
     let criteria: String
     var id: String { title }
+
+    init(
+        title: String,
+        systemImage: String,
+        can: Can?,
+        canDisplayName: String? = nil,
+        value: Double?,
+        color: SippedThemeColor.Role,
+        categories: [SillyHighlightCategory],
+        unlockPrompt: String,
+        criteria: String
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.can = can
+        self.canDisplayName = canDisplayName
+        self.value = value
+        self.color = color
+        self.categories = categories
+        self.unlockPrompt = unlockPrompt
+        self.criteria = criteria
+    }
 }
 
 struct YearReviewSummary {
@@ -156,7 +198,15 @@ struct SillyRatingDrinkValue: Identifiable {
     let can: Can
     let value: Double
     let valueLabel: String
+    let displayName: String
     var id: String { "\(can.persistentModelID)-\(valueLabel)" }
+
+    init(can: Can, value: Double, valueLabel: String, displayName: String? = nil) {
+        self.can = can
+        self.value = value
+        self.valueLabel = valueLabel
+        self.displayName = displayName ?? can.name
+    }
 }
 
 struct SillyRatingBreakdownDetails {

@@ -30,8 +30,8 @@ struct StatsView: View {
     @State var selectedSillyRatingLabel: String?
     @State var selectedSillyHighlightID: String?
     @State var selectedSillyHighlightCategory: SillyHighlightCategory?
-    @State var selectedSillyDrinkKey: String?
-    @State var selectedSillyScatterKey: String?
+    @State var selectedSillyDrinkKey: PersistentIdentifier?
+    @State var selectedSillyScatterKey: PersistentIdentifier?
     @State var didAnimateSillyAwards = false
     @State var selectedFlavourTagCloudMode: FlavourTagCloudMode = .collection
     @State var selectedContextMode: ContextInsightsMode = .moods
@@ -175,6 +175,13 @@ struct StatsView: View {
         selectedFlavourName = Self.allTagSelection
         comparisonCanAID = nil
         comparisonCanBID = nil
+        // Every Silly Stats selection is scoped to the records that produced it. Clearing them
+        // prevents a same-named drink or rating bucket in another brand from inheriting stale state.
+        selectedSillyRatingLabel = nil
+        selectedSillyHighlightID = nil
+        selectedSillyHighlightCategory = nil
+        selectedSillyDrinkKey = nil
+        selectedSillyScatterKey = nil
     }
 
     private var navigableStatsScreen: some View {

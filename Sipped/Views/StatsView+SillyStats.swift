@@ -136,7 +136,15 @@ extension StatsView {
                             }
                         }
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
+                        // Two flexible columns guarantee the phone layout is never reduced to a
+                        // single oversized award card; wider primary lanes still retain two-up balance.
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(minimum: 0), spacing: 10),
+                                GridItem(.flexible(minimum: 0))
+                            ],
+                            spacing: 10
+                        ) {
                             ForEach(Array(visibleSillyHighlights.enumerated()), id: \.element.id) { index, highlight in
                                 SillyHighlightCard(
                                     highlight: highlight,
@@ -147,6 +155,7 @@ extension StatsView {
                                     SippedHaptics.selection()
                                     selectedSillyHighlightID = selectedSillyHighlightID == highlight.id ? nil : highlight.id
                                 }
+                                .accessibilityIdentifier("silly.award.\(highlight.id)")
                             }
                         }
                     }
@@ -240,7 +249,7 @@ extension StatsView {
                                     selectedSillyScatterKey = selectedSillyScatterKey == point.id ? nil : point.id
                                 } label: {
                                     Circle()
-                                        .fill(SippedThemeColor(sillyScatterColor(for: point.buyAgainLabel)))
+                                        .fill(SippedThemeColor(point.buyAgainColorRole))
                                         .frame(
                                             width: selectedSillyScatterPoint?.id == point.id ? 14 : 10,
                                             height: selectedSillyScatterPoint?.id == point.id ? 14 : 10
@@ -248,6 +257,9 @@ extension StatsView {
                                         .opacity(selectedSillyScatterPoint == nil || selectedSillyScatterPoint?.id == point.id ? 1 : 0.3)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(
+                                    "\(statsDrinkDisplayName(for: point.can)), Taste \(point.taste.formatted()), Chaos \(point.chaos.formatted()), Buy Again \(point.buyAgainLabel)"
+                                )
                                 .position(
                                     x: inset + plotWidth * CGFloat(point.taste / 5),
                                     y: inset + plotHeight * CGFloat(1 - point.chaos / 5)
@@ -268,7 +280,7 @@ extension StatsView {
                         if let point = selectedSillyScatterPoint {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(point.can.name)
+                                    Text(statsDrinkDisplayName(for: point.can))
                                         .font(.subheadline.weight(.bold))
                                         .lineLimit(2)
                                     HStack(spacing: 6) {
@@ -375,10 +387,15 @@ extension StatsView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Spacer()
-                        if let image = sillyScorecardImage(for: sillySelectedCan, average: sillyAverage(for: sillySelectedCan)) {
+                        let selectedDisplayName = statsDrinkDisplayName(for: sillySelectedCan)
+                        if let image = sillyScorecardImage(
+                            for: sillySelectedCan,
+                            displayName: selectedDisplayName,
+                            average: sillyAverage(for: sillySelectedCan)
+                        ) {
                             ShareLink(
                                 item: image,
-                                preview: SharePreview("\(sillySelectedCan.name) Silly Scorecard", image: image)
+                                preview: SharePreview("\(selectedDisplayName) Silly Scorecard", image: image)
                             ) {
                                 Image(systemName: "square.and.arrow.up")
                             }
@@ -390,14 +407,14 @@ extension StatsView {
                                     selectedSillyDrinkKey = sillyKey(for: can)
                                 } label: {
                                     if sillyKey(for: can) == sillyKey(for: sillySelectedCan) {
-                                        Label(can.name, systemImage: "checkmark")
+                                        Label(statsDrinkDisplayName(for: can), systemImage: "checkmark")
                                     } else {
-                                        Text(can.name)
+                                        Text(statsDrinkDisplayName(for: can))
                                     }
                                 }
                             }
                         } label: {
-                            Label(sillySelectedCan.name, systemImage: "chevron.up.chevron.down")
+                            Label(statsDrinkDisplayName(for: sillySelectedCan), systemImage: "chevron.up.chevron.down")
                                 .labelStyle(.titleAndIcon)
                         }
                     }
@@ -423,7 +440,7 @@ extension StatsView {
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 8) {
-                                Text(row.can.name)
+                                Text(statsDrinkDisplayName(for: row.can))
                                     .font(.caption)
                                     .foregroundStyle(SippedThemeColor.primaryText.opacity(0.85))
                                     .lineLimit(2)
@@ -483,7 +500,7 @@ extension StatsView {
                         let rows = ratingVsSillyAverageRows.filter { $0.can.persistentModelID == can.persistentModelID }
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(can.name)
+                            Text(rows.first?.displayName ?? statsDrinkDisplayName(for: can))
                                 .font(.caption.weight(.bold))
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -555,14 +572,6 @@ extension StatsView {
         case "Taste": .rating
         case "Chaos": .danger
         case "Design": .flavourTag
-        default: .warning
-        }
-    }
-
-    func sillyScatterColor(for buyAgainLabel: String) -> SippedThemeColor.Role {
-        switch buyAgainLabel {
-        case "Yes": .success
-        case "No": .danger
         default: .warning
         }
     }

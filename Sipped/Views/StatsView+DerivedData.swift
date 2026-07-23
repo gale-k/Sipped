@@ -22,6 +22,12 @@ extension StatsView {
             hasher.combine(can.status.rawValue)
             hasher.combine(can.rating)
             hasher.combine(can.buyAgain?.rawValue)
+            // Silly Stats is rendered from these live fields, so editing any one of them must
+            // invalidate the shared Stats signature even when the main rating is unchanged.
+            hasher.combine(can.tasteRating)
+            hasher.combine(can.canDesignRating)
+            hasher.combine(can.chaosRating)
+            hasher.combine(can.emotionalAttachmentRating)
             hasher.combine(can.isFavourite)
             hasher.combine(can.dateAdded)
             hasher.combine(can.dateBought)
@@ -355,13 +361,25 @@ extension StatsView {
 
         let mainRatings = sillyRatedCans
             .filter { $0.rating == rating }
-            .map { SillyRatingDrinkValue(can: $0, value: $0.rating, valueLabel: Self.formattedRating($0.rating)) }
+            .map {
+                SillyRatingDrinkValue(
+                    can: $0,
+                    value: $0.rating,
+                    valueLabel: Self.formattedRating($0.rating),
+                    displayName: statsDrinkDisplayName(for: $0)
+                )
+            }
             .sorted { $0.can.name.localizedCaseInsensitiveCompare($1.can.name) == .orderedAscending }
 
         let sillyAverages = sillyRatedCans
             .compactMap { can -> SillyRatingDrinkValue? in
                 guard let average = sillyAverage(for: can), round(average * 2) / 2 == rating else { return nil }
-                return SillyRatingDrinkValue(can: can, value: average, valueLabel: Self.formattedRating(average))
+                return SillyRatingDrinkValue(
+                    can: can,
+                    value: average,
+                    valueLabel: Self.formattedRating(average),
+                    displayName: statsDrinkDisplayName(for: can)
+                )
             }
             .sorted { $0.can.name.localizedCaseInsensitiveCompare($1.can.name) == .orderedAscending }
 

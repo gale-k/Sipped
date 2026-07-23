@@ -20,9 +20,14 @@ extension View {
         }
     }
 
-    func sillyScorecardImage(for can: Can, average: Double?) -> Image? {
+    func sillyScorecardImage(for can: Can, displayName: String? = nil, average: Double?) -> Image? {
         renderedShareImage(width: ShareCardExportLayout.compactWidth, height: ShareCardExportLayout.compactHeight) {
-            SillyScoreShareCard(can: can, average: average, style: SippedShareCardStyle.current)
+            SillyScoreShareCard(
+                can: can,
+                displayName: displayName ?? can.name,
+                average: average,
+                style: SippedShareCardStyle.current
+            )
         }
     }
 

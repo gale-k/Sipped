@@ -145,6 +145,46 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "UI Fix - Top rating row", from: app)
     }
 
+    func testSillyStatsAwardsAndBuyAgainSeriesRemainVisibleAcrossBrands() {
+        let app = launchApp(
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "silly-stats-multi-brand"
+            ]
+        )
+        openTab("Stats", in: app)
+
+        let sillyStats = app.buttons["Silly Stats"]
+        XCTAssertTrue(sillyStats.waitForExistence(timeout: 8))
+        sillyStats.tap()
+        XCTAssertTrue(app.navigationBars["Silly Stats"].waitForExistence(timeout: 8))
+
+        // The first two awards are the stable leading pair in the real grid. Matching vertical
+        // centres proves the compact iPhone lane did not collapse back to one card per row.
+        let highestTaste = app.descendants(matching: .any)["silly.award.Highest Taste"]
+        let bestCanDesign = app.descendants(matching: .any)["silly.award.Best Can Design"]
+        XCTAssertTrue(highestTaste.waitForExistence(timeout: 8))
+        XCTAssertTrue(bestCanDesign.waitForExistence(timeout: 8))
+        XCTAssertEqual(highestTaste.frame.midY, bestCanDesign.frame.midY, accuracy: 1)
+        XCTAssertLessThan(highestTaste.frame.maxX, bestCanDesign.frame.minX)
+        keepScreenshot(named: "Silly Stats - Two-wide awards", from: app)
+
+        // The isolated fixture has one record for each stored Buy Again choice across two brands.
+        // Accessibility labels expose those real plotted records without relying on pixel sampling.
+        let yesPoint = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Buy Again Yes")
+        ).firstMatch
+        let noPoint = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Buy Again No")
+        ).firstMatch
+        let unsurePoint = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Buy Again Unsure")
+        ).firstMatch
+        for point in [yesPoint, noPoint, unsurePoint] {
+            scrollToElement(point, in: app)
+        }
+        keepScreenshot(named: "Silly Stats - Taste vs Chaos series", from: app)
+    }
+
     func testPopulatedUserBrandAccessibilityConfigurations() throws {
         let configurations: [(name: String, arguments: [String], environment: [String: String])] = [
             // The simulator baseline is Light. Avoid reapplying the same UIKit style during

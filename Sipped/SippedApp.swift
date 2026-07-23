@@ -286,6 +286,7 @@ enum SippedUITestConfiguration {
                 "user-created-brands",
                 "user-created-populated",
                 "photo-navigation",
+                "silly-stats-multi-brand",
                 "wishlist-hidden",
             ].contains(
                 ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
@@ -371,7 +372,12 @@ enum SippedUITestConfiguration {
 
     static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
         let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
-        guard ["user-created-populated", "photo-navigation", "wishlist-hidden"].contains(fixture)
+        guard [
+            "user-created-populated",
+            "photo-navigation",
+            "silly-stats-multi-brand",
+            "wishlist-hidden",
+        ].contains(fixture)
         else { return }
 
         let context = container.mainContext
@@ -391,7 +397,12 @@ enum SippedUITestConfiguration {
             backupID: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!,
             brandIDRaw: auroraID,
             status: .drank,
+            buyAgain: fixture == "silly-stats-multi-brand" ? .yes : nil,
             rating: 4,
+            tasteRating: fixture == "silly-stats-multi-brand" ? 4.5 : nil,
+            canDesignRating: fixture == "silly-stats-multi-brand" ? 4 : nil,
+            chaosRating: fixture == "silly-stats-multi-brand" ? 1.5 : nil,
+            emotionalAttachmentRating: fixture == "silly-stats-multi-brand" ? 3.5 : nil,
             dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
             dateDrank: Date(timeIntervalSince1970: 1_700_000_100)
         )
@@ -433,6 +444,39 @@ enum SippedUITestConfiguration {
         // The isolated store uses stable synthetic records so accessibility and navigation tests
         // exercise populated UI without importing private backups or bundled product catalogues.
         context.insert(can)
+        if fixture == "silly-stats-multi-brand" {
+            let summitID = "22222222-2222-4222-8222-222222222222"
+            // Three separated plot positions and all Buy Again choices prove the scatter graph
+            // cannot make Yes/No records masquerade as the Unsure colour again.
+            context.insert(Can(
+                name: "Summit Berry",
+                backupID: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!,
+                brandIDRaw: summitID,
+                status: .drank,
+                buyAgain: .no,
+                rating: 3,
+                tasteRating: 2,
+                canDesignRating: 3,
+                chaosRating: 5,
+                emotionalAttachmentRating: 4,
+                dateAdded: Date(timeIntervalSince1970: 1_700_000_200),
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_200)
+            ))
+            context.insert(Can(
+                name: "Aurora Lime",
+                backupID: UUID(uuidString: "88888888-8888-4888-8888-888888888888")!,
+                brandIDRaw: auroraID,
+                status: .drank,
+                buyAgain: .unsure,
+                rating: 2.5,
+                tasteRating: 3,
+                canDesignRating: 2,
+                chaosRating: 3,
+                emotionalAttachmentRating: 2,
+                dateAdded: Date(timeIntervalSince1970: 1_700_000_300),
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_300)
+            ))
+        }
         if fixture == "wishlist-hidden" {
             // The second stable record proves disabled presentation is independent from stored
             // status data; it remains in the fixture for collection navigation and later relaunch.

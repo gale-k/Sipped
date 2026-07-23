@@ -154,7 +154,7 @@ struct SillyRatingBreakdownPopover: View {
                 ForEach(Array(values.prefix(6))) { value in
                     NavigationLink(value: value.can) {
                         HStack(spacing: 8) {
-                            Text(value.can.name)
+                            Text(value.displayName)
                                 .lineLimit(1)
                                 .foregroundStyle(SippedThemeColor.primaryText)
                             Spacer(minLength: 8)
@@ -387,7 +387,7 @@ struct SillyHighlightCard: View {
                 }
 
                 if let can = highlight.can {
-                    Text(can.name)
+                    Text(highlight.canDisplayName ?? can.name)
                         .font(.subheadline.weight(.bold))
                         .lineLimit(2)
                         .foregroundStyle(SippedThemeColor.primaryText)
@@ -574,7 +574,7 @@ struct SillyAwardsShareCard: View {
                                 Spacer(minLength: 0)
                             }
 
-                            Text(highlight.can?.name ?? highlight.unlockPrompt)
+                            Text(highlight.canDisplayName ?? highlight.can?.name ?? highlight.unlockPrompt)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(style.primaryText)
                                 .lineLimit(2)
@@ -1036,6 +1036,7 @@ struct MonthlyReportView: View {
 
 struct SillyScoreShareCard: View {
     let can: Can
+    let displayName: String
     let average: Double?
     let style: SippedShareCardStyle
 
@@ -1062,7 +1063,7 @@ struct SillyScoreShareCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(can.name)
+                Text(displayName)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(style.primaryText)
                     .lineLimit(2)
@@ -1155,7 +1156,7 @@ struct RatingVsSillyAverageShareCard: View {
             Chart(rows) { row in
                 BarMark(
                     x: .value("Score", row.score),
-                    y: .value("Drink", row.can.name),
+                    y: .value("Drink", row.displayName),
                     height: .fixed(9)
                 )
                 .foregroundStyle(by: .value("Score Type", row.series))
