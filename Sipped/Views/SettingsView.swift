@@ -76,7 +76,8 @@ struct SettingsView: View {
     @State var showingAppearanceResetConfirmation: Bool = false
     @State private var missingDataExpanded: Bool = false
     @State private var expeditionsExpanded: Bool = false
-    @State private var backupExpanded: Bool = true
+    // Backup actions start tucked away to keep the main Settings overview compact.
+    @State private var backupExpanded: Bool = false
     @State private var dangerZoneExpanded: Bool = false
     @State private var achievementNotificationsExpanded: Bool = true
     @State private var notificationDebugExpanded: Bool = false
