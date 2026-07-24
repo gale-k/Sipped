@@ -97,10 +97,10 @@ final class CanDetailCache: ObservableObject {
         for can: Can,
         verifiedNutrition: VerifiedNutrition?
     ) -> CanDetailDisplayData {
-        // Legacy Monster records keep their established fallback hierarchy. Every other brand
-        // exposes only personal values or an exact-size verified catalogue fact, never Monster's
-        // historical app-wide defaults.
+        // Every brand uses its own overall price and explicit edition values. Only Monster keeps
+        // the historical nutrition constants when its selected edition has no saved values.
         let usesLegacyDefaults = can.resolvedBrandID == .monsterEnergy
+        let edition = Can.nutritionEdition(from: can.editionTags)
         return CanDetailDisplayData(
             name: can.name,
             status: can.status,
@@ -122,16 +122,19 @@ final class CanDetailCache: ObservableObject {
             dateDrank: can.dateDrank,
             temperature: can.temperature,
             displaySizeDescription: can.displaySizeDescription,
-            estimatedPrice: usesLegacyDefaults ? can.estimatedPrice : can.customPrice,
-            caffeineMilligrams: usesLegacyDefaults
-                ? can.caffeineMilligrams
-                : can.customCaffeineMilligrams ?? verifiedNutrition?.caffeineMilligrams,
-            taurineMilligrams: usesLegacyDefaults
-                ? can.taurineMilligrams
-                : can.customTaurineMilligrams ?? verifiedNutrition?.taurineMilligrams,
-            sugarGrams: usesLegacyDefaults
-                ? can.sugarGrams
-                : can.customSugarGrams ?? verifiedNutrition?.sugarGrams.map { Int($0.rounded()) },
+            estimatedPrice: can.estimatedPrice,
+            caffeineMilligrams: can.customCaffeineMilligrams
+                ?? edition?.caffeineMilligrams
+                ?? verifiedNutrition?.caffeineMilligrams
+                ?? (usesLegacyDefaults ? Tag.defaultCaffeineMilligrams : nil),
+            taurineMilligrams: can.customTaurineMilligrams
+                ?? edition?.taurineMilligrams
+                ?? verifiedNutrition?.taurineMilligrams
+                ?? (usesLegacyDefaults ? Tag.defaultTaurineMilligrams : nil),
+            sugarGrams: can.customSugarGrams
+                ?? edition?.sugarGrams
+                ?? verifiedNutrition?.sugarGrams.map { Int($0.rounded()) }
+                ?? (usesLegacyDefaults ? Tag.defaultSugarGrams : nil),
             notes: can.notes,
             story: can.story
         )
@@ -153,17 +156,19 @@ final class CanDetailCache: ObservableObject {
                 highestRatedDrink = other
             }
             let usesLegacyDefaults = other.resolvedBrandID == .monsterEnergy
-            highestPrice = max(
-                highestPrice,
-                usesLegacyDefaults ? other.estimatedPrice : other.customPrice ?? 0
-            )
+            let edition = Can.nutritionEdition(from: other.editionTags)
+            highestPrice = max(highestPrice, other.estimatedPrice)
             highestCaffeine = max(
                 highestCaffeine,
-                usesLegacyDefaults ? other.caffeineMilligrams : other.customCaffeineMilligrams ?? 0
+                other.customCaffeineMilligrams
+                    ?? edition?.caffeineMilligrams
+                    ?? (usesLegacyDefaults ? Tag.defaultCaffeineMilligrams : 0)
             )
             highestSugar = max(
                 highestSugar,
-                usesLegacyDefaults ? other.sugarGrams : other.customSugarGrams ?? 0
+                other.customSugarGrams
+                    ?? edition?.sugarGrams
+                    ?? (usesLegacyDefaults ? Tag.defaultSugarGrams : 0)
             )
 
             guard !tagIDs.isEmpty, other.persistentModelID != can.persistentModelID else { continue }

@@ -70,6 +70,9 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   var formatVersion: Int = currentFormatVersion
   var defaultEstimatedPrice: Double
   var defaultSizeRaw: String
+  // The encoded versioned document keeps per-brand starter values portable without changing the
+  // frozen collection schema or making older settings payloads fail to decode.
+  var brandDefaultsData: Data?
   var globalThemeRaw: String
   var themeModeRaw: String
   var appearanceModeRaw: String
@@ -96,6 +99,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     formatVersion: Int = currentFormatVersion,
     defaultEstimatedPrice: Double,
     defaultSizeRaw: String,
+    brandDefaultsData: Data? = nil,
     globalThemeRaw: String,
     themeModeRaw: String,
     appearanceModeRaw: String,
@@ -117,6 +121,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     self.formatVersion = formatVersion
     self.defaultEstimatedPrice = defaultEstimatedPrice
     self.defaultSizeRaw = defaultSizeRaw
+    self.brandDefaultsData = brandDefaultsData
     self.globalThemeRaw = globalThemeRaw
     self.themeModeRaw = themeModeRaw
     self.appearanceModeRaw = appearanceModeRaw
@@ -140,6 +145,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     case formatVersion
     case defaultEstimatedPrice
     case defaultSizeRaw
+    case brandDefaultsData
     case globalThemeRaw
     case themeModeRaw
     case appearanceModeRaw
@@ -166,6 +172,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     formatVersion = try container.decode(Int.self, forKey: .formatVersion)
     defaultEstimatedPrice = try container.decode(Double.self, forKey: .defaultEstimatedPrice)
     defaultSizeRaw = try container.decode(String.self, forKey: .defaultSizeRaw)
+    brandDefaultsData = try container.decodeIfPresent(Data.self, forKey: .brandDefaultsData)
     globalThemeRaw = try container.decode(String.self, forKey: .globalThemeRaw)
     themeModeRaw = try container.decode(String.self, forKey: .themeModeRaw)
     appearanceModeRaw = try container.decode(String.self, forKey: .appearanceModeRaw)
@@ -215,6 +222,7 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     BackupAppSettings(
       defaultEstimatedPrice: defaults.object(forKey: Can.defaultEstimatedPriceKey) as? Double ?? 2,
       defaultSizeRaw: defaults.string(forKey: Can.defaultSizeKey) ?? CanSize.ml500.rawValue,
+      brandDefaultsData: defaults.data(forKey: BrandDefaultsStore.storageKey),
       globalThemeRaw: defaults.string(forKey: SippedAppTheme.storageKey)
         ?? SippedAppTheme.classic.rawValue,
       themeModeRaw: defaults.string(forKey: SippedThemeMode.storageKey)
@@ -268,6 +276,13 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
         throw BackupV13AppStateError.invalidSetting("context tag catalogue")
       }
     }
+    if let brandDefaultsData {
+      do {
+        _ = try BrandDefaultsStore.decode(brandDefaultsData)
+      } catch {
+        throw BackupV13AppStateError.invalidSetting("brand defaults")
+      }
+    }
     for (name, value) in [
       ("default size", defaultSizeRaw),
       ("global theme", globalThemeRaw),
@@ -296,6 +311,11 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
     let value = try validated()
     defaults.set(value.defaultEstimatedPrice, forKey: Can.defaultEstimatedPriceKey)
     defaults.set(value.defaultSizeRaw, forKey: Can.defaultSizeKey)
+    if let brandDefaultsData = value.brandDefaultsData {
+      defaults.set(brandDefaultsData, forKey: BrandDefaultsStore.storageKey)
+    } else {
+      defaults.removeObject(forKey: BrandDefaultsStore.storageKey)
+    }
     defaults.set(value.globalThemeRaw, forKey: SippedAppTheme.storageKey)
     defaults.set(value.themeModeRaw, forKey: SippedThemeMode.storageKey)
     defaults.set(value.appearanceModeRaw, forKey: SippedAppearanceMode.storageKey)

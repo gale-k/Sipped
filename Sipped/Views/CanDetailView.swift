@@ -186,16 +186,19 @@ struct CanDetailView: View {
             dateDrank: can.dateDrank,
             temperature: can.temperature,
             displaySizeDescription: can.displaySizeDescription,
-            estimatedPrice: can.resolvedBrandID == .monsterEnergy ? can.estimatedPrice : can.customPrice,
-            caffeineMilligrams: can.resolvedBrandID == .monsterEnergy
-                ? can.caffeineMilligrams
-                : can.customCaffeineMilligrams ?? exactVerifiedNutrition?.caffeineMilligrams,
-            taurineMilligrams: can.resolvedBrandID == .monsterEnergy
-                ? can.taurineMilligrams
-                : can.customTaurineMilligrams ?? exactVerifiedNutrition?.taurineMilligrams,
-            sugarGrams: can.resolvedBrandID == .monsterEnergy
-                ? can.sugarGrams
-                : can.customSugarGrams ?? exactVerifiedNutrition?.sugarGrams.map { Int($0.rounded()) },
+            estimatedPrice: can.estimatedPrice,
+            caffeineMilligrams: can.customCaffeineMilligrams
+                ?? Can.nutritionEdition(from: can.editionTags)?.caffeineMilligrams
+                ?? exactVerifiedNutrition?.caffeineMilligrams
+                ?? (can.resolvedBrandID == .monsterEnergy ? Tag.defaultCaffeineMilligrams : nil),
+            taurineMilligrams: can.customTaurineMilligrams
+                ?? Can.nutritionEdition(from: can.editionTags)?.taurineMilligrams
+                ?? exactVerifiedNutrition?.taurineMilligrams
+                ?? (can.resolvedBrandID == .monsterEnergy ? Tag.defaultTaurineMilligrams : nil),
+            sugarGrams: can.customSugarGrams
+                ?? Can.nutritionEdition(from: can.editionTags)?.sugarGrams
+                ?? exactVerifiedNutrition?.sugarGrams.map { Int($0.rounded()) }
+                ?? (can.resolvedBrandID == .monsterEnergy ? Tag.defaultSugarGrams : nil),
             notes: can.notes,
             story: can.story
         )

@@ -109,8 +109,8 @@ guarantees.
   from the dedicated **Tags** section
 - Keep add/edit drink forms selection-only for moods and occasions so global context vocabulary is
   changed exclusively in Settings
-- Open **Defaults** for the existing Overall and Edition controls without changing their persisted
-  values or per-drink → edition → overall fallback order
+- Open **Defaults**, choose a brand explicitly, then edit that brand's starter price and size or
+  its own Edition nutrition and completion totals
 
 See [Tags and Defaults settings](docs/SETTINGS_TAGS_AND_DEFAULTS.md) for identity, historical-value,
 backup, and fallback guarantees.

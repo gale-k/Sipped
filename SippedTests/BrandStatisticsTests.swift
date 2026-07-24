@@ -279,7 +279,7 @@ final class BrandStatisticsTests: XCTestCase {
   }
 
   @MainActor
-  func testOnlyMonsterUsesLegacyGlobalNutritionAndPriceDefaults() {
+  func testEveryBrandUsesItsOwnPriceWhileOnlyMonsterKeepsLegacyNutritionFallbacks() {
     let monster = Can(name: "Monster", brandIDRaw: BrandID.monsterEnergy.rawValue)
     let redBull = Can(name: "Red Bull", brandIDRaw: BrandID.redBull.rawValue)
 
@@ -288,7 +288,7 @@ final class BrandStatisticsTests: XCTestCase {
 
     XCTAssertNotNil(monsterSnapshot.price)
     XCTAssertNotNil(monsterSnapshot.caffeineMilligrams)
-    XCTAssertNil(redBullSnapshot.price)
+    XCTAssertEqual(redBullSnapshot.price, redBull.estimatedPrice)
     XCTAssertNil(redBullSnapshot.caffeineMilligrams)
     XCTAssertNil(redBullSnapshot.taurineMilligrams)
     XCTAssertNil(redBullSnapshot.sugarGrams)

@@ -164,6 +164,49 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Aurora Energy"].exists)
     }
 
+    func testDefaultsRequireABrandAndScopeOverallAndEditionControls() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        let defaultsDestination = app.buttons["settings.defaults.open"]
+        scrollToElement(defaultsDestination, in: app)
+        defaultsDestination.tap()
+
+        XCTAssertTrue(app.navigationBars["Defaults"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[
+            "Choose a brand to edit its overall and edition defaults."
+        ].exists)
+        XCTAssertFalse(app.steppers["settings.defaults.price"].exists)
+
+        // Choosing Aurora reveals only Aurora's overall values and its saved Reserve edition.
+        let brandPicker = app.descendants(matching: .any)["settings.defaults.brand"]
+        XCTAssertTrue(brandPicker.waitForExistence(timeout: 5))
+        brandPicker.tap()
+        XCTAssertTrue(app.buttons["Aurora Energy"].waitForExistence(timeout: 5))
+        app.buttons["Aurora Energy"].tap()
+
+        XCTAssertTrue(app.steppers["settings.defaults.price"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["settings.defaults.size"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["settings.defaults.edition"].exists)
+        XCTAssertTrue(app.staticTexts["Reserve"].exists)
+        XCTAssertTrue(app.staticTexts[
+            "Starter price and can size for Aurora Energy"
+        ].exists)
+
+        // Changing scope must replace Aurora's Edition list with Summit's independent values.
+        brandPicker.tap()
+        XCTAssertTrue(app.buttons["Summit Charge"].waitForExistence(timeout: 5))
+        app.buttons["Summit Charge"].tap()
+
+        XCTAssertTrue(app.staticTexts[
+            "Starter price and can size for Summit Charge"
+        ].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[
+            "Add an Edition tag before setting custom caffeine, taurine, and sugar values."
+        ].exists)
+        XCTAssertFalse(app.staticTexts["Reserve"].exists)
+    }
+
     func testCompactStatsControlsStayOnSingleRows() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Stats", in: app)

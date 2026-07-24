@@ -204,7 +204,7 @@ final class SillyStatsAnalyticsTests: XCTestCase {
     }
 
     @MainActor
-    func testGoblinTaxUsesKnownMultiBrandPricesRatherThanLegacyDefaultsForEveryBrand() {
+    func testGoblinTaxUsesEachBrandsScopedOverallPriceDefault() {
         let unpricedCustomBrand = makeCan(
             name: "Unknown Price",
             brandID: .redBull,
@@ -221,7 +221,7 @@ final class SillyStatsAnalyticsTests: XCTestCase {
             .awardWinners
             .goblinTax
 
-        XCTAssertEqual(winner?.name, "Known Price")
+        XCTAssertEqual(winner?.name, "Unknown Price")
     }
 
     @MainActor

@@ -15,6 +15,7 @@ nonisolated struct SippedDefaultsSnapshot: Codable, Equatable, Sendable {
     "achievementNotifications.sillyEnabled",
     "collectionShelfFavouriteColour",
     "collectionShelfViewEnabled",
+    "brandDefaults.v1",
     "defaultCanSize",
     "defaultEstimatedPrice",
     "drinkDetailHeaderLayout",

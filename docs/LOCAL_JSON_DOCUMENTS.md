@@ -10,6 +10,7 @@ included in backup v13, the backup contract—not the local file—is authoritat
 | Fridge layout | 1 / layout 1 | `…/Preferences/fridge-layout-v1.json` | complete and preferences-only |
 | Tracking activity | 1 | `…/Preferences/tracking-activity-v1.json` | excluded |
 | Achievement history | 3 | UserDefaults data key `achievementNotifications.history.document` | complete; selected brand subset |
+| Brand overall defaults | 1 | UserDefaults data key `brandDefaults.v1` | complete and preferences-only |
 | Context-tag catalogue | 1 | UserDefaults data embedded by app settings | complete and preferences-only |
 | Daily appearance state | unversioned envelope | UserDefaults data embedded by app settings | complete and preferences-only |
 | V1 safety manifest | 2 | `Application Support/Sipped/Recovery/sipped-v1-safety-backup-manifest.json` | excluded |
@@ -54,10 +55,14 @@ The context catalogue stores `formatVersion: 1` and presets with UUID `id`, `kin
 `occasion`), and non-empty unique-within-kind `name`. It suggests future selections and never
 rewrites strings already stored on drinks.
 
+Brand overall defaults stores `formatVersion: 1` and unique stable-brand entries containing a
+non-negative finite `estimatedPrice` and recognised `sizeRaw`. Missing Monster entries resolve
+through the two historical scalar keys; missing entries for other brands use neutral starter values.
+
 Daily appearance stores `recentBundles`. Each bundle has `dayKey`, `themeRaw`,
 `detailHeaderLayoutRaw`, `collectionShelfViewEnabled`, optional
 `collectionShelfFavouriteColourRaw`, and `generatedAt`. Invalid or retired options are regenerated
-safely. Both documents are Base64-encoded `Data` fields when included in backup app settings.
+safely. These documents are Base64-encoded `Data` fields when included in backup app settings.
 
 ## Migration-only documents
 

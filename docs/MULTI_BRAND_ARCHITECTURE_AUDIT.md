@@ -194,7 +194,8 @@ Historical risks and delivered dispositions:
 | `sippedShareCardAppearanceMode` | Share-card light/dark mode | Global. |
 | `sippedReduceBackgroundMotion` | Background animation preference | Global. |
 | `sippedImageTintEnabled` / `sippedImageTintIntensity` | Drink-image tinting | Global unless later product scope explicitly changes it. |
-| `defaultEstimatedPrice` / `defaultCanSize` | Form defaults | Preserve Monster's existing fallback without applying it to Red Bull or other brands. |
+| `defaultEstimatedPrice` / `defaultCanSize` | Legacy Monster form defaults | Preserve as Monster's fallback until an explicit `brandDefaults.v1` entry exists; other brands use their own entries or neutral starter values. |
+| `brandDefaults.v1` | Brand overall defaults | Versioned stable-brand price and size entries; portable in complete and preferences-only backups. |
 | `drinkDetailHeaderLayout` | Detail presentation | Global UI preference. |
 | `collectionShelfViewEnabled` / `collectionShelfFavouriteColour` | Collection presentation | Preserve as the collection presentation default; fridge layout is a separate document and must not reuse these keys. |
 | `showFlavourTagCloud` / `flavourTagCloudDisplayStyle` | Statistics | Global presentation preference, data scoped at calculation time. |

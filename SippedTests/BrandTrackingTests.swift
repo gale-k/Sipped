@@ -333,7 +333,7 @@ final class BrandTrackingTests: XCTestCase {
   }
 
   @MainActor
-  func testSharedDetailDoesNotLeakMonsterDefaultsIntoAnotherBrand() throws {
+  func testSharedDetailUsesTheRecordsOwnBrandPriceDefaultWithoutInventingNutrition() throws {
     let can = Can(
       name: "Unlinked personal drink",
       brandIDRaw: BrandID.redBull.rawValue,
@@ -345,7 +345,7 @@ final class BrandTrackingTests: XCTestCase {
     let display = try XCTUnwrap(cache.display)
 
     XCTAssertEqual(display.displaySizeDescription, "250ml")
-    XCTAssertNil(display.estimatedPrice)
+    XCTAssertEqual(display.estimatedPrice, can.estimatedPrice)
     XCTAssertNil(display.caffeineMilligrams)
     XCTAssertNil(display.taurineMilligrams)
     XCTAssertNil(display.sugarGrams)

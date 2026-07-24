@@ -168,9 +168,9 @@ extension BrandStatisticsRecordSnapshot {
       dateAdded: can.dateAdded,
       dateBought: can.dateBought,
       dateDrank: can.dateDrank,
-      // Monster keeps the app's established default hierarchy. Other brands use explicit or
-      // brand-scoped facts only and therefore cannot silently inherit Monster's defaults.
-      price: can.customPrice ?? (usesLegacyMonsterDefaults ? can.estimatedPrice : nil),
+      // Overall price is now brand-scoped. Nutrition remains explicit per edition for every brand,
+      // with Monster alone retaining its historical constant fallback.
+      price: can.estimatedPrice,
       caffeineMilligrams: can.customCaffeineMilligrams
         ?? nutritionTag?.caffeineMilligrams
         ?? (usesLegacyMonsterDefaults ? can.caffeineMilligrams : nil),

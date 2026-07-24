@@ -23,6 +23,7 @@ extension SettingsView {
                     }
                 }
                 .pickerStyle(.menu)
+                .accessibilityIdentifier("settings.defaults.edition")
 
                 VStack(spacing: 14) {
                     nutritionStepper(

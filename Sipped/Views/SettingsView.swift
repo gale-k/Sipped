@@ -66,6 +66,10 @@ struct SettingsView: View {
     @State private var hasPreparedUITestBackupRestorePreview = false
     @State private var backupRestoreMessage: BackupRestoreMessage?
     @State var selectedEditionID: PersistentIdentifier?
+    // Defaults deliberately start without a scope so changing a value can never accidentally
+    // target whichever brand happened to be active elsewhere in the app.
+    @State private var defaultsBrandID: BrandID?
+    @State private var brandDefaultsError: String?
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
     @Binding private var navigationPath: [AppRoute]
@@ -83,6 +87,7 @@ struct SettingsView: View {
     @State private var showingFridgeEditor: Bool = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
+    @AppStorage(BrandDefaultsStore.storageKey) private var brandDefaultsData: Data = Data()
     @AppStorage(SippedAppTheme.storageKey) var appThemeRaw: String = SippedAppTheme.classic.rawValue
     @AppStorage(SippedThemeMode.storageKey) var themeModeRaw: String = SippedThemeMode.constant.rawValue
     @AppStorage(SippedAppearanceMode.storageKey) var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
@@ -130,13 +135,6 @@ struct SettingsView: View {
     var effectiveColorSchemeContrast: ColorSchemeContrast {
         accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
             ?? colorSchemeContrast
-    }
-
-    private var defaultSize: Binding<CanSize> {
-        Binding(
-            get: { CanSize(rawValue: defaultSizeRaw) ?? .ml500 },
-            set: { defaultSizeRaw = $0.rawValue }
-        )
     }
 
     var selectedEditionAutoTotal: Int {
@@ -213,7 +211,7 @@ struct SettingsView: View {
         tags
             .filter { tag in
                 tag.kind == .edition
-                    && selectedBrandID.map { tag.brandIDRaw == $0.rawValue } ?? true
+                    && defaultsBrandID.map { tag.brandIDRaw == $0.rawValue } ?? false
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -556,22 +554,10 @@ struct SettingsView: View {
             ContextTagsSettingsView()
         case .defaultsSettings:
             defaultsSettingsPage
-        case .overallDefaultsSettings:
-            ScrollView {
-                overallDefaultsControls
-                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
-            }
-            .sippedScreenBackground()
-            .navigationTitle("Overall Defaults")
-            .sippedInlineNavigationTitle()
-        case .editionDefaultsSettings:
-            ScrollView {
-                editionNutritionSettings
-                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
-            }
-            .sippedScreenBackground()
-            .navigationTitle("Edition Defaults")
-            .sippedInlineNavigationTitle()
+        case .overallDefaultsSettings, .editionDefaultsSettings:
+            // Historical deep links now land on the scoped page so neither legacy route can bypass
+            // the required brand choice.
+            defaultsSettingsPage
         default:
             UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Settings.")
         }
@@ -788,25 +774,44 @@ struct SettingsView: View {
         )
     }
 
-    // Both default groups stay on one page so their controls sit directly beneath their titles.
-    // The controls remain owned here to preserve their existing AppStorage and SwiftData bindings.
+    // Both groups stay on one page, but no control exists until the person explicitly chooses its
+    // stable brand identity. This prevents an app-wide selection from silently redirecting edits.
     private var defaultsSettingsPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                defaultsPageSection(
-                    title: "Overall Defaults",
-                    subtitle: "Starter price and can size"
-                ) {
-                    overallDefaultsControls
+                defaultsBrandPicker
+
+                if let defaultsBrandID {
+                    Divider()
+
+                    defaultsPageSection(
+                        title: "Overall Defaults",
+                        subtitle: "Starter price and can size for \(defaultsBrandName(defaultsBrandID))"
+                    ) {
+                        overallDefaultsControls(for: defaultsBrandID)
+                    }
+
+                    Divider()
+
+                    defaultsPageSection(
+                        title: "Edition Defaults",
+                        subtitle: "Nutrition and completion totals for \(defaultsBrandName(defaultsBrandID))"
+                    ) {
+                        editionNutritionSettings
+                    }
+                } else {
+                    Label(
+                        "Choose a brand to edit its overall and edition defaults.",
+                        systemImage: "arrow.up.circle.fill"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.secondaryText)
                 }
 
-                Divider()
-
-                defaultsPageSection(
-                    title: "Edition Defaults",
-                    subtitle: "Nutrition and completion totals"
-                ) {
-                    editionNutritionSettings
+                if let brandDefaultsError {
+                    Label(brandDefaultsError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.dangerText)
                 }
             }
             .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
@@ -815,6 +820,32 @@ struct SettingsView: View {
         .sippedScreenBackground()
         .navigationTitle("Defaults")
         .sippedInlineNavigationTitle()
+        .onChange(of: defaultsBrandID) { _, _ in
+            // SwiftData identities are store-local and edition tags are brand-owned, so a scope
+            // change must discard the previous edition selection before rendering the new list.
+            selectedEditionID = nil
+            brandDefaultsError = nil
+        }
+    }
+
+    private var defaultsBrandPicker: some View {
+        defaultsPageSection(
+            title: "Brand",
+            subtitle: "Pick which brand these defaults belong to"
+        ) {
+            Picker("Brand", selection: $defaultsBrandID) {
+                Text("Choose a brand").tag(Optional<BrandID>.none)
+                ForEach(enabledSettingsBrands) { brand in
+                    Text(brand.resolvedDisplayName()).tag(Optional(brand.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings.defaults.brand")
+            .accessibilityHint("Selects the brand whose overall and edition defaults are shown.")
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private func defaultsPageSection<Content: View>(
@@ -836,9 +867,9 @@ struct SettingsView: View {
         }
     }
 
-    private var overallDefaultsControls: some View {
+    private func overallDefaultsControls(for brandID: BrandID) -> some View {
         VStack(spacing: 14) {
-            Stepper(value: $defaultEstimatedPrice, in: 0...20, step: 0.05) {
+            Stepper(value: defaultEstimatedPriceBinding(for: brandID), in: 0...20, step: 0.05) {
                 HStack(spacing: 12) {
                     Image(systemName: "sterlingsign.circle.fill")
                         .font(.headline.weight(.semibold))
@@ -852,12 +883,13 @@ struct SettingsView: View {
                         Text("Default cost")
                             .font(.caption)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                        Text(String(format: "£%.2f", defaultEstimatedPrice))
+                        Text(String(format: "£%.2f", defaultValues(for: brandID).estimatedPrice))
                             .font(.title3.weight(.bold))
                     }
                 }
             }
             .accessibilityHint("Sets the estimated price used when a drink has no custom price.")
+            .accessibilityIdentifier("settings.defaults.price")
             .padding(14)
             .frame(maxWidth: .infinity)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
@@ -876,21 +908,84 @@ struct SettingsView: View {
                         Text("Default size")
                             .font(.caption)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                        Text(defaultSize.wrappedValue.rawValue)
+                        Text(defaultValues(for: brandID).size.rawValue)
                             .font(.title3.weight(.bold))
                     }
                 }
-                Picker("Default Size", selection: defaultSize) {
+                Picker("Default Size", selection: defaultSizeBinding(for: brandID)) {
                     ForEach(CanSize.allCases) { size in
                         Text(size.rawValue).tag(size)
                     }
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings.defaults.size")
                 .accessibilityHint("Sets the size used when a drink has no custom size.")
             }
             .padding(14)
             .frame(maxWidth: .infinity)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func defaultsBrandName(_ brandID: BrandID) -> String {
+        brandPreferencesController.document.displayName(for: brandID)
+    }
+
+    private var decodedBrandDefaults: BrandDefaultsDocument {
+        (try? BrandDefaultsStore.decode(brandDefaultsData)) ?? BrandDefaultsDocument()
+    }
+
+    private func defaultValues(for brandID: BrandID) -> BrandDefaultValues {
+        decodedBrandDefaults.values(
+            for: brandID,
+            legacyMonsterValues: BrandDefaultValues(
+                estimatedPrice: defaultEstimatedPrice,
+                sizeRaw: defaultSizeRaw
+            )
+        )
+    }
+
+    private func defaultEstimatedPriceBinding(for brandID: BrandID) -> Binding<Double> {
+        Binding(
+            get: { defaultValues(for: brandID).estimatedPrice },
+            set: { newPrice in
+                updateDefaultValues(
+                    for: brandID,
+                    mutation: { values, price in values.estimatedPrice = price },
+                    value: newPrice
+                )
+            }
+        )
+    }
+
+    private func defaultSizeBinding(for brandID: BrandID) -> Binding<CanSize> {
+        Binding(
+            get: { defaultValues(for: brandID).size },
+            set: { newSize in
+                updateDefaultValues(
+                    for: brandID,
+                    mutation: { values, size in values.sizeRaw = size.rawValue },
+                    value: newSize
+                )
+            }
+        )
+    }
+
+    private func updateDefaultValues<Value>(
+        for brandID: BrandID,
+        mutation: (inout BrandDefaultValues, Value) -> Void,
+        value: Value
+    ) {
+        do {
+            var document = try BrandDefaultsStore.decode(brandDefaultsData)
+            var values = defaultValues(for: brandID)
+            mutation(&values, value)
+            try document.setValues(values, for: brandID)
+            brandDefaultsData = try BrandDefaultsStore.encode(document)
+            brandDefaultsError = nil
+        } catch {
+            // Keep the last verified bytes untouched and explain the failed save beside the controls.
+            brandDefaultsError = error.localizedDescription
         }
     }
 

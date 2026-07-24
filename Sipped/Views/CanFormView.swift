@@ -128,11 +128,11 @@ struct CanFormView: View {
     private var defaultSugarGramsForCurrentSelection: Int {
         Can.nutritionEdition(from: editionTags)?.sugarGrams ?? Tag.defaultSugarGrams
     }
-    private var usesLegacyMonsterDefaults: Bool {
-        trackingContext.brandID == .monsterEnergy && trackingContext.catalogueDrinkID == nil
+    private var usesBrandDefaults: Bool {
+        trackingContext.catalogueDrinkID == nil
     }
     private var nutritionHelpText: String {
-        if usesLegacyMonsterDefaults {
+        if usesBrandDefaults {
             return "Leave these blank to use the edition default for this can."
         }
         if trackingContext.catalogueDrinkID != nil {
@@ -271,7 +271,11 @@ struct CanFormView: View {
         _occasionTags = State(initialValue: Set(can?.displayOccasionTags ?? []))
         _moodTags = State(initialValue: Set(can?.displayMoodTags ?? []))
         _temperature = State(initialValue: can?.temperature ?? .cold)
-        _size = State(initialValue: can?.displaySize ?? preferredPreset ?? Can.defaultSize)
+        _size = State(
+            initialValue: can?.displaySize
+                ?? preferredPreset
+                ?? Can.defaultSize(for: resolvedTrackingContext.brandID)
+        )
         _dateAdded = State(initialValue: can?.dateAdded ?? .now)
         _dateBought = State(initialValue: can?.displayDateBought ?? can?.dateAdded ?? .now)
         // New drank cans should appear in the Drink Log by default, while existing
@@ -837,8 +841,8 @@ struct CanFormView: View {
         formCard(title: "Price", systemImage: "sterlingsign.circle") {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(
-                    usesLegacyMonsterDefaults
-                        ? "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice))"
+                    usesBrandDefaults
+                        ? "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice(for: trackingContext.brandID)))"
                         : "Optional personal price",
                     text: $customPriceText
                 )
@@ -889,7 +893,7 @@ struct CanFormView: View {
                     .foregroundStyle(SippedThemeColor.secondaryText)
 
                 TextField(
-                    usesLegacyMonsterDefaults
+                    usesBrandDefaults
                         ? "Edition default \(defaultCaffeineMilligramsForCurrentSelection)mg"
                         : "Optional personal caffeine mg",
                     text: $customCaffeineText
@@ -904,7 +908,7 @@ struct CanFormView: View {
                 }
 
                 TextField(
-                    usesLegacyMonsterDefaults
+                    usesBrandDefaults
                         ? "Edition default \(defaultTaurineMilligramsForCurrentSelection)mg"
                         : "Optional personal taurine mg",
                     text: $customTaurineText
@@ -924,7 +928,7 @@ struct CanFormView: View {
     private var sugarCard: some View {
         formCard(title: "Sugar", systemImage: "cube.fill") {
             TextField(
-                usesLegacyMonsterDefaults
+                usesBrandDefaults
                     ? "Edition default \(defaultSugarGramsForCurrentSelection)g"
                     : "Optional personal sugar g",
                 text: $customSugarText
@@ -1046,11 +1050,18 @@ struct CanFormView: View {
         // Flavour and edition tags belong to one brand taxonomy. A Fridge-only brand change keeps
         // global special tags and the person's other staged form values while preventing cross-brand
         // relationships or unsaved brand-local tags from following the record.
+        let previousDefaultSize = Can.defaultSize(for: trackingContext.brandID)
         discardStagedTags()
         flavourTags.removeAll()
         editionTags.removeAll()
         stagedTags.removeAll { $0.kind != .special }
         trackingContext = TrackingRecordContext(brandID: brandID)
+        if customSizeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           size == previousDefaultSize {
+            // A still-untouched preset follows the newly chosen brand; an explicit size choice
+            // remains staged exactly as entered.
+            size = Can.defaultSize(for: brandID)
+        }
     }
 
     private func stageTag(_ tag: Tag) {

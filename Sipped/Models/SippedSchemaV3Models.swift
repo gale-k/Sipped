@@ -18,6 +18,20 @@ extension SippedSchemaV3 {
       return CanSize(rawValue: raw) ?? .ml500
     }
 
+    static func defaultValues(for brandID: BrandID) -> BrandDefaultValues {
+      // The versioned store resolves legacy Monster values without allowing those personalised
+      // settings to leak into another brand's new records or estimated spend.
+      BrandDefaultsStore.values(for: brandID)
+    }
+
+    static func defaultEstimatedPrice(for brandID: BrandID) -> Double {
+      defaultValues(for: brandID).estimatedPrice
+    }
+
+    static func defaultSize(for brandID: BrandID) -> CanSize {
+      defaultValues(for: brandID).size
+    }
+
     var name: String
     // backupID remains the durable identity of this one user tracking record. It is deliberately
     // not replaced by catalogue identity because several records may refer to the same drink.
@@ -171,7 +185,11 @@ extension SippedSchemaV3 {
       return true
     }
 
-    var estimatedPrice: Double { customPrice ?? Self.defaultEstimatedPrice }
+    var estimatedPrice: Double {
+      // V3 records resolve fallback cost by their own stable brand instead of sharing Monster's
+      // legacy app-wide value.
+      customPrice ?? BrandDefaultsStore.values(for: resolvedBrandID).estimatedPrice
+    }
 
     var displaySizeMilliliters: Int {
       customSizeMilliliters ?? (size ?? .ml500).volumeMilliliters

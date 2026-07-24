@@ -15,19 +15,27 @@ Renaming or deleting a context preset does not rewrite historical drinks. Add/ed
 
 ## Defaults
 
-`Settings → Defaults` shows the existing Overall Defaults and Edition Defaults controls directly beneath their own headings. There are no intermediate destination cards, and the layout change does not add fields or change storage.
+`Settings → Defaults` requires an explicit enabled-brand choice before showing either group. Overall
+Defaults stores starter price and can size in the versioned `brandDefaults.v1` document. Existing
+Monster installations fall back to the historical `defaultEstimatedPrice` and `defaultCanSize`
+values until Monster receives an explicit brand entry; other brands start at neutral £2 and 500ml
+values without inheriting Monster's personalised choices.
 
-Nutrition resolution remains deterministic:
+Edition Defaults lists only Edition tags owned by the chosen brand. Equal Edition names in different
+brands remain separate SwiftData identities. Nutrition resolution remains deterministic:
 
 1. A drink's custom nutrition value.
 2. The selected Edition tag's configured value.
-3. Sipped's overall built-in fallback.
+3. Exact verified catalogue nutrition when available.
+4. Monster's historical built-in fallback, retained only for legacy Monster records.
 
-Price and size continue using their existing AppStorage keys. Edition nutrition and completion totals remain on the Edition tag model.
+Price uses the drink's brand-scoped overall default when no personal value exists. The chosen
+brand's size is the starter preset for a new user-managed drink; a saved drink continues retaining
+its own size. Edition nutrition and completion totals remain on the Edition tag model.
 
 ## Backup compatibility
 
 Drink-level context arrays remain in the collection backup payload. The optional context catalogue
-is included with portable app settings without changing backup version 13. Earlier v13 archives
-whose embedded app-settings payload predates the catalogue decode with no catalogue and restore the
-original built-in choices.
+and per-brand overall-defaults document are included with portable app settings without changing
+backup version 13. Earlier v13 archives whose embedded app-settings payload predates either field
+decode without it and retain the compatible legacy defaults.
