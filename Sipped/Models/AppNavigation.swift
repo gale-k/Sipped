@@ -84,6 +84,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case expeditions(BrandID)
   case expeditionPack(brandID: BrandID, instanceID: UUID)
   case globalDrinkLinks(BrandID)
+  case expeditionSettings
   case missingData(brandID: BrandID, categoryRaw: String)
   case missingDataSettings
   case brandManagement
@@ -112,9 +113,10 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .missingDataSettings, .brandManagement, .appearanceSettings,
-      .tagsSettings, .drinkTagsSettings, .contextTagsSettings, .defaultsSettings,
-      .overallDefaultsSettings, .editionDefaultsSettings, .notificationSettings:
+    case .allEnabledCollection, .expeditionSettings, .missingDataSettings, .brandManagement,
+      .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
+      .defaultsSettings, .overallDefaultsSettings, .editionDefaultsSettings,
+      .notificationSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -171,6 +173,7 @@ extension AppRoute: Codable {
     case expeditions
     case expeditionPack = "expedition-pack"
     case globalDrinkLinks = "global-drink-links"
+    case expeditionSettings = "expedition-settings"
     case missingData = "missing-data"
     case missingDataSettings = "missing-data-settings"
     case brandManagement = "brand-management"
@@ -219,6 +222,8 @@ extension AppRoute: Codable {
       )
     case .globalDrinkLinks:
       self = .globalDrinkLinks(try container.decode(BrandID.self, forKey: .brandID))
+    case .expeditionSettings:
+      self = .expeditionSettings
     case .missingData:
       self = .missingData(
         brandID: try container.decode(BrandID.self, forKey: .brandID),
@@ -291,6 +296,8 @@ extension AppRoute: Codable {
     case .globalDrinkLinks(let brandID):
       try container.encode(Kind.globalDrinkLinks, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)
+    case .expeditionSettings:
+      try container.encode(Kind.expeditionSettings, forKey: .kind)
     case .missingData(let brandID, let categoryRaw):
       try container.encode(Kind.missingData, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)

@@ -104,6 +104,7 @@ final class AppNavigationTests: XCTestCase {
       .expeditions(.monsterEnergy),
       .expeditionPack(brandID: .redBull, instanceID: packID),
       .globalDrinkLinks(.monsterEnergy),
+      .expeditionSettings,
       .missingData(brandID: .redBull, categoryRaw: "image"),
       .missingDataSettings,
       .brandManagement,

@@ -74,7 +74,6 @@ struct SettingsView: View {
     // backup UUID; the persisted route itself remains durable and value-only.
     @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
-    @State private var expeditionsExpanded: Bool = false
     // Backup actions start tucked away to keep the main Settings overview compact.
     @State private var backupExpanded: Bool = false
     @State private var dangerZoneExpanded: Bool = false
@@ -423,6 +422,38 @@ struct SettingsView: View {
     @ViewBuilder
     private func settingsDestinationView(for destination: AppRoute) -> some View {
         switch destination {
+        case .expeditionSettings:
+            expeditionSettingsPage
+        case .expeditions(let brandID) where settingsBrandIsEnabled(brandID):
+            ExpeditionPacksView(
+                brandID: brandID,
+                openPack: {
+                    navigationPath.append(
+                        .expeditionPack(brandID: brandID, instanceID: $0.instanceID)
+                    )
+                },
+                openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+            )
+        case .expeditionPack(let brandID, let instanceID) where settingsBrandIsEnabled(brandID):
+            if let pack = expeditionPacks.first(where: {
+                $0.instanceID == instanceID && $0.resolvedBrandID == brandID
+            }) {
+                ExpeditionPackDetailView(
+                    pack: pack,
+                    openCan: {
+                        navigationPath.append(
+                            .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                        )
+                    },
+                    openLinks: { navigationPath.append(.globalDrinkLinks(brandID)) }
+                )
+            } else {
+                UnsupportedAppRouteView(
+                    fallbackMessage: "This expedition pack is no longer available."
+                )
+            }
+        case .globalDrinkLinks(let brandID) where settingsBrandIsEnabled(brandID):
+            GlobalDrinkLinksView(brandID: brandID)
         case .missingDataSettings:
             missingDataSettingsPage
         case .missingData(let brandID, let categoryRaw):
@@ -865,14 +896,83 @@ struct SettingsView: View {
 
     private var expeditionsSettingsCard: AnyView {
         AnyView(
-            collapsibleSettingsCard(
+            settingsDestinationCard(
                 title: "Expeditions",
-                systemImage: "map.fill",
-                isExpanded: $expeditionsExpanded
+                subtitle: "Home Base and brand expedition packs",
+                systemImage: "map.fill"
             ) {
-                HomeBaseSettingsView(packs: expeditionPacks)
+                navigationPath.append(.expeditionSettings)
             }
+            .accessibilityIdentifier("settings.expeditions.open")
+            .accessibilityHint("Opens Home Base and expedition pack settings.")
         )
+    }
+
+    private var enabledSettingsBrands: [BrandPreference] {
+        // Only enabled brands can own active expedition routes, matching the collection surface.
+        brandPreferencesController.document.orderedBrands.filter(\.isEnabled)
+    }
+
+    private func settingsBrandIsEnabled(_ brandID: BrandID) -> Bool {
+        brandPreferencesController.document.preference(for: brandID)?.isEnabled == true
+    }
+
+    private var expeditionSettingsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
+                settingsCard(title: "Home Base", systemImage: "house.and.flag.fill") {
+                    HomeBaseSettingsView(packs: expeditionPacks)
+                }
+
+                settingsCard(title: "Expedition Packs", systemImage: "map.fill") {
+                    Text("Choose a brand to import, replace or manage its expedition packs.")
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if enabledSettingsBrands.isEmpty {
+                        Text("Enable a brand before adding an expedition pack.")
+                            .font(.subheadline)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                    } else {
+                        VStack(spacing: 10) {
+                            ForEach(enabledSettingsBrands) { brand in
+                                let brandPacks = ExpeditionStore.packs(
+                                    for: brand.id,
+                                    among: expeditionPacks
+                                )
+                                Button {
+                                    SippedHaptics.selection()
+                                    navigationPath.append(.expeditions(brand.id))
+                                } label: {
+                                    SettingsActionLabel(
+                                        title: brand.resolvedDisplayName(),
+                                        subtitle: expeditionBrandSubtitle(packCount: brandPacks.count),
+                                        systemImage: "map.fill"
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier(
+                                    "settings.expeditions.brand.\(brand.id.rawValue)"
+                                )
+                                .accessibilityHint(
+                                    "Opens expedition packs and import tools for this brand."
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+        }
+        .sippedScreenBackground()
+        .navigationTitle("Expeditions")
+        .sippedInlineNavigationTitle()
+    }
+
+    private func expeditionBrandSubtitle(packCount: Int) -> String {
+        if packCount == 0 { return "No packs yet • Add an expedition" }
+        return "\(packCount) pack\(packCount == 1 ? "" : "s") • Add or manage"
     }
 
     private var tagsSettingsCard: AnyView {

@@ -143,6 +143,27 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Can Story"].exists)
     }
 
+    func testExpeditionsSettingsOffersPackImportForEachBrand() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        // The root row opens one page that combines Home Base with every enabled brand.
+        let expeditionsDestination = app.buttons["settings.expeditions.open"]
+        scrollToElement(expeditionsDestination, in: app)
+        expeditionsDestination.tap()
+
+        XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Home Base"].exists)
+        let auroraExpeditions = app.buttons["settings.expeditions.brand.\(auroraBrandID)"]
+        let summitExpeditions = app.buttons["settings.expeditions.brand.\(summitBrandID)"]
+        XCTAssertTrue(auroraExpeditions.exists)
+        XCTAssertTrue(summitExpeditions.exists)
+
+        auroraExpeditions.tap()
+        XCTAssertTrue(app.buttons["Import Pack"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Aurora Energy"].exists)
+    }
+
     func testCompactStatsControlsStayOnSingleRows() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Stats", in: app)

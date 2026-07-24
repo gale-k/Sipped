@@ -322,11 +322,11 @@ nonisolated enum AppRouteValidator {
       if count > 1 { return .ambiguousEntity }
       return nil
     case .expeditions(let brandID), .globalDrinkLinks(let brandID):
-      return tab == .home
+      return (tab == .home || tab == .settings)
         && supports(.expeditions, for: brandID, preferences: preferences, registry: registry)
         ? nil : .unsupportedDestination
     case .expeditionPack(let brandID, let instanceID):
-      guard tab == .home,
+      guard tab == .home || tab == .settings,
         supports(.expeditions, for: brandID, preferences: preferences, registry: registry)
       else {
         return .unsupportedDestination
@@ -336,6 +336,8 @@ nonisolated enum AppRouteValidator {
       )
       if count == 0 { return .missingEntity }
       return count == 1 ? nil : .ambiguousEntity
+    case .expeditionSettings:
+      return tab == .settings ? nil : .unsupportedDestination
     case .missingData(let brandID, let categoryRaw):
       return tab == .settings
         && supports(.missingDataTools, for: brandID, preferences: preferences, registry: registry)
@@ -498,6 +500,33 @@ nonisolated enum AppRouteValidator {
         return path.dropFirst(2).allSatisfy { route in
           guard case .drink(let drinkBrandID, _) = route else { return false }
           return drinkBrandID == brandID
+        }
+      case .expeditionSettings:
+        // Settings first chooses a brand, then reuses the canonical pack, detail and link views.
+        guard scope == .allEnabled else { return false }
+        guard path.count > 1 else { return true }
+        guard case .expeditions(let brandID) = path[1] else { return false }
+        let descendants = Array(path.dropFirst(2))
+        guard let firstDescendant = descendants.first else { return true }
+        if descendants.count == 1 {
+          switch firstDescendant {
+          case .expeditionPack(let routeBrandID, _), .globalDrinkLinks(let routeBrandID):
+            return routeBrandID == brandID
+          default:
+            return false
+          }
+        }
+        guard descendants.count == 2,
+          case .expeditionPack(let routeBrandID, _) = firstDescendant
+        else {
+          return false
+        }
+        // Only an opened pack can lead to a drink or the brand's shared link editor.
+        switch descendants[1] {
+        case .drink(let drinkBrandID, _), .globalDrinkLinks(let drinkBrandID):
+          return routeBrandID == brandID && drinkBrandID == brandID
+        default:
+          return false
         }
       case .missingData(let brandID, _):
         guard scope == .brand(brandID) else { return false }
