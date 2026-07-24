@@ -16,8 +16,7 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case tags
     case missingData
     case expeditions
-    case achievementNotifications
-    case notificationDebug
+    case notifications
     case backup
     case exportError
     case dangerZone
@@ -472,11 +471,18 @@ struct SettingsView: View {
             }
         case .notificationSettings:
             ScrollView {
-                achievementNotificationSettings
-                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+                // Keep both notification tools on one destination so the main Settings page
+                // presents notifications as a single category without changing either binding.
+                VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
+                    achievementNotificationSettings
+                    #if DEBUG
+                    notificationDebugSettings
+                    #endif
+                }
+                .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
             }
             .sippedScreenBackground()
-            .navigationTitle("Achievement Notifications")
+            .navigationTitle("Notifications")
             .sippedInlineNavigationTitle()
         case .appearanceSettings:
             ScrollView {
@@ -570,11 +576,6 @@ struct SettingsView: View {
             if section == .exportError, exportError == nil {
                 return false
             }
-            #if !DEBUG
-            if section == .notificationDebug {
-                return false
-            }
-            #endif
             return true
         }
     }
@@ -597,14 +598,8 @@ struct SettingsView: View {
             return expeditionsSettingsCard
         case .tags:
             return tagsSettingsCard
-        case .achievementNotifications:
-            return AnyView(achievementNotificationSettings)
-        case .notificationDebug:
-            #if DEBUG
-            return AnyView(notificationDebugSettings)
-            #else
-            return AnyView(EmptyView())
-            #endif
+        case .notifications:
+            return notificationsSettingsCard
         case .backup:
             return backupSettingsCard
         case .exportError:
@@ -869,6 +864,22 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.tags.open")
             .accessibilityHint("Opens drink and context tag management.")
+        )
+    }
+
+    private var notificationsSettingsCard: AnyView {
+        AnyView(
+            settingsDestinationCard(
+                title: "Notifications",
+                subtitle: "Achievement alerts and system permission",
+                systemImage: "bell.badge.fill"
+            ) {
+                // Reuse the stable route used by notification deep links so every entry point
+                // lands on the same page and retains the existing AppStorage-backed controls.
+                navigationPath.append(.notificationSettings)
+            }
+            .accessibilityIdentifier("settings.notifications.open")
+            .accessibilityHint("Opens achievement notification preferences and tools.")
         )
     }
 
