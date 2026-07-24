@@ -74,7 +74,6 @@ struct SettingsView: View {
     // backup UUID; the persisted route itself remains durable and value-only.
     @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
-    @State private var missingDataExpanded: Bool = false
     @State private var expeditionsExpanded: Bool = false
     // Backup actions start tucked away to keep the main Settings overview compact.
     @State private var backupExpanded: Bool = false
@@ -424,6 +423,8 @@ struct SettingsView: View {
     @ViewBuilder
     private func settingsDestinationView(for destination: AppRoute) -> some View {
         switch destination {
+        case .missingDataSettings:
+            missingDataSettingsPage
         case .missingData(let brandID, let categoryRaw):
             if let category = MissingDataCategory(rawValue: categoryRaw) {
                 let brandCans = cans.filter { $0.resolvedBrandID == brandID }
@@ -681,12 +682,24 @@ struct SettingsView: View {
 
     private var missingDataSettingsCard: AnyView {
         AnyView(
-            collapsibleSettingsCard(
+            settingsDestinationCard(
                 title: "Missing Data",
-                systemImage: "checklist",
-                isExpanded: $missingDataExpanded
+                subtitle: "Review drinks with incomplete collection details",
+                systemImage: "checklist"
             ) {
+                navigationPath.append(.missingDataSettings)
+            }
+            .accessibilityIdentifier("settings.missing-data.open")
+            .accessibilityHint("Opens missing collection detail tools.")
+        )
+    }
+
+    private var missingDataSettingsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
                 if let selectedBrandID {
+                    // Keep brand selection on the destination page so counts and category routes
+                    // always describe the same active brand.
                     HStack {
                         Text("Brand")
                             .font(.subheadline.weight(.semibold))
@@ -701,6 +714,8 @@ struct SettingsView: View {
                             manageBrands: { navigationPath = [.brandManagement] }
                         )
                     }
+                    .padding(SippedPrimaryContentLayout.cardPadding)
+                    .sippedPrimaryCardStyle()
 
                     MissingDataSettingsSection(brandID: selectedBrandID) { category in
                         SippedHaptics.selection()
@@ -716,10 +731,16 @@ struct SettingsView: View {
                             .font(.subheadline)
                             .foregroundStyle(SippedThemeColor.secondaryText)
                     }
+                    .padding(SippedPrimaryContentLayout.cardPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .sippedPrimaryCardStyle()
                 }
             }
-        )
+            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+        }
+        .sippedScreenBackground()
+        .navigationTitle("Missing Data")
+        .sippedInlineNavigationTitle()
     }
 
     private var defaultsSettingsCard: AnyView {

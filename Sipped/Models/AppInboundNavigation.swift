@@ -341,6 +341,8 @@ nonisolated enum AppRouteValidator {
         && supports(.missingDataTools, for: brandID, preferences: preferences, registry: registry)
         && validMissingDataCategoryRawIDs.contains(categoryRaw)
         ? nil : .unsupportedDestination
+    case .missingDataSettings:
+      return tab == .settings ? nil : .unsupportedDestination
     case .brandManagement:
       return tab == .settings ? nil : .unsupportedDestination
     case .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
@@ -487,6 +489,16 @@ nonisolated enum AppRouteValidator {
       case .brandManagement, .notificationSettings:
         // These are global settings surfaces and never host brand drink descendants.
         return scope == .allEnabled && path.count == 1
+      case .missingDataSettings:
+        // The destination page may push one brand-scoped category followed by drinks from that
+        // same brand, while the settings router itself remains in its global scope.
+        guard scope == .allEnabled else { return false }
+        guard path.count > 1 else { return true }
+        guard case .missingData(let brandID, _) = path[1] else { return false }
+        return path.dropFirst(2).allSatisfy { route in
+          guard case .drink(let drinkBrandID, _) = route else { return false }
+          return drinkBrandID == brandID
+        }
       case .missingData(let brandID, _):
         guard scope == .brand(brandID) else { return false }
         return path.dropFirst().allSatisfy { route in

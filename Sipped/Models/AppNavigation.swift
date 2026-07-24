@@ -85,6 +85,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case expeditionPack(brandID: BrandID, instanceID: UUID)
   case globalDrinkLinks(BrandID)
   case missingData(brandID: BrandID, categoryRaw: String)
+  case missingDataSettings
   case brandManagement
   case monthlyReport(BrandScope)
   case yearInReview(BrandScope)
@@ -111,9 +112,9 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .brandManagement, .appearanceSettings, .tagsSettings,
-      .drinkTagsSettings, .contextTagsSettings, .defaultsSettings, .overallDefaultsSettings,
-      .editionDefaultsSettings, .notificationSettings:
+    case .allEnabledCollection, .missingDataSettings, .brandManagement, .appearanceSettings,
+      .tagsSettings, .drinkTagsSettings, .contextTagsSettings, .defaultsSettings,
+      .overallDefaultsSettings, .editionDefaultsSettings, .notificationSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -171,6 +172,7 @@ extension AppRoute: Codable {
     case expeditionPack = "expedition-pack"
     case globalDrinkLinks = "global-drink-links"
     case missingData = "missing-data"
+    case missingDataSettings = "missing-data-settings"
     case brandManagement = "brand-management"
     case monthlyReport = "monthly-report"
     case yearInReview = "year-in-review"
@@ -222,6 +224,8 @@ extension AppRoute: Codable {
         brandID: try container.decode(BrandID.self, forKey: .brandID),
         categoryRaw: try container.decode(String.self, forKey: .categoryRaw)
       )
+    case .missingDataSettings:
+      self = .missingDataSettings
     case .brandManagement:
       self = .brandManagement
     case .monthlyReport:
@@ -291,6 +295,8 @@ extension AppRoute: Codable {
       try container.encode(Kind.missingData, forKey: .kind)
       try container.encode(brandID, forKey: .brandID)
       try container.encode(categoryRaw, forKey: .categoryRaw)
+    case .missingDataSettings:
+      try container.encode(Kind.missingDataSettings, forKey: .kind)
     case .brandManagement:
       try container.encode(Kind.brandManagement, forKey: .kind)
     case .monthlyReport(let scope):

@@ -128,6 +128,21 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         }
     }
 
+    func testMissingDataOpensDedicatedSettingsPage() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        // Missing Data is now a destination row rather than an inline disclosure card.
+        let missingDataDestination = app.buttons["settings.missing-data.open"]
+        scrollToElement(missingDataDestination, in: app)
+        missingDataDestination.tap()
+
+        XCTAssertTrue(app.navigationBars["Missing Data"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["brand-scope.switcher"].exists)
+        XCTAssertTrue(app.staticTexts["Image"].exists)
+        XCTAssertTrue(app.staticTexts["Can Story"].exists)
+    }
+
     func testCompactStatsControlsStayOnSingleRows() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Stats", in: app)
