@@ -439,7 +439,10 @@ struct RootView: View {
                     selectedBrandID: selectedSettingsBrandID,
                     selectBrand: { brandID in
                         lastSettingsBrandID = brandID
-                        settingsRouter.apply(scope: .brand(brandID), path: [])
+                        // Settings destinations are globally routed and carry brand identity in
+                        // their child routes. Retaining the current path lets the Missing Data page
+                        // update its rows in place when its local brand switcher changes.
+                        settingsRouter.apply(scope: .allEnabled, path: settingsRouter.path)
                     },
                     brandsAndFridgePresentationChanged: { isPresented in
                         isSettingsBrandEditorPresented = isPresented

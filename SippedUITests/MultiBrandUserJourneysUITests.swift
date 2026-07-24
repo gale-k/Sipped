@@ -139,8 +139,28 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         XCTAssertTrue(app.navigationBars["Missing Data"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["brand-scope.switcher"].exists)
-        XCTAssertTrue(app.staticTexts["Image"].exists)
-        XCTAssertTrue(app.staticTexts["Can Story"].exists)
+        XCTAssertTrue(app.buttons["settings.missing-data.image"].exists)
+        XCTAssertTrue(app.buttons["settings.missing-data.story"].exists)
+
+        // Summit has Stories disabled in the fixture, so switching brand removes that maintenance
+        // field rather than leaving behind an irrelevant zero-count row.
+        let switcher = app.buttons["brand-scope.switcher"]
+        switcher.tap()
+        XCTAssertTrue(app.buttons["Summit Charge"].waitForExistence(timeout: 5))
+        app.buttons["Summit Charge"].tap()
+        let storyRow = app.buttons["settings.missing-data.story"]
+        let storyIsHidden = NSPredicate { object, _ in
+            guard let element = object as? XCUIElement else { return false }
+            return !element.exists
+        }
+        XCTAssertEqual(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: storyIsHidden, object: storyRow)],
+                timeout: 5
+            ),
+            .completed
+        )
+        XCTAssertTrue(app.navigationBars["Missing Data"].exists)
     }
 
     func testExpeditionsSettingsOffersPackImportForEachBrand() {

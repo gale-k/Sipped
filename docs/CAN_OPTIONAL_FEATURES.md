@@ -3,7 +3,8 @@
 Each brand stores two independent display switches under **Settings → Brand & Fridge → Manage Brands → Brand Settings**:
 
 - **Show drink stories** controls story presentation and Missing Data checks for every drink in
-  the selected brand. Turning it off preserves all saved story text.
+  the selected brand. The dedicated Missing Data page adds or removes its Can Story row immediately
+  when the selected brand changes; turning Stories off preserves all saved story text.
 - **Show can texture** controls the texture marker for every drink in the selected brand.
 
 Different brands keep independent values. New brands start with Stories on and Can Texture off.

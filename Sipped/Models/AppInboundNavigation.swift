@@ -342,6 +342,8 @@ nonisolated enum AppRouteValidator {
       return tab == .settings
         && supports(.missingDataTools, for: brandID, preferences: preferences, registry: registry)
         && validMissingDataCategoryRawIDs.contains(categoryRaw)
+        // Story cleanup is unavailable whenever that brand's Story feature is switched off.
+        && (categoryRaw != "story" || preferences.displaySettings(for: brandID).showsStories)
         ? nil : .unsupportedDestination
     case .missingDataSettings:
       return tab == .settings ? nil : .unsupportedDestination

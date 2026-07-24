@@ -84,6 +84,18 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    static func availableCategories(showsStories: Bool) -> [MissingDataCategory] {
+        // Story maintenance is meaningful only while the selected brand presents stories. Keeping
+        // the category out of the row list also removes its zero count from the page total.
+        allCases.filter { category in
+            category != .story || showsStories
+        }
+    }
+
+    func isAvailable(showsStories: Bool) -> Bool {
+        self != .story || showsStories
+    }
+
     var title: String {
         switch self {
         case .image: "Image"
@@ -183,13 +195,14 @@ struct MissingDataSettingsSection: View {
 
     private var rows: [(category: MissingDataCategory, count: Int)] {
         // Counts are derived live from the collection so the card updates after edits without extra state.
-        MissingDataCategory.allCases.map { category in
+        let showsStories = brandPreferencesController.document
+            .displaySettings(for: brandID).showsStories
+        return MissingDataCategory.availableCategories(showsStories: showsStories).map { category in
             (
                 category,
                 category.matchingCans(
                     in: brandCans,
-                    showsStories: brandPreferencesController.document
-                        .displaySettings(for: brandID).showsStories
+                    showsStories: showsStories
                 ).count
             )
         }
@@ -226,6 +239,7 @@ struct MissingDataSettingsSection: View {
                         MissingDataCategoryRow(category: row.category, count: row.count)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.missing-data.\(row.category.rawValue)")
                 }
             }
         }

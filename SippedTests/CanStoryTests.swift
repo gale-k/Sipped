@@ -43,6 +43,19 @@ final class CanStoryTests: XCTestCase {
         )
     }
 
+    func testAvailableMissingDataCategoriesHideStoryWhenDisabled() {
+        XCTAssertTrue(
+            MissingDataCategory.availableCategories(showsStories: true).contains(.story)
+        )
+        XCTAssertFalse(
+            MissingDataCategory.availableCategories(showsStories: false).contains(.story)
+        )
+        XCTAssertEqual(
+            MissingDataCategory.availableCategories(showsStories: false).count,
+            MissingDataCategory.allCases.count - 1
+        )
+    }
+
     @MainActor
     func testLegacyPerCanFlagsRemainAvailableForBackupCompatibility() {
         let can = Can(name: "Textured can", brandIDRaw: "test-story-brand", hasTexture: true)

@@ -328,7 +328,9 @@ enum SippedUITestConfiguration {
                 isVisibleInFridge: true,
                 logicalOrder: 1,
                 showsCanTexture: false,
-                showsStories: true,
+                // The second brand intentionally disables Stories so UI journeys can prove that
+                // brand-scoped maintenance fields react to the selected brand.
+                showsStories: false,
                 displayName: "Summit Charge",
                 colourHex: "#C75C2C",
                 createdAt: Date(timeIntervalSince1970: 1_700_000_001),

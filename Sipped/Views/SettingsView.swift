@@ -455,10 +455,11 @@ struct SettingsView: View {
         case .missingDataSettings:
             missingDataSettingsPage
         case .missingData(let brandID, let categoryRaw):
-            if let category = MissingDataCategory(rawValue: categoryRaw) {
+            let showsStories = brandPreferencesController.document
+                .displaySettings(for: brandID).showsStories
+            if let category = MissingDataCategory(rawValue: categoryRaw),
+               category.isAvailable(showsStories: showsStories) {
                 let brandCans = cans.filter { $0.resolvedBrandID == brandID }
-                let showsStories = brandPreferencesController.document
-                    .displaySettings(for: brandID).showsStories
                 MissingDataDrinkListView(
                     category: category,
                     drinks: category.matchingCans(

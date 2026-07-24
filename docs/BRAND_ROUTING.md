@@ -29,6 +29,9 @@ forms are:
 | Expeditions or exact pack | `sipped://v1/brand/<brandID>/expeditions`, `/expedition/<instanceID>` |
 | Missing-data category | `sipped://v1/brand/<brandID>/missing-data/<categoryID>` |
 
+Missing-data routes are also checked against the selected brand's live feature settings. In
+particular, a `story` category is unavailable while that brand has Stories disabled.
+
 The codec round-trips every supported canonical form. It rejects the wrong scheme or version,
 queries, fragments, credentials, ports, missing or extra path components, encoded slash or
 backslash separators, malformed UUIDs and unsupported destinations. Parsing preserves a

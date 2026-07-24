@@ -495,6 +495,35 @@ final class AppInboundNavigationTests: XCTestCase {
     }
   }
 
+  func testMissingDataStoryRouteFollowsTheBrandsStorySetting() {
+    let request = AppNavigationRequest(
+      selectedTab: .settings,
+      scope: .brand(.redBull),
+      path: [.missingData(brandID: .redBull, categoryRaw: "story")]
+    )
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setShowsStories(false, for: .redBull)
+
+    XCTAssertEqual(
+      recoveryReason(AppRouteValidator.validate(
+        request,
+        preferences: preferences,
+        inventory: AppNavigationInventory()
+      )),
+      .unsupportedDestination
+    )
+
+    preferences.setShowsStories(true, for: .redBull)
+    XCTAssertEqual(
+      AppRouteValidator.validate(
+        request,
+        preferences: preferences,
+        inventory: AppNavigationInventory()
+      ),
+      .ready(request)
+    )
+  }
+
   @MainActor
   func testInboxRetainsFIFOItemsUntilExactAcknowledgement() throws {
     let inbox = AppRouteInbox(maximumCount: 4)
