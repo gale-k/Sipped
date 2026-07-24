@@ -330,6 +330,7 @@ struct DrinkTagsSettingsView: View {
 
         drinkTagSection(kind: .edition, newName: $newEditionName)
         drinkTagSection(kind: .flavour, newName: $newFlavourName)
+        sharedTagsSeparator
         drinkTagSection(kind: .special, newName: $newSpecialName)
       }
 
@@ -352,6 +353,24 @@ struct DrinkTagsSettingsView: View {
         Text("This removes the tag from \(usageText(for: pendingDeletion)) using it.")
       }
     }
+  }
+
+  private var sharedTagsSeparator: some View {
+    // A labelled rule marks the ownership boundary without changing the existing tag cards or
+    // their data flow: Edition and Flavour stay brand-scoped above it, while Special stays global.
+    VStack(alignment: .leading, spacing: 10) {
+      Rectangle()
+        .fill(SippedThemeColor.strongSurfaceStroke)
+        .frame(height: 1)
+        .accessibilityHidden(true)
+
+      Label("Shared across all brands", systemImage: "globe")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(SippedThemeColor.secondaryText)
+    }
+    .padding(.top, 2)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("settings.tags.shared-separator")
   }
 
   private func drinkTagSection(kind: TagKind, newName: Binding<String>) -> some View {

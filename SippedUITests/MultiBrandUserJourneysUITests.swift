@@ -163,6 +163,33 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Missing Data"].exists)
     }
 
+    func testTagsVisuallySeparateBrandAndSharedScopes() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        let tagsDestination = app.buttons["settings.tags.open"]
+        scrollToElement(tagsDestination, in: app)
+        tagsDestination.tap()
+        XCTAssertTrue(app.navigationBars["Tags"].waitForExistence(timeout: 5))
+
+        let editionSection = app.staticTexts["Editions"]
+        let flavourSection = app.staticTexts["Flavours"]
+        let sharedSeparator = app.descendants(matching: .any)["settings.tags.shared-separator"]
+        let specialSection = app.staticTexts["Special"]
+        scrollToElement(sharedSeparator, in: app)
+
+        // The labelled rule must remain between both brand-owned cards and the global Special
+        // card, making the persistence boundary visible without duplicating either tag list.
+        for element in [editionSection, flavourSection, sharedSeparator, specialSection] {
+            XCTAssertTrue(element.exists)
+        }
+        XCTAssertLessThan(editionSection.frame.minY, flavourSection.frame.minY)
+        XCTAssertLessThan(flavourSection.frame.minY, sharedSeparator.frame.minY)
+        XCTAssertLessThan(sharedSeparator.frame.minY, specialSection.frame.minY)
+        XCTAssertEqual(sharedSeparator.label, "Shared across all brands")
+        keepScreenshot(named: "Tags - brand and shared separator", from: app)
+    }
+
     func testExpeditionsSettingsOffersPackImportForEachBrand() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: app)
