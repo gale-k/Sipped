@@ -147,7 +147,17 @@ final class PersistenceTransactionTests: XCTestCase {
         ])
         return try ModelContainer(
             for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+            configurations: [
+                // Transaction tests require an isolated local store with no CloudKit side effects.
+                ModelConfiguration(
+                    nil,
+                    schema: schema,
+                    isStoredInMemoryOnly: true,
+                    allowsSave: true,
+                    groupContainer: .none,
+                    cloudKitDatabase: .none
+                )
+            ]
         )
     }
 

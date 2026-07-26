@@ -976,6 +976,6 @@ private enum AchievementVisibilityFilter: String, CaseIterable, Identifiable {
 
 #Preview {
     AchievementsView(scope: .brand(.monsterEnergy))
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

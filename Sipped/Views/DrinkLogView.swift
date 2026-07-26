@@ -711,7 +711,7 @@ private extension TrackingActivityKind {
 #Preview {
     @Previewable @State var path: [AppRoute] = []
     DrinkLogView(navigationPath: $path)
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(SipLoggingAnimationCoordinator())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

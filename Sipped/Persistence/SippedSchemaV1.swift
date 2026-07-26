@@ -38,8 +38,16 @@ nonisolated enum SippedStoreConfiguration {
 
   static func makeV1Container(isStoredInMemoryOnly: Bool = false) throws -> ModelContainer {
     let schema = v1Schema
+    // Frozen V1 sources and fixtures are local-only; entitlement discovery must never attach the
+    // user's safety-copy source store to CloudKit.
     let configuration = ModelConfiguration(
-      schema: schema, isStoredInMemoryOnly: isStoredInMemoryOnly)
+      nil,
+      schema: schema,
+      isStoredInMemoryOnly: isStoredInMemoryOnly,
+      allowsSave: true,
+      groupContainer: .none,
+      cloudKitDatabase: .none
+    )
     return try ModelContainer(
       for: schema,
       migrationPlan: SippedV1OnlyMigrationPlan.self,

@@ -1,0 +1,172 @@
+# CloudKit-compatible V4 models
+
+- Status: **implemented locally; not active in production**
+- GitHub issue: [#147](https://github.com/gale-k/Sipped/issues/147)
+- Depends on: [#146](https://github.com/gale-k/Sipped/issues/146)
+- Last reviewed: 26 July 2026
+
+## Safety boundary
+
+V4 is a separate representation for future managed SwiftData synchronisation. It is deliberately
+absent from `SippedMigrationPlan`, and the live app still opens the frozen V1 → V2 → V3 migration
+chain. V1, V2 and V3 model declarations, their checksums and the production V3 type aliases remain
+unchanged.
+
+Every V4, test, preview, fixture and historical local configuration in this change explicitly uses
+`cloudKitDatabase: .none`. No iCloud entitlement, container identifier, private database
+configuration or production schema has been added. Issue #149 owns capabilities and explicit
+production routing; issue #150 owns adoption, seeding, rollback and persistence of the identity
+ledger.
+
+The V3 store must never be opened with a V4 or CloudKit configuration. The staging seam therefore
+has two distinct phases:
+
+1. Open the existing V3 store locally, allocate or recover stable V4 identities, and copy every
+   value and relationship reference into an in-memory value snapshot.
+2. Release the V3 container, then open a fresh local V4 staging store and write the snapshot.
+
+This ordering avoids modifying V3 and avoids keeping same-named SwiftData entities from two schema
+versions active while the destination is written. The repository's automatic migration safety ZIP
+currently contains the frozen v12 collection contract, while manual backups use v13. Issue #150
+must preserve that verified safety ZIP, the V3 source store and the identity ledger throughout this
+operation; it must not assume that the two backup contracts have the same version.
+
+## V4 records and identity
+
+Every synchronised record has an immutable app-owned UUID named `syncID`. The property is writable
+only by the model initializer, so edits and reconciliation cannot replace identity.
+
+| V4 record | Stable sync identity | Deterministic logical reconciliation key |
+| --- | --- | --- |
+| `Can` | New UUID allocated once per V3 physical row | `syncID` only |
+| `Tag` | New UUID allocated once per V3 physical row | tag kind + brand/global scope + edge-trimmed, case-insensitive name; Special tags always use global scope |
+| `ExpeditionPack` | Existing V3 `instanceID` | `syncID`; active selection is per edge-trimmed brand ID |
+| `ExpeditionItem` | Existing V3 `storageID` | `syncID`, then edge-trimmed `(pack syncID, itemID)` when the pack relationship is present |
+| `GlobalDrinkAssociation` | New UUID allocated once per V3 physical row | edge-trimmed `globalDrinkKey`, preserving case and internal whitespace |
+| `PortableBrandPreference` | New immutable UUID | edge-trimmed opaque brand ID |
+| `FridgeLayout` | New immutable UUID | edge-trimmed document role |
+
+`backupID` remains on `Can` for manual-backup compatibility. It is not a sync or reconciliation key:
+two legitimate tracking records may share one `backupID`, and reconciliation must retain both.
+Likewise, public expedition `packID` is not unique because several installed instances may coexist.
+
+Opaque identifiers retain case, accents, punctuation and internal whitespace. Only tag names use a
+documented POSIX case-insensitive comparison. This prevents future normalisation changes from
+silently merging distinct user data.
+
+## CloudKit-compatible shape
+
+The V4 schema follows Apple's managed SwiftData/Core Data CloudKit model requirements:
+
+- it has no `.unique` attributes or uniqueness constraints;
+- every non-optional stored property has a declaration-time literal or fully qualified default;
+- persisted enums use string raw values, so a future value can remain representable without
+  requiring the Swift enum to decode first;
+- every stored relationship is optional and has an explicit valid inverse;
+- to-many accessors tolerate both `nil` and an empty collection while relationships hydrate;
+- relationship delete rules are `.nullify`, except the pack-to-item ownership relationship, which
+  remains `.cascade`; no relationship uses `.deny`;
+- canonical can photos remain optional external binary storage; and
+- optional collections preserve the difference between absent remote data and a locally known
+  collection until SwiftData materialises the relationship.
+
+`PortableBrandPreference` contains only portable brand intent. It does not contain navigation,
+window restoration, notification, cache or temporary UI state. `FridgeLayout` stores one complete
+versioned logical placement payload so an asynchronous element-by-element merge cannot manufacture
+an invalid layout. Issue #148 owns migration and runtime wiring of these two records.
+
+## V3 representation and identity ledger
+
+The snapshot represents every V3 scalar, optional value, canonical photo, tag relationship,
+expedition relationship and association. V3 `Can`, `Tag` and `GlobalDrinkAssociation` rows have no
+safe unique app-owned identifier, so `SippedV4MigrationIdentityAssignments` maps their store-local
+`PersistentIdentifier` plus entity kind to a UUID. Reusing the same persisted ledger makes a
+restarted snapshot allocate the same identities. If SwiftData cannot encode a persistent
+identifier, identity allocation aborts before changing the ledger; reflection or another
+process-dependent fallback is never used.
+
+An association's legacy target is promoted only when exactly one V3 can matches both its `backupID`
+and brand evidence. No match or multiple matching cans leaves the legacy evidence intact, clears the
+stable target and marks the association for resolution. It never chooses arbitrarily between cans
+sharing a backup ID.
+
+Snapshotting first rejects unsaved changes in the live V3 main context; issue #150 must quiesce,
+save and verify edits before adoption. The snapshot writer is idempotent for the same ledger and
+clean V4 destination. A duplicate stable ID already present in staging is reported as an error
+rather than hidden by dictionary replacement. If any referenced endpoint is missing, every insert
+and update staged by that attempt is rolled back before the error is returned.
+Portable preferences and fridge layout are intentionally not read from their current files here;
+that belongs to #148.
+
+## Application-level reconciliation
+
+`SippedV4Reconciler` replaces unsupported store uniqueness. It has two explicit modes:
+
+- `.hydrating` is a no-op because a missing relationship may still be in flight; and
+- `.completeGraph` performs deterministic repair only after a caller has established that the
+  relevant graph is complete.
+
+Every pass uses its own `ModelContext` and transaction, so reconciliation cannot save or roll back
+an editor's pending changes. For otherwise safe duplicate records, candidate order is:
+
+1. highest `revision`;
+2. latest `updatedAt`;
+3. earliest `createdAt`;
+4. most complete payload;
+5. lexically smallest immutable `syncID`; and
+6. a length-prefixed representation of all scalar payload values.
+
+Distinct immutable identities have no shared causal history, so they collapse only when their
+semantic payloads match. A lexical payload is never authority to discard a divergent user value.
+When rows share a `syncID`, a strictly higher revision/update can win; matching mutation metadata
+means concurrent payloads and both remain for issue #151. An exact top tie also remains untouched
+because managed SwiftData does not expose a cross-device physical CloudKit identifier; using fetch
+order could make two devices delete opposite records.
+
+Tags merge only when optional metadata and relationship footprints match, with can relationships
+rewired first. In particular, a newer `nil` is never refilled from an older duplicate. Pack items
+are reparented only when one pack revision is unambiguously newer. Orphan items, items whose pack
+relationships disagree (including nil versus a parent), and pack-scoped duplicates whose drink
+links disagree or are absent remain separate. Association reconciliation considers both the scalar
+target ID and hydrated relationship target independently. Competing targets—including a
+contradiction inside one record, or target presence versus absence—are retained in full and every
+candidate is marked unresolved.
+
+Can rows are not destructively collapsed in #147. Even equal stable IDs can have a photo asset that
+is delayed or only partially hydrated; issue #152 owns asset completeness, and #151 owns stale-edit
+and conflict decisions. This conservative boundary prevents metadata reconciliation from deleting
+the only complete photo.
+
+Layouts are collapsed only when each candidate has an independently decoded and validated complete
+document. `nil` payload means not yet hydrated, while encoded `[]` means an intentional empty
+layout; partial or invalid rows remain available for recovery. More than one active pack for a brand
+selects the latest `importedAt`, then the smallest `syncID`, only when that leading choice is
+unambiguous. Tied physical pack copies remain active for issue #151.
+
+Reconciliation reaches a fixed point: running it again without new records makes no changes.
+Tombstones, remote history processing, stale-edit UI and deletion-versus-active-edit policy remain
+the scope of #151.
+
+## Verification boundary
+
+Issue-specific tests verify:
+
+- V4 entity membership, relationship inverses, external photo storage and absence of uniqueness;
+- saving safe default records with missing relationships;
+- duplicate `backupID` cans retaining separate stable identities;
+- complete V3 scalar, photo and relationship representation;
+- ambiguous legacy associations remaining unresolved;
+- failure before ledger mutation when a V3 persistent identifier cannot be encoded;
+- refusal to snapshot while the live V3 context has unsaved edits;
+- identity-ledger stability across V3 source-store reopen and snapshot-write idempotence;
+- hydration-safe no-op behaviour;
+- deterministic safe tag, association, expedition, portable-preference and layout reconciliation;
+- preservation of conflicting cans, tag metadata, association targets, item relationships,
+  concurrent same-identity payloads and exact physical ties;
+- pack-scoped item identity and preservation of orphan records;
+- layout validation with distinct partial and intentionally empty states;
+- transaction isolation from pending editor changes; and
+- reconciliation fixed-point behaviour.
+
+This issue does not upload records, enable CloudKit, split current preferences, switch the live
+store, handle remote notifications, normalise photo assets or change backup/import/export formats.

@@ -779,7 +779,17 @@ final class MultiBrandBackupContractTests: XCTestCase {
         ])
         return try ModelContainer(
             for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+            configurations: [
+                // Contract fixtures must never infer CloudKit from the host app's entitlements.
+                ModelConfiguration(
+                    nil,
+                    schema: schema,
+                    isStoredInMemoryOnly: true,
+                    allowsSave: true,
+                    groupContainer: .none,
+                    cloudKitDatabase: .none
+                )
+            ]
         )
     }
 }

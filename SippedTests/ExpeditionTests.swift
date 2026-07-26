@@ -633,7 +633,16 @@ final class ExpeditionPersistenceTests: XCTestCase {
 
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema([Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self])
-        return try ModelContainer(for: schema, configurations: [.init(schema: schema, isStoredInMemoryOnly: true)])
+        // Expedition fixtures must never discover a production CloudKit entitlement implicitly.
+        let configuration = ModelConfiguration(
+            nil,
+            schema: schema,
+            isStoredInMemoryOnly: true,
+            allowsSave: true,
+            groupContainer: .none,
+            cloudKitDatabase: .none
+        )
+        return try ModelContainer(for: schema, configurations: [configuration])
     }
 
     private func makePack(

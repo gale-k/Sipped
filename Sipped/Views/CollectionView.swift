@@ -1474,7 +1474,7 @@ private var sippedCollectionTrailingToolbarPlacement: ToolbarItemPlacement {
         brandID: previewBrandID,
         activeScope: .brand(previewBrandID)
     )
-        .modelContainer(for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self], inMemory: true)
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(SipLoggingAnimationCoordinator())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

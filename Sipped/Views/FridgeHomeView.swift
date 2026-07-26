@@ -1245,12 +1245,7 @@ private struct FridgeBrandMonogram: View {
   .environmentObject(
     FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))
   )
-  .modelContainer(
-    for: [
-      Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self,
-    ],
-    inMemory: true
-  )
+  .modelContainer(SippedStoreConfiguration.makePreviewContainer())
 }
 
 #Preview("Wishlist features hidden") {
@@ -1270,10 +1265,5 @@ private struct FridgeBrandMonogram: View {
   .environmentObject(
     FridgeLayoutController(document: .defaultDocument(preferences: .defaultDocument()))
   )
-  .modelContainer(
-    for: [
-      Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self,
-    ],
-    inMemory: true
-  )
+  .modelContainer(SippedStoreConfiguration.makePreviewContainer())
 }

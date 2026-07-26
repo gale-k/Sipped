@@ -632,6 +632,6 @@ struct RandomDrinkView: View {
 #Preview {
     @Previewable @State var path: [AppRoute] = []
     RandomDrinkView(navigationPath: $path)
-        .modelContainer(for: [Can.self, Tag.self], inMemory: true)
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }
