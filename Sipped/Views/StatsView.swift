@@ -380,7 +380,7 @@ struct StatsView: View {
 #Preview {
     @Previewable @State var path: [AppRoute] = []
     StatsView(navigationPath: $path)
-        .modelContainer(for: Can.self, inMemory: true)
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }
 

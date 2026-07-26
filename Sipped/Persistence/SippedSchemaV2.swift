@@ -94,9 +94,15 @@ extension SippedStoreConfiguration {
     isStoredInMemoryOnly: Bool = false
   ) throws -> ModelContainer {
     let schema = v2Schema
+    // Frozen V2 migration sources and fixtures are permanently local, even after the app gains
+    // iCloud entitlements in issue #149.
     let configuration = ModelConfiguration(
+      nil,
       schema: schema,
-      isStoredInMemoryOnly: isStoredInMemoryOnly
+      isStoredInMemoryOnly: isStoredInMemoryOnly,
+      allowsSave: true,
+      groupContainer: .none,
+      cloudKitDatabase: .none
     )
     return try ModelContainer(
       for: schema,
@@ -107,6 +113,7 @@ extension SippedStoreConfiguration {
 
   nonisolated static func makeV2Container(at url: URL) throws -> ModelContainer {
     let schema = v2Schema
+    // Explicit fixture URLs must not inherit CloudKit from a future production entitlement.
     let configuration = ModelConfiguration(
       nil,
       schema: schema,

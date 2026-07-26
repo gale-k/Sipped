@@ -310,7 +310,7 @@ These are expected gaps, not permission to implement later issue scope in #146:
 
 | Current behaviour | Target contract | Owning issue |
 | --- | --- | --- |
-| V3 uses `backupID` and three unsupported `.unique` constraints; some properties/relationships are required. | CloudKit-compatible V4 with immutable sync IDs and application-level reconciliation. | #147 |
+| A separate CloudKit-compatible V4 now defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation; the live app intentionally remains on V3. | Keep V4 local and inactive until explicit capabilities and verified adoption route a fresh store. | #147 complete; #149, #150 |
 | `brand-preferences-v1.json` combines brand records with startup/navigation state. | Portable brand records and local navigation storage are separate. | #148 |
 | Portable UserDefaults are individual local keys; `BackupAppSettings` currently includes some target-local notification, appearance and layout state. | Values migrate without reset into the classifications above; device-local values leave the portable cloud representation. | #148, #153 |
 | Production `ModelConfiguration` relies on entitlement discovery and no entitlement exists. | Explicit private cloud configuration for eligible production storage; explicit `.none` everywhere else. | #149 |

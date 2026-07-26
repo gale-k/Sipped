@@ -391,7 +391,17 @@ final class BackupV13Tests: XCTestCase {
         ])
         return try ModelContainer(
             for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+            configurations: [
+                // Backup fixtures stay local even when the app target later gains iCloud.
+                ModelConfiguration(
+                    nil,
+                    schema: schema,
+                    isStoredInMemoryOnly: true,
+                    allowsSave: true,
+                    groupContainer: .none,
+                    cloudKitDatabase: .none
+                )
+            ]
         )
     }
 

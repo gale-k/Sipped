@@ -896,8 +896,5 @@ private struct PersistedNavigationIdentities {
         ))
         .environmentObject(AppIconSelectionController())
         .environmentObject(DailyAppearanceController())
-        .modelContainer(
-            for: [Can.self, Tag.self, ExpeditionPack.self, ExpeditionItem.self, GlobalDrinkAssociation.self],
-            inMemory: true
-        )
+        .modelContainer(SippedStoreConfiguration.makePreviewContainer())
 }
