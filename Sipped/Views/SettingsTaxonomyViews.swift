@@ -1,6 +1,68 @@
 import SwiftData
 import SwiftUI
 
+// Every editable tag type uses the same disclosure card so drink and context tags have one
+// predictable interaction, while each parent continues to own its existing editor state.
+private struct TagTypeDisclosureCard<Content: View>: View {
+  let title: String
+  let subtitle: String
+  let systemImage: String
+  let accessibilityIdentifier: String
+  @Binding var isExpanded: Bool
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: isExpanded ? 12 : 0) {
+      Button {
+        SippedHaptics.selection()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+          isExpanded.toggle()
+        }
+      } label: {
+        HStack(alignment: .top, spacing: 10) {
+          Image(systemName: systemImage)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.accentText)
+            .frame(width: 20)
+
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+              .font(.headline)
+              .foregroundStyle(SippedThemeColor.primaryText)
+            Text(subtitle)
+              .font(.caption)
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+
+          Spacer(minLength: 12)
+
+          Image(systemName: "chevron.down")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .rotationEffect(.degrees(isExpanded ? 0 : -90))
+            .padding(.top, 4)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .frame(minHeight: 44)
+      .accessibilityLabel(title)
+      .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+      .accessibilityHint(isExpanded ? "Collapses this tag type." : "Expands this tag type.")
+      .accessibilityIdentifier(accessibilityIdentifier)
+
+      if isExpanded {
+        content()
+          .transition(.opacity.combined(with: .move(edge: .top)))
+      }
+    }
+    .padding(18)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded)
+  }
+}
+
 // Forms use this selection-only surface. Catalogue creation, renaming and deletion are deliberately
 // absent so a logging flow cannot make a global taxonomy change by accident.
 struct ContextTagSelectionView: View {
@@ -79,6 +141,10 @@ struct ContextTagsSettingsView: View {
   @State private var document = ContextTagCatalogueDocument.builtIn
   @State private var newMoodName = ""
   @State private var newOccasionName = ""
+  // Tag types start collapsed to keep the Tags overview compact, then expand independently for
+  // the lifetime of this screen.
+  @State private var moodExpanded = false
+  @State private var occasionExpanded = false
   @State private var editingID: UUID?
   @State private var editingName = ""
   @State private var pendingDeletion: ContextTagPreset?
@@ -121,8 +187,8 @@ struct ContextTagsSettingsView: View {
           .foregroundStyle(SippedThemeColor.secondaryText)
       }
 
-      contextSection(kind: .mood, newName: $newMoodName)
-      contextSection(kind: .occasion, newName: $newOccasionName)
+      contextSection(kind: .mood, newName: $newMoodName, isExpanded: $moodExpanded)
+      contextSection(kind: .occasion, newName: $newOccasionName, isExpanded: $occasionExpanded)
 
       if let message {
         Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -149,29 +215,34 @@ struct ContextTagsSettingsView: View {
     }
   }
 
-  private func contextSection(kind: ContextTagKind, newName: Binding<String>) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label(kind.pluralDisplayName, systemImage: kind == .mood ? "face.smiling" : "calendar.badge.clock")
-        .font(.headline)
-        .foregroundStyle(SippedThemeColor.accentText)
+  private func contextSection(
+    kind: ContextTagKind,
+    newName: Binding<String>,
+    isExpanded: Binding<Bool>
+  ) -> some View {
+    TagTypeDisclosureCard(
+      title: kind.pluralDisplayName,
+      subtitle: "Shared across every brand",
+      systemImage: kind == .mood ? "face.smiling" : "calendar.badge.clock",
+      accessibilityIdentifier: "settings.tags.\(kind.rawValue).disclosure",
+      isExpanded: isExpanded
+    ) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 8) {
+          TextField("New \(kind.displayName.lowercased())", text: newName)
+            .sippedTextFieldStyle()
+            .sippedNameInputTraits()
+            .onSubmit { addPreset(kind: kind, name: newName) }
+          Button("Add") { addPreset(kind: kind, name: newName) }
+            .sippedPrimaryAction()
+            .disabled(newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
 
-      HStack(spacing: 8) {
-        TextField("New \(kind.displayName.lowercased())", text: newName)
-          .sippedTextFieldStyle()
-          .sippedNameInputTraits()
-          .onSubmit { addPreset(kind: kind, name: newName) }
-        Button("Add") { addPreset(kind: kind, name: newName) }
-          .sippedPrimaryAction()
-          .disabled(newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-
-      ForEach(document.presets(for: kind)) { preset in
-        contextRow(preset)
+        ForEach(document.presets(for: kind)) { preset in
+          contextRow(preset)
+        }
       }
     }
-    .padding(18)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
   }
 
   private func contextRow(_ preset: ContextTagPreset) -> some View {
@@ -281,6 +352,11 @@ struct DrinkTagsSettingsView: View {
   @State private var newEditionName = ""
   @State private var newFlavourName = ""
   @State private var newSpecialName = ""
+  // Each drink-tag card owns a separate disclosure state so collapsing one type never hides or
+  // resets the others.
+  @State private var editionExpanded = false
+  @State private var flavourExpanded = false
+  @State private var specialExpanded = false
   @State private var editingTagID: PersistentIdentifier?
   @State private var editingName = ""
   @State private var pendingDeletion: Tag?
@@ -328,10 +404,10 @@ struct DrinkTagsSettingsView: View {
         .onAppear { reconcileSelectedBrand() }
         .onChange(of: brandOptions) { _, _ in reconcileSelectedBrand() }
 
-        drinkTagSection(kind: .edition, newName: $newEditionName)
-        drinkTagSection(kind: .flavour, newName: $newFlavourName)
+        drinkTagSection(kind: .edition, newName: $newEditionName, isExpanded: $editionExpanded)
+        drinkTagSection(kind: .flavour, newName: $newFlavourName, isExpanded: $flavourExpanded)
         sharedTagsSeparator
-        drinkTagSection(kind: .special, newName: $newSpecialName)
+        drinkTagSection(kind: .special, newName: $newSpecialName, isExpanded: $specialExpanded)
       }
 
       if let message {
@@ -373,37 +449,47 @@ struct DrinkTagsSettingsView: View {
     .accessibilityIdentifier("settings.tags.shared-separator")
   }
 
-  private func drinkTagSection(kind: TagKind, newName: Binding<String>) -> some View {
+  private func drinkTagSection(
+    kind: TagKind,
+    newName: Binding<String>,
+    isExpanded: Binding<Bool>
+  ) -> some View {
     let scopedTags = tagsForCurrentScope(kind: kind)
-    return VStack(alignment: .leading, spacing: 12) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(kind.pluralDisplayName).font(.headline)
-        Text(kind == .special ? "Shared across every brand" : brandName)
-          .font(.caption)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      }
+    return TagTypeDisclosureCard(
+      title: kind.pluralDisplayName,
+      subtitle: kind == .special ? "Shared across every brand" : brandName,
+      systemImage: systemImage(for: kind),
+      accessibilityIdentifier: "settings.tags.\(kind.rawValue).disclosure",
+      isExpanded: isExpanded
+    ) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 8) {
+          TextField("New \(kind.displayName.lowercased()) tag", text: newName)
+            .sippedTextFieldStyle()
+            .sippedNameInputTraits()
+            .onSubmit { addTag(kind: kind, name: newName) }
+          Button("Add") { addTag(kind: kind, name: newName) }
+            .sippedPrimaryAction()
+            .disabled(newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
 
-      HStack(spacing: 8) {
-        TextField("New \(kind.displayName.lowercased()) tag", text: newName)
-          .sippedTextFieldStyle()
-          .sippedNameInputTraits()
-          .onSubmit { addTag(kind: kind, name: newName) }
-        Button("Add") { addTag(kind: kind, name: newName) }
-          .sippedPrimaryAction()
-          .disabled(newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-
-      if scopedTags.isEmpty {
-        Text("No \(kind.pluralDisplayName.lowercased()) yet.")
-          .font(.footnote)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      } else {
-        ForEach(scopedTags) { tag in drinkTagRow(tag) }
+        if scopedTags.isEmpty {
+          Text("No \(kind.pluralDisplayName.lowercased()) yet.")
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+        } else {
+          ForEach(scopedTags) { tag in drinkTagRow(tag) }
+        }
       }
     }
-    .padding(18)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+  }
+
+  private func systemImage(for kind: TagKind) -> String {
+    switch kind {
+    case .edition: "sparkles"
+    case .flavour: "tag.fill"
+    case .special: "seal.fill"
+    }
   }
 
   private func drinkTagRow(_ tag: Tag) -> some View {

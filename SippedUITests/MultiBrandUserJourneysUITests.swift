@@ -190,6 +190,36 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Tags - brand and shared separator", from: app)
     }
 
+    func testTagTypesCollapseIndependently() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        let tagsDestination = app.buttons["settings.tags.open"]
+        scrollToElement(tagsDestination, in: app)
+        tagsDestination.tap()
+        XCTAssertTrue(app.navigationBars["Tags"].waitForExistence(timeout: 5))
+
+        let editionDisclosure = app.buttons["settings.tags.edition.disclosure"]
+        let flavourDisclosure = app.buttons["settings.tags.flavour.disclosure"]
+        let editionNameField = app.textFields["New edition tag"]
+        XCTAssertTrue(editionDisclosure.waitForExistence(timeout: 5))
+        XCTAssertTrue(flavourDisclosure.exists)
+        XCTAssertFalse(editionNameField.exists)
+        XCTAssertEqual(editionDisclosure.value as? String, "Collapsed")
+        XCTAssertEqual(flavourDisclosure.value as? String, "Collapsed")
+
+        // Expanding Editions reveals only its editor; Flavours remains independently collapsed.
+        editionDisclosure.tap()
+        XCTAssertEqual(editionDisclosure.value as? String, "Expanded")
+        XCTAssertTrue(editionNameField.waitForExistence(timeout: 2))
+        XCTAssertEqual(flavourDisclosure.value as? String, "Collapsed")
+        XCTAssertFalse(app.textFields["New flavour tag"].exists)
+
+        editionDisclosure.tap()
+        XCTAssertEqual(editionDisclosure.value as? String, "Collapsed")
+        XCTAssertFalse(editionNameField.exists)
+    }
+
     func testExpeditionsSettingsOffersPackImportForEachBrand() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: app)
