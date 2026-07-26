@@ -1,0 +1,343 @@
+# iCloud sync data contract
+
+- Status: **normative implementation contract**
+- Applies to: GitHub issues [#145](https://github.com/gale-k/Sipped/issues/145) and
+  [#146](https://github.com/gale-k/Sipped/issues/146)
+- Investigation: [#144](https://github.com/gale-k/Sipped/issues/144)
+- Last reviewed: 26 July 2026
+
+## Authority and scope
+
+This document is the source of truth for which Sipped data will use managed SwiftData
+synchronisation through the user's private CloudKit database and which data must remain local to an
+individual installation. Later implementation issues must update this contract before changing a
+classification or user-facing policy.
+
+In this document:
+
+- **Synchronised source** means durable user-authored data that will be represented in the
+  CloudKit-backed V4 store and converge between an iPhone and Mac using the same iCloud account.
+- **Device-local** means durable data that must never be placed in the CloudKit-backed store.
+- **Derived** means a value recomputed from synchronised source data rather than separately stored in
+  CloudKit.
+- **Reference** means app-bundled data that ships with Sipped and is not user data.
+- **Recovery artefact** means a local or user-exported snapshot used for rollback or point-in-time
+  recovery. CloudKit is synchronisation and is not a recovery archive.
+
+This issue defines behaviour only. It does not change models, move preferences, add an iCloud
+entitlement, create a CloudKit container, implement sync UI, or upload data.
+
+## Product policy
+
+### Enabling sync
+
+Sipped must not silently enable iCloud sync for any existing installation.
+
+1. An existing installation remains on its preserved local V3 or V4 store until the user starts the
+   explicit adoption flow.
+2. Adoption explains that this device will become the initial authoritative source, creates and
+   verifies a safety backup, then seeds a fresh CloudKit-backed V4 store.
+3. A new installation asks whether to use iCloud or keep data on that device before creating user
+   content. Choosing iCloud starts initial hydration; it must not seed an apparently empty cloud
+   store merely because the first import has not finished.
+4. Choosing **Keep on This Device** creates or retains an explicitly local store with CloudKit
+   disabled. Later adoption remains available.
+5. Cancelling before verified cutover leaves the original local store authoritative and unchanged.
+
+Once adoption succeeds, Settings must not present a lightweight switch that reopens the same store
+with CloudKit disabled. Sipped's first sync release will not offer an in-place post-adoption opt-out:
+disabling iCloud in system settings pauses synchronisation while the local replica remains usable. A
+future **Leave iCloud** feature would require a separate, explicitly verified cloud-to-local copy and
+is outside this epic.
+
+### Account ownership
+
+Cloud data belongs to one iCloud account. Sipped must never automatically merge data associated with
+different accounts.
+
+- The installation records only the minimum device-local account/adoption marker needed to detect a
+  change. It does not export account identifiers or credentials.
+- When the account changes or becomes indeterminate, cloud adoption and reconciliation pause before
+  any new account is allowed to receive local records.
+- The user may sign back into the original account, export the locally available snapshot, or start a
+  separately confirmed adoption for the new account.
+- A local replica from one account is never treated as seed data for another account without an
+  explicit preview and confirmation.
+
+### Offline-first behaviour
+
+The CloudKit-backed store remains a local persistent store. Ordinary reads and writes continue while
+offline or while CloudKit is temporarily unavailable. Sipped reports that the edit is saved locally
+and that synchronisation is delayed; it never discards a local edit solely because upload failed.
+
+The app must not claim that a save has reached every device. Managed CloudKit imports and exports run
+asynchronously under system control.
+
+## Persistent data inventory
+
+### SwiftData records
+
+All fields of a synchronised model follow the model's classification unless a row below explicitly
+states otherwise.
+
+| Current record or value | Target classification | Reason and downstream rule |
+| --- | --- | --- |
+| `Can` tracking record | Synchronised source | One physical tracking entry is user data. V4 gives every record an immutable `syncID`; `backupID` is retained for backup compatibility but is not sole sync identity. |
+| Can name, aliases and manually stored barcodes | Synchronised source | User-edited identity and lookup data must follow the record. |
+| Can `brandIDRaw` and `catalogueDrinkIDRaw` | Synchronised source | These associate the record with stable brand/catalogue identity without collapsing separately logged cans. |
+| Can status, favourite and Buy Again value | Synchronised source | These are core collection state and must converge across devices. |
+| Can ratings, notes, story, Story/Texture applicability | Synchronised source | User-authored content and per-record applicability must converge. |
+| Can dates and price/nutrition/size overrides | Synchronised source | They are the source for history, spend and nutrition derivations. |
+| Can shelf names, context tags, occasions, moods, temperature and size | Synchronised source | These are durable user classifications attached to one record. |
+| Canonical stored can photo and `photoRevision` | Synchronised source | The stored photo payload—not a thumbnail—uses external binary storage in V4. #152 defines normalisation, size limits and hydration. |
+| `Tag` definition and nutrition/completion values | Synchronised source | Tags are user-managed taxonomy. V4 uses stable identity plus canonical `(kind, brand, normalised name)` reconciliation. |
+| Can–tag relationships | Synchronised source | Relationships are part of collection meaning. Views must tolerate them arriving after either record. |
+| `ExpeditionPack` and active state | Synchronised source | Installed user expedition state follows the user. One-active-pack-per-brand is enforced by deterministic reconciliation rather than `.unique`. |
+| `ExpeditionItem` | Synchronised source | Imported items and user notes are durable expedition data with immutable V4 sync identity. |
+| `GlobalDrinkAssociation` | Synchronised source | Manual/automatic links and unresolved state follow the user; conflicting links remain unresolved rather than silently retargeted. |
+| SwiftData `PersistentIdentifier` | Device-local implementation identity | A local object identifier is valid only inside one store. It must not be exposed as cross-device identity. |
+
+Drink history and consumption logs are not separate records in the current architecture. Their source
+is the synchronised `Can` status and date fields. Separately logged cans remain separate even when
+they share a `backupID`, catalogue drink, name, barcode or date.
+
+### Brand preference document
+
+The current `brand-preferences-v1.json` file mixes the following two classes. Issue #148 must split
+them without resetting either class.
+
+| `BrandPreferencesDocument` value | Target classification | Reason |
+| --- | --- | --- |
+| `BrandPreference.brandIDRaw` | Synchronised source | Stable user-brand identity and future portable-record key. |
+| Enablement, fridge visibility and logical order | Synchronised source | Long-term collection organisation should match on iPhone and Mac. |
+| Per-brand theme, can design and secondary colour | Synchronised source | User visual customisation is portable intent. |
+| Per-brand Story and Texture presentation | Synchronised source | User-managed brand behaviour is expected to follow the user. |
+| Display name, colour, symbol, emoji and description | Synchronised source | These define a user-created brand. |
+| Retired `defaultShelfStyleRaw` | Synchronised source | Preserve downgrade and historical compatibility with its owning brand. |
+| Brand `createdAt` and `updatedAt` | Synchronised source | These support deterministic identity/conflict handling. |
+| `lastOpenedBrandIDRaw` | Device-local | It describes the last navigation state of one window/device. |
+| `startupModeRaw` | Device-local | Startup and resume behaviour may differ between a phone and Mac. |
+| `lastNavigationSnapshot` | Device-local | Routes, selections and window restoration must not move between devices. |
+
+The current whole-file compare-and-swap protection remains valuable for local migration, but the
+portable target must use independently editable records or small versioned documents so one
+unrelated preference cannot overwrite another device's change.
+
+### Fridge layout
+
+| Value | Target classification | Reason |
+| --- | --- | --- |
+| `fridge-layout-v1.json` format/layout versions | Synchronised source metadata | Versioning is required to interpret the portable document. |
+| Brand shelf, slot and span placements | Synchronised source | Coordinates are logical rather than pixel-based and already adapt to iPhone and Mac rendering. |
+| Rendered pixel positions and current geometry | Derived and device-local | They depend on the active window, platform and accessibility environment. |
+
+A fridge reorder is one complete, versioned layout operation. Conflicting reorders select the latest
+valid complete revision; element-wise merging must not manufacture duplicate or invalid placements.
+
+### UserDefaults and encoded preference data
+
+This table is exhaustive for production keys found in the current repository. #148 may change their
+representation but must preserve their values and target classifications.
+
+| Storage key | Target classification | Reason |
+| --- | --- | --- |
+| `defaultEstimatedPrice` | Synchronised source | Long-term collection default used for derived spend. |
+| `defaultCanSize` | Synchronised source | Long-term collection default. |
+| `brandDefaults.v1` | Synchronised source | Per-brand price and size defaults. Split into stable per-brand values in #148. |
+| `sippedAppTheme` | Synchronised source | Global visual theme is portable user intent. |
+| `sippedThemeMode` | Synchronised source | Constant/per-brand theme choice is portable user intent. |
+| `sippedImageTintEnabled` | Synchronised source | Theme customisation follows the user. |
+| `sippedImageTintIntensity` | Synchronised source | Theme customisation follows the user. |
+| `fridgeHomeStyle` | Synchronised source | The chosen fridge design is portable user intent. |
+| `collectionShelfViewEnabled` | Synchronised source | Collection presentation explicitly belongs to the portable collection contract. |
+| `collectionShelfFavouriteColour` | Synchronised source | Collection customisation follows the user. |
+| `showFlavourTagCloud` | Synchronised source | Long-term statistics presentation choice. |
+| `flavourTagCloudDisplayStyle` | Synchronised source | Long-term tag-cloud presentation choice. |
+| `showWishlistFeatures` | Synchronised source | Product visibility preference follows the user without changing stored Wishlist records. |
+| `expeditions.homeBaseLocationID` | Synchronised source | Home Base changes expedition meaning and should match across devices. |
+| `contextTagCatalogue` | Synchronised source | User-created mood and occasion presets are portable source data. |
+| `dailyAppearanceEnabled` | Synchronised source | The user's choice to enable daily appearance follows the user. |
+| `sippedShareCardTheme` | Synchronised source | Persistent export-card customisation is portable user intent. |
+| `sippedShareCardAppearanceMode` | Synchronised source | Persistent export-card customisation is portable user intent. |
+| `sippedAppearanceMode` | Device-local | System/light/dark preference may deliberately differ by device. |
+| `drinkDetailHeaderLayout` | Device-local | Header density is form-factor-specific presentation. |
+| `sippedReduceBackgroundMotion` | Device-local | This is an accessibility/presentation choice for one device. System accessibility settings remain authoritative. |
+| `fridgeHomePresentation` | Device-local | Fridge-versus-list presentation may differ by screen and input method. |
+| `dailyAppearanceState` | Device-local | Generated recent bundles are cache/state, not the user's enablement choice. |
+| `selectedSippedAppIconID` | Device-local | Alternate icons are applied by each operating system and platform support differs. |
+| `achievementNotifications.normalEnabled` | Device-local | Each device owns whether it delivers ordinary achievement notifications. |
+| `achievementNotifications.sillyEnabled` | Device-local | Each device owns whether it delivers Silly achievement notifications. |
+| `achievementNotifications.history.document` | Device-local | Delivery suppression/history is installation-specific and must not race between devices. |
+| `achievementNotifications.history.handledIDs` | Device-local legacy state | Retained only for local migration compatibility. |
+| `achievementNotifications.history.version` | Device-local metadata | Versions the local notification-history document. |
+| `launchLoading.estimatedDuration` | Device-local cache | It is an estimate measured from one device's launch performance. |
+
+System notification authorisation is owned by the operating system and remains device-local. Future
+CloudKit account, hydration, last-activity and adoption markers are also device-local operational
+metadata and must not enter backups.
+
+### Local files, caches and recovery artefacts
+
+| Store or artefact | Target classification | Reason |
+| --- | --- | --- |
+| `tracking-activity-v1.json` | Device-local | Recent activity drives local notification/audit behaviour and is capped at 500 events. |
+| `DrinkThumbnails` cache | Device-local, regenerable | Thumbnails are derived from the synchronised canonical photo and may be recreated after hydration. |
+| In-memory detail, stats, achievement and snapshot caches | Device-local, regenerable | These are performance projections over source records. |
+| `sipped-v1-to-v2-ledger.json` and future adoption ledgers | Device-local recovery metadata | They describe one installation's transition and may contain local store evidence. |
+| `sipped-v1-safety-backup-manifest.json` | Device-local recovery metadata | It verifies the automatic local safety archive. |
+| V1 safety ZIP and `recovery/v1-store.json` | Device-local recovery artefact | It preserves the pre-migration local store and is not a normal cloud record or user backup. |
+| User-created v13 or later ZIP backup | User-controlled recovery artefact | Manual backups remain available and may be saved wherever the user chooses; Sipped does not automatically upload them to its CloudKit database. |
+| Temporary generated export URL | Device-local and temporary | It exists only long enough to hand the file to the system share/export flow. |
+| UI-test stores, fixtures, previews and migration staging stores | Explicitly local | Automated or recovery data must always use `cloudKitDatabase: .none`. |
+
+Temporary form drafts, filters, selections, search queries, scroll positions, sheets, pending routes
+and animation state remain in memory unless an existing device-local restoration contract explicitly
+persists them. They must never become CloudKit records.
+
+### Derived and reference data
+
+| Data | Classification | Source or rationale |
+| --- | --- | --- |
+| Statistics, charts, counts and estimated totals | Derived; do not sync separately | Recompute from synchronised cans, tags and portable defaults. |
+| Achievement completion/progress | Derived; do not sync separately | Recompute from synchronised collection source records. |
+| Achievement notification delivery state | Device-local | It is delivery bookkeeping, not achievement progress. |
+| Fridge stock summaries and favourite badges | Derived; do not sync separately | Recompute from cans and portable fridge/brand preferences. |
+| Bundled catalogue packs and definitions | Reference; do not sync | They ship with the application and are not user-owned state. |
+| Imported expedition source file | Outside Sipped after import | The resulting expedition records sync; the original Files document is not copied into CloudKit. |
+| Future user-imported catalogue definitions | Synchronised source when implemented | User-added reference definitions need dedicated stable records; no such persistent provider exists today. |
+
+## User-facing sync states
+
+Sipped must use language that distinguishes a successful local save from observed CloudKit activity.
+The following states are the minimum contract for the future Settings and hydration interfaces.
+
+| State | Required behaviour | Suggested primary copy |
+| --- | --- | --- |
+| Local only | Use an explicitly local store and offer adoption without pressure. | **Saved on this device** |
+| Preparing adoption | Preserve V3, create/verify the safety backup and build V4 without uploading. | **Preparing your Sipped data** |
+| Confirming authority | Explain that this device will seed the first cloud copy. Require an explicit choice. | **Use this device as the starting copy?** |
+| Seeding | Keep the original local store available; show cancellable/resumable progress where technically safe. | **Adding your Sipped data to iCloud** |
+| Initial hydration | Do not present empty onboarding or seed defaults. Render records progressively and tolerate delayed relationships/assets. | **Restoring from iCloud** |
+| Available | Continue local-first operation. Last activity is evidence, not a global-completion guarantee. | **iCloud sync is on** |
+| Offline or transiently delayed | Save locally, retain edits and retry under system control. | **Saved on this device · Sync delayed** |
+| Signed out or iCloud disabled | Keep the local replica usable and provide a route to system settings. Do not delete or reseed. | **iCloud sync unavailable** |
+| Quota full | Preserve local edits and manual export; explain that other devices may not receive changes. | **iCloud storage is full** |
+| Account changed | Pause adoption/reconciliation before any cross-account write and require explicit recovery choice. | **iCloud account changed** |
+| Partial photo | Show the record and metadata immediately with a non-blocking placeholder/retry state. | **Photo is still downloading** |
+| Recoverable failure | Keep the old store and verified backup; permit retry or rollback. | **Sync setup paused** |
+
+## Settings contract
+
+The future iCloud Settings section must show:
+
+- whether this installation is local-only, adopting, hydrating, available, delayed, paused or failed;
+- the current account availability without displaying or exporting a private account identifier;
+- the last observed successful import or export activity, clearly labelled **Last iCloud activity**;
+- whether local changes are waiting when that information is available;
+- an adoption action for a local-only installation;
+- retry, system-settings or recovery actions appropriate to the current state;
+- access to manual Backup & Restore regardless of sync state; and
+- concise explanations that offline edits remain saved locally.
+
+It must not show **Sync now**, **Fully synced**, or an exact global pending-record count unless the
+managed framework can truthfully prove that statement. A timestamp is observation, not a guarantee
+that every peer has received every change.
+
+## Initial hydration and partial data
+
+- A new cloud-backed installation starts in hydration, not in empty-collection onboarding.
+- The first empty fetch is not evidence that the CloudKit private database is empty.
+- Base records may render before relationships. Missing tags, expedition links or brand preferences
+  use neutral fallbacks and update when the related record arrives.
+- Can metadata may render before its photo asset. Lists and editors must not block on asset download.
+- User edits made during a temporary delay remain local source changes and are exported later.
+- Default-brand or catalogue seeding must not run merely because remote import has not populated the
+  local replica yet.
+
+## Conflict and deletion policy boundary
+
+This contract fixes product outcomes; issue #151 owns their implementation:
+
+- the immutable V4 `syncID`, not `backupID`, determines whether two cans are the same record;
+- separately created records remain separate;
+- canonical duplicate tags are rewired before a redundant tag is removed;
+- expedition active-pack conflicts resolve deterministically;
+- edits opened against an older revision are detected before save;
+- non-overlapping field changes may merge automatically;
+- overlapping edits require Review, Keep Mine or Use Remote;
+- deletion wins over editing the deleted record; an active draft may be recreated as a new record;
+- reconciliation is idempotent; and
+- temporarily incomplete relationships do not trigger destructive repair while hydration is active.
+
+## Backup, import and export policy boundary
+
+Manual backups remain available after iCloud adoption. Their purpose is recovery from propagated
+deletions, unwanted edits, account problems and migration failures.
+
+Every export surface must use this exact description:
+
+> Data currently available on this device.
+
+It may add the export timestamp and the last observed iCloud activity. It must not claim to wait for
+global synchronisation because managed CloudKit provides no reliable global-completion operation.
+
+While sync is active:
+
+- merge remains the safe default and always has a preview;
+- stable V4 sync identity is preserved through backup round trips;
+- replace is explicitly destructive because its deletions may propagate to other devices;
+- replace requires a new recovery checkpoint and stronger confirmation;
+- imports never include or change iCloud account credentials, adoption state or temporary sync
+  metadata; and
+- the current V3/v13 backup contract remains readable until a separately versioned successor is
+  implemented and tested.
+
+## Platform boundary
+
+- iPhone and macOS are the supported devices for the first iCloud sync release and must use the same
+  confirmed private CloudKit container.
+- Their navigation, window restoration, app icon, accessibility and form-factor presentation remain
+  independent.
+- visionOS is deliberately excluded from the first sync release. Until it has the full #154
+  verification matrix, its application store must be explicitly local and must not discover the
+  CloudKit container automatically.
+- Tests, previews, fixtures, migration staging, rollback and recovery stores are local on every
+  platform.
+
+## Current implementation differences
+
+These are expected gaps, not permission to implement later issue scope in #146:
+
+| Current behaviour | Target contract | Owning issue |
+| --- | --- | --- |
+| V3 uses `backupID` and three unsupported `.unique` constraints; some properties/relationships are required. | CloudKit-compatible V4 with immutable sync IDs and application-level reconciliation. | #147 |
+| `brand-preferences-v1.json` combines brand records with startup/navigation state. | Portable brand records and local navigation storage are separate. | #148 |
+| Portable UserDefaults are individual local keys; `BackupAppSettings` currently includes some target-local notification, appearance and layout state. | Values migrate without reset into the classifications above; device-local values leave the portable cloud representation. | #148, #153 |
+| Production `ModelConfiguration` relies on entitlement discovery and no entitlement exists. | Explicit private cloud configuration for eligible production storage; explicit `.none` everywhere else. | #149 |
+| V1→V3 migration opens one local store after verifying a V1 safety ZIP. | Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | #150 |
+| Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
+| Local save conflict handling does not observe remote revisions. | Revision-aware, idempotent remote reconciliation and conflict UI. | #151 |
+| iOS photo import downsamples; macOS retains original bytes. Thumbnails are already local and asynchronous. | One bounded cross-platform photo contract plus delayed-asset UI. | #152 |
+| Backup v13 is merge-only and exports a local snapshot without cloud status copy. | Retain manual backup; add stable sync IDs, cloud warnings and explicit replace/recovery semantics. | #153 |
+| No development/production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |
+
+## Acceptance map for issue #146
+
+- Every current durable model, JSON document, UserDefaults key, cache and recovery artefact is
+  classified above.
+- Every classification has a reason and an owning downstream rule.
+- Opt-in, local-only and post-adoption policies are explicit.
+- Offline, signed-out, quota-full and delayed behaviour is defined.
+- Account changes pause before cross-account writes and never merge automatically.
+- Initial hydration and partial records/assets have explicit non-empty and non-blocking behaviour.
+- Source records are separated from statistics, achievement and display derivations.
+- Later issues have a normative contract and explicit boundaries preventing premature model, UI or
+  capability work.
+
+## Apple platform references
+
+- [Syncing model data across a person's devices](https://developer.apple.com/documentation/SwiftData/Syncing-model-data-across-a-persons-devices)
+- [Creating a Core Data model for CloudKit](https://developer.apple.com/documentation/coredata/creating-a-core-data-model-for-cloudkit)
+- [Understanding `NSPersistentCloudKitContainer` synchronisation](https://developer.apple.com/documentation/technotes/tn3163-understanding-the-synchronization-of-nspersistentcloudkitcontainer)
+- [The user's private CloudKit database](https://developer.apple.com/documentation/cloudkit/ckcontainer/privateclouddatabase)
+- [CloudKit quota errors](https://developer.apple.com/documentation/cloudkit/ckerror/quotaexceeded)
