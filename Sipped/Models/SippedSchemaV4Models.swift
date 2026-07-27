@@ -619,6 +619,56 @@ extension SippedSchemaV4 {
     }
   }
 
+  // Each long-term scalar or small versioned payload receives its own record. A theme edit therefore
+  // cannot overwrite collection, Home Base, context-catalogue or per-brand default preferences.
+  @Model
+  final class PortableAppPreference {
+    private(set) var syncID: UUID = UUID()
+    var createdAt: Date = Foundation.Date.now
+    var updatedAt: Date = Foundation.Date.now
+    var revision: Int64 = 0
+
+    var keyRaw: String = ""
+    // Nil means the field has not hydrated yet; an encoded value document represents every valid
+    // value, including false, zero, an empty string or intentionally empty binary document.
+    var valueData: Data?
+
+    init(
+      syncID: UUID = UUID(),
+      createdAt: Date = .now,
+      updatedAt: Date = .now,
+      revision: Int64 = 0,
+      keyRaw: String = "",
+      valueData: Data? = nil
+    ) {
+      self.syncID = syncID
+      self.createdAt = createdAt
+      self.updatedAt = updatedAt
+      self.revision = revision
+      self.keyRaw = keyRaw
+      self.valueData = valueData
+    }
+
+    var reconciliationKey: String {
+      SippedV4IdentityCanonicalizer.trimmed(keyRaw)
+    }
+
+    func decodedValue() throws -> PortablePreferenceValueDocument? {
+      guard let valueData else { return nil }
+      return try PortablePreferenceValueDocument.decode(valueData)
+    }
+
+    func setValue(
+      _ value: PortablePreferenceValueDocument,
+      at date: Date = .now
+    ) throws {
+      // Verify the complete payload before changing mutation metadata so a failed edit is atomic.
+      valueData = try value.encoded()
+      revision += 1
+      updatedAt = date
+    }
+  }
+
   // The logical placements remain one versioned payload. Treating a reorder as one field update
   // prevents asynchronous per-placement records from manufacturing an invalid hybrid layout.
   @Model

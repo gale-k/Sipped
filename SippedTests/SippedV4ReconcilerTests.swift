@@ -523,6 +523,26 @@ final class SippedV4ReconcilerTests: XCTestCase {
       brandIDRaw: "custom-brand",
       displayName: "Same"
     )
+    let appValue = try PortablePreferenceValueDocument.boolean(true).encoded()
+    let oldAppPreference = SippedSchemaV4.PortableAppPreference(
+      createdAt: oldDate,
+      updatedAt: oldDate,
+      keyRaw: CollectionShelfPreference.storageKey,
+      valueData: appValue
+    )
+    let newAppPreference = SippedSchemaV4.PortableAppPreference(
+      createdAt: newDate,
+      updatedAt: newDate,
+      revision: 1,
+      keyRaw: CollectionShelfPreference.storageKey,
+      valueData: appValue
+    )
+    let partialAppPreference = SippedSchemaV4.PortableAppPreference(
+      createdAt: newDate.addingTimeInterval(100),
+      updatedAt: newDate.addingTimeInterval(100),
+      revision: 99,
+      keyRaw: CollectionShelfPreference.storageKey
+    )
     let oldLayout = SippedSchemaV4.FridgeLayout(
       createdAt: oldDate,
       updatedAt: oldDate,
@@ -553,6 +573,9 @@ final class SippedV4ReconcilerTests: XCTestCase {
 
     context.insert(oldPreference)
     context.insert(newPreference)
+    context.insert(oldAppPreference)
+    context.insert(newAppPreference)
+    context.insert(partialAppPreference)
     context.insert(oldLayout)
     context.insert(newLayout)
     context.insert(partialLayout)
@@ -560,6 +583,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
     XCTAssertEqual(report.mergedPortableBrandPreferences, 1)
+    XCTAssertEqual(report.mergedPortableAppPreferences, 1)
     XCTAssertEqual(report.mergedFridgeLayouts, 1)
     let verification = ModelContext(container)
     XCTAssertEqual(
@@ -571,6 +595,11 @@ final class SippedV4ReconcilerTests: XCTestCase {
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.FridgeLayout>()),
       2
     )
+    let appPreferences = try verification.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
+    )
+    XCTAssertEqual(appPreferences.count, 2)
+    XCTAssertEqual(appPreferences.filter { $0.valueData == nil }.count, 1)
     let layouts = try verification.fetch(FetchDescriptor<SippedSchemaV4.FridgeLayout>())
     XCTAssertEqual(layouts.filter { $0.placementsData == nil }.count, 1)
     XCTAssertEqual(

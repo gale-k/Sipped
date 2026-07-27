@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 
 @testable import Sipped
@@ -283,6 +284,10 @@ final class BrandPreferencesTests: XCTestCase {
     let source = BrandPreferencesDocument.legacySeedDocument(legacyThemeRawID: "midnight")
 
     try store.save(source)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: store.fileURL.path),
+      "New writes must never recreate the mixed legacy document"
+    )
     XCTAssertEqual(
       try store.load(legacyThemeRawID: "classic"),
       source.repaired(legacyThemeRawID: "classic")
@@ -292,18 +297,24 @@ final class BrandPreferencesTests: XCTestCase {
     try store.save(replacement)
     XCTAssertEqual(try store.load(), replacement.repaired())
 
+    let futureDirectory = directory.appendingPathComponent("future", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: futureDirectory,
+      withIntermediateDirectories: true
+    )
+    let futureStore = BrandPreferencesFileStore(directoryURL: futureDirectory)
     let future = BrandPreferencesDocument(formatVersion: 99, brands: source.brands)
     let futureData = try JSONEncoder().encode(future)
-    try futureData.write(to: store.fileURL, options: .atomic)
-    XCTAssertThrowsError(try store.load()) { error in
+    try futureData.write(to: futureStore.fileURL, options: .atomic)
+    XCTAssertThrowsError(try futureStore.load()) { error in
       XCTAssertEqual(error as? BrandPreferencesDocumentError, .unsupportedVersion(99))
     }
-    XCTAssertEqual(try Data(contentsOf: store.fileURL), futureData)
-    XCTAssertThrowsError(try store.save(future)) { error in
+    XCTAssertEqual(try Data(contentsOf: futureStore.fileURL), futureData)
+    XCTAssertThrowsError(try futureStore.save(future)) { error in
       XCTAssertEqual(error as? BrandPreferencesDocumentError, .unsupportedVersion(99))
     }
     // A rejected save must leave the unsupported document byte-for-byte untouched.
-    XCTAssertEqual(try Data(contentsOf: store.fileURL), futureData)
+    XCTAssertEqual(try Data(contentsOf: futureStore.fileURL), futureData)
   }
 
   func testMissingFileLoadsNeutralEmptyStateWithoutCreatingAFile() throws {
@@ -313,6 +324,8 @@ final class BrandPreferencesTests: XCTestCase {
 
     XCTAssertEqual(try store.load(), BrandPreferencesDocument.newInstallDocument())
     XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.portableFileURL.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.deviceLocalFileURL.path))
   }
 
   func testUserCanCreateRenameReorderDisableAndDeleteArbitraryBrands() throws {
@@ -428,7 +441,7 @@ final class BrandPreferencesTests: XCTestCase {
     draft.setEnabled(true, for: .redBull)
     // Editing the sheet's value copy must not leak into shared app state or create a file.
     XCTAssertFalse(try XCTUnwrap(controller.document.preference(for: .redBull)).isEnabled)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.portableFileURL.path))
 
     try controller.commit(draft)
 
@@ -462,7 +475,8 @@ final class BrandPreferencesTests: XCTestCase {
     let workingStore = BrandPreferencesFileStore(directoryURL: directory)
     let original = BrandPreferencesDocument.legacySeedDocument()
     try workingStore.save(original)
-    let originalData = try Data(contentsOf: workingStore.fileURL)
+    let originalPortableData = try Data(contentsOf: workingStore.portableFileURL)
+    let originalDeviceLocalData = try Data(contentsOf: workingStore.deviceLocalFileURL)
     let failingStore = BrandPreferencesFileStore(
       directoryURL: directory,
       prepublishValidator: { _ in false }
@@ -473,8 +487,15 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertThrowsError(try failingStore.save(changed)) { error in
       XCTAssertEqual(error as? BrandPreferencesDocumentError, .verificationFailed)
     }
-    // Verification happens against staging bytes, so the published file is never touched.
-    XCTAssertEqual(try Data(contentsOf: workingStore.fileURL), originalData)
+    // Verification happens against staging bytes, so neither published projection is touched.
+    XCTAssertEqual(
+      try Data(contentsOf: workingStore.portableFileURL),
+      originalPortableData
+    )
+    XCTAssertEqual(
+      try Data(contentsOf: workingStore.deviceLocalFileURL),
+      originalDeviceLocalData
+    )
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.path)
       .filter { $0.hasSuffix(".staged") }
     XCTAssertTrue(leftovers.isEmpty)
@@ -501,6 +522,97 @@ final class BrandPreferencesTests: XCTestCase {
     }
     // The first window's complete preference document remains authoritative on disk.
     XCTAssertEqual(try store.load(), firstController.document)
+  }
+
+  func testLegacyCombinedFileMigratesWithoutResetAndRemainsUntouched() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = BrandPreferencesFileStore(directoryURL: directory)
+    var legacy = BrandPreferencesDocument.legacySeedDocument()
+    legacy.setStartupMode(.lastDestination)
+    legacy.recordNavigationSnapshot(
+      AppNavigationSnapshot(
+        selectedTab: .stats,
+        scope: .brand(.monsterEnergy),
+        path: [.achievements(.brand(.monsterEnergy))]
+      ))
+    let legacyData = try JSONEncoder().encode(legacy)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try legacyData.write(to: store.fileURL, options: .atomic)
+
+    let migrated = try store.load()
+
+    XCTAssertEqual(migrated, legacy.repaired())
+    XCTAssertEqual(try Data(contentsOf: store.fileURL), legacyData)
+    let portable = try JSONDecoder().decode(
+      PortableBrandPreferencesDocument.self,
+      from: Data(contentsOf: store.portableFileURL)
+    )
+    let deviceLocal = try JSONDecoder().decode(
+      DeviceLocalPreferencesDocument.self,
+      from: Data(contentsOf: store.deviceLocalFileURL)
+    )
+    XCTAssertEqual(portable.brands, migrated.brands)
+    XCTAssertEqual(deviceLocal.lastOpenedBrandIDRaw, BrandID.monsterEnergy.rawValue)
+    XCTAssertEqual(deviceLocal.startupModeRaw, AppStartupMode.lastDestination.rawValue)
+    XCTAssertEqual(deviceLocal.lastNavigationSnapshot, migrated.lastNavigationSnapshot)
+  }
+
+  func testInterruptedLegacySplitRollsBackAndRetriesFromPreservedSource() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workingStore = BrandPreferencesFileStore(directoryURL: directory)
+    var legacy = BrandPreferencesDocument.legacySeedDocument()
+    legacy.setStartupMode(.lastBrand)
+    let legacyData = try JSONEncoder().encode(legacy)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try legacyData.write(to: workingStore.fileURL, options: .atomic)
+
+    let validation = Mutex<[Bool]>([true, false])
+    let interruptedStore = BrandPreferencesFileStore(
+      directoryURL: directory,
+      prepublishValidator: { _ in
+        validation.withLock { results in
+          results.isEmpty ? false : results.removeFirst()
+        }
+      }
+    )
+    XCTAssertThrowsError(try interruptedStore.load()) { error in
+      XCTAssertEqual(error as? BrandPreferencesDocumentError, .verificationFailed)
+    }
+    XCTAssertEqual(try Data(contentsOf: workingStore.fileURL), legacyData)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: workingStore.portableFileURL.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: workingStore.deviceLocalFileURL.path))
+
+    XCTAssertEqual(try workingStore.load(), legacy.repaired())
+    XCTAssertTrue(FileManager.default.fileExists(atPath: workingStore.portableFileURL.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: workingStore.deviceLocalFileURL.path))
+  }
+
+  @MainActor
+  func testPortableAndDeviceLocalUpdatesDoNotRewriteEachOther() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = BrandPreferencesFileStore(directoryURL: directory)
+    let original = BrandPreferencesDocument.legacySeedDocument()
+    let controller = BrandPreferencesController(document: original, store: store)
+    try controller.commit(original)
+    let initialPortable = try Data(contentsOf: store.portableFileURL)
+
+    let snapshot = AppNavigationSnapshot(
+      selectedTab: .settings,
+      scope: .brand(.monsterEnergy),
+      path: [.brandManagement]
+    )
+    try controller.recordNavigationSnapshot(snapshot)
+    XCTAssertEqual(try Data(contentsOf: store.portableFileURL), initialPortable)
+    let localAfterNavigation = try Data(contentsOf: store.deviceLocalFileURL)
+
+    var edited = controller.document
+    edited.setSelectedThemeRawID("midnight", for: .monsterEnergy)
+    try controller.commit(edited, expectedSource: controller.document)
+    XCTAssertEqual(try Data(contentsOf: store.deviceLocalFileURL), localAfterNavigation)
+    XCTAssertNotEqual(try Data(contentsOf: store.portableFileURL), initialPortable)
   }
 
   private func temporaryDirectory() -> URL {

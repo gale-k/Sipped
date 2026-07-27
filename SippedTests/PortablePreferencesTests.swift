@@ -1,0 +1,195 @@
+import SwiftData
+import XCTest
+
+@testable import Sipped
+
+@MainActor
+final class PortablePreferencesTests: XCTestCase {
+  func testStableIdentitiesAreDeterministicAndScopedByRecordType() {
+    let firstBrand = SippedPortablePreferenceIdentity.brand("custom-brand")
+    let secondBrand = SippedPortablePreferenceIdentity.brand("custom-brand")
+    let appPreference = SippedPortablePreferenceIdentity.appPreference("custom-brand")
+
+    XCTAssertEqual(firstBrand, secondBrand)
+    XCTAssertNotEqual(firstBrand, appPreference)
+    XCTAssertEqual(
+      SippedPortablePreferenceIdentity.fridgeLayout(),
+      SippedPortablePreferenceIdentity.fridgeLayout(roleRaw: "primary")
+    )
+  }
+
+  func testSnapshotIncludesPortableValuesAndExcludesEveryDeviceLocalClass() throws {
+    let (defaults, suiteName) = isolatedDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    defaults.set("midnight", forKey: SippedAppTheme.storageKey)
+    defaults.set(true, forKey: CollectionShelfPreference.storageKey)
+    defaults.set("chips", forKey: FlavourTagCloudDisplayStyle.storageKey)
+    defaults.set(true, forKey: DailyAppearanceController.enabledStorageKey)
+
+    // These values may deliberately differ between an iPhone and Mac and must not become records.
+    defaults.set("dark", forKey: SippedAppearanceMode.storageKey)
+    defaults.set("compact", forKey: DrinkDetailHeaderLayout.storageKey)
+    defaults.set(true, forKey: SippedBackgroundMotionPreference.storageKey)
+    defaults.set("list", forKey: FridgeHomePresentation.storageKey)
+    defaults.set(Data([0x01]), forKey: DailyAppearanceController.stateStorageKey)
+    defaults.set(true, forKey: AchievementNotificationPreference.normalEnabledKey)
+    defaults.set("alternate", forKey: AppIconSelectionController.storageKey)
+
+    let records = try PortableAppPreferences.snapshot(defaults: defaults)
+    let keys = Set(records.map(\.keyRaw))
+
+    XCTAssertTrue(keys.contains(SippedAppTheme.storageKey))
+    XCTAssertTrue(keys.contains(CollectionShelfPreference.storageKey))
+    XCTAssertTrue(keys.contains(FlavourTagCloudDisplayStyle.storageKey))
+    XCTAssertTrue(keys.contains(DailyAppearanceController.enabledStorageKey))
+    XCTAssertFalse(keys.contains(SippedAppearanceMode.storageKey))
+    XCTAssertFalse(keys.contains(DrinkDetailHeaderLayout.storageKey))
+    XCTAssertFalse(keys.contains(SippedBackgroundMotionPreference.storageKey))
+    XCTAssertFalse(keys.contains(FridgeHomePresentation.storageKey))
+    XCTAssertFalse(keys.contains(DailyAppearanceController.stateStorageKey))
+    XCTAssertFalse(keys.contains(AchievementNotificationPreference.normalEnabledKey))
+    XCTAssertFalse(keys.contains(AppIconSelectionController.storageKey))
+  }
+
+  func testApplyingOnePortableRecordPreservesUnrelatedAndDeviceLocalValues() throws {
+    let (source, sourceSuiteName) = isolatedDefaults()
+    let (target, targetSuiteName) = isolatedDefaults()
+    defer {
+      source.removePersistentDomain(forName: sourceSuiteName)
+      target.removePersistentDomain(forName: targetSuiteName)
+    }
+    source.set(true, forKey: CollectionShelfPreference.storageKey)
+    source.set("berry", forKey: SippedAppTheme.storageKey)
+    target.set("classic", forKey: SippedAppTheme.storageKey)
+    target.set("dark", forKey: SippedAppearanceMode.storageKey)
+
+    let collectionRecord = try XCTUnwrap(
+      PortableAppPreferences.snapshot(defaults: source).first {
+        $0.keyRaw == CollectionShelfPreference.storageKey
+      }
+    )
+    try PortableAppPreferences.apply(collectionRecord, to: target)
+
+    XCTAssertTrue(target.bool(forKey: CollectionShelfPreference.storageKey))
+    XCTAssertEqual(target.string(forKey: SippedAppTheme.storageKey), "classic")
+    XCTAssertEqual(target.string(forKey: SippedAppearanceMode.storageKey), "dark")
+  }
+
+  func testBrandDefaultsBecomeIndependentRecordsAndMergeOneAtATime() throws {
+    let (source, sourceSuiteName) = isolatedDefaults()
+    let (target, targetSuiteName) = isolatedDefaults()
+    defer {
+      source.removePersistentDomain(forName: sourceSuiteName)
+      target.removePersistentDomain(forName: targetSuiteName)
+    }
+    let firstID = BrandID(rawValue: "first-brand")
+    let secondID = BrandID(rawValue: "second-brand")
+    var sourceDocument = BrandDefaultsDocument()
+    try sourceDocument.setValues(
+      BrandDefaultValues(estimatedPrice: 3.25, sizeRaw: CanSize.ml250.rawValue),
+      for: firstID
+    )
+    try sourceDocument.setValues(
+      BrandDefaultValues(estimatedPrice: 4.50, sizeRaw: CanSize.ml500.rawValue),
+      for: secondID
+    )
+    source.set(try BrandDefaultsStore.encode(sourceDocument), forKey: BrandDefaultsStore.storageKey)
+
+    var targetDocument = BrandDefaultsDocument()
+    try targetDocument.setValues(
+      BrandDefaultValues(estimatedPrice: 9, sizeRaw: CanSize.ml500.rawValue),
+      for: secondID
+    )
+    target.set(try BrandDefaultsStore.encode(targetDocument), forKey: BrandDefaultsStore.storageKey)
+
+    let records = try PortableAppPreferences.snapshot(defaults: source)
+      .filter { PortableAppPreferenceKey.brandIDRaw(from: $0.keyRaw) != nil }
+    XCTAssertEqual(records.count, 2)
+    let firstRecord = try XCTUnwrap(
+      records.first {
+        PortableAppPreferenceKey.brandIDRaw(from: $0.keyRaw) == firstID.rawValue
+      })
+    try PortableAppPreferences.apply(firstRecord, to: target)
+
+    let merged = try BrandDefaultsStore.decode(target.data(forKey: BrandDefaultsStore.storageKey))
+    XCTAssertEqual(merged.explicitValues(for: firstID)?.estimatedPrice, 3.25)
+    XCTAssertEqual(merged.explicitValues(for: secondID)?.estimatedPrice, 9)
+  }
+
+  func testV4PortableCopyContainsNoNavigationAndIsIdempotent() throws {
+    let (defaults, suiteName) = isolatedDefaults()
+    let (updatedDefaults, updatedSuiteName) = isolatedDefaults()
+    defer {
+      defaults.removePersistentDomain(forName: suiteName)
+      updatedDefaults.removePersistentDomain(forName: updatedSuiteName)
+    }
+    defaults.set("berry", forKey: SippedAppTheme.storageKey)
+    defaults.set(true, forKey: CollectionShelfPreference.storageKey)
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setStartupMode(.lastDestination)
+    preferences.recordNavigationSnapshot(
+      AppNavigationSnapshot(
+        selectedTab: .settings,
+        scope: .brand(.monsterEnergy),
+        path: [.brandManagement]
+      ))
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let snapshot = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: preferences,
+      layout: layout,
+      defaults: defaults,
+      migrationDate: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+
+    let first = try SippedV4PortablePreferencesCopy.copy(snapshot, to: container)
+    let second = try SippedV4PortablePreferencesCopy.copy(snapshot, to: container)
+
+    XCTAssertEqual(first, second)
+    let context = ModelContext(container)
+    let brands = try context.fetch(FetchDescriptor<SippedSchemaV4.PortableBrandPreference>())
+    let appPreferences = try context.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
+    )
+    let layouts = try context.fetch(FetchDescriptor<SippedSchemaV4.FridgeLayout>())
+    XCTAssertEqual(brands.count, preferences.brands.count)
+    XCTAssertEqual(appPreferences.count, 2)
+    XCTAssertEqual(layouts.count, 1)
+    XCTAssertEqual(
+      brands.map(\.syncID).sorted(by: uuidLessThan),
+      snapshot.brands.map(\.syncID).sorted(by: uuidLessThan)
+    )
+    XCTAssertNil(
+      SippedStoreConfiguration.v4Schema.entitiesByName["DeviceLocalPreferencesDocument"],
+      "The device-local navigation document must never enter the CloudKit-backed schema"
+    )
+
+    updatedDefaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    let themeOnlyUpdate = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: preferences,
+      layout: layout,
+      defaults: updatedDefaults,
+      migrationDate: Date(timeIntervalSince1970: 1_800_000_100)
+    )
+    _ = try SippedV4PortablePreferencesCopy.copy(themeOnlyUpdate, to: container)
+    let updatedRecords = try ModelContext(container).fetch(
+      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
+    )
+    XCTAssertEqual(updatedRecords.count, 2)
+    let theme = try XCTUnwrap(updatedRecords.first { $0.keyRaw == SippedAppTheme.storageKey })
+    XCTAssertEqual(try theme.decodedValue()?.textValue, "ocean")
+    let collection = try XCTUnwrap(
+      updatedRecords.first { $0.keyRaw == CollectionShelfPreference.storageKey }
+    )
+    XCTAssertEqual(try collection.decodedValue()?.booleanValue, true)
+  }
+
+  private func isolatedDefaults() -> (defaults: UserDefaults, suiteName: String) {
+    let name = "SippedPortablePreferencesTests-\(UUID().uuidString)"
+    return (UserDefaults(suiteName: name)!, name)
+  }
+
+  private func uuidLessThan(_ lhs: UUID, _ rhs: UUID) -> Bool {
+    lhs.uuidString.lowercased() < rhs.uuidString.lowercased()
+  }
+}

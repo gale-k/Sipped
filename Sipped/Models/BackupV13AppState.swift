@@ -62,8 +62,9 @@ nonisolated enum BackupExportSelection: Equatable, Hashable, Sendable {
   }
 }
 
-// These values are portable preferences, not platform permissions. In particular, notification
-// authorisation and the per-device alternate app icon are deliberately absent from this document.
+// This frozen v13 payload predates the CloudKit preference split and still carries several
+// device-local presentation and notification choices. Issue #153 owns a separately versioned backup
+// change; V4 capture never uses this mixed document. OS authorisation and app icon remain absent.
 nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   static let currentFormatVersion = 2
 

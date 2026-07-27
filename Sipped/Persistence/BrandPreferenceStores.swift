@@ -61,12 +61,44 @@ nonisolated private enum LocalPreferenceFileIO {
     .appendingPathComponent("Sipped", isDirectory: true)
     .appendingPathComponent("Preferences", isDirectory: true)
   }
+
+  static func restore(_ data: Data?, to fileURL: URL) throws {
+    let fileManager = FileManager.default
+    if let data {
+      try fileManager.createDirectory(
+        at: fileURL.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+      )
+      // Rollback bytes were previously read from the verified live file, so exact read-back is the
+      // appropriate recovery check instead of decoding with a possibly newer application schema.
+      try data.write(to: fileURL, options: .atomic)
+      guard try Data(contentsOf: fileURL) == data else {
+        throw BrandPreferencesDocumentError.verificationFailed
+      }
+    } else if fileManager.fileExists(atPath: fileURL.path) {
+      // A transaction that created a file must restore the original "absent" state on failure.
+      try fileManager.removeItem(at: fileURL)
+    }
+  }
+}
+
+// The compare-and-swap token covers both active files and the preserved legacy source. Comparing
+// exact bytes detects another window or process without normalising unknown future fields.
+nonisolated struct BrandPreferencesPersistenceSnapshot: Equatable, Sendable {
+  let legacyData: Data?
+  let portableData: Data?
+  let deviceLocalData: Data?
 }
 
 nonisolated struct BrandPreferencesFileStore: Sendable {
+  // The original filename remains an immutable migration and downgrade source after the split.
   static let filename = "brand-preferences-v1.json"
+  static let portableFilename = "portable-brand-preferences-v1.json"
+  static let deviceLocalFilename = "device-local-preferences-v1.json"
 
   let fileURL: URL
+  let portableFileURL: URL
+  let deviceLocalFileURL: URL
   private let prepublishValidator: @Sendable (Data) -> Bool
 
   init(
@@ -74,6 +106,8 @@ nonisolated struct BrandPreferencesFileStore: Sendable {
     prepublishValidator: @escaping @Sendable (Data) -> Bool = { _ in true }
   ) {
     fileURL = directoryURL.appendingPathComponent(Self.filename)
+    portableFileURL = directoryURL.appendingPathComponent(Self.portableFilename)
+    deviceLocalFileURL = directoryURL.appendingPathComponent(Self.deviceLocalFilename)
     self.prepublishValidator = prepublishValidator
   }
 
@@ -85,52 +119,152 @@ nonisolated struct BrandPreferencesFileStore: Sendable {
     registry: BrandRegistry = .legacyCompatibility,
     legacyThemeRawID: String? = nil
   ) throws -> BrandPreferencesDocument {
-    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+    let source = try currentData()
+    guard
+      source.legacyData != nil || source.portableData != nil || source.deviceLocalData != nil
+    else {
       // No preference file is the authoritative new-install signal. Do not seed third-party brand
       // names; onboarding will invite the user to create their first local brand instead.
       return .newInstallDocument()
     }
-    let decoded = try LocalPreferenceFileIO.decoder().decode(
-      BrandPreferencesDocument.self,
-      from: Data(contentsOf: fileURL)
-    )
-    guard decoded.formatVersion == BrandPreferencesDocument.currentFormatVersion else {
-      throw BrandPreferencesDocumentError.unsupportedVersion(decoded.formatVersion)
+
+    // Decode the legacy aggregate only when one of the split projections still needs migration.
+    // Once both split files exist, a preserved old source can never override newer live values.
+    var legacy: BrandPreferencesDocument?
+    if source.portableData == nil || source.deviceLocalData == nil,
+      let legacyData = source.legacyData
+    {
+      let decoded = try LocalPreferenceFileIO.decoder().decode(
+        BrandPreferencesDocument.self,
+        from: legacyData
+      )
+      guard decoded.formatVersion == BrandPreferencesDocument.currentFormatVersion else {
+        throw BrandPreferencesDocumentError.unsupportedVersion(decoded.formatVersion)
+      }
+      legacy = decoded
     }
-    return decoded.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
+
+    let portable: PortableBrandPreferencesDocument
+    if let data = source.portableData {
+      portable = try LocalPreferenceFileIO.decoder().decode(
+        PortableBrandPreferencesDocument.self,
+        from: data
+      )
+      guard portable.formatVersion == PortableBrandPreferencesDocument.currentFormatVersion else {
+        throw BrandPreferencesDocumentError.unsupportedVersion(portable.formatVersion)
+      }
+    } else {
+      portable = legacy?.portableDocument ?? PortableBrandPreferencesDocument(brands: [])
+    }
+
+    let deviceLocal: DeviceLocalPreferencesDocument
+    if let data = source.deviceLocalData {
+      deviceLocal = try LocalPreferenceFileIO.decoder().decode(
+        DeviceLocalPreferencesDocument.self,
+        from: data
+      )
+      guard deviceLocal.formatVersion == DeviceLocalPreferencesDocument.currentFormatVersion else {
+        throw BrandPreferencesDocumentError.unsupportedVersion(deviceLocal.formatVersion)
+      }
+    } else {
+      deviceLocal = legacy?.deviceLocalDocument ?? DeviceLocalPreferencesDocument()
+    }
+
+    let repaired = BrandPreferencesDocument(
+      portableDocument: portable,
+      deviceLocalDocument: deviceLocal
+    ).repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
+
+    if legacy != nil && (source.portableData == nil || source.deviceLocalData == nil) {
+      // Publish both projections as one recoverable migration. The original V1 aggregate is never
+      // deleted or rewritten, and an interrupted second write rolls the first back byte-for-byte.
+      _ = try publish(
+        repaired,
+        replacing: source,
+        writesOnlyMissingFiles: true
+      )
+    }
+    return repaired
   }
 
   func save(_ document: BrandPreferencesDocument) throws {
-    _ = try write(document)
+    _ = try save(document, replacing: currentData())
   }
 
   func save(
     _ document: BrandPreferencesDocument,
-    replacing expectedCurrentData: Data?
-  ) throws -> Data {
-    // Compare the exact bytes originally loaded by this controller. This detects both another
-    // window's commit and external replacement without normalising away unknown future fields.
+    replacing expectedCurrentData: BrandPreferencesPersistenceSnapshot
+  ) throws -> BrandPreferencesPersistenceSnapshot {
     guard try currentData() == expectedCurrentData else {
       throw BrandPreferencesDocumentError.staleWrite
     }
-    return try write(document)
+    return try publish(document, replacing: expectedCurrentData)
   }
 
-  func currentData() throws -> Data? {
-    guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-    return try Data(contentsOf: fileURL)
+  func currentData() throws -> BrandPreferencesPersistenceSnapshot {
+    BrandPreferencesPersistenceSnapshot(
+      legacyData: try dataIfPresent(at: fileURL),
+      portableData: try dataIfPresent(at: portableFileURL),
+      deviceLocalData: try dataIfPresent(at: deviceLocalFileURL)
+    )
   }
 
-  private func write(_ document: BrandPreferencesDocument) throws -> Data {
+  private func publish(
+    _ document: BrandPreferencesDocument,
+    replacing source: BrandPreferencesPersistenceSnapshot,
+    writesOnlyMissingFiles: Bool = false
+  ) throws -> BrandPreferencesPersistenceSnapshot {
     guard document.formatVersion == BrandPreferencesDocument.currentFormatVersion else {
       throw BrandPreferencesDocumentError.unsupportedVersion(document.formatVersion)
     }
-    return try LocalPreferenceFileIO.write(
-      document,
-      to: fileURL,
-      verificationError: BrandPreferencesDocumentError.verificationFailed,
-      prepublishValidator: prepublishValidator
-    )
+    let portable = document.portableDocument
+    let deviceLocal = document.deviceLocalDocument
+    let encodedPortable = try LocalPreferenceFileIO.encoder().encode(portable)
+    let encodedDeviceLocal = try LocalPreferenceFileIO.encoder().encode(deviceLocal)
+    let writesPortable =
+      (!writesOnlyMissingFiles || source.portableData == nil)
+      && source.portableData != encodedPortable
+    let writesDeviceLocal =
+      (!writesOnlyMissingFiles || source.deviceLocalData == nil)
+      && source.deviceLocalData != encodedDeviceLocal
+
+    do {
+      if writesPortable {
+        _ = try LocalPreferenceFileIO.write(
+          portable,
+          to: portableFileURL,
+          verificationError: BrandPreferencesDocumentError.verificationFailed,
+          prepublishValidator: prepublishValidator
+        )
+      }
+      if writesDeviceLocal {
+        _ = try LocalPreferenceFileIO.write(
+          deviceLocal,
+          to: deviceLocalFileURL,
+          verificationError: BrandPreferencesDocumentError.verificationFailed,
+          prepublishValidator: prepublishValidator
+        )
+      }
+    } catch {
+      do {
+        if writesPortable {
+          try LocalPreferenceFileIO.restore(source.portableData, to: portableFileURL)
+        }
+        if writesDeviceLocal {
+          try LocalPreferenceFileIO.restore(source.deviceLocalData, to: deviceLocalFileURL)
+        }
+      } catch {
+        // An uncertain rollback blocks the controller through the surfaced verification error.
+        throw BrandPreferencesDocumentError.verificationFailed
+      }
+      throw error
+    }
+    return try currentData()
+  }
+
+  private func dataIfPresent(at url: URL) throws -> Data? {
+    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    return try Data(contentsOf: url)
   }
 }
 
@@ -298,7 +432,7 @@ final class BrandPreferencesController: ObservableObject {
   private let registry: BrandRegistry
   private let legacyThemeRawID: String?
   private let store: BrandPreferencesFileStore?
-  private var persistedFileData: Data?
+  private var persistedFileData: BrandPreferencesPersistenceSnapshot?
 
   init(
     registry: BrandRegistry = .legacyCompatibility,
@@ -315,8 +449,10 @@ final class BrandPreferencesController: ObservableObject {
       let liveStore = try BrandPreferencesFileStore.live()
       store = liveStore
       do {
-        persistedFileData = try liveStore.currentData()
         document = try liveStore.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+        // Loading may migrate the combined V1 source into the two split files. Capture the
+        // post-migration bytes so the first edit compares against the actual live representation.
+        persistedFileData = try liveStore.currentData()
         loadErrorMessage = nil
       } catch {
         // Keep the unreadable/future file untouched. The settings UI exposes the problem and
@@ -350,8 +486,8 @@ final class BrandPreferencesController: ObservableObject {
   func reload() {
     guard let store else { return }
     do {
-      persistedFileData = try store.currentData()
       let loaded = try store.load(registry: registry, legacyThemeRawID: legacyThemeRawID)
+      persistedFileData = try store.currentData()
       objectWillChange.send()
       document = loaded
       themeProjection.update(from: loaded)
@@ -373,7 +509,10 @@ final class BrandPreferencesController: ObservableObject {
     }
     let repaired = draft.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
     if let store {
-      persistedFileData = try store.save(repaired, replacing: persistedFileData)
+      guard let persistedFileData else {
+        throw BrandPreferencesDocumentError.staleWrite
+      }
+      self.persistedFileData = try store.save(repaired, replacing: persistedFileData)
     }
     // Publish only after the complete atomic write and read-back verification succeeds.
     objectWillChange.send()
@@ -388,8 +527,10 @@ final class BrandPreferencesController: ObservableObject {
     guard expectedSource == document else {
       throw BrandPreferencesDocumentError.staleWrite
     }
-    if let store, try store.currentData() != persistedFileData {
-      throw BrandPreferencesDocumentError.staleWrite
+    if let store {
+      guard let persistedFileData, try store.currentData() == persistedFileData else {
+        throw BrandPreferencesDocumentError.staleWrite
+      }
     }
   }
 
@@ -416,7 +557,10 @@ final class BrandPreferencesController: ObservableObject {
     // controller's complete source document without emitting objectWillChange: no visible setting
     // changed, and publishing here would ask NavigationStack to rebuild during its own path update.
     if let store {
-      persistedFileData = try store.save(updated, replacing: persistedFileData)
+      guard let persistedFileData else {
+        throw BrandPreferencesDocumentError.staleWrite
+      }
+      self.persistedFileData = try store.save(updated, replacing: persistedFileData)
     }
     document = updated
   }
