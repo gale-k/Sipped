@@ -26,6 +26,8 @@ final class ICloudSyncDataContractTests: XCTestCase {
     // classification is deliberately updated in the normative document.
     let liveStorageIdentifiers = [
       BrandPreferencesFileStore.filename,
+      BrandPreferencesFileStore.portableFilename,
+      BrandPreferencesFileStore.deviceLocalFilename,
       FridgeLayoutFileStore.filename,
       "tracking-activity-v1.json",
       Can.defaultEstimatedPriceKey,

@@ -15,6 +15,7 @@ nonisolated enum SippedSchemaV4: VersionedSchema {
       ExpeditionItem.self,
       GlobalDrinkAssociation.self,
       PortableBrandPreference.self,
+      PortableAppPreference.self,
       FridgeLayout.self,
     ]
   }

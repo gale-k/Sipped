@@ -43,8 +43,9 @@ only by the model initializer, so edits and reconciliation cannot replace identi
 | `ExpeditionPack` | Existing V3 `instanceID` | `syncID`; active selection is per edge-trimmed brand ID |
 | `ExpeditionItem` | Existing V3 `storageID` | `syncID`, then edge-trimmed `(pack syncID, itemID)` when the pack relationship is present |
 | `GlobalDrinkAssociation` | New UUID allocated once per V3 physical row | edge-trimmed `globalDrinkKey`, preserving case and internal whitespace |
-| `PortableBrandPreference` | New immutable UUID | edge-trimmed opaque brand ID |
-| `FridgeLayout` | New immutable UUID | edge-trimmed document role |
+| `PortableBrandPreference` | Deterministic immutable UUID from the app namespace and brand ID | edge-trimmed opaque brand ID |
+| `PortableAppPreference` | Deterministic immutable UUID from the app namespace and preference key | edge-trimmed preference key |
+| `FridgeLayout` | Deterministic immutable UUID from the app namespace and document role | edge-trimmed document role |
 
 `backupID` remains on `Can` for manual-backup compatibility. It is not a sync or reconciliation key:
 two legitimate tracking records may share one `backupID`, and reconciliation must retain both.
@@ -70,10 +71,12 @@ The V4 schema follows Apple's managed SwiftData/Core Data CloudKit model require
 - optional collections preserve the difference between absent remote data and a locally known
   collection until SwiftData materialises the relationship.
 
-`PortableBrandPreference` contains only portable brand intent. It does not contain navigation,
-window restoration, notification, cache or temporary UI state. `FridgeLayout` stores one complete
-versioned logical placement payload so an asynchronous element-by-element merge cannot manufacture
-an invalid layout. Issue #148 owns migration and runtime wiring of these two records.
+`PortableBrandPreference` contains only portable brand intent. `PortableAppPreference` gives each
+scalar or small versioned payload its own record, including one record per stable brand for starter
+price/size defaults. Neither contains navigation, window restoration, notification, cache or
+temporary UI state. `FridgeLayout` stores one complete versioned logical placement payload so an
+asynchronous element-by-element merge cannot manufacture an invalid layout. Issue #148 implemented
+the file split, deterministic identities, value-only staging snapshot and runtime wiring.
 
 ## V3 representation and identity ledger
 
@@ -95,8 +98,8 @@ save and verify edits before adoption. The snapshot writer is idempotent for the
 clean V4 destination. A duplicate stable ID already present in staging is reported as an error
 rather than hidden by dictionary replacement. If any referenced endpoint is missing, every insert
 and update staged by that attempt is rolled back before the error is returned.
-Portable preferences and fridge layout are intentionally not read from their current files here;
-that belongs to #148.
+Portable preferences and fridge layout are captured through the separate value-only #148 staging
+bridge. Issue #150 owns invoking both snapshots within the adoption transaction.
 
 ## Application-level reconciliation
 
@@ -168,5 +171,6 @@ Issue-specific tests verify:
 - transaction isolation from pending editor changes; and
 - reconciliation fixed-point behaviour.
 
-This issue does not upload records, enable CloudKit, split current preferences, switch the live
-store, handle remote notifications, normalise photo assets or change backup/import/export formats.
+No implementation through issue #148 uploads records, enables CloudKit, switches the live
+collection store, handles remote notifications, normalises photo assets or changes
+backup/import/export formats.

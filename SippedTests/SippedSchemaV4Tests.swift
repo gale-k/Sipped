@@ -18,6 +18,7 @@ final class SippedSchemaV4Tests: XCTestCase {
         "ExpeditionItem",
         "GlobalDrinkAssociation",
         "PortableBrandPreference",
+        "PortableAppPreference",
         "FridgeLayout",
       ])
     )
@@ -121,6 +122,7 @@ final class SippedSchemaV4Tests: XCTestCase {
     let item = SippedSchemaV4.ExpeditionItem()
     let association = SippedSchemaV4.GlobalDrinkAssociation()
     let preference = SippedSchemaV4.PortableBrandPreference()
+    let appPreference = SippedSchemaV4.PortableAppPreference()
     let layout = SippedSchemaV4.FridgeLayout()
 
     context.insert(can)
@@ -129,6 +131,7 @@ final class SippedSchemaV4Tests: XCTestCase {
     context.insert(item)
     context.insert(association)
     context.insert(preference)
+    context.insert(appPreference)
     context.insert(layout)
     try context.save()
 
@@ -143,6 +146,10 @@ final class SippedSchemaV4Tests: XCTestCase {
     XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV4.Can>()), 1)
     XCTAssertEqual(
       try context.fetchCount(FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()),
+      1
+    )
+    XCTAssertEqual(
+      try context.fetchCount(FetchDescriptor<SippedSchemaV4.PortableAppPreference>()),
       1
     )
   }

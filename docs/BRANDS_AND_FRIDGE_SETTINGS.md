@@ -42,19 +42,24 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
 The **Brand Settings** disclosure on the Manage Brands page contains the staged per-brand theme,
 texture and story choices. In **Per Brand** mode that theme is resolved within concrete brand
 screens; **Use global app theme** inherits the global palette. Startup is outside Manage Brands
-and saves immediately through the same existing preference document.
+and saves immediately through the separate device-local preference document.
 
 ## Local document contracts
 
-`brand-preferences-v1.json` lives in `Application Support/Sipped/Preferences` and contains:
+`portable-brand-preferences-v1.json` lives in `Application Support/Sipped/Preferences` and contains:
 
 - `formatVersion`;
 - stable raw brand identifiers;
 - editable display name, colour, symbol, emoji, description, and fridge appearance metadata;
 - enabled and fridge-visible flags;
 - contiguous logical order;
-- an optional stable theme raw ID; and
-- an optional last-opened brand raw ID.
+- optional stable theme, can-design and secondary-colour raw IDs; and
+- Story, Texture and user-managed display metadata.
+
+`device-local-preferences-v1.json` separately contains last-opened brand, startup mode and typed
+navigation restoration. Existing `brand-preferences-v1.json` files are decoded once and split
+without reset; the exact source file is retained as migration and downgrade evidence. Split files
+are authoritative after successful migration, so the old source cannot overwrite later changes.
 
 `fridge-layout-v1.json` uses a separate versioned contract. Each placement stores a brand ID,
 logical shelf, logical slot, and optional positive span. It never stores pixels or device widths,
@@ -63,11 +68,12 @@ expand on iPad and macOS without rewriting user intent. Interactive placement ed
 the fridge editor. The visual style and List/Fridge choice remain scalar app preferences rather
 than being duplicated in either JSON document.
 
-Both stores encode sorted JSON, validate an in-memory round trip, then write and decode a
+All stores encode sorted JSON, validate an in-memory round trip, then write and decode a
 same-directory staging file before one atomic publish. Unsupported future versions, corrupt files,
 failed verification, or stale edits from another window never overwrite the previously loaded
 preferences. One app-level controller serves every window, while exact source-byte comparison adds
-a second optimistic-concurrency guard before saving.
+a second optimistic-concurrency guard before saving. Portable and device-local bytes are written
+only when their own projection changes.
 
 ## Repair and compatibility rules
 
@@ -76,6 +82,6 @@ IDs, migrates legacy registry presentation into the matching saved entries, enfo
 order into a contiguous sequence, and clears a last-opened value only when its brand entry does not
 exist. Repair does not rewrite the file until the user explicitly chooses **Save Changes**.
 
-Brand preferences are device-local, consistent with the existing app architecture. They introduce
-no account, server, CloudKit, analytics, or location dependency. Portable preference export is part
-of backup v13 completion rather than this settings surface.
+The V4 representation uses one portable record per brand and excludes the device-local document.
+CloudKit remains disabled until the dedicated configuration and adoption issues are complete. See
+[Portable and device-local preference storage](ICLOUD_SYNC_PREFERENCE_STORAGE.md).

@@ -215,8 +215,8 @@ nonisolated enum UserBrandValidationError: LocalizedError, Equatable {
   }
 }
 
-// The document is deliberately independent from UserDefaults and SwiftData. It can later join
-// complete-app backups without coupling brand choices to a device's collection store.
+// This aggregate remains the in-memory and legacy-backup façade used by existing views. The live
+// file store splits its portable and device-local projections so navigation can never enter V4.
 nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
   static let currentFormatVersion = 1
 
@@ -289,6 +289,33 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
     } else if let brandID = snapshot.path.last?.brandID {
       lastOpenedBrandIDRaw = brandID.rawValue
     }
+  }
+
+  // Portable brand intent is projected independently so a local navigation write never republishes
+  // the brand payload. The versioned wrapper also gives the V1 combined file a safe migration target.
+  var portableDocument: PortableBrandPreferencesDocument {
+    PortableBrandPreferencesDocument(brands: brands)
+  }
+
+  // Startup and restoration choices deliberately remain device-local on iPhone and macOS.
+  var deviceLocalDocument: DeviceLocalPreferencesDocument {
+    DeviceLocalPreferencesDocument(
+      lastOpenedBrandIDRaw: lastOpenedBrandIDRaw,
+      startupModeRaw: startupModeRaw,
+      lastNavigationSnapshot: lastNavigationSnapshot
+    )
+  }
+
+  init(
+    portableDocument: PortableBrandPreferencesDocument,
+    deviceLocalDocument: DeviceLocalPreferencesDocument
+  ) {
+    self.init(
+      brands: portableDocument.brands,
+      lastOpenedBrandIDRaw: deviceLocalDocument.lastOpenedBrandIDRaw,
+      startupModeRaw: deviceLocalDocument.startupModeRaw,
+      lastNavigationSnapshot: deviceLocalDocument.lastNavigationSnapshot
+    )
   }
 
   // The ordinary default is deliberately empty. Compatibility tests and migrations that need the
@@ -615,6 +642,68 @@ nonisolated struct BrandPreferencesDocument: Codable, Equatable, Sendable {
 
   private func index(for brandID: BrandID) -> Int? {
     brands.firstIndex { $0.brandIDRaw == brandID.rawValue }
+  }
+}
+
+// Portable brand values remain a small versioned local document until V4 adoption. CloudKit uses
+// one PortableBrandPreference model per entry, so independent remote edits do not replace this file.
+nonisolated struct PortableBrandPreferencesDocument: Codable, Equatable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int
+  var brands: [BrandPreference]
+
+  init(
+    formatVersion: Int = currentFormatVersion,
+    brands: [BrandPreference]
+  ) {
+    self.formatVersion = formatVersion
+    self.brands = brands
+  }
+}
+
+// Navigation and form-factor startup behaviour are stored in a local-only document. This type is
+// intentionally absent from every SwiftData schema, including the CloudKit-compatible V4 schema.
+nonisolated struct DeviceLocalPreferencesDocument: Codable, Equatable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int
+  var lastOpenedBrandIDRaw: String?
+  var startupModeRaw: String?
+  var lastNavigationSnapshot: AppNavigationSnapshot?
+
+  init(
+    formatVersion: Int = currentFormatVersion,
+    lastOpenedBrandIDRaw: String? = nil,
+    startupModeRaw: String? = nil,
+    lastNavigationSnapshot: AppNavigationSnapshot? = nil
+  ) {
+    self.formatVersion = formatVersion
+    self.lastOpenedBrandIDRaw = lastOpenedBrandIDRaw
+    self.startupModeRaw = startupModeRaw
+    self.lastNavigationSnapshot = lastNavigationSnapshot
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case formatVersion
+    case lastOpenedBrandIDRaw
+    case startupModeRaw
+    case lastNavigationSnapshot
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    formatVersion = try container.decode(Int.self, forKey: .formatVersion)
+    lastOpenedBrandIDRaw = try container.decodeIfPresent(
+      String.self,
+      forKey: .lastOpenedBrandIDRaw
+    )
+    startupModeRaw = try container.decodeIfPresent(String.self, forKey: .startupModeRaw)
+    // A future route may be unreadable without invalidating the rest of this device's settings.
+    lastNavigationSnapshot = try? container.decodeIfPresent(
+      AppNavigationSnapshot.self,
+      forKey: .lastNavigationSnapshot
+    )
   }
 }
 

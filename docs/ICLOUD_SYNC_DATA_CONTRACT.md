@@ -103,8 +103,10 @@ they share a `backupID`, catalogue drink, name, barcode or date.
 
 ### Brand preference document
 
-The current `brand-preferences-v1.json` file mixes the following two classes. Issue #148 must split
-them without resetting either class.
+The preserved `brand-preferences-v1.json` source mixed the following two classes. Issue #148 split
+them without resetting either class: portable brand intent now lives in
+`portable-brand-preferences-v1.json`, while startup and navigation live in the explicitly local
+`device-local-preferences-v1.json`.
 
 | `BrandPreferencesDocument` value | Target classification | Reason |
 | --- | --- | --- |
@@ -311,8 +313,8 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | Current behaviour | Target contract | Owning issue |
 | --- | --- | --- |
 | A separate CloudKit-compatible V4 now defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation; the live app intentionally remains on V3. | Keep V4 local and inactive until explicit capabilities and verified adoption route a fresh store. | #147 complete; #149, #150 |
-| `brand-preferences-v1.json` combines brand records with startup/navigation state. | Portable brand records and local navigation storage are separate. | #148 |
-| Portable UserDefaults are individual local keys; `BackupAppSettings` currently includes some target-local notification, appearance and layout state. | Values migrate without reset into the classifications above; device-local values leave the portable cloud representation. | #148, #153 |
+| `portable-brand-preferences-v1.json` and `device-local-preferences-v1.json` now split the preserved combined source. | Portable brand records and local navigation storage are separate; deterministic V4 records are ready for adoption. | #148 complete |
+| Portable UserDefaults now have independently keyed V4 value records; `BackupAppSettings` still includes some target-local notification, appearance and layout state. | V4 capture excludes device-local values; issue #153 owns the separately versioned backup change. | #148 complete; #153 |
 | Production `ModelConfiguration` relies on entitlement discovery and no entitlement exists. | Explicit private cloud configuration for eligible production storage; explicit `.none` everywhere else. | #149 |
 | V1→V3 migration opens one local store after verifying a V1 safety ZIP. | Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | #150 |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |

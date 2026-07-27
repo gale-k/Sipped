@@ -15,6 +15,7 @@ nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
   var mergedExpeditionItems = 0
   var mergedAssociations = 0
   var mergedPortableBrandPreferences = 0
+  var mergedPortableAppPreferences = 0
   var mergedFridgeLayouts = 0
   var correctedActivePacks = 0
   var repairedAssociations = 0
@@ -26,6 +27,7 @@ nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
       + mergedExpeditionItems
       + mergedAssociations
       + mergedPortableBrandPreferences
+      + mergedPortableAppPreferences
       + mergedFridgeLayouts
       + correctedActivePacks
       + repairedAssociations
@@ -64,6 +66,9 @@ enum SippedV4Reconciler {
     let preferences = try context.fetch(
       FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
     )
+    let appPreferences = try context.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
+    )
     let layouts = try context.fetch(FetchDescriptor<SippedSchemaV4.FridgeLayout>())
 
     reconcileTags(tags, cans: cans, in: context, report: &report)
@@ -72,6 +77,7 @@ enum SippedV4Reconciler {
     reconcileItems(items, in: context, report: &report)
     reconcileAssociations(associations, cans: cans, in: context, report: &report)
     reconcilePortableBrandPreferences(preferences, in: context, report: &report)
+    reconcilePortableAppPreferences(appPreferences, in: context, report: &report)
     reconcileFridgeLayouts(layouts, in: context, report: &report)
 
     if context.hasChanges {
@@ -411,6 +417,40 @@ enum SippedV4Reconciler {
     }
   }
 
+  private static func reconcilePortableAppPreferences(
+    _ preferences: [SippedSchemaV4.PortableAppPreference],
+    in context: ModelContext,
+    report: inout SippedV4ReconciliationReport
+  ) {
+    let groups = Dictionary(grouping: preferences) { preference in
+      let key = preference.reconciliationKey
+      return key.isEmpty
+        ? "sync|\(stableUUID(preference.syncID))"
+        : "logical|\(key)"
+    }
+    for group in groups.values where group.count > 1 {
+      let validPreferences = group.filter(isValidAppPreference)
+      // Nil, malformed and future-version payloads may be delayed or need a newer app. Keep them
+      // available instead of letting a locally decodable record erase their recovery evidence.
+      guard !validPreferences.isEmpty else { continue }
+      guard
+        let winner = rankedWinner(
+          validPreferences,
+          revision: \.revision,
+          updatedAt: \.updatedAt,
+          createdAt: \.createdAt,
+          syncID: \.syncID,
+          completeness: appPreferenceCompleteness,
+          payloadKey: appPreferencePayloadKey
+        )
+      else { continue }
+      for loser in validPreferences where loser !== winner {
+        context.delete(loser)
+        report.mergedPortableAppPreferences += 1
+      }
+    }
+  }
+
   private static func unambiguousCanWinner(
     _ cans: [SippedSchemaV4.Can]
   ) -> SippedSchemaV4.Can? {
@@ -525,6 +565,17 @@ enum SippedV4Reconciler {
     }
   }
 
+  private static func isValidAppPreference(
+    _ preference: SippedSchemaV4.PortableAppPreference
+  ) -> Bool {
+    guard preference.valueData != nil else { return false }
+    do {
+      return try preference.decodedValue() != nil
+    } catch {
+      return false
+    }
+  }
+
   private static func hasConflictingTagMetadata(_ tags: [SippedSchemaV4.Tag]) -> Bool {
     // Optional absence is a real state: it may be an intentional clear rather than incomplete
     // hydration. Without per-field provenance, nil versus a value is therefore also a conflict.
@@ -595,6 +646,12 @@ enum SippedV4Reconciler {
 
   private static func layoutCompleteness(_ layout: SippedSchemaV4.FridgeLayout) -> Int {
     layout.placementsData == nil ? 0 : 1
+  }
+
+  private static func appPreferenceCompleteness(
+    _ preference: SippedSchemaV4.PortableAppPreference
+  ) -> Int {
+    preference.valueData == nil ? 0 : 1
   }
 
   private static func presentCount(_ values: [Bool]) -> Int {
@@ -690,6 +747,15 @@ enum SippedV4Reconciler {
       String(layout.formatVersion),
       String(layout.layoutVersion),
       stableOptionalData(layout.placementsData),
+    ])
+  }
+
+  private static func appPreferencePayloadKey(
+    _ preference: SippedSchemaV4.PortableAppPreference
+  ) -> String {
+    stablePayload([
+      preference.keyRaw,
+      stableOptionalData(preference.valueData),
     ])
   }
 

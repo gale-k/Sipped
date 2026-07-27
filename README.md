@@ -15,6 +15,12 @@ without changing features or storage semantics. See
 [Multi-brand Runtime Refactor](docs/MULTI_BRAND_RUNTIME_REFACTOR.md) for its boundaries, exclusions
 and before/after evidence.
 
+CloudKit synchronisation is not active yet. Its local V4 representation now separates portable
+brand and app preferences from navigation, notification, cache and form-factor state, with
+data-preserving migration from the former combined preference file. See
+[Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
+[iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md).
+
 ## Features
 
 ### Brand & Fridge

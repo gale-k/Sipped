@@ -6,7 +6,9 @@ included in backup v13, the backup contract—not the local file—is authoritat
 
 | Document | Version | Storage | Backup v13 |
 | --- | ---: | --- | --- |
-| Brand preferences | 1 | `Application Support/Sipped/Preferences/brand-preferences-v1.json` | complete, selected subset, preferences-only |
+| Legacy combined brand preferences | 1 | `Application Support/Sipped/Preferences/brand-preferences-v1.json` | preserved migration source; current v13 decoder compatibility |
+| Portable brand preferences | 1 | `…/Preferences/portable-brand-preferences-v1.json` | complete, selected subset, preferences-only |
+| Device-local startup/navigation | 1 | `…/Preferences/device-local-preferences-v1.json` | excluded from future cloud representation |
 | Fridge layout | 1 / layout 1 | `…/Preferences/fridge-layout-v1.json` | complete and preferences-only |
 | Tracking activity | 1 | `…/Preferences/tracking-activity-v1.json` | excluded |
 | Achievement history | 3 | UserDefaults data key `achievementNotifications.history.document` | complete; selected brand subset |
@@ -19,20 +21,23 @@ included in backup v13, the backup contract—not the local file—is authoritat
 
 ## Brand preferences and fridge layout
 
-`BrandPreferencesDocument` contains `formatVersion`, `brands`, optional `lastOpenedBrandIDRaw`,
-optional `startupModeRaw`, and optional `lastNavigationSnapshot`. Each brand entry contains
+`BrandPreferencesDocument` remains the in-memory aggregate and legacy decoder. Live storage projects
+its `brands` into `PortableBrandPreferencesDocument` and its optional `lastOpenedBrandIDRaw`,
+`startupModeRaw`, and `lastNavigationSnapshot` into `DeviceLocalPreferencesDocument`. Each portable
+brand entry contains
 `brandIDRaw`, `isEnabled`, `isVisibleInFridge`, `logicalOrder`, and optional
 `selectedThemeRawID`, `selectedCanDesignRawID`, and `selectedCanDesignSecondaryColourRawID`. Unknown
 brand, theme, can-design, and secondary-colour raw IDs are retained. A missing can design migrates to
 `classic`; a missing secondary colour migrates to `adaptive-monochrome`. Both repairs happen in
 memory without changing the version-one envelope. Navigation is convenience state: if a newer route
-cannot decode, only that snapshot is discarded.
+cannot decode, only that snapshot is discarded. Existing combined files migrate to the two split
+files without being deleted or rewritten.
 
 `FridgeLayoutDocument` contains `formatVersion`, positive `layoutVersion`, and `placements`. A
 placement has `brandIDRaw`, non-negative `shelf` and `slot`, plus optional positive `span`. Brand IDs
 must be non-empty and unique.
 
-Both stores use sorted JSON, atomic replacement, read-back verification, and compare-and-swap
+All stores use sorted JSON, atomic replacement, read-back verification, and compare-and-swap
 revision checks. A corrupt existing file blocks overwrite and enters explicit recovery rather than
 silently replacing user choices.
 
