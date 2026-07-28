@@ -25,6 +25,22 @@ struct CanFormDraft {
     }
 }
 
+// The review sheet owns only detached values. It never keeps a stale SwiftData model alive after a
+// remote delete and therefore cannot accidentally resurrect the original stable sync identity.
+private struct CanEditConflictReview: Identifiable {
+    enum Kind {
+        case overlappingChanges(
+            remote: SippedCanEditValues,
+            fields: [SippedCanEditField]
+        )
+        case remotelyDeleted
+    }
+
+    let id = UUID()
+    let draft: SippedCanEditValues
+    let kind: Kind
+}
+
 struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -38,6 +54,9 @@ struct CanFormView: View {
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
+    // Editing captures a detached base revision and values before SwiftData can merge a remote
+    // import into the live object. New-record forms have no conflict session.
+    private let editSession: SippedCanEditSession?
 
     @State private var name: String
     @State private var notes: String
@@ -79,6 +98,7 @@ struct CanFormView: View {
     @State private var photoLoadTask: Task<Void, Never>?
     @State private var activePhotoLoadID: UUID?
     @State private var saveError: String?
+    @State private var conflictReview: CanEditConflictReview?
     @FocusState private var focusedField: Field?
     private let originalAliasesText: String
     private let originalManualBarcodesText: String
@@ -222,6 +242,7 @@ struct CanFormView: View {
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
+        self.editSession = can.map(SippedCanEditSession.init(can:))
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
@@ -597,6 +618,26 @@ struct CanFormView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(saveError ?? "Please try again.")
+            }
+            .sheet(item: $conflictReview) { review in
+                CanEditConflictReviewView(
+                    review: review,
+                    onKeepMine: {
+                        conflictReview = nil
+                        saveExistingDraft(review.draft, keepsConflictingLocalFields: true)
+                    },
+                    onUseRemote: {
+                        conflictReview = nil
+                        discardRemoteConflictDraft()
+                    },
+                    onRecreate: {
+                        conflictReview = nil
+                        recreateDeletedDraft(review.draft)
+                    },
+                    onCancel: {
+                        conflictReview = nil
+                    }
+                )
             }
         }
         .sippedThemeTint()
@@ -1169,136 +1210,292 @@ struct CanFormView: View {
             saveError = "This tracking form no longer matches the record's brand. Close it and try again."
             return
         }
-        SippedHaptics.notification(.success)
-        let toast = SaveToastPayload.make(
-            for: status,
-            isEditing: isEditing,
-            wishlistFeaturesEnabled: wishlistFeaturesEnabled
-        )
-        var savedCan: Can?
-
-        insertStagedTagsIfNeeded()
-
-        if let can {
-            can.name = trimmedName
-            // Untouched nil arrays remain nil for lossless backup round trips. An explicit edit or
-            // clear stores the person's staged list, including an intentionally empty array.
-            if aliasesText != originalAliasesText { can.aliases = parsedAliases }
-            if manualBarcodesText != originalManualBarcodesText {
-                can.manuallyStoredBarcodes = parsedManualBarcodes
-            }
-            can.status = status
-            // Hidden historical fields remain untouched when an existing record changes shelf.
-            // This makes a status edit reversible instead of silently deleting prior log data.
-            if showsConsumedFields {
-                can.buyAgain = buyAgain
-                can.rating = rating
-                can.tasteRating = storedRating(tasteRating)
-                can.canDesignRating = storedRating(canDesignRating)
-                can.chaosRating = storedRating(chaosRating)
-                can.emotionalAttachmentRating = storedRating(emotionalAttachmentRating)
-                can.dateDrank = hasDateDrank ? dateDrank : nil
-                can.displayOccasionTags = Array(occasionTags).sorted()
-                can.displayMoodTags = Array(moodTags).sorted()
-                can.temperature = temperature
-            }
-            can.notes = notes
-            // Historical per-can display flags remain untouched for backup and downgrade
-            // compatibility. Current UI reads the brand-level settings instead.
-            let didReplacePhoto = can.replacePhotoData(with: photoData)
-            can.dateAdded = dateAdded
-            if showsBoughtFields {
-                can.dateBought = dateBought
-            }
-            can.customPrice = parsedPrice
-            can.customCaffeineMilligrams = parsedCaffeineMilligrams
-            can.customTaurineMilligrams = parsedTaurineMilligrams
-            can.customSugarGrams = parsedSugarGrams
-            can.customSizeMilliliters = parsedSizeMilliliters
-            can.displaySize = size
-            can.flavourTags = flavourTags
-            can.editionTags = editionTags
-            can.specialTags = specialTags
-            can.transition(to: status)
-            savedCan = can
-            if didReplacePhoto {
-                // Photo edits change the thumbnail key; clearing older files prevents stale disk thumbnails piling up.
-                ThumbnailCache.invalidate(for: can.persistentModelID)
-            }
+        let draftValues = makeEditValues(trimmedName: trimmedName)
+        if editSession != nil {
+            saveExistingDraft(draftValues, keepsConflictingLocalFields: false)
         } else {
-            let displaySettings = brandPreferencesController.document.displaySettings(
-                for: trackingContext.brandID
-            )
-            let newCan = Can(
-                name: trimmedName,
-                brandIDRaw: trackingContext.brandID.rawValue,
-                catalogueDrinkIDRaw: trackingContext.catalogueDrinkID,
-                aliases: parsedAliases.isEmpty ? nil : parsedAliases,
-                manuallyStoredBarcodes: parsedManualBarcodes.isEmpty ? nil : parsedManualBarcodes,
-                status: status,
-                notes: notes,
-                // New records mirror the current brand settings only for older app versions and
-                // legacy ZIP readers; these fields no longer control current presentation.
-                hasStory: displaySettings.showsStories,
-                hasTexture: displaySettings.showsCanTexture,
-                rating: showsConsumedFields ? rating : 0,
-                tasteRating: showsConsumedFields ? storedRating(tasteRating) : nil,
-                canDesignRating: showsConsumedFields ? storedRating(canDesignRating) : nil,
-                chaosRating: showsConsumedFields ? storedRating(chaosRating) : nil,
-                emotionalAttachmentRating: showsConsumedFields ? storedRating(emotionalAttachmentRating) : nil,
-                photoData: photoData,
-                dateAdded: dateAdded,
-                dateBought: showsBoughtFields ? dateBought : nil,
-                dateDrank: showsConsumedFields && hasDateDrank ? dateDrank : nil,
-                customPrice: parsedPrice,
-                customCaffeineMilligrams: parsedCaffeineMilligrams,
-                customTaurineMilligrams: parsedTaurineMilligrams,
-                customSugarGrams: parsedSugarGrams,
-                customSizeMilliliters: parsedSizeMilliliters,
-                occasionTags: showsConsumedFields ? Array(occasionTags).sorted() : [],
-                moodTags: showsConsumedFields ? Array(moodTags).sorted() : [],
-                temperature: showsConsumedFields ? temperature : nil,
-                size: size,
-                buyAgain: showsConsumedFields ? buyAgain : nil,
-                flavourTags: flavourTags,
-                editionTags: editionTags,
-                specialTags: specialTags
-            )
-            newCan.transition(to: status)
-            modelContext.insert(newCan)
-            savedCan = newCan
+            createCan(from: draftValues, recordsEdit: false)
         }
-        // Form saves should be visible to the collection and log tabs immediately,
-        // matching the quick-action paths that already persist their changes here.
+    }
+
+    private func saveExistingDraft(
+        _ draftValues: SippedCanEditValues,
+        keepsConflictingLocalFields: Bool
+    ) {
+        guard let editSession else { return }
+
+        do {
+            guard let current = try persistedCan(syncID: editSession.syncID) else {
+                // Delete wins. The detached draft remains available only through the explicit
+                // recreate action, which creates a new syncID and backupID.
+                conflictReview = CanEditConflictReview(
+                    draft: draftValues,
+                    kind: .remotelyDeleted
+                )
+                return
+            }
+            let evaluation = editSession.evaluate(
+                currentRevision: current.revision,
+                currentValues: SippedCanEditValues(can: current),
+                draftValues: draftValues
+            )
+            guard case .ready(let merge) = evaluation else {
+                conflictReview = CanEditConflictReview(
+                    draft: draftValues,
+                    kind: .remotelyDeleted
+                )
+                return
+            }
+            if !merge.conflictingFields.isEmpty, !keepsConflictingLocalFields {
+                conflictReview = CanEditConflictReview(
+                    draft: draftValues,
+                    kind: .overlappingChanges(
+                        remote: merge.remoteValues,
+                        fields: merge.conflictingFields
+                    )
+                )
+                return
+            }
+
+            insertStagedTagsIfNeeded()
+            let previousPhotoRevision = current.photoRevision
+            apply(merge.valuesKeepingMine, to: current)
+            if SippedCanEditValues(can: current) != merge.remoteValues {
+                // One mutation revision covers the complete atomic form save, including a photo
+                // replacement. Reconciliation can therefore compare whole-record revisions.
+                current.normalizeForStatus()
+                current.recordMutation()
+                try modelContext.saveWithRollback()
+            }
+            if previousPhotoRevision != current.photoRevision {
+                ThumbnailCache.invalidate(for: current.persistentModelID)
+            }
+            completeSuccessfulSave(for: current, recordsEdit: true)
+        } catch {
+            stagedTagsHaveBeenInserted = false
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func recreateDeletedDraft(_ draftValues: SippedCanEditValues) {
+        guard let editSession else { return }
+        do {
+            // A record can reappear if another import finishes while the review sheet is open. In
+            // that case, re-run the normal stale-edit decision instead of creating a duplicate.
+            if try persistedCan(syncID: editSession.syncID) != nil {
+                saveExistingDraft(draftValues, keepsConflictingLocalFields: false)
+                return
+            }
+            createCan(from: draftValues, recordsEdit: false)
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func createCan(from values: SippedCanEditValues, recordsEdit: Bool) {
+        insertStagedTagsIfNeeded()
+        let displaySettings = brandPreferencesController.document.displaySettings(
+            for: trackingContext.brandID
+        )
+        let tagsBySyncID = availableTagsBySyncID()
+        let newCan = Can(
+            name: values.name,
+            brandIDRaw: trackingContext.brandID.rawValue,
+            catalogueDrinkIDRaw: trackingContext.catalogueDrinkID,
+            aliases: values.aliases,
+            manuallyStoredBarcodes: values.manuallyStoredBarcodes,
+            status: CanStatus(rawValue: values.statusRaw) ?? .drank,
+            notes: values.notes,
+            // Recreated records use current compatibility display flags but always receive fresh
+            // stable and backup identities from Can's initializer.
+            hasStory: displaySettings.showsStories,
+            hasTexture: displaySettings.showsCanTexture,
+            rating: values.rating,
+            tasteRating: values.tasteRating,
+            canDesignRating: values.canDesignRating,
+            chaosRating: values.chaosRating,
+            emotionalAttachmentRating: values.emotionalAttachmentRating,
+            photoData: values.photo.data,
+            photoRevision: values.photo.revision,
+            dateAdded: values.dateAdded,
+            dateBought: values.dateBought,
+            dateDrank: values.dateDrank,
+            customPrice: values.customPrice,
+            customCaffeineMilligrams: values.customCaffeineMilligrams,
+            customTaurineMilligrams: values.customTaurineMilligrams,
+            customSugarGrams: values.customSugarGrams,
+            customSizeMilliliters: values.customSizeMilliliters,
+            occasionTags: values.occasionTags,
+            moodTags: values.moodTags,
+            temperature: values.temperatureRaw.flatMap(DrinkTemperature.init(rawValue:)),
+            size: values.sizeRaw.flatMap(CanSize.init(rawValue:)) ?? .ml500,
+            buyAgain: values.buyAgainRaw.flatMap(BuyAgain.init(rawValue:)),
+            flavourTags: resolvedTags(values.flavourTagSyncIDs, from: tagsBySyncID),
+            editionTags: resolvedTags(values.editionTagSyncIDs, from: tagsBySyncID),
+            specialTags: resolvedTags(values.specialTagSyncIDs, from: tagsBySyncID)
+        )
+        newCan.normalizeForStatus()
+        newCan.recordMutation()
+        modelContext.insert(newCan)
         do {
             try modelContext.saveWithRollback()
         } catch {
-            // saveWithRollback detached any newly inserted form-owned tags. Mark them unstaged in
-            // the context so a corrected retry inserts them again instead of saving dangling links.
             stagedTagsHaveBeenInserted = false
             saveError = error.localizedDescription
             return
         }
-        if let savedCan {
-            let activity = TrackingActivityEvent(
-                brandID: savedCan.resolvedBrandID,
-                backupID: savedCan.backupID,
-                kind: isEditing ? .edited : .created,
-                drinkNameSnapshot: savedCan.name,
-                statusRaw: savedCan.status.rawValue
-            )
-            // Activity is appended only after SwiftData has committed successfully. A failed save
-            // rolls back the model and produces no misleading audit event.
-            Task { try? await TrackingActivityStore.shared.record(activity) }
-            // The collection uses this callback to give newly added cans a short-lived "fresh"
-            // highlight after the sheet closes, without writing any extra state into the model.
-            onSaveCompletion?(savedCan)
-        }
+        completeSuccessfulSave(for: newCan, recordsEdit: recordsEdit)
+    }
+
+    private func completeSuccessfulSave(for savedCan: Can, recordsEdit: Bool) {
+        SippedHaptics.notification(.success)
+        let toast = SaveToastPayload.make(
+            for: savedCan.status,
+            isEditing: recordsEdit,
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled
+        )
+        let activity = TrackingActivityEvent(
+            brandID: savedCan.resolvedBrandID,
+            backupID: savedCan.backupID,
+            kind: recordsEdit ? .edited : .created,
+            drinkNameSnapshot: savedCan.name,
+            statusRaw: savedCan.status.rawValue
+        )
+        // Activity is appended only after SwiftData has committed successfully. A failed save
+        // rolls back the model and produces no misleading audit event.
+        Task { try? await TrackingActivityStore.shared.record(activity) }
+        onSaveCompletion?(savedCan)
         stagedTags.removeAll()
         stagedTagsHaveBeenInserted = false
         dismissAfterTextInputSettles {
             onSave?(toast)
         }
+    }
+
+    private func makeEditValues(trimmedName: String) -> SippedCanEditValues {
+        let base = editSession?.baseValues
+        return SippedCanEditValues(
+            name: trimmedName,
+            // Untouched nil arrays remain nil. An explicit clear remains an intentional empty list.
+            aliases:
+                editSession == nil
+                ? (parsedAliases.isEmpty ? nil : parsedAliases)
+                : (aliasesText == originalAliasesText ? base?.aliases : parsedAliases),
+            manuallyStoredBarcodes:
+                editSession == nil
+                ? (parsedManualBarcodes.isEmpty ? nil : parsedManualBarcodes)
+                : (
+                    manualBarcodesText == originalManualBarcodesText
+                    ? base?.manuallyStoredBarcodes
+                    : parsedManualBarcodes
+                ),
+            statusRaw: status.rawValue,
+            notes: notes,
+            rating: showsConsumedFields ? rating : base?.rating ?? 0,
+            tasteRating:
+                showsConsumedFields ? storedRating(tasteRating) : base?.tasteRating,
+            canDesignRating:
+                showsConsumedFields ? storedRating(canDesignRating) : base?.canDesignRating,
+            chaosRating:
+                showsConsumedFields ? storedRating(chaosRating) : base?.chaosRating,
+            emotionalAttachmentRating:
+                showsConsumedFields
+                ? storedRating(emotionalAttachmentRating)
+                : base?.emotionalAttachmentRating,
+            photo: SippedCanEditPhoto(revision: photoPreviewRevision, data: photoData),
+            dateAdded: dateAdded,
+            dateBought: showsBoughtFields ? dateBought : base?.dateBought,
+            dateDrank:
+                showsConsumedFields ? (hasDateDrank ? dateDrank : nil) : base?.dateDrank,
+            customPrice: parsedPrice,
+            customCaffeineMilligrams: parsedCaffeineMilligrams,
+            customTaurineMilligrams: parsedTaurineMilligrams,
+            customSugarGrams: parsedSugarGrams,
+            customSizeMilliliters: parsedSizeMilliliters,
+            occasionTags:
+                showsConsumedFields ? Array(occasionTags).sorted() : base?.occasionTags,
+            moodTags: showsConsumedFields ? Array(moodTags).sorted() : base?.moodTags,
+            temperatureRaw: showsConsumedFields ? temperature.rawValue : base?.temperatureRaw,
+            sizeRaw: size.rawValue,
+            buyAgainRaw: showsConsumedFields ? buyAgain.rawValue : base?.buyAgainRaw,
+            flavourTagSyncIDs: flavourTags.map(\.syncID),
+            editionTagSyncIDs: editionTags.map(\.syncID),
+            specialTagSyncIDs: specialTags.map(\.syncID)
+        )
+    }
+
+    private func apply(_ values: SippedCanEditValues, to can: Can) {
+        let tagsBySyncID = availableTagsBySyncID()
+        can.name = values.name
+        can.aliases = values.aliases
+        can.manuallyStoredBarcodes = values.manuallyStoredBarcodes
+        can.statusRaw = values.statusRaw
+        can.notes = values.notes
+        can.rating = values.rating
+        can.tasteRating = values.tasteRating
+        can.canDesignRating = values.canDesignRating
+        can.chaosRating = values.chaosRating
+        can.emotionalAttachmentRating = values.emotionalAttachmentRating
+        can.photoData = values.photo.data
+        can.photoRevision = values.photo.revision
+        can.dateAdded = values.dateAdded
+        can.dateBought = values.dateBought
+        can.dateDrank = values.dateDrank
+        can.customPrice = values.customPrice
+        can.customCaffeineMilligrams = values.customCaffeineMilligrams
+        can.customTaurineMilligrams = values.customTaurineMilligrams
+        can.customSugarGrams = values.customSugarGrams
+        can.customSizeMilliliters = values.customSizeMilliliters
+        can.occasionTags = values.occasionTags
+        can.moodTags = values.moodTags
+        can.temperatureRaw = values.temperatureRaw
+        can.sizeRaw = values.sizeRaw
+        can.buyAgainRaw = values.buyAgainRaw
+        can.flavourTags = resolvedTags(values.flavourTagSyncIDs, from: tagsBySyncID)
+        can.editionTags = resolvedTags(values.editionTagSyncIDs, from: tagsBySyncID)
+        can.specialTags = resolvedTags(values.specialTagSyncIDs, from: tagsBySyncID)
+    }
+
+    private func persistedCan(syncID: UUID) throws -> Can? {
+        let descriptor = FetchDescriptor<Can>(
+            predicate: #Predicate<Can> { candidate in
+                candidate.syncID == syncID
+            }
+        )
+        let matches = try modelContext.fetch(descriptor)
+        guard matches.count <= 1 else {
+            throw SippedCanEditPersistenceError.ambiguousStableIdentity
+        }
+        return matches.first
+    }
+
+    private func availableTagsBySyncID() -> [UUID: Tag] {
+        let persisted = (try? modelContext.fetch(FetchDescriptor<Tag>())) ?? []
+        var tagsBySyncID = Dictionary(
+            persisted.map { ($0.syncID, $0) },
+            uniquingKeysWith: { current, _ in current }
+        )
+        // Reconciliation may replace a selected duplicate tag while the form is open. Alias its
+        // retired identity to the canonical persisted winner so Keep Mine preserves the semantic
+        // selection without reattaching and resurrecting the deleted physical tag row.
+        for selected in flavourTags + editionTags + specialTags
+        where tagsBySyncID[selected.syncID] == nil {
+            if let canonical = persisted.first(where: {
+                $0.reconciliationKey == selected.reconciliationKey
+            }) {
+                tagsBySyncID[selected.syncID] = canonical
+            }
+        }
+        return tagsBySyncID
+    }
+
+    private func resolvedTags(_ ids: [UUID], from tagsBySyncID: [UUID: Tag]) -> [Tag] {
+        ids.compactMap { tagsBySyncID[$0] }
+    }
+
+    private func discardRemoteConflictDraft() {
+        discardStagedTags()
+        dismissAfterTextInputSettles()
     }
 
     private var parsedPrice: Double? {
@@ -1394,10 +1591,14 @@ struct CanFormView: View {
             )
         }
         do {
-            if let can {
-                ThumbnailCache.invalidate(for: can.persistentModelID)
-                try ExpeditionStore.invalidateAssociations(targeting: [can], context: modelContext)
-                modelContext.delete(can)
+            // A local delete intentionally wins over a remote edit. Fetching by immutable syncID
+            // ensures the latest merged row is deleted, while an already-remote-deleted row stays
+            // absent and is never recreated from the form's stale model reference.
+            let current = try editSession.flatMap { try persistedCan(syncID: $0.syncID) }
+            if let current {
+                ThumbnailCache.invalidate(for: current.persistentModelID)
+                try ExpeditionStore.invalidateAssociations(targeting: [current], context: modelContext)
+                modelContext.delete(current)
             }
             try modelContext.saveWithRollback()
         } catch {
@@ -1430,6 +1631,95 @@ struct CanFormView: View {
         }
     }
 
+}
+
+private struct CanEditConflictReviewView: View {
+    let review: CanEditConflictReview
+    let onKeepMine: () -> Void
+    let onUseRemote: () -> Void
+    let onRecreate: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch review.kind {
+                    case .overlappingChanges(let remote, let fields):
+                        Text("This can changed on another device while you were editing it. Sipped will keep non-overlapping changes automatically. Choose which version should win for the fields below.")
+                            .foregroundStyle(.secondary)
+
+                        ForEach(fields, id: \.self) { field in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(field.displayName)
+                                    .font(.headline)
+
+                                conflictValue(
+                                    title: "Mine",
+                                    value: review.draft.displayValue(for: field)
+                                )
+                                conflictValue(
+                                    title: "Remote",
+                                    value: remote.displayValue(for: field)
+                                )
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(
+                                SippedThemeColor.card,
+                                in: RoundedRectangle(cornerRadius: 14)
+                            )
+                        }
+
+                        Button("Keep Mine", action: onKeepMine)
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+
+                        Button("Use Remote", action: onUseRemote)
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+
+                    case .remotelyDeleted:
+                        Text("This can was deleted on another device while the editor was open. Deletion wins, so Sipped will not restore the deleted sync record automatically.")
+                            .foregroundStyle(.secondary)
+
+                        Text("You can recreate the draft as a completely new can with a new sync identity, or discard it.")
+                            .font(.callout)
+
+                        Button("Recreate as New Can", action: onRecreate)
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity)
+
+                        Button("Discard Draft", role: .destructive, action: onUseRemote)
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .sippedPrimaryContentLayout(topPadding: 20, bottomPadding: 20)
+            }
+            .sippedScreenBackground()
+            .navigationTitle("Review Changes")
+            .sippedInlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Back", action: onCancel)
+                }
+            }
+        }
+        .sippedThemeTint()
+        .sippedThemeResponsive()
+        .sippedFormSheetSize()
+    }
+
+    private func conflictValue(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .textSelection(.enabled)
+        }
+    }
 }
 
 // The form keeps this preview in memory only. Persisted collection thumbnails use their own cache,

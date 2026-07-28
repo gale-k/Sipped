@@ -264,7 +264,8 @@ that every peer has received every change.
 
 ## Conflict and deletion policy boundary
 
-This contract fixes product outcomes; issue #151 owns their implementation:
+These product outcomes are implemented by issue #151 and documented in
+[iCloud remote-change reconciliation and edit conflicts](ICLOUD_SYNC_RECONCILIATION.md):
 
 - the immutable V4 `syncID`, not `backupID`, determines whether two cans are the same record;
 - separately created records remain separate;
@@ -326,7 +327,7 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration exist. Verified adoption selects it only on iPhone and macOS; every nonproduction, iPad and visionOS store remains `.none`. | Keep production schema promotion disabled until the remaining verification epic is complete. | #149 and #150 complete; #154 |
 | V1→V3 migration opens one local store after verifying a V1 safety ZIP. Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | Keep the V3 evidence and current verified v13 safety ZIP after cutover and rollback. | #150 complete |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
-| Local save conflict handling does not observe remote revisions. | Revision-aware, idempotent remote reconciliation and conflict UI. | #151 |
+| Revision-aware, idempotent remote reconciliation observes successful managed imports; can forms three-way merge non-overlapping changes and review overlapping edits, while delete wins without reusing the deleted sync identity. | Keep production schema promotion gated until physical multi-device verification. | #151 complete; #154 |
 | iOS photo import downsamples; macOS retains original bytes. Thumbnails are already local and asynchronous. | One bounded cross-platform photo contract plus delayed-asset UI. | #152 |
 | Backup v13 is merge-only and exports a local snapshot without cloud status copy. | Retain manual backup; add stable sync IDs, cloud warnings and explicit replace/recovery semantics. | #153 |
 | Development schema creation is verified, but no end-to-end multi-device or production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |

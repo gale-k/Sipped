@@ -117,6 +117,7 @@ final class SippedCloudAdoptionController: ObservableObject {
     .couldNotDetermine
   @Published private(set) var isPerformingAction = false
   @Published private(set) var additionalLocalDataReview: SippedAdditionalLocalDataReview?
+  @Published private(set) var remoteReconciliationFailureMessage: String?
 
   private let accountMonitor: SippedCloudAccountMonitor
   private let seedLeaseStore: any SippedCloudSeedLeaseProviding
@@ -128,6 +129,8 @@ final class SippedCloudAdoptionController: ObservableObject {
   private var launchPreparation:
     (id: UUID, task: Task<SippedCloudAdoptionLaunchResult, Error>)?
   private var activeActionTask: Task<Void, Never>?
+  private var remoteReconciliationTask: Task<Void, Never>?
+  private var pendingRemoteImportEndedAt: Date?
   private var accountSnapshotCancellable: AnyCancellable?
   private weak var brandPreferencesController: BrandPreferencesController?
   private weak var fridgeLayoutController: FridgeLayoutController?
@@ -150,6 +153,9 @@ final class SippedCloudAdoptionController: ObservableObject {
           self?.handleAccountSnapshot(snapshot)
         }
       }
+    self.eventObserver.setCompletionHandler { [weak self] evidence in
+      self?.scheduleRemoteReconciliation(for: evidence)
+    }
   }
 
   var state: SippedCloudAdoptionState {
@@ -191,6 +197,12 @@ final class SippedCloudAdoptionController: ObservableObject {
   }
 
   var statusDetail: String {
+    if let remoteReconciliationFailureMessage,
+      ledger?.activeStore == .cloudV4,
+      ledger?.state == .available || ledger?.state == .additionalLocalData
+    {
+      return remoteReconciliationFailureMessage
+    }
     if let failureMessage = ledger?.failureMessage, !failureMessage.isEmpty {
       return failureMessage
     }
@@ -1074,6 +1086,86 @@ final class SippedCloudAdoptionController: ObservableObject {
       ))
   }
 
+  // MARK: - Ongoing managed-import reconciliation
+
+  private func scheduleRemoteReconciliation(
+    for evidence: SippedCloudManagedEventEvidence
+  ) {
+    guard evidence.type == .import else { return }
+    guard evidence.succeeded else {
+      if ledger?.activeStore == .cloudV4,
+        ledger?.state == .available || ledger?.state == .additionalLocalData
+      {
+        remoteReconciliationFailureMessage =
+          evidence.errorDescription
+          ?? "The latest iCloud import failed. Your existing local replica remains available."
+      }
+      return
+    }
+    pendingRemoteImportEndedAt = max(
+      pendingRemoteImportEndedAt ?? evidence.endedAt,
+      evidence.endedAt
+    )
+    guard remoteReconciliationTask == nil else { return }
+
+    remoteReconciliationTask = Task { @MainActor [weak self] in
+      guard let self else { return }
+      defer { self.remoteReconciliationTask = nil }
+      // Import notifications can arrive back-to-back. Coalescing them keeps reconciliation
+      // idempotent and avoids repeatedly projecting the same portable preference snapshot.
+      await Task.yield()
+      while let endedAt = self.pendingRemoteImportEndedAt {
+        self.pendingRemoteImportEndedAt = nil
+        await self.reconcileCompletedRemoteImport(endedAt: endedAt)
+      }
+    }
+  }
+
+  private func reconcileCompletedRemoteImport(endedAt: Date) async {
+    guard var ledger,
+      ledger.activeStore == .cloudV4,
+      ledger.state == .available || ledger.state == .additionalLocalData,
+      let cloud = runtimeContainer
+    else { return }
+
+    // Reconciliation can produce managed writes (for example, removing a duplicate tag). Refresh
+    // the account binding first so no repair is ever exported under a different iCloud account.
+    await accountMonitor.refresh()
+    accountSnapshot = accountMonitor.snapshot
+    guard case .available(let fingerprint) = accountSnapshot else { return }
+    guard ledger.accountFingerprint == fingerprint else {
+      handleAccountSnapshot(accountSnapshot)
+      return
+    }
+
+    do {
+      _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
+      if let brandPreferencesController, let fridgeLayoutController,
+        let portable = try? SippedV4PortablePreferencesSnapshot.capture(from: cloud)
+      {
+        // A partial portable document is an expected hydration state. Apply only a complete,
+        // validated snapshot and let a later managed import retry otherwise.
+        try SippedV4PortablePreferencesHydrator.apply(
+          portable,
+          brandPreferencesController: brandPreferencesController,
+          fridgeLayoutController: fridgeLayoutController,
+          defaults: defaults
+        )
+      }
+      ledger.lastCloudActivityAt = max(
+        ledger.lastCloudActivityAt ?? endedAt,
+        endedAt
+      )
+      try persist(ledger)
+      remoteReconciliationFailureMessage = nil
+    } catch {
+      // The managed local replica remains mounted and readable. A failed repair never falls back
+      // by overwriting either cloud data or the preserved local V4 recovery copy.
+      remoteReconciliationFailureMessage =
+        "Sipped received iCloud changes but could not reconcile them safely. \(error.localizedDescription)"
+    }
+  }
+
   // MARK: - Existing cloud hydration and launch
 
   private func discoverExistingCloudIfAvailable(
@@ -1248,9 +1340,15 @@ final class SippedCloudAdoptionController: ObservableObject {
         if snapshot.verification.combinedHash == lease.sourceVerificationHash {
           return snapshot
         }
-        // Issue #150 can prove only the immutable seed snapshot. A different valid hash may be a
-        // legitimate later edit or a partial import batch; deciding between them belongs to the
-        // remote-reconciliation contract in #151, so initial adoption must keep waiting.
+      }
+      if importEvents.last?.succeeded == true {
+        // A different complete hash after a successful managed import is a legitimate evolved
+        // replica, not evidence that this device may seed its independent local copy. Run the
+        // same idempotent repair used for ongoing imports, then verify the complete result.
+        _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
+        if let reconciled = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
+          return reconciled
+        }
       }
       try await Task.sleep(for: .milliseconds(200))
     }
@@ -1301,8 +1399,11 @@ final class SippedCloudAdoptionController: ObservableObject {
     )
     let cloud = try configuration.makeCloudV4Container()
     let availableSnapshot: SippedV4AdoptionSnapshot
-    if let cachedSnapshot = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
-      availableSnapshot = cachedSnapshot
+    if (try? SippedV4AdoptionSnapshot.capture(from: cloud)) != nil {
+      // A complete cached graph can contain logical duplicates imported while Sipped was not
+      // running. Repair it before projecting portable values or presenting the collection.
+      _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
+      availableSnapshot = try SippedV4AdoptionSnapshot.capture(from: cloud)
       // A complete cached replica needs no import evidence. Clear any checkpoint left by a process
       // that terminated after the store became complete but before it advanced the ledger.
       ledger.hydrationCheckpointAt = nil

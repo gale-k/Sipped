@@ -1,0 +1,147 @@
+# iCloud remote-change reconciliation and edit conflicts
+
+- Status: **implemented; production CloudKit schema remains unpromoted**
+- GitHub issue: [#151](https://github.com/gale-k/Sipped/issues/151)
+- Supported sync platforms: iPhone and native macOS
+- Deliberately local-only: iPad, visionOS, tests, previews, fixtures, migration staging and recovery
+
+## Managed synchronisation boundary
+
+Sipped continues to use managed SwiftData with the private `iCloud.Kai.Sipped` database. It does not
+read or write user `CKRecord` values and it does not introduce `CKSyncEngine`.
+
+`SippedCloudEventObserver` records
+`NSPersistentCloudKitContainer.eventChangedNotification` evidence in the existing device-local
+journal. A successful managed **import** is the ongoing reconciliation trigger. Back-to-back import
+events are coalesced, and every pass runs in its own `ModelContext`, so it cannot save or roll back a
+form's pending value state.
+
+Before a repair that may export managed writes, the adoption controller refreshes the current
+iCloud account fingerprint and compares it with the fingerprint bound to the adoption ledger. A
+different account immediately follows the existing quarantine and local-fallback path; records
+from two accounts are never merged automatically.
+
+A successful managed event is evidence that one framework operation ended. It is not labelled
+**Fully synced**, and Sipped does not expose a global pending-record count or a manual **Sync now**
+button.
+
+## Initial and ongoing hydration
+
+The immutable initial-seed hash remains the fastest proof for a later device. A structurally
+complete but different hash can now be accepted only after a successful managed import:
+
+1. run the same deterministic reconciliation used for ongoing imports;
+2. capture and validate the complete V4 content and portable-preference graph; and
+3. bind the cloud store only after the saved account fingerprint is revalidated.
+
+This recognises legitimate edits made after the initial seed without a quiet-time heuristic.
+Incomplete graphs continue waiting. A complete cached cloud graph is also reconciled before launch
+projection, including changes imported while Sipped was not running.
+
+`.hydrating` remains a strict no-op. `.completeGraph` is requested only for a complete cached graph
+or after a successful managed import. Individual reconciliation rules still treat nil relationships
+as potentially delayed: orphan expedition items, contradictory association targets, incomplete
+portable documents and invalid layouts retain their evidence rather than being guessed or deleted.
+
+## Deterministic record rules
+
+All ordering is independent from SwiftData's device-local `PersistentIdentifier`.
+
+### Cans
+
+- `syncID` is the only update identity.
+- `backupID` remains backup compatibility data and never collapses two cans.
+- Two separately logged cans with different `syncID` values always remain separate.
+- Causally ordered duplicate rows with one `syncID` select the highest revision, latest update,
+  earliest creation, most complete payload and stable payload ordering.
+- Associations targeting a removed physical duplicate are rewired before deletion.
+- Differing photo bytes or photo revision states are retained for
+  [#152](https://github.com/gale-k/Sipped/issues/152), because metadata may arrive before its asset.
+- Physically indistinguishable top ties remain untouched when managed SwiftData provides no stable
+  physical record identifier.
+
+### Tags
+
+Tags use canonical `(kind, brand scope, normalised name)` identity. The winning spelling and
+metadata are selected deterministically by revision/update ordering, every can relationship role is
+rewired, and only then are redundant tag rows removed. A newer intentional nil therefore remains
+nil rather than being refilled from an older duplicate.
+
+### Expeditions
+
+- Duplicate packs and items use immutable `syncID` first.
+- Hydrated pack-scoped items may also reconcile by `(pack syncID, itemID)` when their drink target
+  agrees.
+- Orphans and unresolved parent/target states remain separate.
+- Active selection is repaired per normalised brand using latest `importedAt`, then smallest
+  `syncID`.
+- When several physically indistinguishable copies tie for first place, every active candidate for
+  that brand is deactivated. This is the only fetch-order-independent way to restore the at-most-one-active
+  invariant without deleting evidence.
+
+Associations with competing scalar/relationship targets stay unresolved and visible to existing
+repair UI. Portable preferences and complete validated fridge layouts use the same deterministic
+winner ordering. Re-running a pass without new input produces zero changes.
+
+## Can editor conflicts
+
+`CanFormView` captures the can's immutable `syncID`, `revision` and every form-owned field when the
+editor opens. On Save it fetches the latest row by `syncID` and performs a field-level three-way
+merge:
+
+- a field changed only locally keeps the draft;
+- a field changed only remotely keeps the remote value;
+- the same final value on both devices is accepted without a conflict;
+- different local and remote edits to the same field open **Review Changes**.
+
+The review sheet lists the local and remote values for every overlapping field:
+
+- **Keep Mine** applies the local conflicting fields while still preserving non-overlapping remote
+  edits;
+- **Use Remote** discards the active draft and keeps the current remote record; and
+- **Back** returns to the editor without deciding.
+
+The form re-fetches before applying **Keep Mine**, so another import that arrives while the review
+sheet is open is included in the final merge. Favourite, shelf and other fields owned by different
+editors are not part of the form snapshot and are never overwritten by a can-form save.
+
+## Delete versus edit
+
+Delete wins:
+
+- a remote deletion discovered on Save never recreates the deleted `syncID`;
+- the review sheet offers **Recreate as New Can**, which allocates a new `syncID` and `backupID`;
+- **Discard Draft** accepts the deletion; and
+- a local Delete fetches and deletes the latest row by `syncID`, so a simultaneous remote edit does
+  not protect the record from an explicit deletion.
+
+If a deleted row reappears while the review sheet is open, Sipped returns to normal revision
+comparison instead of creating a duplicate.
+
+## Failure behaviour
+
+A failed managed import is reported as delayed/unavailable activity without deleting local data.
+If deterministic repair throws, the managed local replica remains mounted and readable, the
+preserved local V4 store and verified v13 safety backup remain untouched, and Settings reports that
+the imported changes could not be reconciled safely. Sipped never responds by deleting CloudKit
+records or overwriting the recovery copy.
+
+## Verification
+
+Local automated tests cover:
+
+- non-overlapping, overlapping and equal concurrent can edits;
+- remote deletion and explicit recreation policy;
+- stable can identity versus shared `backupID`;
+- deterministic tag, expedition, association and preference duplicates;
+- active-pack tie repair;
+- temporarily missing relationships and delayed photo state;
+- managed-import journal-before-delivery ordering;
+- evolved initial hydration after successful import;
+- ongoing import-triggered reconciliation; and
+- fixed-point idempotence on a second pass.
+
+Physical iPhone/macOS multi-device, offline, reinstall, account-switch, quota, TestFlight and
+development-schema verification remains the scope of
+[#154](https://github.com/gale-k/Sipped/issues/154). Production schema promotion remains prohibited
+until that issue and the remaining sync gates are complete.

@@ -145,9 +145,10 @@ retrying while records or required relationships are incomplete. An initial empt
 treated as an empty private database.
 
 A structurally valid but different cloud hash may be a legitimate edit after the seed or merely a
-later import batch that has not arrived. Issue #150 deliberately does not guess between them or use
-a quiet-time heuristic: it keeps the archived local copy selected until the reconciliation
-contract in [#151](https://github.com/gale-k/Sipped/issues/151) can classify that state.
+later import batch that has not arrived. After #151, Sipped accepts it only after a successful
+managed import, deterministic reconciliation and complete V4 verification. It does not use a
+quiet-time heuristic. See
+[iCloud remote-change reconciliation and edit conflicts](ICLOUD_SYNC_RECONCILIATION.md).
 
 If the first launch was offline, later online launches automatically retry that discovery before
 offering an upload. Only an explicit choice to remain local suppresses those retries. Before any
@@ -205,8 +206,6 @@ asset-hydration status belong to [#152](https://github.com/gale-k/Sipped/issues/
 
 This implementation does not promote the production schema. The following remain prerequisites:
 
-- [#151](https://github.com/gale-k/Sipped/issues/151): ongoing remote-change reconciliation and
-  edit/delete conflict handling;
 - [#152](https://github.com/gale-k/Sipped/issues/152): photo normalisation and asset hydration;
 - [#153](https://github.com/gale-k/Sipped/issues/153): general cloud-aware backup, import and
   restore semantics; and

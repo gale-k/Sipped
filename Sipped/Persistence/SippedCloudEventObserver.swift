@@ -23,6 +23,16 @@ protocol SippedCloudEventObserving: AnyObject {
     after date: Date,
     timeout: Duration
   ) async throws -> SippedCloudManagedEventEvidence
+  func setCompletionHandler(
+    _ handler: @escaping @MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void
+  )
+}
+
+extension SippedCloudEventObserving {
+  // Test doubles that only support adoption waits need not implement ongoing event delivery.
+  func setCompletionHandler(
+    _ handler: @escaping @MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void
+  ) {}
 }
 
 // Core Data keeps event history inside its persistent coordinator, which SwiftData does not expose.
@@ -120,6 +130,8 @@ final class SippedCloudEventObserver: SippedCloudEventObserving, @unchecked Send
   private var eventObserver: NSObjectProtocol?
   private var recordedEvents: [SippedCloudManagedEventEvidence] = []
   private var journalFailureDescription: String?
+  private var completionHandler:
+    (@MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void)?
 
   init(
     notificationCenter: NotificationCenter = .default,
@@ -211,7 +223,21 @@ final class SippedCloudEventObserver: SippedCloudEventObserving, @unchecked Send
     throw SippedCloudManagedEventError.timedOut(type: type)
   }
 
-  private func record(_ evidence: SippedCloudManagedEventEvidence) {
+  func setCompletionHandler(
+    _ handler: @escaping @MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void
+  ) {
+    completionHandler = handler
+  }
+
+  // Internal visibility lets local-only tests drive the exact durable completion seam without
+  // constructing Apple's opaque NSPersistentCloudKitContainer.Event type.
+  func record(_ evidence: SippedCloudManagedEventEvidence) {
+    defer {
+      // Delivery follows durable recording when possible. The controller still receives the
+      // evidence if journalling fails so it can surface that failure without leaving imported
+      // records unreconciled in memory.
+      completionHandler?(evidence)
+    }
     if !recordedEvents.contains(evidence) {
       recordedEvents.append(evidence)
     }

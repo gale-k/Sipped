@@ -1,0 +1,527 @@
+import Foundation
+
+// These are the fields owned by CanFormView. Fields edited elsewhere, such as favourite state or
+// shelf membership, are deliberately absent so a form save always preserves their latest value.
+nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Sendable {
+  case name
+  case aliases
+  case manuallyStoredBarcodes
+  case status
+  case notes
+  case rating
+  case tasteRating
+  case canDesignRating
+  case chaosRating
+  case emotionalAttachmentRating
+  case photo
+  case dateAdded
+  case dateBought
+  case dateDrank
+  case customPrice
+  case customCaffeine
+  case customTaurine
+  case customSugar
+  case customSize
+  case occasionTags
+  case moodTags
+  case temperature
+  case size
+  case buyAgain
+  case flavourTags
+  case editionTags
+  case specialTags
+
+  var displayName: String {
+    switch self {
+    case .name: "Name"
+    case .aliases: "Aliases"
+    case .manuallyStoredBarcodes: "Barcodes"
+    case .status: "Collection status"
+    case .notes: "Notes"
+    case .rating: "Rating"
+    case .tasteRating: "Taste rating"
+    case .canDesignRating: "Can design rating"
+    case .chaosRating: "Chaos rating"
+    case .emotionalAttachmentRating: "Emotional attachment"
+    case .photo: "Photo"
+    case .dateAdded: "Date added"
+    case .dateBought: "Date bought"
+    case .dateDrank: "Date drank"
+    case .customPrice: "Price"
+    case .customCaffeine: "Caffeine"
+    case .customTaurine: "Taurine"
+    case .customSugar: "Sugar"
+    case .customSize: "Custom size"
+    case .occasionTags: "Occasions"
+    case .moodTags: "Moods"
+    case .temperature: "Temperature"
+    case .size: "Can size"
+    case .buyAgain: "Buy again"
+    case .flavourTags: "Flavours"
+    case .editionTags: "Editions"
+    case .specialTags: "Special tags"
+    }
+  }
+}
+
+// Photo bytes participate in conflict detection, while the revision token provides a compact,
+// stable description for the review interface and keeps unchanged photos cheap to compare first.
+nonisolated struct SippedCanEditPhoto: Equatable, Sendable {
+  let revision: UUID
+  let data: Data?
+}
+
+// A value snapshot is detached from SwiftData. The form can therefore compare its original,
+// locally staged and latest persisted values without retaining another mutable model reference.
+nonisolated struct SippedCanEditValues: Equatable, Sendable {
+  var name: String
+  var aliases: [String]?
+  var manuallyStoredBarcodes: [String]?
+  var statusRaw: String
+  var notes: String
+  var rating: Double
+  var tasteRating: Double?
+  var canDesignRating: Double?
+  var chaosRating: Double?
+  var emotionalAttachmentRating: Double?
+  var photo: SippedCanEditPhoto
+  var dateAdded: Date
+  var dateBought: Date?
+  var dateDrank: Date?
+  var customPrice: Double?
+  var customCaffeineMilligrams: Int?
+  var customTaurineMilligrams: Int?
+  var customSugarGrams: Int?
+  var customSizeMilliliters: Int?
+  var occasionTags: [String]?
+  var moodTags: [String]?
+  var temperatureRaw: String?
+  var sizeRaw: String?
+  var buyAgainRaw: String?
+  var flavourTagSyncIDs: [UUID]
+  var editionTagSyncIDs: [UUID]
+  var specialTagSyncIDs: [UUID]
+
+  @MainActor
+  init(can: Can) {
+    name = can.name
+    aliases = can.aliases
+    manuallyStoredBarcodes = can.manuallyStoredBarcodes
+    statusRaw = can.statusRaw
+    notes = can.notes
+    rating = can.rating
+    tasteRating = can.tasteRating
+    canDesignRating = can.canDesignRating
+    chaosRating = can.chaosRating
+    emotionalAttachmentRating = can.emotionalAttachmentRating
+    photo = SippedCanEditPhoto(revision: can.photoRevision, data: can.photoData)
+    dateAdded = can.dateAdded
+    dateBought = can.dateBought
+    dateDrank = can.dateDrank
+    customPrice = can.customPrice
+    customCaffeineMilligrams = can.customCaffeineMilligrams
+    customTaurineMilligrams = can.customTaurineMilligrams
+    customSugarGrams = can.customSugarGrams
+    customSizeMilliliters = can.customSizeMilliliters
+    occasionTags = can.occasionTags
+    moodTags = can.moodTags
+    temperatureRaw = can.temperatureRaw
+    sizeRaw = can.sizeRaw
+    buyAgainRaw = can.buyAgainRaw
+    flavourTagSyncIDs = Self.sortedIDs(can.flavourTags)
+    editionTagSyncIDs = Self.sortedIDs(can.editionTags)
+    specialTagSyncIDs = Self.sortedIDs(can.specialTags)
+  }
+
+  // This memberwise-shaped initializer keeps form staging and focused tests readable while the
+  // model-capturing initializer above remains the only route that touches SwiftData.
+  init(
+    name: String,
+    aliases: [String]?,
+    manuallyStoredBarcodes: [String]?,
+    statusRaw: String,
+    notes: String,
+    rating: Double,
+    tasteRating: Double?,
+    canDesignRating: Double?,
+    chaosRating: Double?,
+    emotionalAttachmentRating: Double?,
+    photo: SippedCanEditPhoto,
+    dateAdded: Date,
+    dateBought: Date?,
+    dateDrank: Date?,
+    customPrice: Double?,
+    customCaffeineMilligrams: Int?,
+    customTaurineMilligrams: Int?,
+    customSugarGrams: Int?,
+    customSizeMilliliters: Int?,
+    occasionTags: [String]?,
+    moodTags: [String]?,
+    temperatureRaw: String?,
+    sizeRaw: String?,
+    buyAgainRaw: String?,
+    flavourTagSyncIDs: [UUID],
+    editionTagSyncIDs: [UUID],
+    specialTagSyncIDs: [UUID]
+  ) {
+    self.name = name
+    self.aliases = aliases
+    self.manuallyStoredBarcodes = manuallyStoredBarcodes
+    self.statusRaw = statusRaw
+    self.notes = notes
+    self.rating = rating
+    self.tasteRating = tasteRating
+    self.canDesignRating = canDesignRating
+    self.chaosRating = chaosRating
+    self.emotionalAttachmentRating = emotionalAttachmentRating
+    self.photo = photo
+    self.dateAdded = dateAdded
+    self.dateBought = dateBought
+    self.dateDrank = dateDrank
+    self.customPrice = customPrice
+    self.customCaffeineMilligrams = customCaffeineMilligrams
+    self.customTaurineMilligrams = customTaurineMilligrams
+    self.customSugarGrams = customSugarGrams
+    self.customSizeMilliliters = customSizeMilliliters
+    self.occasionTags = occasionTags
+    self.moodTags = moodTags
+    self.temperatureRaw = temperatureRaw
+    self.sizeRaw = sizeRaw
+    self.buyAgainRaw = buyAgainRaw
+    self.flavourTagSyncIDs = Self.sortedIDs(flavourTagSyncIDs)
+    self.editionTagSyncIDs = Self.sortedIDs(editionTagSyncIDs)
+    self.specialTagSyncIDs = Self.sortedIDs(specialTagSyncIDs)
+  }
+
+  func displayValue(for field: SippedCanEditField) -> String {
+    switch field {
+    case .name: name
+    case .aliases: Self.listDescription(aliases)
+    case .manuallyStoredBarcodes: Self.listDescription(manuallyStoredBarcodes)
+    case .status: statusRaw
+    case .notes: notes.isEmpty ? "None" : notes
+    case .rating: Self.numberDescription(rating)
+    case .tasteRating: Self.optionalNumberDescription(tasteRating)
+    case .canDesignRating: Self.optionalNumberDescription(canDesignRating)
+    case .chaosRating: Self.optionalNumberDescription(chaosRating)
+    case .emotionalAttachmentRating:
+      Self.optionalNumberDescription(emotionalAttachmentRating)
+    case .photo: photo.data == nil ? "No photo" : "Photo selected"
+    case .dateAdded: Self.dateDescription(dateAdded)
+    case .dateBought: Self.optionalDateDescription(dateBought)
+    case .dateDrank: Self.optionalDateDescription(dateDrank)
+    case .customPrice: Self.optionalNumberDescription(customPrice)
+    case .customCaffeine: Self.optionalIntegerDescription(customCaffeineMilligrams)
+    case .customTaurine: Self.optionalIntegerDescription(customTaurineMilligrams)
+    case .customSugar: Self.optionalIntegerDescription(customSugarGrams)
+    case .customSize: Self.optionalIntegerDescription(customSizeMilliliters)
+    case .occasionTags: Self.listDescription(occasionTags)
+    case .moodTags: Self.listDescription(moodTags)
+    case .temperature: temperatureRaw ?? "None"
+    case .size: sizeRaw ?? "None"
+    case .buyAgain: buyAgainRaw ?? "None"
+    case .flavourTags: Self.countDescription(flavourTagSyncIDs, singular: "flavour")
+    case .editionTags: Self.countDescription(editionTagSyncIDs, singular: "edition")
+    case .specialTags: Self.countDescription(specialTagSyncIDs, singular: "special tag")
+    }
+  }
+
+  private static func sortedIDs(_ tags: [Tag]) -> [UUID] {
+    sortedIDs(tags.map(\.syncID))
+  }
+
+  private static func sortedIDs(_ ids: [UUID]) -> [UUID] {
+    ids.sorted { $0.uuidString.lowercased() < $1.uuidString.lowercased() }
+  }
+
+  private static func listDescription(_ values: [String]?) -> String {
+    guard let values, !values.isEmpty else { return "None" }
+    return values.joined(separator: ", ")
+  }
+
+  private static func numberDescription(_ value: Double) -> String {
+    value.formatted(.number.precision(.fractionLength(0...2)))
+  }
+
+  private static func optionalNumberDescription(_ value: Double?) -> String {
+    value.map(numberDescription) ?? "None"
+  }
+
+  private static func optionalIntegerDescription(_ value: Int?) -> String {
+    value.map(String.init) ?? "None"
+  }
+
+  private static func dateDescription(_ value: Date) -> String {
+    value.formatted(date: .abbreviated, time: .omitted)
+  }
+
+  private static func optionalDateDescription(_ value: Date?) -> String {
+    value.map(dateDescription) ?? "None"
+  }
+
+  private static func countDescription(_ values: [UUID], singular: String) -> String {
+    "\(values.count) \(singular)\(values.count == 1 ? "" : "s")"
+  }
+}
+
+nonisolated struct SippedCanEditMerge: Equatable, Sendable {
+  let valuesKeepingMine: SippedCanEditValues
+  let remoteValues: SippedCanEditValues
+  let conflictingFields: [SippedCanEditField]
+  let didObserveRemoteChange: Bool
+}
+
+nonisolated enum SippedCanEditEvaluation: Equatable, Sendable {
+  case deleted
+  case ready(SippedCanEditMerge)
+}
+
+nonisolated enum SippedCanEditPersistenceError: LocalizedError, Equatable {
+  case ambiguousStableIdentity
+
+  var errorDescription: String? {
+    switch self {
+    case .ambiguousStableIdentity:
+      "Sipped found more than one stored can with this sync identity. Let iCloud finish reconciling, then try again."
+    }
+  }
+}
+
+// A session captures the immutable sync identity and the exact revision/value base visible when
+// editing began. It implements a conventional three-way merge without using backupID as identity.
+nonisolated struct SippedCanEditSession: Equatable, Sendable {
+  let syncID: UUID
+  let baseRevision: Int64
+  let baseValues: SippedCanEditValues
+
+  @MainActor
+  init(can: Can) {
+    syncID = can.syncID
+    baseRevision = can.revision
+    baseValues = SippedCanEditValues(can: can)
+  }
+
+  init(syncID: UUID, baseRevision: Int64, baseValues: SippedCanEditValues) {
+    self.syncID = syncID
+    self.baseRevision = baseRevision
+    self.baseValues = baseValues
+  }
+
+  func evaluate(
+    currentRevision: Int64?,
+    currentValues: SippedCanEditValues?,
+    draftValues: SippedCanEditValues
+  ) -> SippedCanEditEvaluation {
+    guard let currentRevision, let currentValues else { return .deleted }
+
+    var conflicts: [SippedCanEditField] = []
+    let merged = SippedCanEditValues(
+      name: merge(baseValues.name, draftValues.name, currentValues.name, .name, &conflicts),
+      aliases: merge(
+        baseValues.aliases,
+        draftValues.aliases,
+        currentValues.aliases,
+        .aliases,
+        &conflicts
+      ),
+      manuallyStoredBarcodes: merge(
+        baseValues.manuallyStoredBarcodes,
+        draftValues.manuallyStoredBarcodes,
+        currentValues.manuallyStoredBarcodes,
+        .manuallyStoredBarcodes,
+        &conflicts
+      ),
+      statusRaw: merge(
+        baseValues.statusRaw,
+        draftValues.statusRaw,
+        currentValues.statusRaw,
+        .status,
+        &conflicts
+      ),
+      notes: merge(baseValues.notes, draftValues.notes, currentValues.notes, .notes, &conflicts),
+      rating: merge(
+        baseValues.rating,
+        draftValues.rating,
+        currentValues.rating,
+        .rating,
+        &conflicts
+      ),
+      tasteRating: merge(
+        baseValues.tasteRating,
+        draftValues.tasteRating,
+        currentValues.tasteRating,
+        .tasteRating,
+        &conflicts
+      ),
+      canDesignRating: merge(
+        baseValues.canDesignRating,
+        draftValues.canDesignRating,
+        currentValues.canDesignRating,
+        .canDesignRating,
+        &conflicts
+      ),
+      chaosRating: merge(
+        baseValues.chaosRating,
+        draftValues.chaosRating,
+        currentValues.chaosRating,
+        .chaosRating,
+        &conflicts
+      ),
+      emotionalAttachmentRating: merge(
+        baseValues.emotionalAttachmentRating,
+        draftValues.emotionalAttachmentRating,
+        currentValues.emotionalAttachmentRating,
+        .emotionalAttachmentRating,
+        &conflicts
+      ),
+      photo: merge(
+        baseValues.photo,
+        draftValues.photo,
+        currentValues.photo,
+        .photo,
+        &conflicts
+      ),
+      dateAdded: merge(
+        baseValues.dateAdded,
+        draftValues.dateAdded,
+        currentValues.dateAdded,
+        .dateAdded,
+        &conflicts
+      ),
+      dateBought: merge(
+        baseValues.dateBought,
+        draftValues.dateBought,
+        currentValues.dateBought,
+        .dateBought,
+        &conflicts
+      ),
+      dateDrank: merge(
+        baseValues.dateDrank,
+        draftValues.dateDrank,
+        currentValues.dateDrank,
+        .dateDrank,
+        &conflicts
+      ),
+      customPrice: merge(
+        baseValues.customPrice,
+        draftValues.customPrice,
+        currentValues.customPrice,
+        .customPrice,
+        &conflicts
+      ),
+      customCaffeineMilligrams: merge(
+        baseValues.customCaffeineMilligrams,
+        draftValues.customCaffeineMilligrams,
+        currentValues.customCaffeineMilligrams,
+        .customCaffeine,
+        &conflicts
+      ),
+      customTaurineMilligrams: merge(
+        baseValues.customTaurineMilligrams,
+        draftValues.customTaurineMilligrams,
+        currentValues.customTaurineMilligrams,
+        .customTaurine,
+        &conflicts
+      ),
+      customSugarGrams: merge(
+        baseValues.customSugarGrams,
+        draftValues.customSugarGrams,
+        currentValues.customSugarGrams,
+        .customSugar,
+        &conflicts
+      ),
+      customSizeMilliliters: merge(
+        baseValues.customSizeMilliliters,
+        draftValues.customSizeMilliliters,
+        currentValues.customSizeMilliliters,
+        .customSize,
+        &conflicts
+      ),
+      occasionTags: merge(
+        baseValues.occasionTags,
+        draftValues.occasionTags,
+        currentValues.occasionTags,
+        .occasionTags,
+        &conflicts
+      ),
+      moodTags: merge(
+        baseValues.moodTags,
+        draftValues.moodTags,
+        currentValues.moodTags,
+        .moodTags,
+        &conflicts
+      ),
+      temperatureRaw: merge(
+        baseValues.temperatureRaw,
+        draftValues.temperatureRaw,
+        currentValues.temperatureRaw,
+        .temperature,
+        &conflicts
+      ),
+      sizeRaw: merge(
+        baseValues.sizeRaw,
+        draftValues.sizeRaw,
+        currentValues.sizeRaw,
+        .size,
+        &conflicts
+      ),
+      buyAgainRaw: merge(
+        baseValues.buyAgainRaw,
+        draftValues.buyAgainRaw,
+        currentValues.buyAgainRaw,
+        .buyAgain,
+        &conflicts
+      ),
+      flavourTagSyncIDs: merge(
+        baseValues.flavourTagSyncIDs,
+        draftValues.flavourTagSyncIDs,
+        currentValues.flavourTagSyncIDs,
+        .flavourTags,
+        &conflicts
+      ),
+      editionTagSyncIDs: merge(
+        baseValues.editionTagSyncIDs,
+        draftValues.editionTagSyncIDs,
+        currentValues.editionTagSyncIDs,
+        .editionTags,
+        &conflicts
+      ),
+      specialTagSyncIDs: merge(
+        baseValues.specialTagSyncIDs,
+        draftValues.specialTagSyncIDs,
+        currentValues.specialTagSyncIDs,
+        .specialTags,
+        &conflicts
+      )
+    )
+
+    return .ready(
+      SippedCanEditMerge(
+        valuesKeepingMine: merged,
+        remoteValues: currentValues,
+        conflictingFields: conflicts,
+        didObserveRemoteChange:
+          currentRevision != baseRevision || currentValues != baseValues
+      )
+    )
+  }
+
+  // A conflict keeps the local field in the prepared result; callers expose the decision before
+  // applying it. Non-overlapping remote fields are merged automatically in the same pass.
+  private func merge<Value: Equatable>(
+    _ base: Value,
+    _ local: Value,
+    _ remote: Value,
+    _ field: SippedCanEditField,
+    _ conflicts: inout [SippedCanEditField]
+  ) -> Value {
+    let changedLocally = local != base
+    let changedRemotely = remote != base
+    if changedLocally, changedRemotely, local != remote {
+      conflicts.append(field)
+      return local
+    }
+    if changedLocally { return local }
+    return remote
+  }
+}

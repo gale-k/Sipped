@@ -2,14 +2,20 @@ import Foundation
 import SwiftData
 
 // Reconciliation is deliberately disabled while a CloudKit relationship graph may still be
-// hydrating. Issue #151 will decide when a remote-change batch is complete enough to request the
-// destructive pass; callers cannot accidentally infer that merely from a temporary nil relation.
+// hydrating. Callers request the destructive pass only for a complete cache or after a successful
+// managed import; they cannot infer completion merely from a temporary nil relation.
 nonisolated enum SippedV4ReconciliationScope: Sendable {
   case hydrating
   case completeGraph
 }
 
+nonisolated private struct SippedCanPhotoReconciliationState: Hashable, Sendable {
+  let revision: UUID?
+  let data: Data?
+}
+
 nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
+  var mergedCans = 0
   var mergedTags = 0
   var mergedExpeditionPacks = 0
   var mergedExpeditionItems = 0
@@ -22,7 +28,8 @@ nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
   var unresolvedAssociations = 0
 
   var totalChanges: Int {
-    mergedTags
+    mergedCans
+      + mergedTags
       + mergedExpeditionPacks
       + mergedExpeditionItems
       + mergedAssociations
@@ -71,11 +78,22 @@ enum SippedV4Reconciler {
     )
     let layouts = try context.fetch(FetchDescriptor<SippedSchemaV4.FridgeLayout>())
 
-    reconcileTags(tags, cans: cans, in: context, report: &report)
+    let reconciledCans = reconcileCans(
+      cans,
+      associations: associations,
+      in: context,
+      report: &report
+    )
+    reconcileTags(tags, cans: reconciledCans, in: context, report: &report)
     let reconciledPacks = reconcilePacks(packs, items: items, in: context, report: &report)
     reconcileActivePacks(reconciledPacks, report: &report)
     reconcileItems(items, in: context, report: &report)
-    reconcileAssociations(associations, cans: cans, in: context, report: &report)
+    reconcileAssociations(
+      associations,
+      cans: reconciledCans,
+      in: context,
+      report: &report
+    )
     reconcilePortableBrandPreferences(preferences, in: context, report: &report)
     reconcilePortableAppPreferences(appPreferences, in: context, report: &report)
     reconcileFridgeLayouts(layouts, in: context, report: &report)
@@ -84,6 +102,54 @@ enum SippedV4Reconciler {
       try context.saveWithRollback()
     }
     return report
+  }
+
+  private static func reconcileCans(
+    _ cans: [SippedSchemaV4.Can],
+    associations: [SippedSchemaV4.GlobalDrinkAssociation],
+    in context: ModelContext,
+    report: inout SippedV4ReconciliationReport
+  ) -> [SippedSchemaV4.Can] {
+    var remaining = cans
+    for group in Dictionary(grouping: remaining, by: \.syncID).values where group.count > 1 {
+      // Issue #152 owns delayed CloudKit assets. A differing photo token or payload can still mean
+      // that only one physical row has hydrated its asset, so metadata reconciliation retains all
+      // candidates until that issue can prove photo completeness.
+      let photoStates = Set(
+        group.map {
+          SippedCanPhotoReconciliationState(
+            // Two absent assets are the same hydration state even though their placeholder tokens
+            // were independently defaulted. A token becomes meaningful only with photo bytes.
+            revision: $0.photoData == nil ? nil : $0.photoRevision,
+            data: $0.photoData
+          )
+        }
+      )
+      guard photoStates.count == 1 else { continue }
+      guard
+        let winner = rankedWinner(
+          group,
+          revision: \.revision,
+          updatedAt: \.updatedAt,
+          createdAt: \.createdAt,
+          syncID: \.syncID,
+          completeness: canCompleteness,
+          payloadKey: canPayloadKey
+        )
+      else { continue }
+
+      for loser in group where loser !== winner {
+        for association in associations where association.targetCanRecord === loser {
+          association.targetCanRecord = winner
+          association.targetCanSyncID = winner.syncID
+        }
+        context.delete(loser)
+        report.mergedCans += 1
+      }
+      let loserIDs = Set(group.filter { $0 !== winner }.map(\.persistentModelID))
+      remaining.removeAll { loserIDs.contains($0.persistentModelID) }
+    }
+    return remaining
   }
 
   private static func reconcileTags(
@@ -101,9 +167,6 @@ enum SippedV4Reconciler {
         : "sync|\(stableUUID(tag.syncID))"
     }
     for group in groups.values where group.count > 1 {
-      // V3 legitimately allows case-colliding tags. If their user-authored metadata disagrees,
-      // retain every row until #151 can surface that conflict instead of deleting evidence.
-      guard !hasConflictingTagMetadata(group) else { continue }
       guard
         let winner = rankedWinner(
           group,
@@ -182,7 +245,7 @@ enum SippedV4Reconciler {
     for group in Dictionary(grouping: remaining, by: \.syncID).values where group.count > 1 {
       let relatedPackStates = Set(group.map { $0.packRecord?.syncID })
       // A nil parent can be an intentional clear, not a missing value. Any relationship-state
-      // disagreement remains for #151 rather than reattaching an older parent.
+      // disagreement remains unresolved rather than reattaching an older parent.
       guard relatedPackStates.count <= 1 else { continue }
       guard
         let winner = rankedWinner(
@@ -215,7 +278,7 @@ enum SippedV4Reconciler {
         group.map { SippedV4IdentityCanonicalizer.trimmed($0.globalDrinkKey) }
       )
       // The item key alone cannot resolve contradictory drink links or an incomplete empty link.
-      // Preserve every candidate so #151 can repair the pack without silently retargeting it.
+      // Preserve every candidate for explicit repair rather than silently retargeting it.
       guard globalDrinkKeys.count == 1, globalDrinkKeys.first?.isEmpty == false else { continue }
       guard
         let winner = rankedWinner(
@@ -254,10 +317,16 @@ enum SippedV4Reconciler {
       let tiedWinners = group.filter {
         $0.importedAt == winner.importedAt && $0.syncID == winner.syncID
       }
-      // Managed SwiftData does not expose a stable CloudKit physical-record identifier. If the
-      // leading candidates tie, different fetch orders could deactivate opposite rows and
-      // converge to no active pack, so retain the ambiguity for issue #151.
-      guard tiedWinners.count == 1 else { continue }
+      if tiedWinners.count > 1 {
+        // Managed SwiftData exposes no cross-device physical-record ID. Deactivating every
+        // candidate in this brand is the only fetch-order-independent repair; retaining an older
+        // active loser could otherwise leave another multi-active group after this pass.
+        for candidate in group where candidate.isActive {
+          candidate.isActive = false
+          report.correctedActivePacks += 1
+        }
+        continue
+      }
       for loser in group where loser !== winner && loser.isActive {
         loser.isActive = false
         report.correctedActivePacks += 1
@@ -297,7 +366,7 @@ enum SippedV4Reconciler {
         || backupIDStates.count > 1
       {
         // Competing targets cannot be collapsed into one row without losing the candidate that
-        // #151 must show during repair. Absence is also a state because it may be a newer clear.
+        // explicit repair must show. Absence is also a state because it may be a newer clear.
         // Keep every row and all target evidence, marking each unresolved.
         for association in group where !association.requiresResolution {
           association.requiresResolution = true
@@ -482,11 +551,6 @@ enum SippedV4Reconciler {
     completeness: (Model) -> Int,
     payloadKey: (Model) -> String
   ) -> Model? {
-    let distinctSyncIDs = Set(models.map { $0[keyPath: syncID] })
-    let distinctPayloads = Set(models.map(payloadKey))
-    // Separate immutable identities have no shared causal revision history. Only semantically
-    // matching payloads are safe to collapse; divergent user values remain for issue #151.
-    guard distinctSyncIDs.count <= 1 || distinctPayloads.count <= 1 else { return nil }
     let ranked = models.sorted { lhs, rhs in
       if lhs[keyPath: revision] != rhs[keyPath: revision] {
         return lhs[keyPath: revision] > rhs[keyPath: revision]
@@ -508,15 +572,6 @@ enum SippedV4Reconciler {
     guard let winner = ranked.first else { return nil }
     guard ranked.count > 1 else { return winner }
     let runnerUp = ranked[1]
-    // Matching immutable identity plus matching mutation metadata describes concurrent payloads,
-    // not two causally ordered revisions. Retain both even when completeness or payload differs;
-    // a lexical payload is deterministic but is not evidence that one user edit superseded another.
-    if winner[keyPath: syncID] == runnerUp[keyPath: syncID],
-      winner[keyPath: revision] == runnerUp[keyPath: revision],
-      winner[keyPath: updatedAt] == runnerUp[keyPath: updatedAt]
-    {
-      return nil
-    }
     // If every stable comparison value ties, managed SwiftData offers no cross-device physical
     // identifier with which to choose. Returning nil preserves both rows instead of relying on
     // fetch order and risking that different devices delete opposite CloudKit records.
@@ -576,24 +631,28 @@ enum SippedV4Reconciler {
     }
   }
 
-  private static func hasConflictingTagMetadata(_ tags: [SippedSchemaV4.Tag]) -> Bool {
-    // Optional absence is a real state: it may be an intentional clear rather than incomplete
-    // hydration. Without per-field provenance, nil versus a value is therefore also a conflict.
-    Set(tags.map(\.caffeineMilligrams)).count > 1
-      || Set(tags.map(\.taurineMilligrams)).count > 1
-      || Set(tags.map(\.sugarGrams)).count > 1
-      || Set(tags.map(\.completionTotal)).count > 1
-  }
-
-  // Payload keys first prevent divergent distinct identities from being collapsed, then provide
-  // deterministic ordering for otherwise equal semantic records without consulting the
-  // device-local PersistentIdentifier.
+  // Payload keys provide the final deterministic ordering for concurrent logical duplicates
+  // without consulting the device-local PersistentIdentifier.
   private static func tagCompleteness(_ tag: SippedSchemaV4.Tag) -> Int {
     presentCount([
       tag.caffeineMilligrams != nil,
       tag.taurineMilligrams != nil,
       tag.sugarGrams != nil,
       tag.completionTotal != nil,
+    ])
+  }
+
+  private static func canCompleteness(_ can: SippedSchemaV4.Can) -> Int {
+    presentCount([
+      can.catalogueDrinkIDRaw != nil,
+      can.aliases != nil,
+      can.manuallyStoredBarcodes != nil,
+      can.photoData != nil,
+      can.dateBought != nil,
+      can.dateDrank != nil,
+      can.flavourTagRecords != nil,
+      can.editionTagRecords != nil,
+      can.specialTagRecords != nil,
     ])
   }
 
@@ -670,6 +729,49 @@ enum SippedV4Reconciler {
       stableUUIDs(tag.flavourCanRecords?.map(\.syncID)),
       stableUUIDs(tag.editionCanRecords?.map(\.syncID)),
       stableUUIDs(tag.specialCanRecords?.map(\.syncID)),
+    ])
+  }
+
+  private static func canPayloadKey(_ can: SippedSchemaV4.Can) -> String {
+    stablePayload([
+      stableUUID(can.backupID),
+      can.name,
+      can.brandIDRaw,
+      stableOptionalString(can.catalogueDrinkIDRaw),
+      stableOptionalStrings(can.aliases),
+      stableOptionalStrings(can.manuallyStoredBarcodes),
+      can.statusRaw,
+      can.notes,
+      can.story,
+      stableBool(can.hasStory),
+      stableBool(can.hasTexture),
+      stableDouble(can.rating),
+      stableOptionalDouble(can.tasteRating),
+      stableOptionalDouble(can.canDesignRating),
+      stableOptionalDouble(can.chaosRating),
+      stableOptionalDouble(can.emotionalAttachmentRating),
+      stableUUID(can.photoRevision),
+      stableDate(can.dateAdded),
+      stableOptionalDate(can.dateBought),
+      stableOptionalDate(can.dateDrank),
+      stableOptionalDouble(can.customPrice),
+      stableOptionalInt(can.customCaffeineMilligrams),
+      stableOptionalInt(can.customTaurineMilligrams),
+      stableOptionalInt(can.customSugarGrams),
+      stableOptionalInt(can.customSizeMilliliters),
+      stableBool(can.isFavourite),
+      stableOptionalStrings(can.shelfNames),
+      stableOptionalStrings(can.contextTags),
+      stableOptionalString(can.occasionTagRaw),
+      stableOptionalString(can.moodTagRaw),
+      stableOptionalStrings(can.occasionTags),
+      stableOptionalStrings(can.moodTags),
+      stableOptionalString(can.temperatureRaw),
+      stableOptionalString(can.sizeRaw),
+      stableOptionalString(can.buyAgainRaw),
+      stableUUIDs(can.flavourTagRecords?.map(\.syncID)),
+      stableUUIDs(can.editionTagRecords?.map(\.syncID)),
+      stableUUIDs(can.specialTagRecords?.map(\.syncID)),
     ])
   }
 
@@ -783,8 +885,16 @@ enum SippedV4Reconciler {
     value.map { "1\($0)" } ?? "0"
   }
 
+  private static func stableOptionalDouble(_ value: Double?) -> String {
+    value.map { "1\(stableDouble($0))" } ?? "0"
+  }
+
   private static func stableDate(_ value: Date) -> String {
     stableDouble(value.timeIntervalSinceReferenceDate)
+  }
+
+  private static func stableOptionalDate(_ value: Date?) -> String {
+    value.map { "1\(stableDate($0))" } ?? "0"
   }
 
   private static func stableOptionalString(_ value: String?) -> String {
