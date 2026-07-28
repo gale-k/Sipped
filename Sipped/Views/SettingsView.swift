@@ -1376,7 +1376,10 @@ struct SettingsView: View {
     }
 
     private var cloudSyncStatusSymbol: String {
-        switch cloudAdoptionController.state {
+        if cloudAdoptionController.managedExportFailureMessage != nil {
+            return "exclamationmark.icloud.fill"
+        }
+        return switch cloudAdoptionController.state {
         case .available: "checkmark.icloud.fill"
         case .paused: "exclamationmark.icloud.fill"
         case .additionalLocalData: "person.crop.circle.badge.exclamationmark"
@@ -1386,7 +1389,10 @@ struct SettingsView: View {
     }
 
     private var cloudSyncStatusColour: SippedThemeColor {
-        switch cloudAdoptionController.state {
+        if cloudAdoptionController.managedExportFailureMessage != nil {
+            return SippedThemeColor.dangerText
+        }
+        return switch cloudAdoptionController.state {
         case .available: SippedThemeColor.accent
         case .paused, .additionalLocalData: SippedThemeColor.dangerText
         default: SippedThemeColor.secondaryText

@@ -22,6 +22,8 @@ enum ThumbnailCache {
     nonisolated private static let stagedImageLock = NSLock()
     nonisolated(unsafe) private static var stagedImages: [String: PlatformImage] = [:]
     nonisolated(unsafe) private static var stagedImageOrder: [String] = []
+    nonisolated private static let knownKeyLock = NSLock()
+    nonisolated(unsafe) private static var knownKeysByModelID: [String: Set<String>] = [:]
     nonisolated(unsafe) private static let fileManager = FileManager.default
     nonisolated private static let diskFolderName = "DrinkThumbnails"
 
@@ -173,11 +175,29 @@ enum ThumbnailCache {
         // The persisted revision changes only during a photo mutation, avoiding a full Data scan
         // whenever SwiftUI reevaluates a thumbnail-bearing view.
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
-        return "\(variant)-\(idPart)-\(photoRevision.uuidString)"
+        let key = "\(variant)-\(idPart)-\(photoRevision.uuidString)"
+        _ = knownKeyLock.withLock {
+            knownKeysByModelID[idPart, default: []].insert(key)
+        }
+        return key
     }
 
     nonisolated static func invalidate(for id: PersistentIdentifier) {
         let idPart = String(describing: id).filter { $0.isLetter || $0.isNumber }
+        let knownKeys = knownKeyLock.withLock {
+            knownKeysByModelID.removeValue(forKey: idPart) ?? []
+        }
+        // Remove known decoded and staged variants synchronously. A deleted can must not leave its
+        // photo retained in the process merely because disk cleanup happens on a utility task.
+        for key in knownKeys {
+            memoryCache.removeObject(forKey: key as NSString)
+        }
+        stagedImageLock.withLock {
+            for key in knownKeys {
+                stagedImages[key] = nil
+            }
+            stagedImageOrder.removeAll { knownKeys.contains($0) }
+        }
         Task.detached(priority: .utility) {
             removeDiskThumbnails(matching: idPart)
         }

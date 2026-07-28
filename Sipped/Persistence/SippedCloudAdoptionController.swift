@@ -118,6 +118,7 @@ final class SippedCloudAdoptionController: ObservableObject {
   @Published private(set) var isPerformingAction = false
   @Published private(set) var additionalLocalDataReview: SippedAdditionalLocalDataReview?
   @Published private(set) var remoteReconciliationFailureMessage: String?
+  @Published private(set) var managedExportFailureMessage: String?
 
   private let accountMonitor: SippedCloudAccountMonitor
   private let seedLeaseStore: any SippedCloudSeedLeaseProviding
@@ -170,7 +171,13 @@ final class SippedCloudAdoptionController: ObservableObject {
   }
 
   var statusTitle: String {
-    switch state {
+    if managedExportFailureMessage != nil,
+      ledger?.activeStore == .cloudV4,
+      ledger?.state == .available || ledger?.state == .additionalLocalData
+    {
+      return "Saved on this device · Sync delayed"
+    }
+    return switch state {
     case .preparingLocal, .buildingLocalV4:
       "Preparing your Sipped data"
     case .creatingSafetyBackup:
@@ -197,6 +204,12 @@ final class SippedCloudAdoptionController: ObservableObject {
   }
 
   var statusDetail: String {
+    if let managedExportFailureMessage,
+      ledger?.activeStore == .cloudV4,
+      ledger?.state == .available || ledger?.state == .additionalLocalData
+    {
+      return managedExportFailureMessage
+    }
     if let remoteReconciliationFailureMessage,
       ledger?.activeStore == .cloudV4,
       ledger?.state == .available || ledger?.state == .additionalLocalData
@@ -220,19 +233,19 @@ final class SippedCloudAdoptionController: ObservableObject {
         break
       }
     }
-    switch state {
+    return switch state {
     case .localOnly, .awaitingAuthority:
-      return "Your verified V4 copy remains local. Confirm this device before the first iCloud upload."
+      "Your verified V4 copy remains local. Confirm this device before the first iCloud upload."
     case .additionalLocalData:
-      return "This device had separate local records. They will not upload until you review and confirm them."
+      "This device had separate local records. They will not upload until you review and confirm them."
     case .available:
-      return "Sipped uses your private iCloud database. Manual ZIP backups remain available separately."
+      "Sipped uses your private iCloud database. Manual ZIP backups remain available separately."
     case .waitingForInitialHydration:
-      return "Cloud records and relationships may arrive in stages. Sipped will not present an empty collection as complete."
+      "Cloud records and relationships may arrive in stages. Sipped will not present an empty collection as complete."
     case .paused:
-      return "Your preserved local store and verified v13 backup remain available."
+      "Your preserved local store and verified v13 backup remain available."
     default:
-      return "Sipped is preserving the V3 store and verifying each adoption checkpoint before continuing."
+      "Sipped is preserving the V3 store and verifying each adoption checkpoint before continuing."
     }
   }
 
@@ -1091,6 +1104,23 @@ final class SippedCloudAdoptionController: ObservableObject {
   private func scheduleRemoteReconciliation(
     for evidence: SippedCloudManagedEventEvidence
   ) {
+    if evidence.type == .export {
+      guard ledger?.activeStore == .cloudV4,
+        ledger?.state == .available || ledger?.state == .additionalLocalData
+      else { return }
+      if evidence.succeeded {
+        // A later successful managed export is the only evidence used to clear the delayed-sync
+        // warning. Sipped never claims that every device has already observed the change.
+        managedExportFailureMessage = nil
+      } else {
+        let detail = evidence.errorDescription.map { " \($0)" } ?? ""
+        // SwiftData keeps the local transaction after quota, network or asset upload failures.
+        // Reporting that fact avoids prompting a destructive photo removal as a recovery step.
+        managedExportFailureMessage =
+          "The latest iCloud upload was delayed. Your photo and other edits remain saved on this device, and the system will retry automatically.\(detail)"
+      }
+      return
+    }
     guard evidence.type == .import else { return }
     guard evidence.succeeded else {
       if ledger?.activeStore == .cloudV4,

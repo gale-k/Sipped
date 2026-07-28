@@ -55,8 +55,10 @@ All ordering is independent from SwiftData's device-local `PersistentIdentifier`
 - Causally ordered duplicate rows with one `syncID` select the highest revision, latest update,
   earliest creation, most complete payload and stable payload ordering.
 - Associations targeting a removed physical duplicate are rewired before deletion.
-- Differing photo bytes or photo revision states are retained for
-  [#152](https://github.com/gale-k/Sipped/issues/152), because metadata may arrive before its asset.
+- One hydrated payload and a metadata-only copy can merge only when their `photoRevision` matches.
+  Different revisions or different payloads remain separate, preventing delayed bytes from
+  resurrecting a newer removal. See
+  [iCloud Photo Asset Contract](ICLOUD_SYNC_PHOTO_ASSETS.md).
 - Physically indistinguishable top ties remain untouched when managed SwiftData provides no stable
   physical record identifier.
 

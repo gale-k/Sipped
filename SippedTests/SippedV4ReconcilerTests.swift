@@ -175,7 +175,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
   }
 
-  func testCanDuplicatesWaitWhenPhotoAssetStatesDiffer() throws {
+  func testCanDuplicatesMergeWhenOnlyOneCopyHasHydratedTheSharedPhotoRevision() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let syncID = UUID()
@@ -206,7 +206,44 @@ final class SippedV4ReconcilerTests: XCTestCase {
     try context.save()
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+    XCTAssertEqual(report.mergedCans, 1)
+    XCTAssertEqual(report.hydratedPhotoAssets, 1)
+    let reconciled = try XCTUnwrap(
+      ModelContext(container).fetch(FetchDescriptor<SippedSchemaV4.Can>()).first
+    )
+    XCTAssertEqual(reconciled.name, "Metadata arrived first")
+    XCTAssertEqual(reconciled.photoRevision, sharedPhotoRevision)
+    XCTAssertEqual(reconciled.photoData, Data([1, 2, 3]))
+  }
+
+  func testCanDuplicatesDoNotResurrectPhotoAcrossDifferentRevisions() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    let syncID = UUID()
+    context.insert(
+      SippedSchemaV4.Can(
+        syncID: syncID,
+        revision: 1,
+        name: "Older photo",
+        photoData: Data([1, 2, 3]),
+        photoRevision: UUID()
+      )
+    )
+    context.insert(
+      SippedSchemaV4.Can(
+        syncID: syncID,
+        revision: 2,
+        name: "Newer removal",
+        photoData: nil,
+        photoRevision: UUID()
+      )
+    )
+    try context.save()
+
+    let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+
     XCTAssertEqual(report.mergedCans, 0)
+    XCTAssertEqual(report.hydratedPhotoAssets, 0)
     XCTAssertEqual(
       try ModelContext(container).fetchCount(FetchDescriptor<SippedSchemaV4.Can>()),
       2

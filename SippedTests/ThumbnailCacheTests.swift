@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import Sipped
 
 #if canImport(UIKit)
@@ -54,6 +55,29 @@ final class ThumbnailCacheTests: XCTestCase {
         // the requested miss-only size merely because there is intentionally no disk copy.
         XCTAssertEqual(cached.size.width, source.size.width, accuracy: 0.5)
         XCTAssertEqual(cached.size.height, source.size.height, accuracy: 0.5)
+    }
+
+    func testInvalidatingDeletedCanRemovesKnownMemoryThumbnail() throws {
+        let container = try SippedStoreConfiguration.makeV4TestContainer()
+        let can = Can(name: "Delete photo cache", brandIDRaw: BrandID.monsterEnergy.rawValue)
+        container.mainContext.insert(can)
+        try container.mainContext.save()
+        let key = try XCTUnwrap(
+            ThumbnailCache.key(
+                for: can.persistentModelID,
+                photoRevision: can.photoRevision,
+                photoData: Data([1]),
+                variant: "grid"
+            )
+        )
+        let image = makeImage(size: CGSize(width: 80, height: 120))
+        ThumbnailCache.store(image, forKey: key, persistToDisk: false)
+        XCTAssertNotNil(ThumbnailCache.memoryImage(forKey: key))
+
+        ThumbnailCache.invalidate(for: can.persistentModelID)
+
+        // Memory cleanup is synchronous even though regenerable disk files are removed off-main.
+        XCTAssertNil(ThumbnailCache.memoryImage(forKey: key))
     }
 
     private func makeImage(size: CGSize) -> PlatformImage {

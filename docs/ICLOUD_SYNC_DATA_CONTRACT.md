@@ -95,7 +95,7 @@ states otherwise.
 | Can ratings, notes, story, Story/Texture applicability | Synchronised source | User-authored content and per-record applicability must converge. |
 | Can dates and price/nutrition/size overrides | Synchronised source | They are the source for history, spend and nutrition derivations. |
 | Can shelf names, context tags, occasions, moods, temperature and size | Synchronised source | These are durable user classifications attached to one record. |
-| Canonical stored can photo and `photoRevision` | Synchronised source | The stored photo payload—not a thumbnail—uses external binary storage in V4. #152 defines normalisation, size limits and hydration. |
+| Canonical stored can photo and `photoRevision` | Synchronised source | The stored photo payload—not a thumbnail—uses external binary storage in V4. New imports use the bounded cross-platform contract in [iCloud Photo Asset Contract](ICLOUD_SYNC_PHOTO_ASSETS.md). |
 | `Tag` definition and nutrition/completion values | Synchronised source | Tags are user-managed taxonomy. V4 uses stable identity plus canonical `(kind, brand, normalised name)` reconciliation. |
 | Can–tag relationships | Synchronised source | Relationships are part of collection meaning. Views must tolerate them arriving after either record. |
 | `ExpeditionPack` and active state | Synchronised source | Installed user expedition state follows the user. One-active-pack-per-brand is enforced by deterministic reconciliation rather than `.unique`. |
@@ -328,7 +328,7 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | V1→V3 migration opens one local store after verifying a V1 safety ZIP. Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | Keep the V3 evidence and current verified v13 safety ZIP after cutover and rollback. | #150 complete |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
 | Revision-aware, idempotent remote reconciliation observes successful managed imports; can forms three-way merge non-overlapping changes and review overlapping edits, while delete wins without reusing the deleted sync identity. | Keep production schema promotion gated until physical multi-device verification. | #151 complete; #154 |
-| iOS photo import downsamples; macOS retains original bytes. Thumbnails are already local and asynchronous. | One bounded cross-platform photo contract plus delayed-asset UI. | #152 |
+| iOS and macOS now share bounded ImageIO normalisation; thumbnails stay local, delayed assets have placeholders/retry, and managed-export failures preserve local bytes. | Keep physical multi-device and quota-recovery evidence as a release gate. | #152 complete; #154 |
 | Backup v13 is merge-only and exports a local snapshot without cloud status copy. | Retain manual backup; add stable sync IDs, cloud warnings and explicit replace/recovery semantics. | #153 |
 | Development schema creation is verified, but no end-to-end multi-device or production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |
 

@@ -201,6 +201,75 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     )
   }
 
+  func testFailedManagedExportKeepsLocalPhotoAndSurfacesDelayedSync() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "20600000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "20600000-0000-4000-8000-000000000002")!,
+      name: "Photo upload"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let verifiedLease = SippedCloudSeedLease(
+      operationID: fixture.operationID,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: FakeCloudSeedLeaseStore(lease: verifiedLease),
+      eventObserver: eventObserver
+    )
+    let launch = try await prepare(controller, fixture: fixture)
+    let can = try XCTUnwrap(
+      launch.container.mainContext.fetch(FetchDescriptor<Can>()).first
+    )
+    let localPhoto = Data([0xFF, 0xD8, 0x53, 0x49, 0x50, 0x50, 0x45, 0x44])
+    XCTAssertTrue(can.replacePhotoData(with: localPhoto))
+    let localRevision = can.photoRevision
+    try launch.container.mainContext.save()
+
+    eventObserver.emit(
+      SippedCloudManagedEventEvidence(
+        type: .export,
+        startedAt: fixture.fixedDate.addingTimeInterval(30),
+        endedAt: fixture.fixedDate.addingTimeInterval(31),
+        succeeded: false,
+        errorDescription: "iCloud storage is full."
+      )
+    )
+
+    XCTAssertEqual(can.photoData, localPhoto)
+    XCTAssertEqual(can.photoRevision, localRevision)
+    XCTAssertEqual(controller.statusTitle, "Saved on this device · Sync delayed")
+    XCTAssertTrue(controller.statusDetail.contains("remain saved on this device"))
+    XCTAssertTrue(controller.statusDetail.contains("iCloud storage is full"))
+
+    eventObserver.emit(
+      SippedCloudManagedEventEvidence(
+        type: .export,
+        startedAt: fixture.fixedDate.addingTimeInterval(32),
+        endedAt: fixture.fixedDate.addingTimeInterval(33),
+        succeeded: true,
+        errorDescription: nil
+      )
+    )
+    XCTAssertNil(controller.managedExportFailureMessage)
+    XCTAssertEqual(controller.statusTitle, "iCloud sync is available")
+    XCTAssertEqual(can.photoData, localPhoto)
+  }
+
   func testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport() async throws {
     let sharedCan = CanSeed(
       syncID: UUID(uuidString: "21000000-0000-4000-8000-000000000001")!,

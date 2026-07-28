@@ -910,6 +910,9 @@ private struct BrandManagementView: View {
 
   private func deleteAssociatedData(for brandID: BrandID) throws {
     for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == brandID {
+      // Full-size bytes disappear with the SwiftData row; clear every device-local thumbnail
+      // variant as well so brand deletion leaves no derived image data behind.
+      ThumbnailCache.invalidate(for: can.persistentModelID)
       modelContext.delete(can)
     }
     for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == brandID {

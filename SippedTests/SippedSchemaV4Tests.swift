@@ -81,6 +81,26 @@ final class SippedSchemaV4Tests: XCTestCase {
 
   }
 
+  func testRemovingPhotoClearsExternalPayloadAndAdvancesMutationEvidence() throws {
+    let originalPhoto = Data([0xFF, 0xD8, 0x53, 0x49, 0x50, 0x50, 0x45, 0x44])
+    let can = Can(
+      name: "Photo removal",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      photoData: originalPhoto
+    )
+    let originalPhotoRevision = can.photoRevision
+    let originalRecordRevision = can.revision
+
+    XCTAssertTrue(can.replacePhotoData(with: nil))
+
+    // External storage follows the SwiftData attribute lifecycle; the new photo revision also
+    // invalidates every local thumbnail key without retaining the removed full-size bytes.
+    XCTAssertNil(can.photoData)
+    XCTAssertNotEqual(can.photoRevision, originalPhotoRevision)
+    XCTAssertEqual(can.revision, originalRecordRevision + 1)
+    XCTAssertFalse(can.replacePhotoData(with: nil))
+  }
+
   func testHistoricalPreviewAndV4LocalFactoriesOpenTogether() throws {
     // Runtime source-tree enumeration is unavailable to a sandboxed XCTest host. Opening every
     // reviewed factory together instead proves that frozen, preview and V4 schemas remain isolated
