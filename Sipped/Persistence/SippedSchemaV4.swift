@@ -4,9 +4,9 @@ import SwiftData
 import UIKit
 #endif
 
-// V4 is intentionally separate from SippedMigrationPlan. Issue #150 will copy a verified V3
-// source into a fresh V4 destination; adding V4 to the live plan here would rewrite the user's
-// existing store before adoption and remove the guaranteed rollback boundary.
+// V4 remains separate from SippedMigrationPlan. Existing users reach it only through the verified
+// cross-store adoption copy; adding V4 to the live plan would rewrite V3 in place and remove the
+// guaranteed rollback boundary.
 nonisolated enum SippedSchemaV4: VersionedSchema {
   static let versionIdentifier = Schema.Version(4, 0, 0)
 
@@ -108,6 +108,10 @@ extension SippedStoreConfiguration {
     )
   }
 
+  nonisolated static var v4ProductionCloudStoreURL: URL {
+    v4ProductionCloudConfiguration().url
+  }
+
   @MainActor
   static func makeV4ProductionCloudContainer() throws -> ModelContainer {
     guard SippedCloudPlatformPolicy.usesPrivateCloudDatabase else {
@@ -120,8 +124,8 @@ extension SippedStoreConfiguration {
     )
   }
 
-  // Issue #150 will call this platform-aware entry point only after adoption has passed its safety
-  // checks. iPad and visionOS receive a separate local V4 store and cannot discover CloudKit through
+  // The adoption ledger selects this platform-aware entry point only after its safety checks.
+  // iPad and visionOS receive a separate local V4 store and cannot discover CloudKit through
   // ModelConfiguration because that configuration explicitly passes `.none`.
   @MainActor
   static func makeV4ProductionContainer() throws -> ModelContainer {
@@ -161,6 +165,19 @@ extension SippedStoreConfiguration {
 
   nonisolated static func makeV4LocalApplicationContainer() throws -> ModelContainer {
     try makeV4LocalContainer(role: .localApplication, isStoredInMemoryOnly: false)
+  }
+
+  nonisolated static var v4LocalApplicationStoreURL: URL {
+    v4LocalConfiguration(
+      role: .localApplication,
+      isStoredInMemoryOnly: false
+    ).url
+  }
+
+  nonisolated static func makeV4LocalApplicationContainer(
+    at url: URL
+  ) throws -> ModelContainer {
+    try makeV4LocalContainer(role: .localApplication, at: url)
   }
 
   nonisolated static func makeV4TestContainer() throws -> ModelContainer {

@@ -170,6 +170,8 @@ Issue-specific tests verify:
 - transaction isolation from pending editor changes; and
 - reconciliation fixed-point behaviour.
 
-No implementation through issue #148 uploads records, enables CloudKit, switches the live
-collection store, handles remote notifications, normalises photo assets or changes
-backup/import/export formats.
+Issue #150 switches live feature aliases to V4 only after the separate local copy passes exact
+verification, then performs the explicitly authorised managed-cloud seed described in
+[Existing-user iCloud adoption and rollback](ICLOUD_SYNC_ADOPTION.md). It does not implement
+ongoing remote reconciliation, normalise photo assets, change general backup/import semantics or
+promote the production CloudKit schema.

@@ -62,7 +62,8 @@ final class BrandStatisticsTests: XCTestCase {
 
   @MainActor
   func testDistinctStoredRecordsDoNotCollapseWhenMigratedIdentifiersAreShared() async throws {
-    let container = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
+    // Behaviour tests follow the live V4 aliases; historical migration tests name V3 explicitly.
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = ModelContext(container)
     let sharedMigratedBackupID = UUID()
     // This mirrors the device data: 31 separate SwiftData rows share both one migrated backup UUID

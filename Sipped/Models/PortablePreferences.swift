@@ -171,6 +171,18 @@ nonisolated struct PortableAppPreferenceSeed: Equatable, Sendable {
     self.keyRaw = keyRaw
     valueData = try value.encoded()
   }
+
+  init(syncID: UUID, keyRaw: String, valueData: Data) throws {
+    // Hydrated rows must prove both their deterministic identity and their versioned payload before
+    // they can cross from the SwiftData store into device-local UserDefaults.
+    guard syncID == SippedPortablePreferenceIdentity.appPreference(keyRaw) else {
+      throw PortablePreferenceError.identityMismatch
+    }
+    _ = try PortablePreferenceValueDocument.decode(valueData)
+    self.syncID = syncID
+    self.keyRaw = keyRaw
+    self.valueData = valueData
+  }
 }
 
 @MainActor

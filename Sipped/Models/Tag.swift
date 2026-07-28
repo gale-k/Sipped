@@ -87,5 +87,6 @@ final class Tag {
 }
 }
 
-// All live feature code uses V3. Frozen migration code names historical nested types explicitly.
-typealias Tag = SippedSchemaV3.Tag
+// Live feature code uses V4 after the verified adoption cutover. Frozen migration code continues
+// to name historical nested types explicitly and therefore cannot mutate the preserved V3 store.
+typealias Tag = SippedSchemaV4.Tag

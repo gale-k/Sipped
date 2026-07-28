@@ -41,6 +41,19 @@ extension SippedStoreConfiguration {
     Schema(versionedSchema: SippedSchemaV3.self)
   }
 
+  nonisolated static var currentStoreURL: URL {
+    // Constructing the explicit local configuration is read-only and resolves the same default
+    // URL used by makeCurrentContainer without opening or migrating the preserved store.
+    ModelConfiguration(
+      nil,
+      schema: currentSchema,
+      isStoredInMemoryOnly: false,
+      allowsSave: true,
+      groupContainer: .none,
+      cloudKitDatabase: .none
+    ).url
+  }
+
   nonisolated static func makeCurrentContainer(
     isStoredInMemoryOnly: Bool = false
   ) throws -> ModelContainer {
@@ -79,12 +92,11 @@ extension SippedStoreConfiguration {
     )
   }
 
-  // SwiftUI previews use the same frozen V3 model as the app, but this factory makes their
-  // in-memory, CloudKit-disabled configuration explicit and reviewable. The preview declarations
-  // are type-checked in release builds too, so the factory must remain available in every build.
+  // Live aliases now point at V4, so previews must use the V4-only in-memory role. Historical V3
+  // migration tests continue to call makeCurrentContainer explicitly and never discover CloudKit.
   nonisolated static func makePreviewContainer() -> ModelContainer {
     do {
-      return try makeCurrentContainer(isStoredInMemoryOnly: true)
+      return try makeV4PreviewContainer()
     } catch {
       preconditionFailure("Unable to create the local preview store: \(error)")
     }

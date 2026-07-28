@@ -1,10 +1,14 @@
 import SwiftUI
 import SwiftData
 import Observation
+import Combine
 
 struct LaunchLoadingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
+    @EnvironmentObject private var dailyAppearanceController: DailyAppearanceController
+    @EnvironmentObject private var cloudAdoptionController: SippedCloudAdoptionController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // Reuse an exponentially smoothed real launch duration so future launches have an evidence-based prediction.
     @AppStorage("launchLoading.estimatedDuration") private var estimatedLaunchDuration: Double = 2.5
@@ -103,6 +107,26 @@ struct LaunchLoadingView: View {
         .onChange(of: scenePhase) { _, phase in
             AppRouteInbox.shared.setConsumer(routeConsumerID, isActive: phase == .active)
         }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: .sippedCloudAdoptionRequestsStoreReload
+            )
+        ) { _ in
+            // Drop the mounted hierarchy before reopening the newly selected store. No V3 and V4
+            // containers are live under RootView at the same time.
+            launchState = .loading(progress: .preparingSippedData)
+            launchOverlayState.progress = .preparingSippedData
+            launchOverlayState.isReady = false
+            hasStartedPreparing = false
+            Task { await prepareApp() }
+        }
+        .onReceive(cloudAdoptionController.$ledger.compactMap { $0?.state }) { state in
+            // Adoption publishes only durable ledger checkpoints. Mirroring them into the launch
+            // label never invents progress ahead of a completed write or verification.
+            guard launchOverlayState.progress != nil, hasStartedPreparing,
+                  let progress = LaunchProgress(adoptionState: state) else { return }
+            showLoading(progress: progress)
+        }
     }
 
     private var appearanceMode: SippedAppearanceMode {
@@ -136,17 +160,23 @@ struct LaunchLoadingView: View {
             showLoading(progress: .protectingCollection)
             await waitForLoadingScreenToPaint()
 
-            // The coordinator does not return its current container until counts, identities, photos,
-            // relationships, brand metadata and the external ledger all verify successfully.
+            // The adoption controller returns only an explicitly local V4 store or a private-cloud
+            // V4 store selected by a durable, account-checked ledger.
             #if DEBUG
-            let migrationCoordinator = SippedUITestConfiguration.isActive
-                ? try SippedUITestConfiguration.migrationCoordinator()
-                : SippedMigrationCoordinator()
+            let adoptionConfiguration = SippedUITestConfiguration.isActive
+                ? try SippedUITestConfiguration.cloudAdoptionConfiguration()
+                : try SippedCloudAdoptionConfiguration.production()
             #else
-            let migrationCoordinator = SippedMigrationCoordinator()
+            let adoptionConfiguration = try SippedCloudAdoptionConfiguration.production()
             #endif
-            let migration = try await migrationCoordinator.prepareContainer()
-            let container = migration.container
+            let adoption = try await cloudAdoptionController.prepareForLaunch(
+                configuration: adoptionConfiguration,
+                brandPreferencesController: brandPreferencesController,
+                fridgeLayoutController: fridgeLayoutController,
+                defaults: SippedProcessDefaults.current
+            )
+            let container = adoption.container
+            dailyAppearanceController.reloadFromDefaults()
             #if DEBUG
             try SippedUITestConfiguration.installPopulatedFixtureIfRequested(in: container)
             #endif
@@ -182,6 +212,13 @@ struct LaunchLoadingView: View {
             launchState = .failed(
                 message: migrationError.localizedDescription,
                 safetyBackupURL: migrationError.safetyBackupURL
+            )
+        } catch let adoptionError as SippedCloudAdoptionLaunchError {
+            progressPredictionTask?.cancel()
+            launchOverlayState.progress = nil
+            launchState = .failed(
+                message: adoptionError.localizedDescription,
+                safetyBackupURL: adoptionError.safetyBackupURL
             )
         } catch {
             progressPredictionTask?.cancel()
@@ -363,6 +400,12 @@ private enum LaunchProgress {
     case preparingSchema
     case openingStore
     case protectingCollection
+    case preparingSippedData
+    case creatingSafetyBackup
+    case addingToCloud
+    case verifyingCloudCopy
+    case restoringFromCloud
+    case restoringPreviousLocal
     case buildingInterface
     case complete
 
@@ -372,6 +415,12 @@ private enum LaunchProgress {
         case .preparingSchema: "Preparing collection"
         case .openingStore: "Opening local store"
         case .protectingCollection: "Protecting collection"
+        case .preparingSippedData: "Preparing your Sipped data"
+        case .creatingSafetyBackup: "Creating safety backup"
+        case .addingToCloud: "Adding your Sipped data to iCloud"
+        case .verifyingCloudCopy: "Verifying the cloud copy"
+        case .restoringFromCloud: "Restoring from iCloud"
+        case .restoringPreviousLocal: "Restoring previous local copy"
         case .buildingInterface: "Building interface"
         case .complete: "Ready"
         }
@@ -384,6 +433,12 @@ private enum LaunchProgress {
         case .preparingSchema: 0.18
         case .openingStore: 0.68
         case .protectingCollection: 0.88
+        case .preparingSippedData: 0.34
+        case .creatingSafetyBackup: 0.48
+        case .addingToCloud: 0.72
+        case .verifyingCloudCopy: 0.86
+        case .restoringFromCloud: 0.82
+        case .restoringPreviousLocal: 0.78
         case .buildingInterface: 0.99
         case .complete: 1.0
         }
@@ -396,6 +451,12 @@ private enum LaunchProgress {
         case .preparingSchema: 0.24
         case .openingStore: min(max(totalLaunchEstimate * 0.48, 0.4), 1.6)
         case .protectingCollection: min(max(totalLaunchEstimate * 0.22, 0.2), 1.2)
+        case .preparingSippedData: min(max(totalLaunchEstimate * 0.24, 0.3), 1.4)
+        case .creatingSafetyBackup: min(max(totalLaunchEstimate * 0.28, 0.4), 2.0)
+        case .addingToCloud: min(max(totalLaunchEstimate * 0.42, 0.8), 4.0)
+        case .verifyingCloudCopy: min(max(totalLaunchEstimate * 0.24, 0.4), 2.0)
+        case .restoringFromCloud: min(max(totalLaunchEstimate * 0.42, 0.8), 4.0)
+        case .restoringPreviousLocal: min(max(totalLaunchEstimate * 0.24, 0.4), 2.0)
         case .buildingInterface: 0.45
         case .complete: 0.12
         }
@@ -405,6 +466,25 @@ private enum LaunchProgress {
         // Keep completion checks centralized so the loading view does not depend on enum comparison details.
         if case .complete = self { return true }
         return false
+    }
+
+    init?(adoptionState: SippedCloudAdoptionState) {
+        switch adoptionState {
+        case .preparingLocal, .buildingLocalV4, .localOnly, .awaitingAuthority:
+            self = .preparingSippedData
+        case .creatingSafetyBackup:
+            self = .creatingSafetyBackup
+        case .checkingAccount, .claimingInitialSeed, .seeding, .waitingForCloudExport:
+            self = .addingToCloud
+        case .verifyingLocalV4, .verifyingCloudCopy:
+            self = .verifyingCloudCopy
+        case .waitingForInitialHydration:
+            self = .restoringFromCloud
+        case .restoringPreviousLocal:
+            self = .restoringPreviousLocal
+        case .additionalLocalData, .available, .paused:
+            return nil
+        }
     }
 }
 

@@ -1,0 +1,156 @@
+import Foundation
+import SwiftData
+
+// A complete value-only V4 snapshot is the bridge between the explicitly local application store
+// and the separately named CloudKit store. No managed object or ModelContext crosses that boundary.
+nonisolated struct SippedV4AdoptionSnapshot: Sendable {
+  let content: SippedV3ToV4Snapshot
+  let portable: SippedV4PortablePreferencesSnapshot
+  let verification: SippedV4VerificationSnapshot
+
+  @MainActor
+  static func capture(from container: ModelContainer) throws -> Self {
+    let content = try SippedV4VerificationSnapshot.contentSnapshot(from: container)
+    let portable = try SippedV4PortablePreferencesSnapshot.capture(from: container)
+    let verification = try SippedV4VerificationSnapshot.expected(
+      content: content,
+      portable: portable
+    )
+    try SippedV4VerificationSnapshot.capture(from: container).verify(
+      matches: verification
+    )
+    return Self(content: content, portable: portable, verification: verification)
+  }
+
+  @MainActor
+  func copy(to destination: ModelContainer) throws {
+    // Both domains are preflighted before either writer mutates the managed store. This prevents a
+    // portable conflict discovered second from leaving content changes committed first.
+    try SippedV3ToV4Copy.preflightInitialSeed(content, in: destination)
+    try SippedV4PortablePreferencesCopy.preflightInitialSeed(
+      portable,
+      in: destination
+    )
+    _ = try SippedV3ToV4Copy.copy(
+      content,
+      to: destination,
+      existingRecordPolicy: .insertOnly
+    )
+    _ = try SippedV4PortablePreferencesCopy.copy(
+      portable,
+      to: destination,
+      existingRecordPolicy: .insertOnly
+    )
+    try SippedV4VerificationSnapshot.capture(from: destination).verify(
+      matches: verification
+    )
+  }
+}
+
+// Initial hydration projects only portable records back into the established file/default stores.
+// Device-local navigation, notification, cache and temporary UI keys are absent from the snapshot
+// and consequently cannot be overwritten by another device.
+@MainActor
+enum SippedV4PortablePreferencesHydrator {
+  static func apply(
+    _ snapshot: SippedV4PortablePreferencesSnapshot,
+    brandPreferencesController: BrandPreferencesController,
+    fridgeLayoutController: FridgeLayoutController,
+    defaults: UserDefaults
+  ) throws {
+    let brandDocument = BrandPreferencesDocument(
+      brands: snapshot.brands.map(\.preference)
+    ).repaired()
+    let placements = try JSONDecoder().decode(
+      [FridgePlacement].self,
+      from: snapshot.layout.placementsData
+    )
+    let layoutDocument = try FridgeLayoutDocument(
+      formatVersion: snapshot.layout.formatVersion,
+      layoutVersion: snapshot.layout.layoutVersion,
+      placements: placements
+    ).validated()
+
+    // Validate every small value before the first file or defaults mutation.
+    for record in snapshot.appPreferences {
+      _ = try PortablePreferenceValueDocument.decode(record.valueData)
+    }
+    let previousBrands = brandPreferencesController.document
+    let previousLayout = fridgeLayoutController.document
+    let replacedDefaultKeys =
+      PortableAppPreferenceKey.scalarKeys.union([BrandDefaultsStore.storageKey])
+    let defaultsCheckpoint = PortableDefaultsCheckpoint(
+      keys: Array(replacedDefaultKeys),
+      defaults: defaults
+    )
+    try brandPreferencesController.preflightCommit(expectedSource: previousBrands)
+    try fridgeLayoutController.preflightCommit(expectedSource: previousLayout)
+
+    var committedBrands = false
+    var committedLayout = false
+    do {
+      if brandDocument != previousBrands {
+        try brandPreferencesController.commit(
+          brandDocument,
+          expectedSource: previousBrands
+        )
+        committedBrands = true
+      }
+      if layoutDocument != previousLayout {
+        try fridgeLayoutController.commit(
+          layoutDocument,
+          expectedSource: previousLayout
+        )
+        committedLayout = true
+      }
+      // Initial hydration applies the complete portable projection. A missing known key means the
+      // cloud source uses the app default; device-local keys are not in this set and remain intact.
+      for key in replacedDefaultKeys {
+        defaults.removeObject(forKey: key)
+      }
+      for record in snapshot.appPreferences {
+        try PortableAppPreferences.apply(try record.seed, to: defaults)
+      }
+    } catch {
+      defaultsCheckpoint.restore(to: defaults)
+      if committedLayout {
+        try? fridgeLayoutController.commit(
+          previousLayout,
+          expectedSource: layoutDocument
+        )
+      }
+      if committedBrands {
+        try? brandPreferencesController.commit(
+          previousBrands,
+          expectedSource: brandDocument
+        )
+      }
+      throw error
+    }
+  }
+
+  private struct PortableDefaultsCheckpoint {
+    struct Value {
+      let key: String
+      let object: Any?
+    }
+
+    let values: [Value]
+
+    init(keys: [String], defaults: UserDefaults) {
+      values = Set(keys).sorted().map {
+        Value(key: $0, object: defaults.object(forKey: $0))
+      }
+    }
+
+    func restore(to defaults: UserDefaults) {
+      for value in values {
+        if let object = value.object {
+          defaults.set(object, forKey: value.key)
+        } else {
+          defaults.removeObject(forKey: value.key)
+        }
+      }
+    }
+  }
+}

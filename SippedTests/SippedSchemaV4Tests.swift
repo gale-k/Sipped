@@ -743,7 +743,7 @@ final class SippedSchemaV4Tests: XCTestCase {
     XCTAssertEqual(Set(copiedItems.map(\.syncID)), Set([itemStorageID, orphanStorageID]))
     let copiedItem = try XCTUnwrap(copiedItems.first { $0.syncID == itemStorageID })
     XCTAssertEqual(copiedItem.createdAt, added)
-    XCTAssertEqual(copiedItem.updatedAt, added)
+    XCTAssertEqual(copiedItem.updatedAt, updated)
     XCTAssertEqual(copiedItem.revision, 0)
     XCTAssertEqual(copiedItem.itemID, "item-1")
     XCTAssertEqual(copiedItem.globalDrinkKey, "monster-energy:item-1")
@@ -794,6 +794,157 @@ final class SippedSchemaV4Tests: XCTestCase {
     XCTAssertEqual(
       try destination.fetchCount(FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()),
       2
+    )
+  }
+
+  func testInitialSeedCopyPreservesV4MetadataAndRejectsAConflictingRetry() throws {
+    let createdAt = Date(timeIntervalSince1970: 1_800_200_000)
+    let updatedAt = Date(timeIntervalSince1970: 1_800_200_500)
+    let sourceContainer = try SippedStoreConfiguration.makeV4TestContainer()
+    let source = sourceContainer.mainContext
+    let tag = SippedSchemaV4.Tag(
+      syncID: UUID(uuidString: "71000000-0000-4000-8000-000000000001")!,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 7,
+      name: "Cloud-safe tag",
+      kind: .flavour,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+    let can = SippedSchemaV4.Can(
+      syncID: UUID(uuidString: "72000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "72000000-0000-4000-8000-000000000002")!,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 8,
+      name: "Cloud-safe can",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      notes: "Preserve this payload",
+      photoRevision: UUID(uuidString: "72000000-0000-4000-8000-000000000003")!,
+      dateAdded: createdAt,
+      flavourTagRecords: [tag],
+      editionTagRecords: [],
+      specialTagRecords: []
+    )
+    let pack = SippedSchemaV4.ExpeditionPack(
+      syncID: UUID(uuidString: "73000000-0000-4000-8000-000000000001")!,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 9,
+      packID: "metadata-pack",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      packType: .custom,
+      title: "Metadata pack",
+      lastUpdated: updatedAt,
+      importedAt: createdAt,
+      isActive: true
+    )
+    let item = SippedSchemaV4.ExpeditionItem(
+      syncID: UUID(uuidString: "73000000-0000-4000-8000-000000000002")!,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 10,
+      itemID: "metadata-item",
+      globalDrinkKey: "monster-energy:metadata-item",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      canonicalName: "Metadata item",
+      brand: "Monster Energy",
+      aliasValues: nil,
+      availability: "current",
+      rarity: "common",
+      priority: 1,
+      bestStoreValues: nil,
+      itemNotes: "Nil arrays must remain nil",
+      originalOrder: 0,
+      packRecord: pack
+    )
+    let association = SippedSchemaV4.GlobalDrinkAssociation(
+      syncID: UUID(uuidString: "74000000-0000-4000-8000-000000000001")!,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 11,
+      globalDrinkKey: item.globalDrinkKey,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      targetDrinkBackupID: can.backupID,
+      targetCanSyncID: can.syncID,
+      lastKnownDrinkName: can.name,
+      source: .manual,
+      requiresResolution: false,
+      targetCanRecord: can
+    )
+    let brandIDRaw = BrandID.monsterEnergy.rawValue
+    let portableBrand = SippedSchemaV4.PortableBrandPreference(
+      syncID: SippedPortablePreferenceIdentity.brand(brandIDRaw),
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 12,
+      brandIDRaw: brandIDRaw,
+      isEnabled: true,
+      isVisibleInFridge: true,
+      logicalOrder: 0,
+      displayName: "Monster Energy"
+    )
+    let appPreference = SippedSchemaV4.PortableAppPreference(
+      syncID: SippedPortablePreferenceIdentity.appPreference(
+        SippedAppTheme.storageKey
+      ),
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 13,
+      keyRaw: SippedAppTheme.storageKey,
+      valueData: try PortablePreferenceValueDocument.text("berry").encoded()
+    )
+    let layout = SippedSchemaV4.FridgeLayout(
+      syncID: SippedPortablePreferenceIdentity.fridgeLayout(),
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: 14,
+      placementsData: try JSONEncoder().encode([
+        FridgePlacement(brandIDRaw: brandIDRaw, shelf: 0, slot: 0)
+      ])
+    )
+    // Every domain participates so the bridge proves mutation metadata, optional payload storage
+    // and relationships together rather than as isolated happy paths.
+    for model: any PersistentModel in [
+      tag, can, pack, item, association, portableBrand, appPreference, layout,
+    ] {
+      source.insert(model)
+    }
+    try source.save()
+
+    let expected = try SippedV4AdoptionSnapshot.capture(from: sourceContainer)
+    XCTAssertNil(expected.content.expeditionItems.first?.aliases)
+    XCTAssertNil(expected.content.expeditionItems.first?.bestStores)
+    let destinationContainer = try SippedStoreConfiguration.makeV4TestContainer()
+    try expected.copy(to: destinationContainer)
+    let firstCopy = try SippedV4AdoptionSnapshot.capture(from: destinationContainer)
+    XCTAssertEqual(firstCopy.content, expected.content)
+    XCTAssertEqual(firstCopy.portable, expected.portable)
+
+    // An exact retry is a no-op. A different same-ID record is rejected before either content or
+    // portable rows can be changed.
+    try expected.copy(to: destinationContainer)
+    let destination = ModelContext(destinationContainer)
+    let copiedCan = try XCTUnwrap(
+      try destination.fetch(FetchDescriptor<SippedSchemaV4.Can>()).first
+    )
+    copiedCan.notes = "Newer independent edit"
+    copiedCan.recordMutation(at: updatedAt.addingTimeInterval(100))
+    try destination.save()
+    let beforeRejectedRetry = try SippedV4AdoptionSnapshot.capture(
+      from: destinationContainer
+    )
+    XCTAssertThrowsError(try expected.copy(to: destinationContainer)) { error in
+      guard case SippedV3ToV4CopyError.conflictingDestinationRecord(
+        entityName: "can",
+        syncID: copiedCan.syncID
+      ) = error else {
+        return XCTFail("Unexpected error: \(error)")
+      }
+    }
+    XCTAssertEqual(
+      try SippedV4AdoptionSnapshot.capture(from: destinationContainer).content,
+      beforeRejectedRetry.content
     )
   }
 }

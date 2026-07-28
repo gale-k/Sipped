@@ -376,8 +376,7 @@ struct MassEditSheet: View {
             )
         }
         do {
-            let deletedIDs = Set(selectedCans.map(\.backupID))
-            try ExpeditionStore.invalidateAssociations(targeting: deletedIDs, context: modelContext)
+            try ExpeditionStore.invalidateAssociations(targeting: selectedCans, context: modelContext)
             for can in selectedCans {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
                 modelContext.delete(can)

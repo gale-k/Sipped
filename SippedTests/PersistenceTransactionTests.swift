@@ -40,13 +40,15 @@ final class PersistenceTransactionTests: XCTestCase {
             globalDrinkKey: "brand:linked",
             targetDrinkBackupID: can.backupID,
             lastKnownDrinkName: can.name,
-            source: .manual
+            source: .manual,
+            requiresResolution: false,
+            targetCan: can
         )
         context.insert(can)
         context.insert(association)
         try context.save()
 
-        try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: context)
+        try ExpeditionStore.invalidateAssociations(targeting: [can], context: context)
         context.delete(can)
         try context.saveWithRollback()
 

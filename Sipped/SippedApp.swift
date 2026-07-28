@@ -12,8 +12,14 @@ struct SippedApp: App {
     @StateObject private var fridgeLayoutController: FridgeLayoutController
     @StateObject private var appIconController: AppIconSelectionController
     @StateObject private var dailyAppearanceController: DailyAppearanceController
+    // One process-wide controller serialises adoption, account checks and store cutover across
+    // every WindowGroup scene. It remains inert in the hosted unit-test process.
+    @StateObject private var cloudAdoptionController: SippedCloudAdoptionController
 
     init() {
+        _cloudAdoptionController = StateObject(
+            wrappedValue: SippedCloudAdoptionController()
+        )
         #if DEBUG
         #if !os(visionOS)
         do {
@@ -151,6 +157,7 @@ struct SippedApp: App {
             .environmentObject(fridgeLayoutController)
             .environmentObject(appIconController)
             .environmentObject(dailyAppearanceController)
+            .environmentObject(cloudAdoptionController)
             .environment(\.dailyAppearance, dailyAppearanceController.environmentValue)
             // Theme scopes observe only enablement and theme choices, avoiding repaint work when
             // the broader preferences document records navigation or fridge edits.
@@ -394,6 +401,34 @@ enum SippedUITestConfiguration {
         )
     }
 
+    static func cloudAdoptionConfiguration() throws -> SippedCloudAdoptionConfiguration {
+        let root = try rootDirectoryURL()
+        let storeDirectory = root.appendingPathComponent("Store", isDirectory: true)
+        let adoptionDirectory = root.appendingPathComponent("CloudAdoption", isDirectory: true)
+        let safetyDirectory = adoptionDirectory.appendingPathComponent(
+            "SafetyBackups",
+            isDirectory: true
+        )
+        for directory in [storeDirectory, adoptionDirectory, safetyDirectory] {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+        }
+        return .localTesting(
+            v3StoreURL: storeDirectory.appendingPathComponent("sipped-ui-test.store"),
+            localV4StoreURL: storeDirectory.appendingPathComponent(
+                "sipped-ui-test-v4.store"
+            ),
+            cloudV4StoreURL: storeDirectory.appendingPathComponent(
+                "sipped-ui-test-cloud-v4.store"
+            ),
+            adoptionDirectoryURL: adoptionDirectory,
+            safetyBackupDirectoryURL: safetyDirectory,
+            legacyMigrationCoordinator: try migrationCoordinator()
+        )
+    }
+
     static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
         let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
         guard [
@@ -417,18 +452,18 @@ enum SippedUITestConfiguration {
         #endif
 
         let can = Can(
-            name: "Aurora Citrus",
             backupID: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!,
+            name: "Aurora Citrus",
             brandIDRaw: auroraID,
             status: .drank,
-            buyAgain: fixture == "silly-stats-multi-brand" ? .yes : nil,
             rating: 4,
             tasteRating: fixture == "silly-stats-multi-brand" ? 4.5 : nil,
             canDesignRating: fixture == "silly-stats-multi-brand" ? 4 : nil,
             chaosRating: fixture == "silly-stats-multi-brand" ? 1.5 : nil,
             emotionalAttachmentRating: fixture == "silly-stats-multi-brand" ? 3.5 : nil,
             dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
-            dateDrank: Date(timeIntervalSince1970: 1_700_000_100)
+            dateDrank: Date(timeIntervalSince1970: 1_700_000_100),
+            buyAgain: fixture == "silly-stats-multi-brand" ? .yes : nil
         )
         // The three tag kinds keep compact Stats filter geometry covered by the UI fixture, while
         // the rated flavour and edition also exercise the paired top-rating cards.
@@ -439,8 +474,8 @@ enum SippedUITestConfiguration {
         can.editionTags = [editionTag]
         can.specialTags = [specialTag]
         let item = ExpeditionItem(
-            storageID: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
             itemID: "aurora-citrus",
+            storageID: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
             globalDrinkKey: "\(auroraID):aurora-citrus",
             brandIDRaw: auroraID,
             canonicalName: "Aurora Citrus",
@@ -473,40 +508,40 @@ enum SippedUITestConfiguration {
             // Three separated plot positions and all Buy Again choices prove the scatter graph
             // cannot make Yes/No records masquerade as the Unsure colour again.
             context.insert(Can(
-                name: "Summit Berry",
                 backupID: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!,
+                name: "Summit Berry",
                 brandIDRaw: summitID,
                 status: .drank,
-                buyAgain: .no,
                 rating: 3,
                 tasteRating: 2,
                 canDesignRating: 3,
                 chaosRating: 5,
                 emotionalAttachmentRating: 4,
                 dateAdded: Date(timeIntervalSince1970: 1_700_000_200),
-                dateDrank: Date(timeIntervalSince1970: 1_700_000_200)
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_200),
+                buyAgain: .no
             ))
             context.insert(Can(
-                name: "Aurora Lime",
                 backupID: UUID(uuidString: "88888888-8888-4888-8888-888888888888")!,
+                name: "Aurora Lime",
                 brandIDRaw: auroraID,
                 status: .drank,
-                buyAgain: .unsure,
                 rating: 2.5,
                 tasteRating: 3,
                 canDesignRating: 2,
                 chaosRating: 3,
                 emotionalAttachmentRating: 2,
                 dateAdded: Date(timeIntervalSince1970: 1_700_000_300),
-                dateDrank: Date(timeIntervalSince1970: 1_700_000_300)
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_300),
+                buyAgain: .unsure
             ))
         }
         if fixture == "wishlist-hidden" {
             // The second stable record proves disabled presentation is independent from stored
             // status data; it remains in the fixture for collection navigation and later relaunch.
             context.insert(Can(
-                name: "Aurora Future",
                 backupID: UUID(uuidString: "66666666-6666-4666-8666-666666666666")!,
+                name: "Aurora Future",
                 brandIDRaw: auroraID,
                 status: .wishlist,
                 dateAdded: Date(timeIntervalSince1970: 1_700_000_200)

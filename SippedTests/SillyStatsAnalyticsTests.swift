@@ -65,7 +65,8 @@ final class SillyStatsAnalyticsTests: XCTestCase {
 
     @MainActor
     func testMigratedDuplicateBackupIDsRetainDistinctInteractiveIdentities() throws {
-        let container = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
+        // Behaviour tests follow the live V4 aliases without ever discovering CloudKit.
+        let container = try SippedStoreConfiguration.makeV4TestContainer()
         let context = ModelContext(container)
         let sharedBackupID = UUID()
         let first = makeCan(

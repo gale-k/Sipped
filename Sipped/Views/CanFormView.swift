@@ -1236,7 +1236,6 @@ struct CanFormView: View {
                 aliases: parsedAliases.isEmpty ? nil : parsedAliases,
                 manuallyStoredBarcodes: parsedManualBarcodes.isEmpty ? nil : parsedManualBarcodes,
                 status: status,
-                buyAgain: showsConsumedFields ? buyAgain : nil,
                 notes: notes,
                 // New records mirror the current brand settings only for older app versions and
                 // legacy ZIP readers; these fields no longer control current presentation.
@@ -1260,6 +1259,7 @@ struct CanFormView: View {
                 moodTags: showsConsumedFields ? Array(moodTags).sorted() : [],
                 temperature: showsConsumedFields ? temperature : nil,
                 size: size,
+                buyAgain: showsConsumedFields ? buyAgain : nil,
                 flavourTags: flavourTags,
                 editionTags: editionTags,
                 specialTags: specialTags
@@ -1396,7 +1396,7 @@ struct CanFormView: View {
         do {
             if let can {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
-                try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: modelContext)
+                try ExpeditionStore.invalidateAssociations(targeting: [can], context: modelContext)
                 modelContext.delete(can)
             }
             try modelContext.saveWithRollback()

@@ -15,15 +15,24 @@ without changing features or storage semantics. See
 [Multi-brand Runtime Refactor](docs/MULTI_BRAND_RUNTIME_REFACTOR.md) for its boundaries, exclusions
 and before/after evidence.
 
-CloudKit synchronisation is not active yet. Its local V4 representation now separates portable
-brand and app preferences from navigation, notification, cache and form-factor state, with
-data-preserving migration from the former combined preference file. See
+Sipped now has an explicit existing-user iCloud adoption workflow for iPhone and macOS. It preserves
+the V3 source and a verified current v13 ZIP, builds and verifies a separate local V4 copy, asks
+which device may perform the one initial private-cloud seed, and holds a second device’s independent
+local data for resumable review. A complete cached replica remains readable offline, while a
+confirmed sign-out or account change restores the preserved local content and portable settings.
+An offline first launch retries private-cloud discovery when connectivity returns, and any local
+edits made meanwhile receive a fresh verified v13 archive before cloud cutover. Managed
+setup/import/export evidence is journalled locally so an interrupted adoption can resume its exact
+checkpoint without guessing.
+CloudKit is synchronisation rather than backup, and production schema promotion remains gated on
+the remaining verification issues. See
+[Existing-user iCloud adoption and rollback](docs/ICLOUD_SYNC_ADOPTION.md),
 [Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md).
 
 The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
-named private V4 SwiftData configuration. Existing users still launch the local V3 store until the
-adoption issue is complete; tests, previews, fixtures, migrations, recovery and visionOS remain
+named private V4 SwiftData configuration. The live runtime uses V4 only after a non-destructive,
+hash-verified V3-to-V4 copy; tests, previews, fixtures, migrations, recovery and visionOS remain
 explicitly local. iPad also selects an explicit local V4 store for this release. See
 [iCloud and CloudKit setup](docs/ICLOUD_SYNC_SETUP.md).
 
