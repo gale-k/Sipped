@@ -70,8 +70,8 @@ nonisolated struct SippedV4PortablePreferencesCopyReport: Equatable, Sendable {
   let layoutCount: Int
 }
 
-// Issue #150 will invoke this writer only after opening a fresh V4 staging or cloud store. It is
-// independently testable now while every available V4 configuration still disables CloudKit.
+// Issue #150 will invoke this writer only after opening a fresh V4 staging or cloud store. Tests use
+// the explicit in-memory role, so adding the private production factory cannot upload their data.
 @MainActor
 enum SippedV4PortablePreferencesCopy {
   static func copy(

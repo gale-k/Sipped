@@ -21,6 +21,12 @@ data-preserving migration from the former combined preference file. See
 [Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md).
 
+The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
+named private V4 SwiftData configuration. Existing users still launch the local V3 store until the
+adoption issue is complete; tests, previews, fixtures, migrations, recovery and visionOS remain
+explicitly local. iPad also selects an explicit local V4 store for this release. See
+[iCloud and CloudKit setup](docs/ICLOUD_SYNC_SETUP.md).
+
 ## Features
 
 ### Brand & Fridge

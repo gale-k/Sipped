@@ -31,5 +31,10 @@
 	<array>
 		<string>Zemke-Hand-ITC-Std-Regular.otf</string>
 	</array>
+	<!-- SwiftData consumes silent CloudKit pushes to hydrate remote private-database changes. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>
