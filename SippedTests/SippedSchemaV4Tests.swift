@@ -89,7 +89,7 @@ final class SippedSchemaV4Tests: XCTestCase {
     let v2 = try SippedStoreConfiguration.makeV2Container(isStoredInMemoryOnly: true)
     let v3 = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
     let preview = SippedStoreConfiguration.makePreviewContainer()
-    let v4 = try SippedStoreConfiguration.makeV4LocalContainer()
+    let v4 = try SippedStoreConfiguration.makeV4TestContainer()
 
     XCTAssertEqual(
       try v1.mainContext.fetchCount(FetchDescriptor<SippedSchemaV1.Can>()),
@@ -114,7 +114,7 @@ final class SippedSchemaV4Tests: XCTestCase {
   }
 
   func testV4DefaultRecordsCanSaveWithoutRelationships() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let can = SippedSchemaV4.Can()
     let tag = SippedSchemaV4.Tag()
@@ -301,7 +301,7 @@ final class SippedSchemaV4Tests: XCTestCase {
 
     let syncID = UUID()
     do {
-      let container = try SippedStoreConfiguration.makeV4LocalContainer(at: storeURL)
+      let container = try SippedStoreConfiguration.makeV4FixtureContainer(at: storeURL)
       container.mainContext.insert(
         SippedSchemaV4.Can(
           syncID: syncID,
@@ -312,7 +312,7 @@ final class SippedSchemaV4Tests: XCTestCase {
       try container.mainContext.save()
     }
 
-    let reopened = try SippedStoreConfiguration.makeV4LocalContainer(at: storeURL)
+    let reopened = try SippedStoreConfiguration.makeV4FixtureContainer(at: storeURL)
     let cans = try reopened.mainContext.fetch(FetchDescriptor<SippedSchemaV4.Can>())
     XCTAssertEqual(cans.map(\.syncID), [syncID])
     XCTAssertEqual(cans.map(\.name), ["Local staging record"])
@@ -632,7 +632,7 @@ final class SippedSchemaV4Tests: XCTestCase {
       expeditionItems: snapshot.expeditionItems,
       associations: snapshot.associations
     )
-    let rollbackContainer = try SippedStoreConfiguration.makeV4LocalContainer()
+    let rollbackContainer = try SippedStoreConfiguration.makeV4TestContainer()
     XCTAssertThrowsError(try SippedV3ToV4Copy.copy(incompleteSnapshot, to: rollbackContainer))
     XCTAssertEqual(
       try rollbackContainer.mainContext.fetchCount(FetchDescriptor<SippedSchemaV4.Can>()),
@@ -640,7 +640,7 @@ final class SippedSchemaV4Tests: XCTestCase {
       "A failed staging copy must roll back records inserted before the missing relationship"
     )
 
-    let destinationContainer = try SippedStoreConfiguration.makeV4LocalContainer()
+    let destinationContainer = try SippedStoreConfiguration.makeV4TestContainer()
     let report = try SippedV3ToV4Copy.copy(snapshot, to: destinationContainer)
 
     XCTAssertEqual(

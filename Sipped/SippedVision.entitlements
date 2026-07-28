@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	visionOS remains local-only for the first sync release. Keeping a separate empty entitlement
+	file prevents SwiftData from discovering iCloud before the #154 verification matrix is complete.
+	-->
+</dict>
+</plist>

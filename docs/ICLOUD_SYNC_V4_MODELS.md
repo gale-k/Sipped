@@ -12,11 +12,10 @@ absent from `SippedMigrationPlan`, and the live app still opens the frozen V1 â†
 chain. V1, V2 and V3 model declarations, their checksums and the production V3 type aliases remain
 unchanged.
 
-Every V4, test, preview, fixture and historical local configuration in this change explicitly uses
-`cloudKitDatabase: .none`. No iCloud entitlement, container identifier, private database
-configuration or production schema has been added. Issue #149 owns capabilities and explicit
-production routing; issue #150 owns adoption, seeding, rollback and persistence of the identity
-ledger.
+Every V4, test, preview, fixture and historical local configuration in this change explicitly used
+`cloudKitDatabase: .none`. Issue #149 later added the entitlement and a separately named explicit
+private-database factory without changing this representation or routing the live V3 store into it.
+Issue #150 owns adoption, seeding, rollback and persistence of the identity ledger.
 
 The V3 store must never be opened with a V4 or CloudKit configuration. The staging seam therefore
 has two distinct phases:

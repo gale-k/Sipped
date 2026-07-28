@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The iOS build uses this APNs entitlement; provisioning selects the final environment. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- macOS uses the namespaced APNs entitlement for silent CloudKit change notifications. -->
+	<key>com.apple.developer.aps-environment</key>
+	<string>development</string>
+	<!-- iPhone and macOS must resolve the same private CloudKit database. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.Kai.Sipped</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+</dict>
+</plist>

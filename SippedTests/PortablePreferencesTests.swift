@@ -140,7 +140,7 @@ final class PortablePreferencesTests: XCTestCase {
       defaults: defaults,
       migrationDate: Date(timeIntervalSince1970: 1_800_000_000)
     )
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
 
     let first = try SippedV4PortablePreferencesCopy.copy(snapshot, to: container)
     let second = try SippedV4PortablePreferencesCopy.copy(snapshot, to: container)

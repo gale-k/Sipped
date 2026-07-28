@@ -15,6 +15,28 @@ struct SippedApp: App {
 
     init() {
         #if DEBUG
+        #if !os(visionOS)
+        do {
+            let didInitializeCloudSchema =
+                try SippedCloudKitDevelopmentSchema.initializeIfRequested(
+                    environment: ProcessInfo.processInfo.environment,
+                    isTestHost: SippedTestHostIsolation.isActive,
+                    isUITest: SippedUITestConfiguration.isActive
+                )
+            if didInitializeCloudSchema {
+                // This message is the local completion signal; the developer must still inspect
+                // every generated record type and field in CloudKit Console before promotion.
+                print(
+                    "Initialised the development schema for "
+                        + SippedCloudContainer.identifier
+                )
+            }
+        } catch {
+            // The path is reachable only through an explicit developer launch environment value.
+            // Failing closed avoids continuing as if the remote schema were ready for verification.
+            fatalError("CloudKit development schema initialisation failed: \(error)")
+        }
+        #endif
         // Apply an explicit UI-test preference before RootView constructs its AppStorage wrapper;
         // production launches and UI tests without the override retain the normal saved value.
         if SippedUITestConfiguration.isActive {

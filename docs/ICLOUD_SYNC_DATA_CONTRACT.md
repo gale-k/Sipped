@@ -300,6 +300,8 @@ While sync is active:
   confirmed private CloudKit container.
 - Their navigation, window restoration, app icon, accessibility and form-factor presentation remain
   independent.
+- iPad shares the iOS executable and entitlement but selects an explicit local V4 configuration.
+  It must not join the private database until it has its own #154 verification matrix.
 - visionOS is deliberately excluded from the first sync release. Until it has the full #154
   verification matrix, its application store must be explicitly local and must not discover the
   CloudKit container automatically.
@@ -315,13 +317,13 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | A separate CloudKit-compatible V4 now defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation; the live app intentionally remains on V3. | Keep V4 local and inactive until explicit capabilities and verified adoption route a fresh store. | #147 complete; #149, #150 |
 | `portable-brand-preferences-v1.json` and `device-local-preferences-v1.json` now split the preserved combined source. | Portable brand records and local navigation storage are separate; deterministic V4 records are ready for adoption. | #148 complete |
 | Portable UserDefaults now have independently keyed V4 value records; `BackupAppSettings` still includes some target-local notification, appearance and layout state. | V4 capture excludes device-local values; issue #153 owns the separately versioned backup change. | #148 complete; #153 |
-| Production `ModelConfiguration` relies on entitlement discovery and no entitlement exists. | Explicit private cloud configuration for eligible production storage; explicit `.none` everywhere else. | #149 |
+| The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration now exist; the live app remains on local V3. | #150 may select the fresh V4 production configuration only after verified adoption; every nonproduction, iPad and visionOS store remains `.none`. | #149 complete; #150 |
 | V1→V3 migration opens one local store after verifying a V1 safety ZIP. | Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | #150 |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
 | Local save conflict handling does not observe remote revisions. | Revision-aware, idempotent remote reconciliation and conflict UI. | #151 |
 | iOS photo import downsamples; macOS retains original bytes. Thumbnails are already local and asynchronous. | One bounded cross-platform photo contract plus delayed-asset UI. | #152 |
 | Backup v13 is merge-only and exports a local snapshot without cloud status copy. | Retain manual backup; add stable sync IDs, cloud warnings and explicit replace/recovery semantics. | #153 |
-| No development/production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |
+| Development schema creation is verified, but no end-to-end multi-device or production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |
 
 ## Acceptance map for issue #146
 

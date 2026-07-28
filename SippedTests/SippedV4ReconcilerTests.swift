@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class SippedV4ReconcilerTests: XCTestCase {
   func testHydrationGuardMergesSafeTagsAndPreservesConflictingRecords() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let sharedBackupID = UUID()
     let duplicateSyncID = UUID()
@@ -137,7 +137,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testConflictingTagMetadataIsRetainedForExplicitResolution() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     context.insert(
       SippedSchemaV4.Tag(
@@ -170,7 +170,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testNewerClearedTagMetadataIsNotRefilledFromAnOlderDuplicate() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
     let newDate = Date(timeIntervalSince1970: 1_800_000_000)
@@ -206,7 +206,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testAssociationRepairAndSameTargetMergeArePersisted() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let target = SippedSchemaV4.Can(
       name: "Stable target",
@@ -257,7 +257,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testAssociationContradictingItsScalarAndRelationshipTargetsIsPreserved() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let scalarTarget = SippedSchemaV4.Can(name: "Scalar target")
     let relationshipTarget = SippedSchemaV4.Can(name: "Relationship target")
@@ -285,7 +285,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testNewerClearedAssociationTargetIsNotResurrected() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
     let newDate = Date(timeIntervalSince1970: 1_800_000_000)
@@ -326,7 +326,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testExpeditionReconciliationUsesPackScopedIdentityAndKeepsOrphans() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
     let newDate = Date(timeIntervalSince1970: 1_800_000_000)
@@ -506,7 +506,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testPortablePreferenceAndLayoutLogicalKeysReconcileIndependently() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
     let newDate = Date(timeIntervalSince1970: 1_800_000_000)
@@ -610,7 +610,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testIndistinguishablePhysicalRowsAreNeverResolvedByFetchOrder() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let tieDate = Date(timeIntervalSince1970: 1_750_000_000)
 
@@ -731,7 +731,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testConcurrentPayloadsWithOneSyncIdentityAreRetainedForConflictHandling() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let tieDate = Date(timeIntervalSince1970: 1_760_000_000)
 
@@ -866,7 +866,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testIncompleteLogicalKeysRemainSeparateDuringCompleteGraphRepair() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let pack = SippedSchemaV4.ExpeditionPack(packID: "partial-pack")
     let firstItem = SippedSchemaV4.ExpeditionItem(packRecord: pack)
@@ -904,7 +904,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
   }
 
   func testReconciliationDoesNotSaveOrRollBackCallerPendingEdits() throws {
-    let container = try SippedStoreConfiguration.makeV4LocalContainer()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     context.autosaveEnabled = false
     context.insert(

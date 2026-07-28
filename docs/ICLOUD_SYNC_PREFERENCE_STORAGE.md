@@ -41,9 +41,9 @@ document become separate records keyed by brand ID, so updating one brand’s st
 does not overwrite another brand’s setting.
 
 The preference capture and V4 writer are value-only and idempotent. They deliberately omit all
-device-local fields. V4 remains available only through explicit local configurations with
-`cloudKitDatabase: .none`; issue #149 owns capabilities and production configuration, while issue
-#150 owns adoption and invocation of this staging bridge.
+device-local fields. Issue #149 added a separately named private-cloud V4 configuration, while
+tests and staging continue to use role-specific `cloudKitDatabase: .none` factories. Issue #150 owns
+adoption and invocation of this staging bridge.
 
 ## Exhaustive classification
 
