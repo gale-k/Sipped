@@ -132,10 +132,11 @@ target ID and hydrated relationship target independently. Competing targets—in
 contradiction inside one record, or target presence versus absence—are retained in full and every
 candidate is marked unresolved.
 
-Can rows with one stable identity can now collapse when their complete photo states agree. Different
-photo bytes or revision states remain separate because the asset can be delayed or partially
-hydrated; issue #152 owns that completeness boundary. This prevents metadata reconciliation from
-deleting the only complete photo.
+Can rows with one stable identity collapse when complete photo states agree. A metadata-only row
+can also consume one hydrated payload when every candidate has the same `photoRevision`. Different
+revisions or different payloads remain separate, preventing a delayed asset from resurrecting a
+newer removal. The full boundary is documented in
+[iCloud Photo Asset Contract](ICLOUD_SYNC_PHOTO_ASSETS.md).
 
 Layouts are collapsed only when each candidate has an independently decoded and validated complete
 document. `nil` payload means not yet hydrated, while encoded `[]` means an intentional empty
@@ -171,6 +172,6 @@ Issue-specific tests verify:
 
 Issue #150 switches live feature aliases to V4 only after the separate local copy passes exact
 verification, then performs the explicitly authorised managed-cloud seed described in
-[Existing-user iCloud adoption and rollback](ICLOUD_SYNC_ADOPTION.md). It does not implement
-ongoing remote reconciliation, normalise photo assets, change general backup/import semantics or
-promote the production CloudKit schema.
+[Existing-user iCloud adoption and rollback](ICLOUD_SYNC_ADOPTION.md). Issues #151 and #152 add
+ongoing reconciliation and the bounded photo-asset contract without changing general
+backup/import semantics or promoting the production CloudKit schema.

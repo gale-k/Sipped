@@ -246,6 +246,11 @@ with deterministic fallbacks for missing, unknown, disabled, or unavailable choi
 [Alternate App Icons](docs/ALTERNATE_APP_ICONS.md) for icon identity, platform behaviour and
 asset-generation contracts.
 
+Can photos use one bounded ImageIO import contract on iPhone and Mac, remain canonical external
+SwiftData data for private CloudKit synchronisation, and generate every thumbnail locally. Delayed
+assets render non-blocking placeholders with retry, while quota or network export failures retain
+the local photo. See [iCloud Photo Asset Contract](docs/ICLOUD_SYNC_PHOTO_ASSETS.md).
+
 See [Data Semantics](docs/DATA_SEMANTICS.md) for the default-value hierarchy and Stats inclusion rules.
 
 ## Tech Stack

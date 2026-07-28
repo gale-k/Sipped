@@ -243,6 +243,7 @@ private struct DrinkHeaderArtwork: View {
     let photoTransitionID: String?
     let photoTransitionNamespace: Namespace.ID?
     @StateObject private var photoLoader = DrinkDetailPhotoLoader()
+    @State private var photoRetryRevision = 0
 
     init(
         can: Can,
@@ -281,7 +282,7 @@ private struct DrinkHeaderArtwork: View {
                 id: photoTransitionID,
                 namespace: photoTransitionNamespace
             )
-            .task(id: cacheKey) {
+            .task(id: photoLoadTaskID) {
                 await photoLoader.load(photoRequest)
             }
     }
@@ -347,6 +348,12 @@ private struct DrinkHeaderArtwork: View {
             photoData: can.photoData,
             variant: style == .fullHero ? "hero" : "compact"
         )
+    }
+
+    private var photoLoadTaskID: String {
+        // A manual retry changes this task identity without changing the persisted photo revision.
+        // SwiftUI cancels any obsolete attempt before the loader starts the new cache/decode pass.
+        "\(cacheKey ?? "no-photo")|\(photoRetryRevision)"
     }
 
     private var maxPixelSize: CGFloat {
@@ -462,14 +469,19 @@ private struct DrinkHeaderArtwork: View {
     @ViewBuilder
     private var photoLoadingPlaceholder: some View {
         if photoLoader.isUnavailable(for: photoRequest) {
-            VStack(spacing: 7) {
-                Image(systemName: "photo.badge.exclamationmark")
-                    .font(.system(size: style == .fullHero ? 24 : 18, weight: .semibold))
-                Text("Photo unavailable")
-                    .font(style == .fullHero ? .caption : .caption2)
+            Button {
+                photoRetryRevision += 1
+            } label: {
+                VStack(spacing: 7) {
+                    Image(systemName: "arrow.clockwise.circle")
+                        .font(.system(size: style == .fullHero ? 24 : 18, weight: .semibold))
+                    Text("Retry Photo")
+                        .font(style == .fullHero ? .caption : .caption2)
+                }
+                .foregroundStyle(SippedThemeColor.secondaryText)
             }
-            .foregroundStyle(SippedThemeColor.secondaryText)
-            .accessibilityElement(children: .combine)
+            .buttonStyle(.plain)
+            .accessibilityHint("Tries the local cache and hydrated iCloud asset again.")
         } else if photoLoader.shouldShowProgress(for: photoRequest) {
             ProgressView()
                 .controlSize(style == .fullHero ? .regular : .small)

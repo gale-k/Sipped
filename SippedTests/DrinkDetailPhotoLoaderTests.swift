@@ -78,6 +78,21 @@ final class DrinkDetailPhotoLoaderTests: XCTestCase {
         XCTAssertTrue(loader.displayedPhoto(for: cached)?.image === image)
     }
 
+    func testUnavailableAssetCanBeRetriedAfterHydration() async {
+        let loader = DrinkDetailPhotoLoader()
+        let delayed = request(key: "delayed-hydration")
+        let hydratedImage = makeImage(color: .second)
+
+        await loader.load(delayed) { _ in nil }
+        XCTAssertTrue(loader.isUnavailable(for: delayed))
+        XCTAssertNil(loader.loadedPhoto)
+
+        await loader.load(delayed) { _ in hydratedImage }
+
+        XCTAssertFalse(loader.isUnavailable(for: delayed))
+        XCTAssertTrue(loader.loadedPhoto?.image === hydratedImage)
+    }
+
     func testPrefetchPlannerReturnsOnlyImmediateNeighbours() {
         XCTAssertEqual(
             DrinkDetailPhotoPrefetchPlanner.adjacentIndices(currentIndex: 2, count: 5),

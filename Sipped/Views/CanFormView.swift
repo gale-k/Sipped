@@ -4,7 +4,6 @@ import SwiftData
 import PhotosUI
 
 #if canImport(UIKit)
-import ImageIO
 import UIKit
 #endif
 
@@ -1150,8 +1149,11 @@ struct CanFormView: View {
     }
 
     private func loadSelectedImage(_ item: PhotosPickerItem, loadID: UUID) async {
-        if let data = try? await item.loadTransferable(type: Data.self) {
-            let preparedData = await Self.preparePhotoDataForStorage(data)
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                throw SippedPhotoAssetError.unreadableImage
+            }
+            let preparedData = try await SippedPhotoAssetPolicy.prepareForStorage(data)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // Only the newest picker request may update the form; an older, slower photo
@@ -1163,37 +1165,20 @@ struct CanFormView: View {
                 photoLoadTask = nil
                 activePhotoLoadID = nil
             }
+        } catch is CancellationError {
+            // Replacing, removing or dismissing the picker cancels obsolete work silently.
+        } catch {
+            await MainActor.run {
+                guard activePhotoLoadID == loadID else { return }
+                // A failed decode, normalisation or size check never clears the photo already
+                // staged in the editor. The user can dismiss this explanation and choose again.
+                saveError = error.localizedDescription
+                selectedItem = nil
+                photoLoadTask = nil
+                activePhotoLoadID = nil
+            }
         }
     }
-
-    private static func preparePhotoDataForStorage(_ data: Data) async -> Data {
-        #if canImport(UIKit)
-        await Task.detached(priority: .userInitiated) {
-            downsampledJPEGData(from: data, maxPixelSize: 1800) ?? data
-        }.value
-        #else
-        data
-        #endif
-    }
-
-    #if canImport(UIKit)
-    nonisolated private static func downsampledJPEGData(from data: Data, maxPixelSize: Int) -> Data? {
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
-
-        let thumbnailOptions = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ] as CFDictionary
-
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
-        // Photos are displayed as app artwork rather than exported originals, so a bounded JPEG keeps
-        // form previews, detail headers, backups, and thumbnail generation from repeatedly touching huge files.
-        return UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.86)
-    }
-    #endif
 
     private func save() {
         endTextInputSession()
@@ -1738,8 +1723,11 @@ private struct CanFormPhotoPreview: View {
                     .scaledToFit()
                     .themedImageTint()
             } else {
-                // Preserve the existing layout while decoding without introducing new visible UI.
-                Color.clear
+                // Existing and newly hydrated assets decode off-main. A lightweight placeholder
+                // keeps the editor responsive and makes delayed photo availability explicit.
+                ProgressView("Loading photo…")
+                    .controlSize(.small)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
         }
         .task(id: revision) {

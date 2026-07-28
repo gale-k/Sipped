@@ -198,15 +198,15 @@ account/copy/export checkpoint rejects the stale seed and keeps the newer local 
 The controller never hides that edit by cutting over to the older cloud snapshot.
 
 Canonical photos remain part of the exact seed verification and v13 safety ZIP. A failed managed
-asset export therefore prevents adoption completion. Later-device views tolerate a photo or
-relationship arriving after its owning metadata; photo normalisation, quota policy and richer
-asset-hydration status belong to [#152](https://github.com/gale-k/Sipped/issues/152).
+asset export therefore prevents adoption completion. Issue #152 adds shared ImageIO normalisation,
+local-only thumbnails, partial-asset reconciliation, retry placeholders and delayed-sync messaging
+without discarding the local payload. See
+[iCloud Photo Asset Contract](ICLOUD_SYNC_PHOTO_ASSETS.md).
 
 ## Scope still gated
 
 This implementation does not promote the production schema. The following remain prerequisites:
 
-- [#152](https://github.com/gale-k/Sipped/issues/152): photo normalisation and asset hydration;
 - [#153](https://github.com/gale-k/Sipped/issues/153): general cloud-aware backup, import and
   restore semantics; and
 - [#154](https://github.com/gale-k/Sipped/issues/154): physical multi-device, offline,

@@ -9,13 +9,9 @@ nonisolated enum SippedV4ReconciliationScope: Sendable {
   case completeGraph
 }
 
-nonisolated private struct SippedCanPhotoReconciliationState: Hashable, Sendable {
-  let revision: UUID?
-  let data: Data?
-}
-
 nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
   var mergedCans = 0
+  var hydratedPhotoAssets = 0
   var mergedTags = 0
   var mergedExpeditionPacks = 0
   var mergedExpeditionItems = 0
@@ -29,6 +25,7 @@ nonisolated struct SippedV4ReconciliationReport: Equatable, Sendable {
 
   var totalChanges: Int {
     mergedCans
+      + hydratedPhotoAssets
       + mergedTags
       + mergedExpeditionPacks
       + mergedExpeditionItems
@@ -112,20 +109,15 @@ enum SippedV4Reconciler {
   ) -> [SippedSchemaV4.Can] {
     var remaining = cans
     for group in Dictionary(grouping: remaining, by: \.syncID).values where group.count > 1 {
-      // Issue #152 owns delayed CloudKit assets. A differing photo token or payload can still mean
-      // that only one physical row has hydrated its asset, so metadata reconciliation retains all
-      // candidates until that issue can prove photo completeness.
-      let photoStates = Set(
-        group.map {
-          SippedCanPhotoReconciliationState(
-            // Two absent assets are the same hydration state even though their placeholder tokens
-            // were independently defaulted. A token becomes meaningful only with photo bytes.
-            revision: $0.photoData == nil ? nil : $0.photoRevision,
-            data: $0.photoData
-          )
-        }
-      )
-      guard photoStates.count == 1 else { continue }
+      let hydratedPayloads = Set(group.compactMap(\.photoData))
+      if !hydratedPayloads.isEmpty {
+        // A single payload plus one revision is the managed-asset partial-hydration shape:
+        // metadata may exist in one row while another already has the external bytes. A different
+        // revision means a real replacement/removal conflict and two payloads mean corrupt or
+        // divergent edits, so both cases remain separate for later evidence.
+        guard hydratedPayloads.count == 1 else { continue }
+        guard Set(group.map(\.photoRevision)).count == 1 else { continue }
+      }
       guard
         let winner = rankedWinner(
           group,
@@ -138,6 +130,13 @@ enum SippedV4Reconciler {
         )
       else { continue }
 
+      if winner.photoData == nil, let hydratedPhoto = hydratedPayloads.first {
+        // Copy the canonical payload before deleting its temporary hydrated peer. The shared
+        // revision proves this is completion of the same edit rather than resurrection after a
+        // newer removal.
+        winner.photoData = hydratedPhoto
+        report.hydratedPhotoAssets += 1
+      }
       for loser in group where loser !== winner {
         for association in associations where association.targetCanRecord === loser {
           association.targetCanRecord = winner
