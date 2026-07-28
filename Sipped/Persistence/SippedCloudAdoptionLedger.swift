@@ -104,9 +104,11 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
   var failureMessage: String?
 
   // Paths are device-local recovery evidence. They are never placed in a backup or CloudKit.
-  let preservedV3StorePath: String
-  let localV4StorePath: String
-  let cloudV4StorePath: String
+  // iOS can relocate an app's complete data container, so these values may be rebased only by the
+  // adoption controller after it proves that the same store family moved together.
+  var preservedV3StorePath: String
+  var localV4StorePath: String
+  var cloudV4StorePath: String
   var legacySafetyBackupPath: String?
   var preservedV3StoreEvidence: SippedPreservedStoreEvidence?
   var safetyBackup: SippedAdoptionSafetyBackupEvidence?
@@ -193,6 +195,52 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
     reviewedLocalImportStartedAt = nil
     reviewedLocalContentWrittenAt = nil
     reviewedLocalPortableWrittenAt = nil
+  }
+
+  mutating func rebaseStorePaths(
+    preservedV3StoreURL: URL,
+    localV4StoreURL: URL,
+    cloudV4StoreURL: URL,
+    at date: Date = .now
+  ) {
+    let previousStoreDirectory = URL(
+      fileURLWithPath: preservedV3StorePath
+    ).deletingLastPathComponent().standardizedFileURL
+    let replacementStoreDirectory =
+      preservedV3StoreURL.deletingLastPathComponent().standardizedFileURL
+
+    // Legacy migration backups are local recovery evidence too. Preserve their relative location
+    // when the path belongs to the relocated Application Support tree; unrelated absolute paths
+    // remain untouched so the controller never guesses at a different recovery file.
+    if let legacySafetyBackupPath,
+      let relativePath = Self.relativePath(
+        legacySafetyBackupPath,
+        beneath: previousStoreDirectory.path
+      )
+    {
+      self.legacySafetyBackupPath = replacementStoreDirectory
+        .appendingPathComponent(relativePath)
+        .path
+    }
+
+    preservedV3StorePath = preservedV3StoreURL.path
+    localV4StorePath = localV4StoreURL.path
+    cloudV4StorePath = cloudV4StoreURL.path
+    updatedAt = date
+  }
+
+  private static func relativePath(
+    _ path: String,
+    beneath directoryPath: String
+  ) -> String? {
+    let normalisedDirectory = URL(fileURLWithPath: directoryPath).standardizedFileURL.path
+    let normalisedPath = URL(fileURLWithPath: path).standardizedFileURL.path
+    guard normalisedPath != normalisedDirectory else { return "" }
+    let prefix = normalisedDirectory.hasSuffix("/")
+      ? normalisedDirectory
+      : normalisedDirectory + "/"
+    guard normalisedPath.hasPrefix(prefix) else { return nil }
+    return String(normalisedPath.dropFirst(prefix.count))
   }
 
   var hasSupportedContract: Bool {

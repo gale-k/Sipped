@@ -311,8 +311,17 @@ final class SippedCloudAdoptionController: ObservableObject {
     do {
       let store = try ledgerStore()
       if let existing = try store.read() {
-        try validatePaths(in: existing, configuration: configuration)
-        ledger = existing
+        let validated = try validatedPaths(
+          in: existing,
+          configuration: configuration
+        )
+        if validated != existing {
+          // Publish the relocated paths before opening any store. A process termination after this
+          // write therefore resumes against the same verified files instead of repeating an
+          // ambiguous absolute-path mismatch.
+          try store.write(validated)
+        }
+        ledger = validated
       } else {
         ledger = SippedCloudAdoptionLedger(
           preservedV3StoreURL: configuration.v3StoreURL,
@@ -1680,15 +1689,102 @@ final class SippedCloudAdoptionController: ObservableObject {
     self.ledger = ledger
   }
 
-  private func validatePaths(
+  private func validatedPaths(
     in ledger: SippedCloudAdoptionLedger,
     configuration: SippedCloudAdoptionConfiguration
-  ) throws {
-    guard ledger.preservedV3StorePath == configuration.v3StoreURL.path,
+  ) throws -> SippedCloudAdoptionLedger {
+    if ledger.preservedV3StorePath == configuration.v3StoreURL.path,
       ledger.localV4StorePath == configuration.localV4StoreURL.path,
       ledger.cloudV4StorePath == configuration.cloudV4StoreURL.path
+    {
+      return ledger
+    }
+
+    let savedStoreURLs = [
+      URL(fileURLWithPath: ledger.preservedV3StorePath),
+      URL(fileURLWithPath: ledger.localV4StorePath),
+      URL(fileURLWithPath: ledger.cloudV4StorePath),
+    ].map(\.standardizedFileURL)
+    let configuredStoreURLs = [
+      configuration.v3StoreURL,
+      configuration.localV4StoreURL,
+      configuration.cloudV4StoreURL,
+    ].map(\.standardizedFileURL)
+    let savedDirectories = Set(
+      savedStoreURLs.map { $0.deletingLastPathComponent().path }
+    )
+    let configuredDirectories = Set(
+      configuredStoreURLs.map { $0.deletingLastPathComponent().path }
+    )
+    let storeNamesMatch = zip(savedStoreURLs, configuredStoreURLs).allSatisfy {
+      $0.lastPathComponent == $1.lastPathComponent
+    }
+    guard savedDirectories.count == 1,
+      configuredDirectories.count == 1,
+      savedDirectories != configuredDirectories,
+      storeNamesMatch,
+      let configuredDirectory = configuredDirectories.first,
+      Self.isDescendant(
+        configuration.adoptionDirectoryURL,
+        ofDirectoryAtPath: configuredDirectory
+      ),
+      Self.isDescendant(
+        configuration.safetyBackupDirectoryURL,
+        ofDirectoryAtPath: configuredDirectory
+      ),
+      savedStoreURLs.allSatisfy({ !Self.storeFamilyExists(at: $0) })
     else {
       throw SippedCloudAdoptionError.storePathMismatch
+    }
+
+    let hasCompletedLocalConversion: Bool
+    switch ledger.state {
+    case .preparingLocal, .creatingSafetyBackup, .buildingLocalV4,
+      .verifyingLocalV4:
+      hasCompletedLocalConversion = false
+    default:
+      hasCompletedLocalConversion = true
+    }
+    if hasCompletedLocalConversion {
+      // A completed adoption record is accepted at its new sandbox location only when both the
+      // immutable V3 source evidence and the expected local V4 store are present. This permits an
+      // OS container move while rejecting a copied ledger pointed at a different store family.
+      guard let preservedEvidence = ledger.preservedV3StoreEvidence,
+        FileManager.default.fileExists(
+          atPath: configuration.localV4StoreURL.path
+        )
+      else {
+        throw SippedCloudAdoptionError.storePathMismatch
+      }
+      try preservedEvidence.verify(storeURL: configuration.v3StoreURL)
+    } else if let preservedEvidence = ledger.preservedV3StoreEvidence {
+      try preservedEvidence.verify(storeURL: configuration.v3StoreURL)
+    }
+
+    var rebased = ledger
+    rebased.rebaseStorePaths(
+      preservedV3StoreURL: configuration.v3StoreURL,
+      localV4StoreURL: configuration.localV4StoreURL,
+      cloudV4StoreURL: configuration.cloudV4StoreURL
+    )
+    return rebased
+  }
+
+  private static func isDescendant(
+    _ url: URL,
+    ofDirectoryAtPath directoryPath: String
+  ) -> Bool {
+    let directory = URL(fileURLWithPath: directoryPath).standardizedFileURL.path
+    let candidate = url.standardizedFileURL.path
+    let prefix = directory.hasSuffix("/") ? directory : directory + "/"
+    return candidate == directory || candidate.hasPrefix(prefix)
+  }
+
+  private static func storeFamilyExists(at storeURL: URL) -> Bool {
+    // Main, WAL and SHM files all belong to one SQLite store family. Any surviving old component
+    // makes the relocation ambiguous, so adoption continues to fail closed.
+    ["", "-wal", "-shm"].contains { suffix in
+      FileManager.default.fileExists(atPath: storeURL.path + suffix)
     }
   }
 

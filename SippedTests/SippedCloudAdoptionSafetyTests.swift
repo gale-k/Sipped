@@ -104,6 +104,54 @@ final class SippedCloudAdoptionSafetyTests: XCTestCase {
     }
   }
 
+  func testLedgerRebasesStoreAndLegacyRecoveryPathsTogether() {
+    let previousRoot = URL(
+      fileURLWithPath:
+        "/var/mobile/Containers/Data/Application/OLD/Library/Application Support"
+    )
+    let replacementRoot = URL(
+      fileURLWithPath:
+        "/var/mobile/Containers/Data/Application/NEW/Library/Application Support"
+    )
+    var ledger = SippedCloudAdoptionLedger(
+      now: Date(timeIntervalSince1970: 100),
+      preservedV3StoreURL: previousRoot.appendingPathComponent("default.store"),
+      localV4StoreURL: previousRoot.appendingPathComponent("SippedLocalV4.store"),
+      cloudV4StoreURL: previousRoot.appendingPathComponent("SippedCloudV4.store")
+    )
+    ledger.legacySafetyBackupPath = previousRoot
+      .appendingPathComponent("Sipped/Recovery/legacy.zip")
+      .path
+
+    // Once the controller has verified the relocation, every recovery path must describe the same
+    // replacement sandbox. Leaving the legacy archive on the old UUID would create a false restore
+    // target even though the ZIP moved with the rest of Application Support.
+    ledger.rebaseStorePaths(
+      preservedV3StoreURL: replacementRoot.appendingPathComponent("default.store"),
+      localV4StoreURL: replacementRoot.appendingPathComponent("SippedLocalV4.store"),
+      cloudV4StoreURL: replacementRoot.appendingPathComponent("SippedCloudV4.store"),
+      at: Date(timeIntervalSince1970: 200)
+    )
+
+    XCTAssertEqual(
+      ledger.preservedV3StorePath,
+      replacementRoot.appendingPathComponent("default.store").path
+    )
+    XCTAssertEqual(
+      ledger.localV4StorePath,
+      replacementRoot.appendingPathComponent("SippedLocalV4.store").path
+    )
+    XCTAssertEqual(
+      ledger.cloudV4StorePath,
+      replacementRoot.appendingPathComponent("SippedCloudV4.store").path
+    )
+    XCTAssertEqual(
+      ledger.legacySafetyBackupPath,
+      replacementRoot.appendingPathComponent("Sipped/Recovery/legacy.zip").path
+    )
+    XCTAssertEqual(ledger.updatedAt, Date(timeIntervalSince1970: 200))
+  }
+
   func testManagedCloudEventJournalPersistsAndDeduplicatesEvidence() throws {
     let directory = try makeTemporaryDirectory(named: "cloud-event-journal")
     defer { try? FileManager.default.removeItem(at: directory) }

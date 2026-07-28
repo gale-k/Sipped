@@ -52,6 +52,14 @@ the random installation and operation IDs, V3 hashes, backup evidence, V4 identi
 verification hashes, the one-way account fingerprint and seed checkpoints. It is neither exported
 nor synchronised.
 
+iOS may assign a new absolute sandbox-container path while preserving the complete Application
+Support tree. A path mismatch is therefore recoverable only when all three configured store names
+still form the same family under one new directory, the adoption and safety-backup directories
+remain inside that tree, every old main/WAL/SHM path is absent, the local V4 store exists after a
+completed conversion and the immutable preserved-V3 hashes still match. Sipped atomically rebases
+the ledger and any legacy safety-backup path before opening a store. A copied ledger, surviving old
+store family, renamed store or changed V3 source continues to fail closed.
+
 Completed managed setup/import/export callbacks are separately retained in
 `managed-cloud-events-v1.json`. The bounded journal contains event type, start/end timestamps,
 success and any error description—never user records. Each operation publishes its ledger
