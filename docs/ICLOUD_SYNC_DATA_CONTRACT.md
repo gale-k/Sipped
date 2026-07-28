@@ -1,10 +1,11 @@
 # iCloud sync data contract
 
 - Status: **normative implementation contract**
-- Applies to: GitHub issues [#145](https://github.com/gale-k/Sipped/issues/145) and
-  [#146](https://github.com/gale-k/Sipped/issues/146)
+- Applies to: GitHub issues [#145](https://github.com/gale-k/Sipped/issues/145),
+  [#146](https://github.com/gale-k/Sipped/issues/146) and
+  [#150](https://github.com/gale-k/Sipped/issues/150)
 - Investigation: [#144](https://github.com/gale-k/Sipped/issues/144)
-- Last reviewed: 26 July 2026
+- Last reviewed: 28 July 2026
 
 ## Authority and scope
 
@@ -24,8 +25,10 @@ In this document:
 - **Recovery artefact** means a local or user-exported snapshot used for rollback or point-in-time
   recovery. CloudKit is synchronisation and is not a recovery archive.
 
-This issue defines behaviour only. It does not change models, move preferences, add an iCloud
-entitlement, create a CloudKit container, implement sync UI, or upload data.
+Issues #147–#150 implement the V4 representation, preference split, explicit
+capability/configuration and existing-user adoption described here. Ongoing remote reconciliation,
+asset policy, cloud-aware general restore and the release verification matrix remain gated by
+#151–#154.
 
 ## Product policy
 
@@ -57,8 +60,11 @@ different accounts.
 
 - The installation records only the minimum device-local account/adoption marker needed to detect a
   change. It does not export account identifiers or credentials.
-- When the account changes or becomes indeterminate, cloud adoption and reconciliation pause before
-  any new account is allowed to receive local records.
+- Active adoption pauses when account ownership becomes indeterminate. After verified cutover, a
+  complete cached replica may remain readable and editable offline, but no different account is
+  accepted until its fingerprint is confirmed.
+- A confirmed sign-out, restriction or different fingerprint quarantines the mounted cloud store
+  and restores the preserved local content and portable preferences before further edits.
 - The user may sign back into the original account, export the locally available snapshot, or start a
   separately confirmed adoption for the new account.
 - A local replica from one account is never treated as seed data for another account without an
@@ -314,11 +320,11 @@ These are expected gaps, not permission to implement later issue scope in #146:
 
 | Current behaviour | Target contract | Owning issue |
 | --- | --- | --- |
-| A separate CloudKit-compatible V4 now defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation; the live app intentionally remains on V3. | Keep V4 local and inactive until explicit capabilities and verified adoption route a fresh store. | #147 complete; #149, #150 |
+| A separate CloudKit-compatible V4 defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation. The adoption ledger now selects only a verified fresh V4 store. | Keep the preserved V3 store outside the V4 migration plan and retain it for rollback. | #147 and #150 complete |
 | `portable-brand-preferences-v1.json` and `device-local-preferences-v1.json` now split the preserved combined source. | Portable brand records and local navigation storage are separate; deterministic V4 records are ready for adoption. | #148 complete |
 | Portable UserDefaults now have independently keyed V4 value records; `BackupAppSettings` still includes some target-local notification, appearance and layout state. | V4 capture excludes device-local values; issue #153 owns the separately versioned backup change. | #148 complete; #153 |
-| The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration now exist; the live app remains on local V3. | #150 may select the fresh V4 production configuration only after verified adoption; every nonproduction, iPad and visionOS store remains `.none`. | #149 complete; #150 |
-| V1→V3 migration opens one local store after verifying a V1 safety ZIP. | Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | #150 |
+| The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration exist. Verified adoption selects it only on iPhone and macOS; every nonproduction, iPad and visionOS store remains `.none`. | Keep production schema promotion disabled until the remaining verification epic is complete. | #149 and #150 complete; #154 |
+| V1→V3 migration opens one local store after verifying a V1 safety ZIP. Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | Keep the V3 evidence and current verified v13 safety ZIP after cutover and rollback. | #150 complete |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
 | Local save conflict handling does not observe remote revisions. | Revision-aware, idempotent remote reconciliation and conflict UI. | #151 |
 | iOS photo import downsamples; macOS retains original bytes. Thumbnails are already local and asynchronous. | One bounded cross-platform photo contract plus delayed-asset UI. | #152 |

@@ -1,7 +1,8 @@
 # iCloud and CloudKit setup
 
-- Status: **development capability configured; existing-user adoption remains disabled**
-- GitHub issue: [#149](https://github.com/gale-k/Sipped/issues/149)
+- Status: **development capability and existing-user adoption implemented; production promotion prohibited**
+- GitHub issues: [#149](https://github.com/gale-k/Sipped/issues/149) and
+  [#150](https://github.com/gale-k/Sipped/issues/150)
 - Depends on: [#147](https://github.com/gale-k/Sipped/issues/147) and
   [#148](https://github.com/gale-k/Sipped/issues/148)
 - Last reviewed: 28 July 2026
@@ -28,9 +29,10 @@ entitlement SwiftData discovers. `SippedVision.entitlements` contains no iCloud 
 and both device and simulator visionOS SDKs select that file.
 `makeV4ProductionContainer()` selects a named local V4 configuration on iPad and visionOS.
 
-The V3 production store remains the live store until #150 completes adoption. Merely adding the
-capability cannot upload it because every V1, V2 and V3 factory passes
-`cloudKitDatabase: .none`, and the cloud factory uses the separately named V4 store.
+The adoption coordinator reads V3 only through its explicitly local configuration, closes it,
+verifies the separately named local V4 copy and retains V3 as recovery evidence. It never reopens
+V3 with CloudKit enabled. The private `SippedCloudV4` store is selected only after explicit
+authority, account, seed and managed-export checks.
 
 ## Apple Developer configuration
 
@@ -69,7 +71,7 @@ Apple references:
 | `makeV4MigrationStagingContainer(at:)` | `.none` | Explicit URL | V3-to-V4 adoption staging |
 | `makeV4RecoveryContainer(at:)` | `.none` | Explicit URL | Rollback and recovery |
 
-The existing preview factory remains local V3 until the live app adopts V4. Frozen V1/V2/V3,
+The preview factory and live behavioural aliases now use explicitly local V4. Frozen V1/V2/V3,
 UI-test and migration coordinator factories also specify `.none`; no factory relies on
 `.automatic`.
 
@@ -79,9 +81,9 @@ The checked-in utility follows Apple’s SwiftData procedure: it derives an `NSM
 from the V4 schema, opens the same empty V4 store synchronously with
 `NSPersistentCloudKitContainer`, and initialises the development schema. It retains the empty Core
 Data coordinator for that process lifetime because CloudKit can finish bookkeeping after the
-synchronous initialisation call returns. The normal application remains on its separately named
-local V3 store. This narrowly scoped Core Data bridge exists only because SwiftData does not expose
-schema initialisation directly. It does not use `CKRecord` or `CKSyncEngine`.
+synchronous initialisation call returns. Normal adoption uses the separately named local and cloud
+V4 stores while preserving V3. This narrowly scoped Core Data bridge exists only because SwiftData
+does not expose schema initialisation directly. It does not use `CKRecord` or `CKSyncEngine`.
 
 1. Complete the App ID, container and development provisioning setup above.
 2. Use a signed **Debug** iPhone or macOS build while signed into a test iCloud account.
@@ -113,6 +115,10 @@ log before any production promotion.
 Development schema initialisation creates and deletes temporary framework-owned records solely to
 materialise record types. It never opens V3, captures preferences or invokes the V3-to-V4 copy, so
 no existing-user data is uploaded.
+
+The runtime’s only raw CloudKit record is the content-free `SippedInitialSeedLeaseV1` coordination
+record documented in [Existing-user iCloud adoption and rollback](ICLOUD_SYNC_ADOPTION.md). It
+atomically selects one initial seeder; all user records remain managed SwiftData records.
 
 ### Development verification record
 

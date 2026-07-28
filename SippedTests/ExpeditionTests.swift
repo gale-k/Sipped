@@ -531,13 +531,15 @@ final class ExpeditionPersistenceTests: XCTestCase {
             globalDrinkKey: "monster-energy:ultra-white",
             targetDrinkBackupID: can.backupID,
             lastKnownDrinkName: can.name,
-            source: .manual
+            source: .manual,
+            requiresResolution: false,
+            targetCan: can
         )
         context.insert(can)
         context.insert(association)
         try context.save()
 
-        try ExpeditionStore.invalidateAssociations(targeting: [can.backupID], context: context)
+        try ExpeditionStore.invalidateAssociations(targeting: [can], context: context)
 
         XCTAssertNil(association.targetDrinkBackupID)
         XCTAssertTrue(association.requiresResolution)
@@ -553,7 +555,10 @@ final class ExpeditionPersistenceTests: XCTestCase {
             globalDrinkKey: "monster-energy:ultra-white",
             targetDrinkBackupID: can.backupID,
             lastKnownDrinkName: can.name,
-            source: .automatic
+            source: .automatic,
+            // The stored fixture starts as a complete, proven V4 association.
+            requiresResolution: false,
+            targetCan: can
         )
         context.insert(can)
         context.insert(pack)
@@ -604,7 +609,10 @@ final class ExpeditionPersistenceTests: XCTestCase {
             globalDrinkKey: "monster-energy:ultra-white",
             targetDrinkBackupID: can.backupID,
             lastKnownDrinkName: can.name,
-            source: .manual
+            source: .manual,
+            // Round-trip fixtures model an already resolved association.
+            requiresResolution: false,
+            targetCan: can
         )
         let snapshot = CollectionExporter.makeSnapshot(
             from: [can],

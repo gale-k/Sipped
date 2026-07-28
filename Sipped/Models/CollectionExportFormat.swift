@@ -1364,14 +1364,13 @@ enum BackupRestorer {
             throw BackupRestoreError.invalidFormat("A can is missing its stable ID.")
         }
         let can = Can(
-            name: export.name.trimmingCharacters(in: .whitespacesAndNewlines),
             backupID: backupID,
+            name: export.name.trimmingCharacters(in: .whitespacesAndNewlines),
             brandIDRaw: brandIDRaw,
             catalogueDrinkIDRaw: export.catalogueDrinkIDRaw,
             aliases: export.aliases,
             manuallyStoredBarcodes: export.manuallyStoredBarcodes,
             status: status,
-            buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
             story: export.story,
             hasStory: export.hasStory,
@@ -1399,6 +1398,7 @@ enum BackupRestorer {
             moodTags: export.moodTags,
             temperature: try temperature(from: export.temperature, status: status),
             size: try size(from: export.size),
+            buyAgain: try buyAgain(from: export.buyAgain, status: status),
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) },
             editionTags: export.editionTags.map { tagResolver($0, .edition, brandIDRaw) },
             specialTags: export.specialTags.map { tagResolver($0, .special, nil) }

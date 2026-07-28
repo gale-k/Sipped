@@ -182,7 +182,10 @@ final class BackupV13Tests: XCTestCase {
             brandIDRaw: unknownBrand,
             targetDrinkBackupID: backupID,
             lastKnownDrinkName: can.name,
-            source: .manual
+            source: .manual,
+            // This fixture represents a proven local link rather than a partially hydrated row.
+            requiresResolution: false,
+            targetCan: can
         )
 
         let snapshot = CollectionExporter.makeSnapshot(

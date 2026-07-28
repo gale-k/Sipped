@@ -122,11 +122,7 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation]
     ) -> ExpeditionMatchResult {
         let validAssociations = associations.filter { association in
-            guard let targetID = association.targetDrinkBackupID,
-                  let associationBrandIDRaw = association.brandIDRaw,
-                  let can = cans.first(where: {
-                      $0.backupID == targetID && $0.brandIDRaw == associationBrandIDRaw
-                  }),
+            guard let can = cans.first(where: association.hasMatchingBrand),
                   association.hasMatchingBrand(with: can) else {
                 return false
             }
@@ -141,8 +137,8 @@ enum ExpeditionStore {
         if let itemBrandIDRaw = item.brandIDRaw {
             scopedCans = cans.filter { $0.brandIDRaw == itemBrandIDRaw }
         } else {
-            let manuallyLinkedIDs = Set(validAssociations.compactMap(\.targetDrinkBackupID))
-            scopedCans = cans.filter { manuallyLinkedIDs.contains($0.backupID) }
+            let manuallyLinkedIDs = Set(validAssociations.compactMap(\.targetCanSyncID))
+            scopedCans = cans.filter { manuallyLinkedIDs.contains($0.syncID) }
         }
         return ExpeditionMatchingEngine.match(
             item: snapshot(item),
@@ -156,15 +152,26 @@ enum ExpeditionStore {
         cans: [Can],
         associations: [GlobalDrinkAssociation]
     ) -> Can? {
+        if let association = associations.first(where: {
+            $0.globalDrinkKey == item.globalDrinkKey && !$0.requiresResolution
+        }), let targetSyncID = association.targetCanSyncID,
+           let target = cans.first(where: { $0.syncID == targetSyncID }),
+           association.hasMatchingBrand(with: target),
+           item.brandIDRaw.map({ $0 == target.brandIDRaw }) != false {
+            return target
+        }
         guard let targetID = match(item: item, cans: cans, associations: associations).drinkBackupID else { return nil }
         let associatedBrandIDRaw = associations.first {
             $0.globalDrinkKey == item.globalDrinkKey && $0.targetDrinkBackupID == targetID
         }?.brandIDRaw
         let requiredBrandIDRaw = item.brandIDRaw ?? associatedBrandIDRaw
-        return cans.first { can in
+        let candidates = cans.filter { can in
             can.backupID == targetID
                 && requiredBrandIDRaw.map { $0 == can.brandIDRaw } != false
         }
+        // Automatic matching still emits the legacy backup ID, so duplicate candidates cannot be
+        // treated as one identity until a stable association is explicitly created.
+        return candidates.count == 1 ? candidates[0] : nil
     }
 
     static func fuzzyCandidate(for item: ExpeditionItem, cans: [Can]) -> ExpeditionFuzzyMatchCandidate? {
@@ -186,7 +193,7 @@ enum ExpeditionStore {
     ) throws {
         var known = Dictionary(uniqueKeysWithValues: associations.map { ($0.globalDrinkKey, $0) })
         var linkedTargets = Set(associations.compactMap { association in
-            association.requiresResolution ? nil : association.targetDrinkBackupID
+            association.requiresResolution ? nil : association.targetCanSyncID
         })
         for item in items where known[item.globalDrinkKey] == nil {
             guard let itemBrandIDRaw = item.brandIDRaw else {
@@ -204,20 +211,28 @@ enum ExpeditionStore {
                 associations: []
             )
             guard !result.isAmbiguous,
-                  let targetID = result.drinkBackupID,
-                  let can = cans.first(where: { $0.backupID == targetID }),
-                  !linkedTargets.contains(targetID)
+                  let targetID = result.drinkBackupID
+            else { continue }
+            let candidates = cans.filter {
+                $0.backupID == targetID && $0.brandIDRaw == itemBrandIDRaw
+            }
+            guard
+                  candidates.count == 1,
+                  let can = candidates.first,
+                  !linkedTargets.contains(can.syncID)
             else { continue }
             let association = GlobalDrinkAssociation(
                 globalDrinkKey: item.globalDrinkKey,
                 brandIDRaw: itemBrandIDRaw,
                 targetDrinkBackupID: can.backupID,
                 lastKnownDrinkName: can.name,
-                source: .automatic
+                source: .automatic,
+                requiresResolution: false,
+                targetCan: can
             )
             context.insert(association)
             known[item.globalDrinkKey] = association
-            linkedTargets.insert(targetID)
+            linkedTargets.insert(can.syncID)
         }
         try context.saveWithRollback()
     }
@@ -242,9 +257,11 @@ enum ExpeditionStore {
         // A collection drink represents one global identity. Moving it to a new key keeps older keys visible for repair.
         for association in associations where
             association.globalDrinkKey != globalDrinkKey &&
-            association.targetDrinkBackupID == can.backupID &&
+            (association.targetCanSyncID == can.syncID ||
+                (association.targetCanSyncID == nil && association.targetDrinkBackupID == can.backupID)) &&
             !association.requiresResolution {
             association.targetDrinkBackupID = nil
+            association.targetCan = nil
             association.lastKnownDrinkName = can.name
             association.requiresResolution = true
             association.updatedAt = .now
@@ -252,6 +269,7 @@ enum ExpeditionStore {
         if let existing = associations.first(where: { $0.globalDrinkKey == globalDrinkKey }) {
             existing.brandIDRaw = associationBrandIDRaw
             existing.targetDrinkBackupID = can.backupID
+            existing.targetCan = can
             existing.lastKnownDrinkName = can.name
             existing.source = source
             existing.requiresResolution = false
@@ -262,7 +280,9 @@ enum ExpeditionStore {
                 brandIDRaw: associationBrandIDRaw,
                 targetDrinkBackupID: can.backupID,
                 lastKnownDrinkName: can.name,
-                source: source
+                source: source,
+                requiresResolution: false,
+                targetCan: can
             ))
         }
         try context.saveWithRollback()
@@ -277,12 +297,14 @@ enum ExpeditionStore {
         try context.saveWithRollback()
     }
 
-    static func invalidateAssociations(targeting backupIDs: Set<UUID>, context: ModelContext) throws {
-        guard !backupIDs.isEmpty else { return }
+    static func invalidateAssociations(targeting cans: [Can], context: ModelContext) throws {
+        let syncIDs = Set(cans.map(\.syncID))
+        guard !syncIDs.isEmpty else { return }
         let associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
-        for association in associations where association.targetDrinkBackupID.map(backupIDs.contains) == true {
+        for association in associations where association.targetCanSyncID.map(syncIDs.contains) == true {
             // Keep the global key and last-known name so a deleted drink remains visible and repairable.
             association.targetDrinkBackupID = nil
+            association.targetCan = nil
             association.requiresResolution = true
             association.updatedAt = .now
         }
@@ -319,15 +341,22 @@ enum ExpeditionStore {
             drinks: cans.filter { $0.brandIDRaw == itemBrandIDRaw }.map(drinkSnapshot),
             associations: []
         )
-        if let targetID = result.drinkBackupID,
-           !result.isAmbiguous,
-           !associations.contains(where: {
-               $0.globalDrinkKey != item.globalDrinkKey &&
-               $0.targetDrinkBackupID == targetID &&
-               !$0.requiresResolution
-           }),
-           let can = cans.first(where: { $0.backupID == targetID }) {
-            try link(globalDrinkKey: item.globalDrinkKey, to: can, source: .automatic, associations: [], context: context)
+        if let targetID = result.drinkBackupID, !result.isAmbiguous {
+            let candidates = cans.filter {
+                $0.backupID == targetID && $0.brandIDRaw == itemBrandIDRaw
+            }
+            let targetAlreadyLinked = associations.contains {
+                $0.globalDrinkKey != item.globalDrinkKey &&
+                    $0.targetCanSyncID.map { targetSyncID in
+                        cans.contains {
+                            $0.syncID == targetSyncID && $0.backupID == targetID
+                        }
+                    } == true &&
+                    !$0.requiresResolution
+            }
+            if !targetAlreadyLinked, candidates.count == 1, let can = candidates.first {
+                try link(globalDrinkKey: item.globalDrinkKey, to: can, source: .automatic, associations: [], context: context)
+            }
         }
         return result
     }
@@ -487,32 +516,41 @@ enum ExpeditionStore {
         let existingAssociations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
         var byKey = Dictionary(uniqueKeysWithValues: existingAssociations.map { ($0.globalDrinkKey, $0) })
         for backup in payload.associations {
-            let targetExists = backup.targetDrinkBackupID.map { id in cans.contains { $0.backupID == id } } ?? false
-            let targetMatchesBrand = backup.targetDrinkBackupID.flatMap { targetID in
-                cans.first(where: { $0.backupID == targetID })
-            }.map { linkedCan in
-                backup.brandIDRaw != nil && backup.brandIDRaw == linkedCan.brandIDRaw
-            } ?? false
+            // V13 does not yet serialise V4 sync IDs. Resolve a legacy backup ID only when it
+            // identifies exactly one same-brand can; duplicate backup IDs remain reviewable.
+            let targetCandidates = backup.targetDrinkBackupID.map { targetID in
+                cans.filter {
+                    $0.backupID == targetID &&
+                        backup.brandIDRaw != nil &&
+                        $0.brandIDRaw == backup.brandIDRaw
+                }
+            } ?? []
+            let resolvedTarget = targetCandidates.count == 1 ? targetCandidates[0] : nil
+            let targetIsResolved = resolvedTarget != nil && !backup.requiresResolution
             if let existing = byKey[backup.globalDrinkKey] {
-                let existingTargetExists = existing.targetDrinkBackupID.map { id in cans.contains { $0.backupID == id } } ?? false
+                let existingTargetExists = existing.targetCanSyncID.map { targetID in
+                    cans.contains { $0.syncID == targetID }
+                } ?? false
                 // A healthy local link wins a conflict; otherwise the restored record remains available for repair.
                 if !existingTargetExists || existing.targetDrinkBackupID == backup.targetDrinkBackupID {
                     existing.targetDrinkBackupID = backup.targetDrinkBackupID
+                    existing.targetCan = targetIsResolved ? resolvedTarget : nil
                     existing.brandIDRaw = backup.brandIDRaw
                     existing.lastKnownDrinkName = backup.lastKnownDrinkName
                     existing.source = backup.source
-                    existing.requiresResolution = backup.requiresResolution || !targetExists || !targetMatchesBrand
+                    existing.requiresResolution = !targetIsResolved
                     existing.updatedAt = backup.updatedAt
                 }
             } else {
                 let association = GlobalDrinkAssociation(
+                    updatedAt: backup.updatedAt,
                     globalDrinkKey: backup.globalDrinkKey,
                     brandIDRaw: backup.brandIDRaw,
                     targetDrinkBackupID: backup.targetDrinkBackupID,
                     lastKnownDrinkName: backup.lastKnownDrinkName,
                     source: backup.source,
-                    requiresResolution: backup.requiresResolution || !targetExists || !targetMatchesBrand,
-                    updatedAt: backup.updatedAt
+                    requiresResolution: !targetIsResolved,
+                    targetCan: targetIsResolved ? resolvedTarget : nil
                 )
                 context.insert(association)
                 byKey[backup.globalDrinkKey] = association
@@ -522,8 +560,8 @@ enum ExpeditionStore {
         // Backups from external or older builds may contain two keys for one drink; keep the strongest link only.
         let restoredAssociations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
         let groupedByTarget = Dictionary(grouping: restoredAssociations.filter {
-            !$0.requiresResolution && $0.targetDrinkBackupID != nil
-        }, by: \GlobalDrinkAssociation.targetDrinkBackupID)
+            !$0.requiresResolution && $0.targetCanSyncID != nil
+        }, by: \GlobalDrinkAssociation.targetCanSyncID)
         for group in groupedByTarget.values where group.count > 1 {
             let winner = group.sorted {
                 let lhsRank = $0.source == .manual ? 1 : 0
@@ -532,6 +570,7 @@ enum ExpeditionStore {
             }.first
             for association in group where association !== winner {
                 association.targetDrinkBackupID = nil
+                association.targetCan = nil
                 association.requiresResolution = true
             }
         }

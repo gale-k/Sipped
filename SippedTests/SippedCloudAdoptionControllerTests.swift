@@ -1,0 +1,1361 @@
+import Foundation
+import SwiftData
+import XCTest
+
+@testable import Sipped
+
+@MainActor
+final class SippedCloudAdoptionControllerTests: XCTestCase {
+  func testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "10000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "10000000-0000-4000-8000-000000000002")!,
+      name: "Authoritative local can"
+    )
+    let fixture = try makeFixture(localCans: [localCan])
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    XCTAssertEqual(controller.state, .localOnly)
+    var report = await leaseStore.report()
+    XCTAssertEqual(report.claimCount, 0)
+
+    // The local collection cannot seed until the user has passed through the explicit authority
+    // state. Merely preparing or refreshing the local store performs no lease or cloud write.
+    controller.requestAuthorityConfirmation()
+    XCTAssertEqual(controller.state, .awaitingAuthority)
+    report = await leaseStore.report()
+    XCTAssertEqual(report.claimCount, 0)
+
+    controller.confirmThisDeviceIsAuthoritative()
+    try await waitUntilIdle(controller)
+
+    report = await leaseStore.report()
+    XCTAssertEqual(
+      controller.state,
+      .available,
+      controller.ledger?.failureMessage ?? "No failure detail was recorded."
+    )
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertEqual(controller.ledger?.hasIndependentLocalData, false)
+    XCTAssertNotNil(controller.ledger?.authorityConfirmedAt)
+    XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
+    XCTAssertEqual(report.claimCount, 1)
+    XCTAssertEqual(report.markedStates, [.seedWritten, .verified])
+    XCTAssertEqual(report.lease?.state, .verified)
+    XCTAssertEqual(eventObserver.waitedTypes, [.setup, .export])
+    XCTAssertEqual(
+      try fetchCans(at: fixture.cloudV4StoreURL).map(\.syncID),
+      [localCan.syncID]
+    )
+  }
+
+  func testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "20000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "20000000-0000-4000-8000-000000000002")!,
+      name: "Already exported can"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let verifiedLease = SippedCloudSeedLease(
+      operationID: fixture.operationID,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore(lease: verifiedLease)
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    // Launch resumes the durable operation ID. A verified lease plus an exact local cloud replica
+    // is sufficient evidence; demanding a fresh export would deadlock an unchanged managed store.
+    let result = try await prepare(controller, fixture: fixture)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(
+      controller.state,
+      .available,
+      controller.ledger?.failureMessage ?? "No failure detail was recorded."
+    )
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertNotNil(controller.ledger?.completedAt)
+    XCTAssertEqual(report.claimCount, 1)
+    XCTAssertEqual(report.markedStates, [])
+    XCTAssertEqual(report.lease, verifiedLease)
+    XCTAssertEqual(eventObserver.waitedTypes, [])
+    XCTAssertEqual(try fetchCans(from: result.container).map(\.syncID), [sharedCan.syncID])
+  }
+
+  func testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "21000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "21000000-0000-4000-8000-000000000002")!,
+      name: "Exported before interruption"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var interruptedLedger = try XCTUnwrap(try ledgerStore.read())
+    interruptedLedger.state = .waitingForCloudExport
+    interruptedLedger.exportObservedAt = fixture.fixedDate.addingTimeInterval(20)
+    try ledgerStore.write(interruptedLedger)
+    let seedWrittenLease = SippedCloudSeedLease(
+      operationID: fixture.operationID,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .seedWritten,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let leaseStore = FakeCloudSeedLeaseStore(lease: seedWrittenLease)
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .available)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertEqual(controller.ledger?.exportObservedAt, interruptedLedger.exportObservedAt)
+    XCTAssertEqual(report.lease?.state, .verified)
+    XCTAssertEqual(report.markedStates, [.seedWritten, .verified])
+    XCTAssertEqual(eventObserver.waitedTypes, [])
+  }
+
+  func testSeedExportCheckpointReusesRecordedSuccessfulExportEvent() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "22000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "22000000-0000-4000-8000-000000000002")!,
+      name: "Journaled export"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let exportCheckpoint = Date(
+      timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) - 10
+    )
+    let recordedExport = SippedCloudManagedEventEvidence(
+      type: .export,
+      startedAt: exportCheckpoint.addingTimeInterval(1),
+      endedAt: exportCheckpoint.addingTimeInterval(2),
+      succeeded: true,
+      errorDescription: nil
+    )
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var interruptedLedger = try XCTUnwrap(try ledgerStore.read())
+    interruptedLedger.state = .waitingForCloudExport
+    interruptedLedger.seedExportCheckpointAt = exportCheckpoint
+    interruptedLedger.exportObservedAt = nil
+    try ledgerStore.write(interruptedLedger)
+    let seedWrittenLease = SippedCloudSeedLease(
+      operationID: fixture.operationID,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .seedWritten,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let leaseStore = FakeCloudSeedLeaseStore(lease: seedWrittenLease)
+    let eventObserver = FakeCloudManagedEventObserver(
+      recordedEvents: [recordedExport],
+      synthesizesWaitSuccess: false
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    // The export happened before this controller instance existed. Replaying it from the durable
+    // journal proves restart recovery uses the persisted pre-write checkpoint.
+    _ = try await prepare(controller, fixture: fixture)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .available)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertEqual(controller.ledger?.exportObservedAt, recordedExport.endedAt)
+    XCTAssertEqual(controller.ledger?.seedExportCheckpointAt, exportCheckpoint)
+    XCTAssertEqual(report.lease?.state, .verified)
+    XCTAssertEqual(report.markedStates, [.seedWritten, .verified])
+    XCTAssertEqual(eventObserver.waitedTypes, [.export])
+    XCTAssertTrue(eventObserver.eventQueryDates.contains(exportCheckpoint))
+    XCTAssertEqual(eventObserver.synthesizedWaitCount, 0)
+  }
+
+  func testCancellationPausesAdoptionAndNeverVerifiesTheSeedLease() async throws {
+    let fixture = try makeFixture(
+      localCans: [
+        CanSeed(
+          syncID: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!,
+          backupID: UUID(uuidString: "30000000-0000-4000-8000-000000000002")!,
+          name: "Cancelled local can"
+        )
+      ]
+    )
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let eventObserver = FakeCloudManagedEventObserver(blocking: [.setup])
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    controller.requestAuthorityConfirmation()
+    controller.confirmThisDeviceIsAuthoritative()
+    try await waitUntil { eventObserver.waitedTypes.contains(.setup) }
+
+    // Cancellation occurs before source records are copied. The controller must select local V4,
+    // persist a resumable pause and leave the coordination lease short of verified.
+    controller.cancel()
+    try await waitUntilIdle(controller)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .userCancelled)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(report.claimCount, 1)
+    XCTAssertEqual(report.markedStates, [])
+    XCTAssertEqual(report.lease?.state, .seeding)
+    XCTAssertFalse(report.markedStates.contains(.verified))
+    XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [])
+  }
+
+  func testAccountBecomingUnavailableWhileBlockedKeepsCloudUnavailablePause() async throws {
+    let fixture = try makeFixture(
+      localCans: [
+        CanSeed(
+          syncID: UUID(uuidString: "31000000-0000-4000-8000-000000000001")!,
+          backupID: UUID(uuidString: "31000000-0000-4000-8000-000000000002")!,
+          name: "Unavailable during setup"
+        )
+      ]
+    )
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let eventObserver = FakeCloudManagedEventObserver(blocking: [.setup])
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    controller.requestAuthorityConfirmation()
+    controller.confirmThisDeviceIsAuthoritative()
+    try await waitUntil { eventObserver.waitedTypes.contains(.setup) }
+
+    // Account monitoring persists the external cause before cancelling the blocked setup task.
+    // The cancellation handler must not overwrite that durable reason as a user cancellation.
+    await accountProvider.setSnapshot(.temporarilyUnavailable)
+    await controller.refreshAccount()
+    try await waitUntilIdle(controller)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .cloudUnavailable)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(report.lease?.state, .seeding)
+    XCTAssertFalse(report.markedStates.contains(.verified))
+    XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [])
+  }
+
+  func testAccountFingerprintChangePausesWithoutCopyingIntoTheNewAccount() async throws {
+    let fixture = try makeFixture(
+      localCans: [
+        CanSeed(
+          syncID: UUID(uuidString: "40000000-0000-4000-8000-000000000001")!,
+          backupID: UUID(uuidString: "40000000-0000-4000-8000-000000000002")!,
+          name: "Account A local can"
+        )
+      ]
+    )
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let eventObserver = FakeCloudManagedEventObserver(blocking: [.setup])
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    controller.requestAuthorityConfirmation()
+    controller.confirmThisDeviceIsAuthoritative()
+    try await waitUntil { eventObserver.waitedTypes.contains(.setup) }
+    XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
+
+    // The changed fingerprint is handled while setup is waiting, before any content copy. This
+    // models a sign-out/sign-in race and proves Sipped never carries account A's seed into B.
+    await accountProvider.setSnapshot(.available(fingerprint: "account-b"))
+    await controller.refreshAccount()
+    try await waitUntilIdle(controller)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .accountChanged)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
+    XCTAssertEqual(report.markedStates, [])
+    XCTAssertNotEqual(report.lease?.state, .verified)
+    XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [])
+  }
+
+  func testHeldVerifiedLeaseHydratesCloudBeforeReviewingIndependentLocalData() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "50000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "50000000-0000-4000-8000-000000000002")!,
+      name: "Independent local can"
+    )
+    let cloudCan = CanSeed(
+      syncID: UUID(uuidString: "50000000-0000-4000-8000-000000000003")!,
+      backupID: UUID(uuidString: "50000000-0000-4000-8000-000000000004")!,
+      name: "Existing cloud can"
+    )
+    let fixture = try makeFixture(
+      localCans: [localCan],
+      cloudCans: [cloudCan],
+      hasIndependentLocalData: true
+    )
+    defer { fixture.cleanUp() }
+    let heldLease = SippedCloudSeedLease(
+      operationID: UUID(uuidString: "50000000-0000-4000-8000-000000000099")!,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(20)
+    )
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore(lease: heldLease)
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: eventObserver
+    )
+
+    let launch = try await prepare(controller, fixture: fixture)
+
+    // A verified marker owned by the first device selects cloud as the primary replica. The
+    // second device's graph remains untouched in local V4 until the separate review API is used.
+    XCTAssertEqual(controller.state, .additionalLocalData)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertTrue(controller.ledger?.hasIndependentLocalData == true)
+    let report = await leaseStore.report()
+    XCTAssertEqual(report.claimCount, 0)
+    XCTAssertEqual(eventObserver.waitedTypes, [])
+    XCTAssertEqual(try fetchCans(from: launch.container).map(\.syncID), [cloudCan.syncID])
+    XCTAssertEqual(
+      try fetchCans(at: fixture.localV4StoreURL).map(\.syncID),
+      [localCan.syncID],
+      "Automatic discovery must preserve the independent local replica for review"
+    )
+    XCTAssertEqual(
+      try fetchCans(at: fixture.cloudV4StoreURL).map(\.syncID),
+      [cloudCan.syncID],
+      "Hydration must not upload held-back local records"
+    )
+
+    controller.prepareAdditionalLocalDataReview()
+    let review = try XCTUnwrap(controller.additionalLocalDataReview)
+    XCTAssertEqual(review.canCount, 1)
+    XCTAssertEqual(review.overlappingSyncIDCount, 0)
+    XCTAssertTrue(review.canAddDistinctContent)
+    XCTAssertEqual(controller.state, .additionalLocalData)
+  }
+
+  func testHydrationCheckpointReusesImportWithoutAcceptingChangedSnapshot() async throws {
+    let cloudCan = CanSeed(
+      syncID: UUID(uuidString: "51000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "51000000-0000-4000-8000-000000000002")!,
+      name: "Imported before restart"
+    )
+    let fixture = try makeFixture(
+      localCans: [],
+      cloudCans: [cloudCan],
+      ledgerState: .waitingForInitialHydration,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let hydrationCheckpoint = Date(
+      timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) - 10
+    )
+    let recordedImport = SippedCloudManagedEventEvidence(
+      type: .import,
+      startedAt: hydrationCheckpoint.addingTimeInterval(1),
+      endedAt: hydrationCheckpoint.addingTimeInterval(2),
+      succeeded: true,
+      errorDescription: nil
+    )
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var interruptedLedger = try XCTUnwrap(try ledgerStore.read())
+    interruptedLedger.hydrationCheckpointAt = hydrationCheckpoint
+    try ledgerStore.write(interruptedLedger)
+    let localVerification = try XCTUnwrap(interruptedLedger.expectedVerification)
+    let verifiedLease = SippedCloudSeedLease(
+      operationID: UUID(uuidString: "51000000-0000-4000-8000-000000000099")!,
+      sourceVerificationHash: localVerification.combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let eventObserver = FakeCloudManagedEventObserver(
+      recordedEvents: [recordedImport],
+      synthesizesWaitSuccess: false
+    )
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(lease: verifiedLease),
+      eventObserver: eventObserver
+    )
+
+    // The journalled import belongs to this durable checkpoint, but the valid cloud snapshot has
+    // changed since the immutable seed. Issue #150 must keep waiting rather than interpreting a
+    // two-second quiet period as proof that no later import batch exists.
+    let preparation = Task {
+      try await prepare(controller, fixture: fixture)
+    }
+    try await waitUntil {
+      eventObserver.eventQueryDates.contains(hydrationCheckpoint)
+    }
+    try await Task.sleep(for: .milliseconds(2_500))
+    XCTAssertEqual(controller.state, .waitingForInitialHydration)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertTrue(eventObserver.eventQueryDates.contains(hydrationCheckpoint))
+    XCTAssertEqual(eventObserver.waitedTypes, [])
+    XCTAssertEqual(eventObserver.synthesizedWaitCount, 0)
+
+    // Account loss cancels the internal launch task at a real recovery boundary, avoiding a
+    // thirty-second test timeout while preserving the evidence that no quiet-window cutover ran.
+    await accountProvider.setSnapshot(.temporarilyUnavailable)
+    await controller.refreshAccount()
+    let launch = try await preparation.value
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .cloudUnavailable)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(try fetchCans(from: launch.container), [])
+  }
+
+  func testInterruptedSeedRejectsAChangedFrozenLocalSourceBeforeLeaseAccess() async throws {
+    let fixture = try makeFixture(
+      localCans: [
+        CanSeed(
+          syncID: UUID(uuidString: "60000000-0000-4000-8000-000000000001")!,
+          backupID: UUID(uuidString: "60000000-0000-4000-8000-000000000002")!,
+          name: "Frozen source"
+        )
+      ],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let frozenLedger = try XCTUnwrap(
+      try SippedCloudAdoptionLedgerStore(
+        directoryURL: fixture.adoptionDirectoryURL
+      ).read()
+    )
+    do {
+      let local = try SippedStoreConfiguration.makeV4LocalApplicationContainer(
+        at: fixture.localV4StoreURL
+      )
+      let can = try XCTUnwrap(
+        try local.mainContext.fetch(FetchDescriptor<SippedSchemaV4.Can>()).first
+      )
+      can.name = "Changed after lease claim"
+      can.recordMutation(at: fixture.fixedDate.addingTimeInterval(30))
+      try local.mainContext.save()
+    }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .verificationFailed)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(
+      controller.ledger?.expectedVerification,
+      frozenLedger.expectedVerification,
+      "A resume must not replace the lease-bound source hash with current local values"
+    )
+    let report = await leaseStore.report()
+    XCTAssertEqual(report.claimCount, 0)
+  }
+
+  func testInterruptedSeedRejectsPortableEditsOutsideSwiftData() async throws {
+    let fixture = try makeFixture(
+      localCans: [],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    fixture.defaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    let leaseStore = FakeCloudSeedLeaseStore()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: leaseStore,
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .verificationFailed)
+    XCTAssertTrue(
+      controller.ledger?.failureMessage?.contains(
+        "local source changed while iCloud setup was in progress"
+      ) == true
+    )
+    let report = await leaseStore.report()
+    XCTAssertEqual(report.claimCount, 0)
+  }
+
+  func testConfirmedSignOutAfterCutoverRestoresLocalPortablePreferences() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "70000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "70000000-0000-4000-8000-000000000002")!,
+      name: "Preserved after sign-out"
+    )
+    let fixture = try makeFixture(localCans: [localCan])
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    controller.requestAuthorityConfirmation()
+    controller.confirmThisDeviceIsAuthoritative()
+    try await waitUntilIdle(controller)
+    XCTAssertEqual(controller.state, .available)
+
+    // Model a portable value received or edited while the cloud replica is mounted. Confirmed
+    // sign-out must quarantine that store and restore the original local projection as one unit.
+    fixture.defaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    await accountProvider.setSnapshot(.noAccount)
+    await controller.refreshAccount()
+
+    XCTAssertEqual(controller.state, .paused)
+    XCTAssertEqual(controller.ledger?.pauseReason, .cloudUnavailable)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertNil(fixture.defaults.object(forKey: SippedAppTheme.storageKey))
+    XCTAssertEqual(try fetchCans(at: fixture.localV4StoreURL), [localCan])
+    XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [localCan])
+  }
+
+  func testOfflineAdoptedLaunchUsesCompleteCachedCloudReplica() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "71000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "71000000-0000-4000-8000-000000000002")!,
+      name: "Readable offline"
+    )
+    let fixture = try makeFixture(localCans: [sharedCan])
+    defer { fixture.cleanUp() }
+    let seedingAccountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    var seedingController: SippedCloudAdoptionController? = makeController(
+      fixture: fixture,
+      accountProvider: seedingAccountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+    _ = try await prepare(try XCTUnwrap(seedingController), fixture: fixture)
+    seedingController?.requestAuthorityConfirmation()
+    seedingController?.confirmThisDeviceIsAuthoritative()
+    try await waitUntilIdle(try XCTUnwrap(seedingController))
+    XCTAssertEqual(seedingController?.state, .available)
+    seedingController = nil
+
+    let offlineController = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .temporarilyUnavailable),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+    let launch = try await prepare(offlineController, fixture: fixture)
+
+    XCTAssertEqual(offlineController.state, .available)
+    XCTAssertEqual(offlineController.accountSnapshot, .temporarilyUnavailable)
+    XCTAssertEqual(offlineController.ledger?.activeStore, .cloudV4)
+    XCTAssertEqual(try fetchCans(from: launch.container), [sharedCan])
+  }
+
+  func testCloudRelaunchRepairsInterruptedPortableProjection() async throws {
+    let fixture = try makeFixture(
+      localCans: [],
+      cloudCans: [],
+      ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var cutoverLedger = try XCTUnwrap(try ledgerStore.read())
+    cutoverLedger.activeStore = .cloudV4
+    try ledgerStore.write(cutoverLedger)
+
+    // Build a cloud-only theme value, then remove it from UserDefaults to model termination after
+    // the ledger selected cloud V4 but before its portable projection completed.
+    fixture.defaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    let cloudPortable = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: fixture.preferencesController.document,
+      layout: fixture.layoutController.document,
+      defaults: fixture.defaults,
+      migrationDate: fixture.fixedDate
+    )
+    let cloud = try SippedStoreConfiguration.makeV4RecoveryContainer(
+      at: fixture.cloudV4StoreURL
+    )
+    _ = try SippedV4PortablePreferencesCopy.copy(cloudPortable, to: cloud)
+    fixture.defaults.removeObject(forKey: SippedAppTheme.storageKey)
+
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+    _ = try await prepare(controller, fixture: fixture)
+
+    XCTAssertEqual(controller.state, .available)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertEqual(fixture.defaults.string(forKey: SippedAppTheme.storageKey), "ocean")
+  }
+
+  func testInterruptedLocalRestoreReappliesPortableBeforeCompleting() async throws {
+    let fixture = try makeFixture(
+      localCans: [],
+      cloudCans: [],
+      ledgerState: .restoringPreviousLocal,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var interruptedLedger = try XCTUnwrap(try ledgerStore.read())
+    interruptedLedger.activeStore = .cloudV4
+    try ledgerStore.write(interruptedLedger)
+    fixture.defaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .temporarilyUnavailable),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    // restoringPreviousLocal is the durable compensation marker. Relaunch must restore the local
+    // portable projection before publishing localOnly, even when no iCloud account is reachable.
+    _ = try await prepare(controller, fixture: fixture)
+
+    XCTAssertEqual(controller.state, .localOnly)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertNil(fixture.defaults.object(forKey: SippedAppTheme.storageKey))
+  }
+
+  func testOfflineFirstLaunchRetriesDiscoveryAndHoldsNewerLocalEditForReview() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "71100000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "71100000-0000-4000-8000-000000000002")!,
+      name: "Edited while offline"
+    )
+    let cloudCan = CanSeed(
+      syncID: UUID(uuidString: "71100000-0000-4000-8000-000000000003")!,
+      backupID: UUID(uuidString: "71100000-0000-4000-8000-000000000004")!,
+      name: "Existing private record"
+    )
+    let fixture = try makeFixture(localCans: [], cloudCans: [cloudCan])
+    defer { fixture.cleanUp() }
+    let verifiedLease = SippedCloudSeedLease(
+      operationID: UUID(uuidString: "71100000-0000-4000-8000-000000000099")!,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let accountProvider = FakeCloudAccountProvider(snapshot: .temporarilyUnavailable)
+    let leaseStore = FakeCloudSeedLeaseStore(lease: verifiedLease)
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: leaseStore,
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    let launch = try await prepare(controller, fixture: fixture)
+    XCTAssertEqual(controller.state, .localOnly)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    let originalSafetyHash = controller.ledger?.safetyBackup?.sourceVerificationHash
+
+    // This edit occurs after the inconclusive offline discovery attempt. The automatic online
+    // retry must recapture local V4 and hold the record back instead of uploading it to the cloud.
+    launch.container.mainContext.insert(
+      SippedSchemaV4.Can(
+        syncID: localCan.syncID,
+        backupID: localCan.backupID,
+        createdAt: fixture.fixedDate,
+        updatedAt: fixture.fixedDate,
+        name: localCan.name,
+        brandIDRaw: BrandID.monsterEnergy.rawValue,
+        photoRevision: localCan.syncID,
+        dateAdded: fixture.fixedDate,
+        flavourTagRecords: [],
+        editionTagRecords: [],
+        specialTagRecords: []
+      )
+    )
+    try launch.container.mainContext.save()
+    let editedLocalVerification = try SippedV4AdoptionSnapshot.capture(
+      from: launch.container
+    ).verification
+    await accountProvider.setSnapshot(.available(fingerprint: "account-a"))
+    await controller.refreshAccount()
+    try await waitUntilIdle(controller)
+
+    let report = await leaseStore.report()
+    XCTAssertEqual(controller.state, .additionalLocalData)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    XCTAssertTrue(controller.ledger?.hasIndependentLocalData == true)
+    XCTAssertEqual(report.claimCount, 0)
+    XCTAssertNotEqual(
+      controller.ledger?.safetyBackup?.sourceVerificationHash,
+      originalSafetyHash
+    )
+    XCTAssertEqual(
+      controller.ledger?.safetyBackup?.sourceVerificationHash,
+      editedLocalVerification.combinedHash,
+      "The held-back local edit must receive its own verified current-v13 recovery archive"
+    )
+    XCTAssertNotNil(controller.safetyBackupURL)
+    XCTAssertEqual(try fetchCans(at: fixture.localV4StoreURL), [localCan])
+    XCTAssertEqual(
+      try fetchCans(at: fixture.cloudV4StoreURL),
+      [cloudCan],
+      "Discovery must not upload the local edit before explicit review"
+    )
+  }
+
+  func testReviewedSecondDeviceImportResumesAfterContentTransaction() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "72000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "72000000-0000-4000-8000-000000000002")!,
+      name: "Approved local addition"
+    )
+    let cloudCan = CanSeed(
+      syncID: UUID(uuidString: "72000000-0000-4000-8000-000000000003")!,
+      backupID: UUID(uuidString: "72000000-0000-4000-8000-000000000004")!,
+      name: "Existing private record"
+    )
+    let fixture = try makeFixture(
+      localCans: [localCan],
+      cloudCans: [cloudCan],
+      ledgerState: .additionalLocalData,
+      accountFingerprint: "account-a",
+      hasIndependentLocalData: true
+    )
+    defer { fixture.cleanUp() }
+    let local = try SippedStoreConfiguration.makeV4LocalApplicationContainer(
+      at: fixture.localV4StoreURL
+    )
+    let reviewedSnapshot = try SippedV4AdoptionSnapshot.capture(from: local)
+    let cloud = try SippedStoreConfiguration.makeV4RecoveryContainer(
+      at: fixture.cloudV4StoreURL
+    )
+    _ = try SippedV3ToV4Copy.copy(
+      reviewedSnapshot.content,
+      to: cloud,
+      existingRecordPolicy: .insertOnly
+    )
+    try SippedV3ToV4Copy.verifyExactSubset(reviewedSnapshot.content, in: cloud)
+
+    // This ledger state models termination after the approved content transaction committed but
+    // before the controller could publish completion.
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var interrupted = try XCTUnwrap(try ledgerStore.read())
+    interrupted.activeStore = .cloudV4
+    interrupted.reviewedLocalImportVerification = reviewedSnapshot.verification
+    interrupted.reviewedLocalImportReplacesPortable = false
+    interrupted.reviewedLocalImportStartedAt = fixture.fixedDate.addingTimeInterval(30)
+    interrupted.reviewedLocalContentWrittenAt = fixture.fixedDate.addingTimeInterval(31)
+    try ledgerStore.write(interrupted)
+
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+    _ = try await prepare(controller, fixture: fixture)
+    controller.prepareAdditionalLocalDataReview()
+    let review = try XCTUnwrap(controller.additionalLocalDataReview)
+    XCTAssertTrue(review.resumesInterruptedImport)
+    XCTAssertTrue(review.canAddDistinctContent)
+    XCTAssertEqual(review.overlappingSyncIDCount, 1)
+
+    controller.importReviewedAdditionalLocalData(replacingPortablePreferences: false)
+    try await waitUntilIdle(controller)
+
+    XCTAssertEqual(controller.state, .available)
+    XCTAssertFalse(controller.ledger?.hasIndependentLocalData == true)
+    XCTAssertNil(controller.ledger?.reviewedLocalImportVerification)
+    XCTAssertEqual(
+      try fetchCans(at: fixture.cloudV4StoreURL),
+      [localCan, cloudCan].sorted { $0.syncID.uuidString < $1.syncID.uuidString }
+    )
+  }
+
+  // MARK: - Fixtures
+
+  private struct CanSeed: Equatable {
+    let syncID: UUID
+    let backupID: UUID
+    let name: String
+  }
+
+  private struct Fixture {
+    let rootURL: URL
+    let v3StoreURL: URL
+    let localV4StoreURL: URL
+    let cloudV4StoreURL: URL
+    let adoptionDirectoryURL: URL
+    let safetyBackupDirectoryURL: URL
+    let defaults: UserDefaults
+    let defaultsSuiteName: String
+    let preferencesController: BrandPreferencesController
+    let layoutController: FridgeLayoutController
+    let configuration: SippedCloudAdoptionConfiguration
+    let operationID: UUID
+    let fixedDate: Date
+    let cloudVerification: SippedV4VerificationSnapshot?
+
+    func cleanUp() {
+      defaults.removePersistentDomain(forName: defaultsSuiteName)
+      try? FileManager.default.removeItem(at: rootURL)
+    }
+  }
+
+  private func makeFixture(
+    localCans: [CanSeed],
+    cloudCans: [CanSeed]? = nil,
+    ledgerState: SippedCloudAdoptionState = .localOnly,
+    authorityConfirmed: Bool = false,
+    accountFingerprint: String? = nil,
+    hasIndependentLocalData: Bool = false
+  ) throws -> Fixture {
+    let rootURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "SippedCloudAdoptionControllerTests-\(UUID().uuidString)",
+        isDirectory: true
+      )
+    try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+    let v3StoreURL = rootURL.appendingPathComponent("preserved-v3.store")
+    let localV4StoreURL = rootURL.appendingPathComponent("local-v4.store")
+    let cloudV4StoreURL = rootURL.appendingPathComponent("cloud-v4.store")
+    let adoptionDirectoryURL = rootURL.appendingPathComponent(
+      "Adoption",
+      isDirectory: true
+    )
+    let safetyBackupDirectoryURL = rootURL.appendingPathComponent(
+      "SafetyBackups",
+      isDirectory: true
+    )
+    let preferenceDirectoryURL = rootURL.appendingPathComponent(
+      "Preferences",
+      isDirectory: true
+    )
+    let migrationDirectoryURL = rootURL.appendingPathComponent(
+      "LegacyMigration",
+      isDirectory: true
+    )
+    let recoveryDirectoryURL = rootURL.appendingPathComponent(
+      "LegacyRecovery",
+      isDirectory: true
+    )
+    let defaultsSuiteName = "SippedCloudAdoptionControllerTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuiteName))
+    defaults.removePersistentDomain(forName: defaultsSuiteName)
+    let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+    let operationID = UUID()
+
+    // Real file-backed controllers keep hydration compensation and source capture isolated from
+    // the user's live JSON files. The legacy seed document is a complete, realistic portable set.
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let preferenceStore = BrandPreferencesFileStore(directoryURL: preferenceDirectoryURL)
+    let layoutStore = FridgeLayoutFileStore(directoryURL: preferenceDirectoryURL)
+    try preferenceStore.save(preferences)
+    try layoutStore.save(layout)
+    let preferencesController = BrandPreferencesController(
+      document: preferences,
+      store: preferenceStore
+    )
+    let layoutController = FridgeLayoutController(
+      document: layout,
+      store: layoutStore
+    )
+    let portable = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: preferences,
+      layout: layout,
+      defaults: defaults,
+      migrationDate: fixedDate
+    )
+
+    let localVerification = try writeV4Store(
+      at: localV4StoreURL,
+      role: .localApplication,
+      cans: localCans,
+      portable: portable,
+      fixedDate: fixedDate
+    )
+    let verifiedLocalContainer =
+      try SippedStoreConfiguration.makeV4LocalApplicationContainer(
+        at: localV4StoreURL
+      )
+    let verifiedLocalSnapshot = try SippedV4AdoptionSnapshot.capture(
+      from: verifiedLocalContainer
+    )
+    // Real interrupted seeds always retain a current, reparsed v13 archive. Building it here makes
+    // the resume fixture prove that invariant instead of bypassing frozen-source recovery.
+    let safetyBackup = try SippedV13AdoptionSafetyBackupCoordinator(
+      directoryURL: safetyBackupDirectoryURL,
+      now: fixedDate
+    ).ensureVerifiedBackup(
+      for: .init(
+        content: verifiedLocalSnapshot.content,
+        brandPreferences: preferences,
+        fridgeLayout: layout,
+        appSettings: BackupAppSettings.snapshot(defaults: defaults),
+        achievementHistory: AchievementNotificationHistoryDocument(
+          version: AchievementNotificationHistoryDocument.currentVersion,
+          handledIdentities: []
+        ),
+        verification: localVerification
+      ))
+    let cloudVerification: SippedV4VerificationSnapshot?
+    if let cloudCans {
+      cloudVerification = try writeV4Store(
+        at: cloudV4StoreURL,
+        role: .recoveryRollback,
+        cans: cloudCans,
+        portable: portable,
+        fixedDate: fixedDate
+      )
+    } else {
+      cloudVerification = nil
+    }
+
+    // Preserved-store evidence is deliberately content-agnostic in these controller tests. It
+    // exercises the immutable rollback check without reopening this dummy file as SwiftData V3.
+    try Data("preserved-v3-test-store".utf8).write(to: v3StoreURL)
+    let preservedEvidence = try SippedPreservedStoreEvidence.capture(storeURL: v3StoreURL)
+    var ledger = SippedCloudAdoptionLedger(
+      operationID: operationID,
+      installationID: UUID(),
+      now: fixedDate,
+      preservedV3StoreURL: v3StoreURL,
+      localV4StoreURL: localV4StoreURL,
+      cloudV4StoreURL: cloudV4StoreURL
+    )
+    ledger.state = ledgerState
+    ledger.preservedV3StoreEvidence = preservedEvidence
+    ledger.safetyBackup = safetyBackup.evidence
+    ledger.expectedVerification = localVerification
+    ledger.authorityConfirmedAt = authorityConfirmed ? fixedDate : nil
+    ledger.accountFingerprint = accountFingerprint
+    ledger.hasIndependentLocalData = hasIndependentLocalData
+    if ledgerState == .seeding {
+      ledger.seedLeaseOperationID = operationID
+      ledger.seedAttemptCount = 1
+      ledger.seedStartedAt = fixedDate
+    }
+    try SippedCloudAdoptionLedgerStore(directoryURL: adoptionDirectoryURL).write(ledger)
+
+    let migrationCoordinator = SippedMigrationCoordinator(
+      storeURL: v3StoreURL,
+      recoveryDirectoryURL: recoveryDirectoryURL,
+      migrationDirectoryURL: migrationDirectoryURL,
+      userDefaults: defaults
+    )
+    let configuration = SippedCloudAdoptionConfiguration(
+      v3StoreURL: v3StoreURL,
+      localV4StoreURL: localV4StoreURL,
+      cloudV4StoreURL: cloudV4StoreURL,
+      adoptionDirectoryURL: adoptionDirectoryURL,
+      safetyBackupDirectoryURL: safetyBackupDirectoryURL,
+      legacyMigrationCoordinator: migrationCoordinator,
+      cloudPermitted: true,
+      makeLocalV4Container: {
+        try SippedStoreConfiguration.makeV4LocalApplicationContainer(at: localV4StoreURL)
+      },
+      makeCloudV4Container: {
+        // The tests deliberately exercise cloud state transitions over the explicit recovery role.
+        // cloudKitDatabase remains .none even though cloudPermitted unlocks controller behaviour.
+        try SippedStoreConfiguration.makeV4RecoveryContainer(at: cloudV4StoreURL)
+      }
+    )
+    return Fixture(
+      rootURL: rootURL,
+      v3StoreURL: v3StoreURL,
+      localV4StoreURL: localV4StoreURL,
+      cloudV4StoreURL: cloudV4StoreURL,
+      adoptionDirectoryURL: adoptionDirectoryURL,
+      safetyBackupDirectoryURL: safetyBackupDirectoryURL,
+      defaults: defaults,
+      defaultsSuiteName: defaultsSuiteName,
+      preferencesController: preferencesController,
+      layoutController: layoutController,
+      configuration: configuration,
+      operationID: operationID,
+      fixedDate: fixedDate,
+      cloudVerification: cloudVerification
+    )
+  }
+
+  private func writeV4Store(
+    at url: URL,
+    role: SippedV4LocalStoreRole,
+    cans: [CanSeed],
+    portable: SippedV4PortablePreferencesSnapshot,
+    fixedDate: Date
+  ) throws -> SippedV4VerificationSnapshot {
+    let container: ModelContainer
+    switch role {
+    case .localApplication:
+      container = try SippedStoreConfiguration.makeV4LocalApplicationContainer(at: url)
+    case .recoveryRollback:
+      container = try SippedStoreConfiguration.makeV4RecoveryContainer(at: url)
+    default:
+      XCTFail("Controller fixtures use only explicit local application and recovery roles.")
+      container = try SippedStoreConfiguration.makeV4RecoveryContainer(at: url)
+    }
+    for seed in cans {
+      container.mainContext.insert(
+        SippedSchemaV4.Can(
+          syncID: seed.syncID,
+          backupID: seed.backupID,
+          createdAt: fixedDate,
+          updatedAt: fixedDate,
+          name: seed.name,
+          brandIDRaw: BrandID.monsterEnergy.rawValue,
+          photoRevision: seed.syncID,
+          dateAdded: fixedDate,
+          flavourTagRecords: [],
+          editionTagRecords: [],
+          specialTagRecords: []
+        )
+      )
+    }
+    try container.mainContext.save()
+    _ = try SippedV4PortablePreferencesCopy.copy(portable, to: container)
+    return try SippedV4AdoptionSnapshot.capture(from: container).verification
+  }
+
+  private func makeController(
+    fixture: Fixture,
+    accountProvider: FakeCloudAccountProvider,
+    leaseStore: FakeCloudSeedLeaseStore,
+    eventObserver: FakeCloudManagedEventObserver
+  ) -> SippedCloudAdoptionController {
+    let notificationCenter = NotificationCenter()
+    let accountMonitor = SippedCloudAccountMonitor(
+      provider: accountProvider,
+      notificationCenter: notificationCenter,
+      observesAccountChanges: false
+    )
+    return SippedCloudAdoptionController(
+      accountMonitor: accountMonitor,
+      seedLeaseStore: leaseStore,
+      eventObserver: eventObserver,
+      notificationCenter: notificationCenter
+    )
+  }
+
+  private func prepare(
+    _ controller: SippedCloudAdoptionController,
+    fixture: Fixture
+  ) async throws -> SippedCloudAdoptionLaunchResult {
+    try await controller.prepareForLaunch(
+      configuration: fixture.configuration,
+      brandPreferencesController: fixture.preferencesController,
+      fridgeLayoutController: fixture.layoutController,
+      defaults: fixture.defaults
+    )
+  }
+
+  private func fetchCans(at url: URL) throws -> [CanSeed] {
+    let container = try SippedStoreConfiguration.makeV4RecoveryContainer(at: url)
+    return try fetchCans(from: container)
+  }
+
+  private func fetchCans(from container: ModelContainer) throws -> [CanSeed] {
+    let context = ModelContext(container)
+    return try context.fetch(FetchDescriptor<SippedSchemaV4.Can>())
+      .map { CanSeed(syncID: $0.syncID, backupID: $0.backupID, name: $0.name) }
+      .sorted { $0.syncID.uuidString < $1.syncID.uuidString }
+  }
+
+  private func waitUntilIdle(
+    _ controller: SippedCloudAdoptionController
+  ) async throws {
+    try await waitUntil { !controller.isPerformingAction }
+  }
+
+  private func waitUntil(
+    timeout: TimeInterval = 5,
+    _ predicate: @MainActor () -> Bool
+  ) async throws {
+    let deadline = Date.now.addingTimeInterval(timeout)
+    while Date.now < deadline {
+      if predicate() { return }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    throw ControllerTestError.timedOut
+  }
+}
+
+private actor FakeCloudAccountProvider: SippedCloudAccountProviding {
+  private var currentSnapshot: SippedCloudAccountSnapshot
+
+  init(snapshot: SippedCloudAccountSnapshot) {
+    currentSnapshot = snapshot
+  }
+
+  func snapshot() async -> SippedCloudAccountSnapshot {
+    currentSnapshot
+  }
+
+  func setSnapshot(_ snapshot: SippedCloudAccountSnapshot) {
+    currentSnapshot = snapshot
+  }
+}
+
+private actor FakeCloudSeedLeaseStore: SippedCloudSeedLeaseProviding {
+  struct Report: Sendable {
+    let lease: SippedCloudSeedLease?
+    let claimCount: Int
+    let markedStates: [SippedCloudSeedLease.State]
+  }
+
+  private var lease: SippedCloudSeedLease?
+  private var claimCount = 0
+  private var markedStates: [SippedCloudSeedLease.State] = []
+
+  init(lease: SippedCloudSeedLease? = nil) {
+    self.lease = lease
+  }
+
+  func currentLease() async throws -> SippedCloudSeedLease? {
+    lease
+  }
+
+  func claim(
+    operationID: UUID,
+    sourceVerificationHash: String,
+    now: Date
+  ) async throws -> SippedCloudSeedLeaseClaim {
+    claimCount += 1
+    if let lease {
+      return lease.operationID == operationID
+        ? .resumed(lease)
+        : .heldByAnotherDevice(lease)
+    }
+    let created = SippedCloudSeedLease(
+      operationID: operationID,
+      sourceVerificationHash: sourceVerificationHash,
+      state: .seeding,
+      createdAt: now,
+      updatedAt: now
+    )
+    lease = created
+    return .claimed(created)
+  }
+
+  func mark(
+    operationID: UUID,
+    state: SippedCloudSeedLease.State,
+    now: Date
+  ) async throws -> SippedCloudSeedLease {
+    guard let current = lease, current.operationID == operationID else {
+      throw SippedCloudSeedLeaseError.leaseOwnedByAnotherDevice
+    }
+    let updated = SippedCloudSeedLease(
+      operationID: current.operationID,
+      sourceVerificationHash: current.sourceVerificationHash,
+      state: state,
+      createdAt: current.createdAt,
+      updatedAt: now
+    )
+    lease = updated
+    markedStates.append(state)
+    return updated
+  }
+
+  func report() -> Report {
+    Report(lease: lease, claimCount: claimCount, markedStates: markedStates)
+  }
+}
+
+@MainActor
+private final class FakeCloudManagedEventObserver: SippedCloudEventObserving {
+  private let blockingTypes: [SippedCloudManagedEventType]
+  private let synthesizesWaitSuccess: Bool
+  private var recordedEvents: [SippedCloudManagedEventEvidence]
+  private(set) var waitedTypes: [SippedCloudManagedEventType] = []
+  private(set) var eventQueryDates: [Date] = []
+  private(set) var synthesizedWaitCount = 0
+
+  init(
+    blocking: [SippedCloudManagedEventType] = [],
+    recordedEvents: [SippedCloudManagedEventEvidence] = [],
+    synthesizesWaitSuccess: Bool = true
+  ) {
+    blockingTypes = blocking
+    self.recordedEvents = recordedEvents
+    self.synthesizesWaitSuccess = synthesizesWaitSuccess
+  }
+
+  func events(since date: Date) async throws -> [SippedCloudManagedEventEvidence] {
+    eventQueryDates.append(date)
+    // Match the production journal's checkpoint semantics so tests exercise events that happened
+    // before the current observer instance, including callbacks at the checkpoint boundary.
+    return recordedEvents
+      .filter { $0.startedAt >= date }
+      .sorted { $0.endedAt < $1.endedAt }
+  }
+
+  func waitForSuccessfulEvent(
+    type: SippedCloudManagedEventType,
+    after date: Date,
+    timeout: Duration
+  ) async throws -> SippedCloudManagedEventEvidence {
+    waitedTypes.append(type)
+    while true {
+      try Task.checkCancellation()
+      if let recorded = try await events(since: date)
+        .last(where: { $0.type == type && $0.succeeded })
+      {
+        return recorded
+      }
+      if !blockingTypes.contains(type), synthesizesWaitSuccess {
+        let endedAt = max(Date.now, date)
+        let generated = SippedCloudManagedEventEvidence(
+          type: type,
+          startedAt: date,
+          endedAt: endedAt,
+          succeeded: true,
+          errorDescription: nil
+        )
+        // Retaining generated evidence makes subsequent calls behave like a durable local journal,
+        // while the counter distinguishes a recovered callback from a newly simulated one.
+        recordedEvents.append(generated)
+        synthesizedWaitCount += 1
+        return generated
+      }
+      // A short cancellation-aware sleep models a managed operation that has not yet completed.
+      // Controller cancellation therefore unwinds the real async boundary instead of a test hook.
+      try await Task.sleep(for: .milliseconds(20))
+    }
+  }
+}
+
+private enum ControllerTestError: Error {
+  case timedOut
+}

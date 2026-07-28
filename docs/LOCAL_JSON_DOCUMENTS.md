@@ -18,6 +18,9 @@ included in backup v13, the backup contract—not the local file—is authoritat
 | V1 safety manifest | 2 | `Application Support/Sipped/Recovery/sipped-v1-safety-backup-manifest.json` | excluded |
 | V1 lossless recovery document | schema `1.0.0` | `recovery/v1-store.json` inside safety ZIP | excluded from ordinary backup |
 | V1→V2 migration ledger | 1 | `Application Support/Sipped/Migration/sipped-v1-to-v2-ledger.json` | excluded |
+| iCloud adoption ledger | 1 | `Application Support/Sipped/CloudAdoption/icloud-adoption-v1.json` | excluded |
+| Managed iCloud event journal | 1 | `Application Support/Sipped/CloudAdoption/managed-cloud-events-v1.json` | excluded |
+| Current v13 adoption-backup manifest | 1 | `…/CloudAdoption/SafetyBackups/sipped-v13-adoption-manifest.json` | excluded |
 
 ## Brand preferences and fridge layout
 
@@ -83,6 +86,20 @@ attempt/timestamps, safety archive identity, before/after entity counts and inde
 payload hashes, plus Base64 property-list snapshots of preserved defaults. State transitions are
 atomic and verified. These forensic documents intentionally retain implementation details and must
 not be treated as portable user backups.
+
+The iCloud adoption ledger records only device-local transition evidence: random operation and
+installation IDs, explicit store paths, preserved V3 hashes, current-v13 backup evidence, stable V4
+identity assignments, verification hashes, a one-way account fingerprint and seed/hydration
+checkpoints. Its safety-backup manifest identifies a content-hashed v13 ZIP by filename, SHA-256,
+byte count, creation date and source verification hash. Both documents are atomically published and
+read back before adoption advances; neither is synchronised or included in a user backup.
+
+The bounded managed-event journal records only Core Data CloudKit setup/import/export event types,
+start/end timestamps, success and error descriptions. It contains no application records. Adoption
+publishes its operation checkpoint before the managed action and then matches only journalled
+events that started at or after that checkpoint. The journal is atomically replaced, read back and
+deduplicated so process termination cannot silently turn an unproven export or hydration into
+success.
 
 ## Forward-version and corruption policy
 

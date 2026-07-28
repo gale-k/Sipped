@@ -17,6 +17,7 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case missingData
     case expeditions
     case notifications
+    case cloudSync
     case backup
     case exportError
     case dangerZone
@@ -41,6 +42,7 @@ struct SettingsView: View {
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject var appIconController: AppIconSelectionController
     @EnvironmentObject var dailyAppearanceController: DailyAppearanceController
+    @EnvironmentObject private var cloudAdoptionController: SippedCloudAdoptionController
     @Query private var cans: [Can]
     @Query private var tags: [Tag]
     @Query private var expeditionPacks: [ExpeditionPack]
@@ -85,6 +87,9 @@ struct SettingsView: View {
     @State private var notificationDebugExpanded: Bool = false
     @State private var notificationTestMessage: String?
     @State private var showingFridgeEditor: Bool = false
+    @State private var showingCloudAuthorityConfirmation = false
+    @State private var showingCloudLocalRestoreConfirmation = false
+    @State private var showingAdditionalLocalDataReview = false
     @AppStorage(Can.defaultEstimatedPriceKey) private var defaultEstimatedPrice: Double = 2.0
     @AppStorage(Can.defaultSizeKey) private var defaultSizeRaw: String = CanSize.ml500.rawValue
     @AppStorage(BrandDefaultsStore.storageKey) private var brandDefaultsData: Data = Data()
@@ -288,13 +293,17 @@ struct SettingsView: View {
         }
         .task {
             await achievementNotificationService.refreshAuthorisationStatus()
+            await cloudAdoptionController.refreshAccount()
             #if DEBUG
             prepareUITestBackupRestorePreviewIfRequested()
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            Task { await achievementNotificationService.refreshAuthorisationStatus() }
+            Task {
+                await achievementNotificationService.refreshAuthorisationStatus()
+                await cloudAdoptionController.refreshAccount()
+            }
         }
         .onChange(of: normalAchievementNotificationsEnabled) { _, enabled in
             guard enabled else { return }
@@ -311,6 +320,58 @@ struct SettingsView: View {
                 preferencesController: brandPreferencesController,
                 layoutController: fridgeLayoutController
             )
+        }
+        .sheet(isPresented: $showingAdditionalLocalDataReview) {
+            if let review = cloudAdoptionController.additionalLocalDataReview {
+                SippedAdditionalLocalDataReviewView(
+                    review: review,
+                    isImporting: cloudAdoptionController.isPerformingAction,
+                    cancel: {
+                        cloudAdoptionController.dismissAdditionalLocalDataReview()
+                        showingAdditionalLocalDataReview = false
+                    },
+                    confirm: { replacesPortablePreferences in
+                        cloudAdoptionController.importReviewedAdditionalLocalData(
+                            replacingPortablePreferences: replacesPortablePreferences
+                        )
+                        Task {
+                            while cloudAdoptionController.isPerformingAction {
+                                try? await Task.sleep(for: .milliseconds(100))
+                            }
+                            if cloudAdoptionController.additionalLocalDataReview == nil {
+                                showingAdditionalLocalDataReview = false
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        .confirmationDialog(
+            "Use this device for the first iCloud copy?",
+            isPresented: $showingCloudAuthorityConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Use This Device as Initial Copy") {
+                cloudAdoptionController.confirmThisDeviceIsAuthoritative()
+            }
+            Button("Keep On This Device") {
+                cloudAdoptionController.cancel()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Sipped will first refresh and verify a v13 ZIP backup, then add this device's stable V4 records to your private iCloud database once. Other devices must restore before uploading any separate local data.")
+        }
+        .confirmationDialog(
+            "Restore the previous local copy?",
+            isPresented: $showingCloudLocalRestoreConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Use Previous Local Copy", role: .destructive) {
+                cloudAdoptionController.restorePreviousLocalCopy()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This changes which preserved store Sipped opens. It does not delete or reset any iCloud records.")
         }
     }
 
@@ -620,6 +681,8 @@ struct SettingsView: View {
             return tagsSettingsCard
         case .notifications:
             return notificationsSettingsCard
+        case .cloudSync:
+            return cloudSyncSettingsCard
         case .backup:
             return backupSettingsCard
         case .exportError:
@@ -1195,6 +1258,141 @@ struct SettingsView: View {
         )
     }
 
+    private var cloudSyncSettingsCard: AnyView {
+        AnyView(
+            settingsCard(title: "iCloud Sync", systemImage: "icloud.fill") {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if cloudAdoptionController.isPerformingAction {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: cloudSyncStatusSymbol)
+                                .foregroundStyle(cloudSyncStatusColour)
+                        }
+                        Text(cloudAdoptionController.statusTitle)
+                            .font(.headline)
+                    }
+
+                    Text(cloudAdoptionController.statusDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    cloudSyncActions
+
+                    Text("iCloud synchronises your current private collection; it is not a point-in-time backup. ZIP Backup & Restore remains available below in every sync state.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.icloud-sync")
+        )
+    }
+
+    @ViewBuilder
+    private var cloudSyncActions: some View {
+        switch cloudAdoptionController.state {
+        case .localOnly, .awaitingAuthority:
+            Button {
+                cloudAdoptionController.requestAuthorityConfirmation()
+                showingCloudAuthorityConfirmation = true
+            } label: {
+                SettingsActionLabel(
+                    title: "Set Up iCloud Sync",
+                    subtitle: "Confirm this device before the one-time initial upload.",
+                    systemImage: "icloud.and.arrow.up"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(cloudAdoptionController.isPerformingAction)
+            .accessibilityIdentifier("settings.icloud-sync.start")
+        case .paused:
+            Button {
+                cloudAdoptionController.resume()
+            } label: {
+                SettingsActionLabel(
+                    title: "Resume Sync Setup",
+                    subtitle: "Recheck the account and continue from the saved checkpoint.",
+                    systemImage: "arrow.clockwise.icloud"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(cloudAdoptionController.isPerformingAction)
+
+            Button {
+                showingCloudLocalRestoreConfirmation = true
+            } label: {
+                SettingsActionLabel(
+                    title: "Use Previous Local Copy",
+                    subtitle: "Return to the preserved local V4 store without deleting cloud data.",
+                    systemImage: "internaldrive"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(cloudAdoptionController.isPerformingAction)
+        case .additionalLocalData:
+            Button {
+                cloudAdoptionController.prepareAdditionalLocalDataReview()
+                showingAdditionalLocalDataReview =
+                    cloudAdoptionController.additionalLocalDataReview != nil
+            } label: {
+                SettingsActionLabel(
+                    title: "Review Local Data",
+                    subtitle: "Nothing uploads until you explicitly confirm this separate copy.",
+                    systemImage: "doc.text.magnifyingglass"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(cloudAdoptionController.isPerformingAction)
+            .accessibilityIdentifier("settings.icloud-sync.review-local")
+        case .available:
+            Button {
+                Task { await cloudAdoptionController.refreshAccount() }
+            } label: {
+                SettingsActionLabel(
+                    title: "Check iCloud Account",
+                    subtitle: "Refresh availability without forcing a sync or claiming completion.",
+                    systemImage: "person.crop.circle.badge.checkmark"
+                )
+            }
+            .buttonStyle(.plain)
+        default:
+            Button("Cancel Setup") {
+                cloudAdoptionController.cancel()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!cloudAdoptionController.isPerformingAction)
+        }
+
+        if let backupURL = cloudAdoptionController.safetyBackupURL {
+            ShareLink(item: backupURL) {
+                Label("Save Verified Safety Backup", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private var cloudSyncStatusSymbol: String {
+        switch cloudAdoptionController.state {
+        case .available: "checkmark.icloud.fill"
+        case .paused: "exclamationmark.icloud.fill"
+        case .additionalLocalData: "person.crop.circle.badge.exclamationmark"
+        case .localOnly, .awaitingAuthority: "internaldrive.fill"
+        default: "icloud.fill"
+        }
+    }
+
+    private var cloudSyncStatusColour: SippedThemeColor {
+        switch cloudAdoptionController.state {
+        case .available: SippedThemeColor.accent
+        case .paused, .additionalLocalData: SippedThemeColor.dangerText
+        default: SippedThemeColor.secondaryText
+        }
+    }
+
     private var exportErrorSettingsCard: AnyView {
         guard let exportError else {
             return AnyView(EmptyView())
@@ -1515,7 +1713,7 @@ struct SettingsView: View {
             let cansToDelete = try modelContext.fetch(FetchDescriptor<Can>())
             let tagsToDelete = try modelContext.fetch(FetchDescriptor<Tag>())
             try ExpeditionStore.invalidateAssociations(
-                targeting: Set(cansToDelete.map(\.backupID)),
+                targeting: cansToDelete,
                 context: modelContext
             )
 
@@ -1880,5 +2078,6 @@ struct SettingsView: View {
         ))
         .environmentObject(AppIconSelectionController())
         .environmentObject(DailyAppearanceController())
+        .environmentObject(SippedCloudAdoptionController())
         .modelContainer(SippedStoreConfiguration.makePreviewContainer())
 }

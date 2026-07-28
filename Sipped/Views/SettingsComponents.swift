@@ -675,7 +675,9 @@ struct BackupRestorePreviewView: View {
     }
 }
 
-private struct BackupRestorePreviewMetric: View {
+// Adoption reuses the same compact metric tile as manual backup conflict previews so both review
+// flows present held-back records consistently.
+struct BackupRestorePreviewMetric: View {
     let label: String
     let value: Int
 

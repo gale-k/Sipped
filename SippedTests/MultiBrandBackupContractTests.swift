@@ -464,9 +464,9 @@ final class MultiBrandBackupContractTests: XCTestCase {
             brandID: .monsterEnergy,
             title: "Local Monster",
             targetBackupID: UUID(),
-            fixedDate: fixedDate
+            fixedDate: fixedDate,
+            instanceID: incomingFixture.pack.instanceID
         )
-        monsterFixture.pack.instanceID = incomingFixture.pack.instanceID
         XCTAssertThrowsError(try analyse(
             snapshot: snapshot,
             existingCans: [],
@@ -668,7 +668,8 @@ final class MultiBrandBackupContractTests: XCTestCase {
         brandID: BrandID,
         title: String,
         targetBackupID: UUID,
-        fixedDate: Date
+        fixedDate: Date,
+        instanceID: UUID = UUID()
     ) -> (pack: ExpeditionPack, association: GlobalDrinkAssociation) {
         let drinkID = title.replacingOccurrences(of: " ", with: "-").lowercased()
         let globalKey = "\(brandID.rawValue):\(drinkID)"
@@ -687,6 +688,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             originalOrder: 0
         )
         let pack = ExpeditionPack(
+            instanceID: instanceID,
             packID: "\(brandID.rawValue)-fixture",
             brandIDRaw: brandID.rawValue,
             packType: .custom,
@@ -699,12 +701,12 @@ final class MultiBrandBackupContractTests: XCTestCase {
             items: [item]
         )
         let association = GlobalDrinkAssociation(
+            updatedAt: fixedDate,
             globalDrinkKey: globalKey,
             brandIDRaw: brandID.rawValue,
             targetDrinkBackupID: targetBackupID,
             lastKnownDrinkName: title,
-            source: .manual,
-            updatedAt: fixedDate
+            source: .manual
         )
         return (pack, association)
     }

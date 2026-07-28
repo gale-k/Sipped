@@ -1,9 +1,8 @@
 import Foundation
 import SwiftData
 
-// The adoption coordinator introduced by issue #150 will persist this ledger beside its migration
-// state. Reusing it after interruption gives V3 records without an app-owned ID the same V4 sync
-// identity on every attempt.
+// The adoption coordinator persists this ledger beside its migration state. Reusing it after an
+// interruption gives V3 records without an app-owned ID the same V4 sync identity on every attempt.
 nonisolated struct SippedV4MigrationIdentityAssignments: Codable, Equatable, Sendable {
   private(set) var assignmentsBySourceKey: [String: UUID] = [:]
 
@@ -61,11 +60,13 @@ nonisolated enum SippedV4MigrationIdentityError: LocalizedError, Equatable {
 // The value snapshot is the safety boundary between the two stores. Callers release the local V3
 // container after snapshotting and only then open the V4 destination, avoiding simultaneous
 // same-named versioned entities and guaranteeing that V3 can never inherit V4 configuration.
-nonisolated struct SippedV3ToV4Snapshot: Sendable {
-  struct CanRecord: Sendable {
+nonisolated struct SippedV3ToV4Snapshot: Codable, Equatable, Sendable {
+  struct CanRecord: Codable, Equatable, Sendable {
     let syncID: UUID
     let backupID: UUID
     let createdAt: Date
+    let updatedAt: Date
+    let revision: Int64
     let name: String
     let brandIDRaw: String
     let catalogueDrinkIDRaw: String?
@@ -106,9 +107,11 @@ nonisolated struct SippedV3ToV4Snapshot: Sendable {
     let specialTagSyncIDs: [UUID]
   }
 
-  struct TagRecord: Sendable {
+  struct TagRecord: Codable, Equatable, Sendable {
     let syncID: UUID
-    let migrationDate: Date
+    let createdAt: Date
+    let updatedAt: Date
+    let revision: Int64
     let name: String
     let kindRaw: String
     let brandIDRaw: String?
@@ -118,8 +121,11 @@ nonisolated struct SippedV3ToV4Snapshot: Sendable {
     let completionTotal: Int?
   }
 
-  struct ExpeditionPackRecord: Sendable {
+  struct ExpeditionPackRecord: Codable, Equatable, Sendable {
     let syncID: UUID
+    let createdAt: Date
+    let updatedAt: Date
+    let revision: Int64
     let packID: String
     let brandIDRaw: String?
     let packTypeRaw: String
@@ -132,26 +138,32 @@ nonisolated struct SippedV3ToV4Snapshot: Sendable {
     let isActive: Bool
   }
 
-  struct ExpeditionItemRecord: Sendable {
+  struct ExpeditionItemRecord: Codable, Equatable, Sendable {
     let syncID: UUID
-    let migrationDate: Date
+    let createdAt: Date
+    let updatedAt: Date
+    let revision: Int64
     let itemID: String
     let globalDrinkKey: String
     let brandIDRaw: String?
     let canonicalName: String
     let brand: String
-    let aliases: [String]
+    // Optional storage distinguishes a fully hydrated empty list from a CloudKit field that has
+    // not arrived yet. V3 capture always supplies a value; V4-to-V4 capture preserves nil.
+    let aliases: [String]?
     let availability: String
     let rarity: String
     let priority: Int
-    let bestStores: [String]
+    let bestStores: [String]?
     let itemNotes: String
     let originalOrder: Int
     let packSyncID: UUID?
   }
 
-  struct AssociationRecord: Sendable {
+  struct AssociationRecord: Codable, Equatable, Sendable {
     let syncID: UUID
+    let createdAt: Date
+    let revision: Int64
     let globalDrinkKey: String
     let brandIDRaw: String?
     let targetDrinkBackupID: UUID?
@@ -178,8 +190,15 @@ nonisolated struct SippedV3ToV4CopyReport: Equatable, Sendable {
   let unresolvedAssociationCount: Int
 }
 
+nonisolated enum SippedV4ExistingRecordWritePolicy: Equatable, Sendable {
+  case replace
+  case insertOnly
+  case requireAbsent
+}
+
 nonisolated enum SippedV3ToV4CopyError: LocalizedError, Equatable {
   case duplicateDestinationSyncID(entityName: String, syncID: UUID)
+  case conflictingDestinationRecord(entityName: String, syncID: UUID)
   case missingSnapshotRelationship(entityName: String)
   case sourceHasPendingChanges
 
@@ -187,6 +206,8 @@ nonisolated enum SippedV3ToV4CopyError: LocalizedError, Equatable {
     switch self {
     case .duplicateDestinationSyncID(let entityName, let syncID):
       "The V4 staging store contains duplicate \(entityName) sync ID \(syncID)."
+    case .conflictingDestinationRecord(let entityName, let syncID):
+      "The V4 destination already contains different \(entityName) data for sync ID \(syncID)."
     case .missingSnapshotRelationship(let entityName):
       "A V3 \(entityName) relationship could not be represented in the V4 snapshot."
     case .sourceHasPendingChanges:
@@ -199,6 +220,132 @@ nonisolated enum SippedV3ToV4CopyError: LocalizedError, Equatable {
 // and write APIs make the required close-V3-before-open-V4 ordering explicit to issue #150.
 @MainActor
 enum SippedV3ToV4Copy {
+  // Initial cloud seeding is insert-only. An interrupted retry may see records written by the same
+  // operation, but they must be byte-for-value identical before any absent records are inserted.
+  // A newer or independently imported row is rejected without being overwritten.
+  static func preflightInitialSeed(
+    _ snapshot: SippedV3ToV4Snapshot,
+    in destinationContainer: ModelContainer
+  ) throws {
+    let actual = try SippedV4VerificationSnapshot.contentSnapshot(
+      from: destinationContainer
+    )
+    try requireExactExisting(
+      actual.cans,
+      expected: snapshot.cans,
+      entityName: "can",
+      syncID: \.syncID
+    )
+    try requireExactExisting(
+      actual.tags,
+      expected: snapshot.tags,
+      entityName: "tag",
+      syncID: \.syncID
+    )
+    try requireExactExisting(
+      actual.expeditionPacks,
+      expected: snapshot.expeditionPacks,
+      entityName: "expedition pack",
+      syncID: \.syncID
+    )
+    try requireExactExisting(
+      actual.expeditionItems,
+      expected: snapshot.expeditionItems,
+      entityName: "expedition item",
+      syncID: \.syncID
+    )
+    try requireExactExisting(
+      actual.associations,
+      expected: snapshot.associations,
+      entityName: "global drink association",
+      syncID: \.syncID
+    )
+  }
+
+  // A user-approved second-device import may resume after its previous transaction committed.
+  // Unrelated cloud rows are allowed, but every overlapping immutable identity must still contain
+  // the exact reviewed value. The returned count is durable-write evidence for interruption logic.
+  static func preflightReviewedInsert(
+    _ snapshot: SippedV3ToV4Snapshot,
+    in destinationContainer: ModelContainer
+  ) throws -> Int {
+    let actual = try SippedV4VerificationSnapshot.contentSnapshot(
+      from: destinationContainer
+    )
+    return try matchingExistingCount(
+      actual.cans,
+      expected: snapshot.cans,
+      entityName: "can",
+      syncID: \.syncID
+    )
+      + matchingExistingCount(
+        actual.tags,
+        expected: snapshot.tags,
+        entityName: "tag",
+        syncID: \.syncID
+      )
+      + matchingExistingCount(
+        actual.expeditionPacks,
+        expected: snapshot.expeditionPacks,
+        entityName: "expedition pack",
+        syncID: \.syncID
+      )
+      + matchingExistingCount(
+        actual.expeditionItems,
+        expected: snapshot.expeditionItems,
+        entityName: "expedition item",
+        syncID: \.syncID
+      )
+      + matchingExistingCount(
+        actual.associations,
+        expected: snapshot.associations,
+        entityName: "global drink association",
+        syncID: \.syncID
+      )
+  }
+
+  // A reviewed second-device graph may coexist with unrelated cloud records. After insertion this
+  // verifier proves every reviewed source row arrived exactly, while deliberately ignoring the
+  // already-hydrated cloud graph outside those sync identities.
+  static func verifyExactSubset(
+    _ snapshot: SippedV3ToV4Snapshot,
+    in destinationContainer: ModelContainer
+  ) throws {
+    let actual = try SippedV4VerificationSnapshot.contentSnapshot(
+      from: destinationContainer
+    )
+    try requireExpectedRecords(
+      snapshot.cans,
+      in: actual.cans,
+      entityName: "can",
+      syncID: \.syncID
+    )
+    try requireExpectedRecords(
+      snapshot.tags,
+      in: actual.tags,
+      entityName: "tag",
+      syncID: \.syncID
+    )
+    try requireExpectedRecords(
+      snapshot.expeditionPacks,
+      in: actual.expeditionPacks,
+      entityName: "expedition pack",
+      syncID: \.syncID
+    )
+    try requireExpectedRecords(
+      snapshot.expeditionItems,
+      in: actual.expeditionItems,
+      entityName: "expedition item",
+      syncID: \.syncID
+    )
+    try requireExpectedRecords(
+      snapshot.associations,
+      in: actual.associations,
+      entityName: "global drink association",
+      syncID: \.syncID
+    )
+  }
+
   static func snapshot(
     from sourceContainer: ModelContainer,
     identityAssignments: inout SippedV4MigrationIdentityAssignments,
@@ -244,7 +391,9 @@ enum SippedV3ToV4Copy {
       }
       return SippedV3ToV4Snapshot.TagRecord(
         syncID: syncID,
-        migrationDate: migrationDate,
+        createdAt: migrationDate,
+        updatedAt: migrationDate,
+        revision: 0,
         name: sourceTag.name,
         kindRaw: sourceTag.kind.rawValue,
         brandIDRaw: sourceTag.brandIDRaw,
@@ -263,6 +412,8 @@ enum SippedV3ToV4Copy {
         syncID: syncID,
         backupID: sourceCan.backupID,
         createdAt: sourceCan.dateAdded,
+        updatedAt: sourceCan.dateAdded,
+        revision: 0,
         name: sourceCan.name,
         brandIDRaw: sourceCan.brandIDRaw,
         catalogueDrinkIDRaw: sourceCan.catalogueDrinkIDRaw,
@@ -316,6 +467,9 @@ enum SippedV3ToV4Copy {
     let packs = sourcePacks.map { sourcePack in
       SippedV3ToV4Snapshot.ExpeditionPackRecord(
         syncID: sourcePack.instanceID,
+        createdAt: sourcePack.importedAt,
+        updatedAt: sourcePack.lastUpdated,
+        revision: 0,
         packID: sourcePack.packID,
         brandIDRaw: sourcePack.brandIDRaw,
         packTypeRaw: sourcePack.packType.rawValue,
@@ -344,7 +498,9 @@ enum SippedV3ToV4Copy {
       }
       return SippedV3ToV4Snapshot.ExpeditionItemRecord(
         syncID: sourceItem.storageID,
-        migrationDate: sourcePack?.importedAt ?? migrationDate,
+        createdAt: sourcePack?.importedAt ?? migrationDate,
+        updatedAt: sourcePack?.lastUpdated ?? migrationDate,
+        revision: 0,
         itemID: sourceItem.itemID,
         globalDrinkKey: sourceItem.globalDrinkKey,
         brandIDRaw: sourceItem.brandIDRaw,
@@ -374,6 +530,8 @@ enum SippedV3ToV4Copy {
           for: sourceAssociation,
           entityName: "global drink association"
         ),
+        createdAt: sourceAssociation.updatedAt,
+        revision: 0,
         globalDrinkKey: sourceAssociation.globalDrinkKey,
         brandIDRaw: sourceAssociation.brandIDRaw,
         targetDrinkBackupID: sourceAssociation.targetDrinkBackupID,
@@ -396,7 +554,8 @@ enum SippedV3ToV4Copy {
 
   static func copy(
     _ snapshot: SippedV3ToV4Snapshot,
-    to destinationContainer: ModelContainer
+    to destinationContainer: ModelContainer,
+    existingRecordPolicy: SippedV4ExistingRecordWritePolicy = .replace
   ) throws -> SippedV3ToV4CopyReport {
     // Staging writes use their own transaction so save/rollback cannot affect a caller's context.
     let destination = ModelContext(destinationContainer)
@@ -437,15 +596,51 @@ enum SippedV3ToV4Copy {
       entityName: "global drink association",
       syncID: \.syncID
     )
+    let existingCanIDs = Set(cansBySyncID.keys)
+    let existingTagIDs = Set(tagsBySyncID.keys)
+    let existingPackIDs = Set(packsBySyncID.keys)
+    let existingItemIDs = Set(itemsBySyncID.keys)
+    let existingAssociationIDs = Set(associationsBySyncID.keys)
+    if existingRecordPolicy == .requireAbsent {
+      try rejectExisting(
+        snapshot.tags.map(\.syncID),
+        in: existingTagIDs,
+        entityName: "tag"
+      )
+      try rejectExisting(
+        snapshot.cans.map(\.syncID),
+        in: existingCanIDs,
+        entityName: "can"
+      )
+      try rejectExisting(
+        snapshot.expeditionPacks.map(\.syncID),
+        in: existingPackIDs,
+        entityName: "expedition pack"
+      )
+      try rejectExisting(
+        snapshot.expeditionItems.map(\.syncID),
+        in: existingItemIDs,
+        entityName: "expedition item"
+      )
+      try rejectExisting(
+        snapshot.associations.map(\.syncID),
+        in: existingAssociationIDs,
+        entityName: "global drink association"
+      )
+    }
 
     for record in snapshot.tags {
+      if existingRecordPolicy != .replace, existingTagIDs.contains(record.syncID) {
+        continue
+      }
       let tag =
         tagsBySyncID[record.syncID]
         ?? {
           let created = SippedSchemaV4.Tag(
             syncID: record.syncID,
-            createdAt: record.migrationDate,
-            updatedAt: record.migrationDate
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            revision: record.revision
           )
           destination.insert(created)
           tagsBySyncID[record.syncID] = created
@@ -458,9 +653,15 @@ enum SippedV3ToV4Copy {
       tag.taurineMilligrams = record.taurineMilligrams
       tag.sugarGrams = record.sugarGrams
       tag.completionTotal = record.completionTotal
+      tag.createdAt = record.createdAt
+      tag.updatedAt = record.updatedAt
+      tag.revision = record.revision
     }
 
     for record in snapshot.cans {
+      if existingRecordPolicy != .replace, existingCanIDs.contains(record.syncID) {
+        continue
+      }
       let can =
         cansBySyncID[record.syncID]
         ?? {
@@ -468,23 +669,31 @@ enum SippedV3ToV4Copy {
             syncID: record.syncID,
             backupID: record.backupID,
             createdAt: record.createdAt,
-            updatedAt: record.createdAt
+            updatedAt: record.updatedAt,
+            revision: record.revision
           )
           destination.insert(created)
           cansBySyncID[record.syncID] = created
           return created
         }()
       copyCanScalars(record, to: can)
+      can.createdAt = record.createdAt
+      can.updatedAt = record.updatedAt
+      can.revision = record.revision
     }
 
     for record in snapshot.expeditionPacks {
+      if existingRecordPolicy != .replace, existingPackIDs.contains(record.syncID) {
+        continue
+      }
       let pack =
         packsBySyncID[record.syncID]
         ?? {
           let created = SippedSchemaV4.ExpeditionPack(
             syncID: record.syncID,
-            createdAt: record.importedAt,
-            updatedAt: record.lastUpdated
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            revision: record.revision
           )
           destination.insert(created)
           packsBySyncID[record.syncID] = created
@@ -500,16 +709,23 @@ enum SippedV3ToV4Copy {
       pack.customIcon = record.customIcon
       pack.importedAt = record.importedAt
       pack.isActive = record.isActive
+      pack.createdAt = record.createdAt
+      pack.updatedAt = record.updatedAt
+      pack.revision = record.revision
     }
 
     for record in snapshot.expeditionItems {
+      if existingRecordPolicy != .replace, existingItemIDs.contains(record.syncID) {
+        continue
+      }
       let item =
         itemsBySyncID[record.syncID]
         ?? {
           let created = SippedSchemaV4.ExpeditionItem(
             syncID: record.syncID,
-            createdAt: record.migrationDate,
-            updatedAt: record.migrationDate
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            revision: record.revision
           )
           destination.insert(created)
           itemsBySyncID[record.syncID] = created
@@ -527,10 +743,16 @@ enum SippedV3ToV4Copy {
       item.bestStoreValues = record.bestStores
       item.itemNotes = record.itemNotes
       item.originalOrder = record.originalOrder
+      item.createdAt = record.createdAt
+      item.updatedAt = record.updatedAt
+      item.revision = record.revision
     }
 
     // Relationships are connected only after every endpoint exists, making write order irrelevant.
     for record in snapshot.cans {
+      if existingRecordPolicy != .replace, existingCanIDs.contains(record.syncID) {
+        continue
+      }
       guard let can = cansBySyncID[record.syncID] else {
         throw SippedV3ToV4CopyError.missingSnapshotRelationship(entityName: "can")
       }
@@ -552,6 +774,9 @@ enum SippedV3ToV4Copy {
     }
 
     for record in snapshot.expeditionItems {
+      if existingRecordPolicy != .replace, existingItemIDs.contains(record.syncID) {
+        continue
+      }
       guard let item = itemsBySyncID[record.syncID] else {
         throw SippedV3ToV4CopyError.missingSnapshotRelationship(entityName: "expedition item")
       }
@@ -566,13 +791,19 @@ enum SippedV3ToV4Copy {
     }
 
     for record in snapshot.associations {
+      if existingRecordPolicy != .replace,
+        existingAssociationIDs.contains(record.syncID)
+      {
+        continue
+      }
       let association =
         associationsBySyncID[record.syncID]
         ?? {
           let created = SippedSchemaV4.GlobalDrinkAssociation(
             syncID: record.syncID,
-            createdAt: record.updatedAt,
-            updatedAt: record.updatedAt
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            revision: record.revision
           )
           destination.insert(created)
           associationsBySyncID[record.syncID] = created
@@ -585,7 +816,9 @@ enum SippedV3ToV4Copy {
       association.lastKnownDrinkName = record.lastKnownDrinkName
       association.sourceRaw = record.sourceRaw
       association.requiresResolution = record.requiresResolution
+      association.createdAt = record.createdAt
       association.updatedAt = record.updatedAt
+      association.revision = record.revision
       association.targetCanRecord = record.targetCanSyncID.flatMap { cansBySyncID[$0] }
     }
 
@@ -630,6 +863,118 @@ enum SippedV3ToV4Copy {
       result[value] = model
     }
     return result
+  }
+
+  private static func requireExactExisting<Record: Equatable>(
+    _ actual: [Record],
+    expected: [Record],
+    entityName: String,
+    syncID: KeyPath<Record, UUID>
+  ) throws {
+    var expectedBySyncID: [UUID: Record] = [:]
+    for record in expected {
+      let value = record[keyPath: syncID]
+      guard expectedBySyncID.updateValue(record, forKey: value) == nil else {
+        throw SippedV3ToV4CopyError.duplicateDestinationSyncID(
+          entityName: "source \(entityName)",
+          syncID: value
+        )
+      }
+    }
+    var observed: Set<UUID> = []
+    for record in actual {
+      let value = record[keyPath: syncID]
+      guard observed.insert(value).inserted else {
+        throw SippedV3ToV4CopyError.duplicateDestinationSyncID(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+      guard expectedBySyncID[value] == record else {
+        throw SippedV3ToV4CopyError.conflictingDestinationRecord(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+    }
+  }
+
+  private static func requireExpectedRecords<Record: Equatable>(
+    _ expected: [Record],
+    in actual: [Record],
+    entityName: String,
+    syncID: KeyPath<Record, UUID>
+  ) throws {
+    var actualBySyncID: [UUID: Record] = [:]
+    for record in actual {
+      let value = record[keyPath: syncID]
+      guard actualBySyncID.updateValue(record, forKey: value) == nil else {
+        throw SippedV3ToV4CopyError.duplicateDestinationSyncID(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+    }
+    for record in expected {
+      let value = record[keyPath: syncID]
+      guard actualBySyncID[value] == record else {
+        throw SippedV3ToV4CopyError.conflictingDestinationRecord(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+    }
+  }
+
+  private static func matchingExistingCount<Record: Equatable>(
+    _ actual: [Record],
+    expected: [Record],
+    entityName: String,
+    syncID: KeyPath<Record, UUID>
+  ) throws -> Int {
+    var expectedBySyncID: [UUID: Record] = [:]
+    for record in expected {
+      let value = record[keyPath: syncID]
+      guard expectedBySyncID.updateValue(record, forKey: value) == nil else {
+        throw SippedV3ToV4CopyError.duplicateDestinationSyncID(
+          entityName: "source \(entityName)",
+          syncID: value
+        )
+      }
+    }
+    var observed: Set<UUID> = []
+    var matchCount = 0
+    for record in actual {
+      let value = record[keyPath: syncID]
+      guard observed.insert(value).inserted else {
+        throw SippedV3ToV4CopyError.duplicateDestinationSyncID(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+      guard let expectedRecord = expectedBySyncID[value] else { continue }
+      guard expectedRecord == record else {
+        throw SippedV3ToV4CopyError.conflictingDestinationRecord(
+          entityName: entityName,
+          syncID: value
+        )
+      }
+      matchCount += 1
+    }
+    return matchCount
+  }
+
+  private static func rejectExisting(
+    _ expectedSyncIDs: [UUID],
+    in existingSyncIDs: Set<UUID>,
+    entityName: String
+  ) throws {
+    if let overlap = expectedSyncIDs.first(where: existingSyncIDs.contains) {
+      throw SippedV3ToV4CopyError.conflictingDestinationRecord(
+        entityName: entityName,
+        syncID: overlap
+      )
+    }
   }
 
   private static func resolvedModels<Model>(

@@ -304,6 +304,7 @@ final class Can {
 }
 }
 
-// Feature code follows the current schema through this alias; migration and safety code always
-// names SippedSchemaV1.Can explicitly so the source contract remains immutable.
-typealias Can = SippedSchemaV3.Can
+// Feature code now follows the CloudKit-compatible V4 representation. Migration, safety-backup
+// and rollback code always names its historical schema explicitly, so switching this alias can
+// never cause the preserved V3 store to reopen with CloudKit enabled.
+typealias Can = SippedSchemaV4.Can

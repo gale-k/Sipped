@@ -1340,8 +1340,12 @@ struct GlobalDrinkLinksView: View {
     }
 
     private func linkedCan(_ association: GlobalDrinkAssociation) -> Can? {
-        guard !association.requiresResolution, let id = association.targetDrinkBackupID else { return nil }
-        return visibleCans.first { $0.backupID == id }
+        guard !association.requiresResolution, let syncID = association.targetCanSyncID else {
+            return nil
+        }
+        return visibleCans.first {
+            $0.syncID == syncID && association.hasMatchingBrand(with: $0)
+        }
     }
 
     private func remove(_ association: GlobalDrinkAssociation) {

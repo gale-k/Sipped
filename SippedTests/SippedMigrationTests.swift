@@ -390,7 +390,7 @@ final class SippedMigrationTests: XCTestCase {
   }
 
   func testV1ExpeditionImportAndLinksUseStableBrandEvidence() throws {
-    let container = try SippedStoreConfiguration.makeCurrentContainer(isStoredInMemoryOnly: true)
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let document = ExpeditionPackDocument(
       schemaVersion: 1,
@@ -427,7 +427,7 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertEqual(pack.brandIDRaw, BrandID.monsterEnergy.rawValue)
     XCTAssertEqual(pack.items.first?.brandIDRaw, BrandID.monsterEnergy.rawValue)
 
-    let redBullCan = SippedSchemaV3.Can(
+    let redBullCan = SippedSchemaV4.Can(
       name: "Red Bull record",
       brandIDRaw: BrandID.redBull.rawValue
     )
@@ -444,7 +444,7 @@ final class SippedMigrationTests: XCTestCase {
       XCTAssertEqual(error as? ExpeditionStoreError, .crossBrandAssociation)
     }
 
-    let monsterTarget = SippedSchemaV3.Can(
+    let monsterTarget = SippedSchemaV4.Can(
       name: "Monster target",
       brandIDRaw: BrandID.monsterEnergy.rawValue
     )
@@ -469,17 +469,17 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     let association = try XCTUnwrap(
-      context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>()).first
+      context.fetch(FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()).first
     )
     XCTAssertEqual(association.brandIDRaw, BrandID.redBull.rawValue)
     XCTAssertTrue(association.hasMatchingBrand(with: redBullCan))
 
-    let monsterCan = SippedSchemaV3.Can(
+    let monsterCan = SippedSchemaV4.Can(
       name: "Shared fuzzy name",
       brandIDRaw: BrandID.monsterEnergy.rawValue
     )
     context.insert(monsterCan)
-    let unprovenItem = SippedSchemaV3.ExpeditionItem(
+    let unprovenItem = SippedSchemaV4.ExpeditionItem(
       itemID: "unproven",
       globalDrinkKey: "unproven-key",
       canonicalName: "Shared fuzzy name",
@@ -507,16 +507,16 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     XCTAssertFalse(
-      try context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>())
+      try context.fetch(FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>())
         .contains { $0.globalDrinkKey == unprovenItem.globalDrinkKey }
     )
 
-    let secondRedBullCan = SippedSchemaV3.Can(
+    let secondRedBullCan = SippedSchemaV4.Can(
       name: "Separate Red Bull record",
       brandIDRaw: BrandID.redBull.rawValue
     )
     context.insert(secondRedBullCan)
-    let scopedRedBullItem = SippedSchemaV3.ExpeditionItem(
+    let scopedRedBullItem = SippedSchemaV4.ExpeditionItem(
       itemID: "red-bull-scoped",
       globalDrinkKey: "unstructured-red-bull-key",
       brandIDRaw: BrandID.redBull.rawValue,
@@ -538,7 +538,7 @@ final class SippedMigrationTests: XCTestCase {
       context: context
     )
     let scopedAssociation = try XCTUnwrap(
-      context.fetch(FetchDescriptor<SippedSchemaV3.GlobalDrinkAssociation>())
+      context.fetch(FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>())
         .first(where: { $0.globalDrinkKey == scopedRedBullItem.globalDrinkKey })
     )
     XCTAssertEqual(scopedAssociation.targetDrinkBackupID, secondRedBullCan.backupID)
@@ -547,8 +547,8 @@ final class SippedMigrationTests: XCTestCase {
 
   func testCurrentTagCreationKeepsBrandScopeExplicit() {
     // Current-schema callers choose scope directly; only frozen legacy schemas infer Monster.
-    let flavour = SippedSchemaV3.Tag(name: "Citrus", kind: .flavour, brandIDRaw: "test-brand")
-    let special = SippedSchemaV3.Tag(name: "Limited", kind: .special, brandIDRaw: nil)
+    let flavour = SippedSchemaV4.Tag(name: "Citrus", kind: .flavour, brandIDRaw: "test-brand")
+    let special = SippedSchemaV4.Tag(name: "Limited", kind: .special, brandIDRaw: nil)
 
     XCTAssertEqual(flavour.brandIDRaw, "test-brand")
     XCTAssertNil(special.brandIDRaw)

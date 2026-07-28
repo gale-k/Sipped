@@ -184,6 +184,103 @@ final class PortablePreferencesTests: XCTestCase {
     XCTAssertEqual(try collection.decodedValue()?.booleanValue, true)
   }
 
+  func testRefreshingPortableSnapshotPreservesAndAdvancesMutationMetadata() throws {
+    let (defaults, suiteName) = isolatedDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let migrationDate = Date(timeIntervalSince1970: 1_800_100_000)
+    let changeDate = Date(timeIntervalSince1970: 1_800_100_500)
+    defaults.set("berry", forKey: SippedAppTheme.storageKey)
+    defaults.set(true, forKey: CollectionShelfPreference.storageKey)
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    var layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let initial = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: preferences,
+      layout: layout,
+      defaults: defaults,
+      migrationDate: migrationDate
+    )
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    _ = try SippedV4PortablePreferencesCopy.copy(initial, to: container)
+
+    let unchanged = try SippedV4PortablePreferencesSnapshot.captureRefreshing(
+      preferences: preferences,
+      layout: layout,
+      defaults: defaults,
+      existingIn: container,
+      migrationDate: migrationDate,
+      now: changeDate
+    )
+    XCTAssertEqual(unchanged, initial)
+
+    defaults.set("ocean", forKey: SippedAppTheme.storageKey)
+    preferences.brands[0].isVisibleInFridge.toggle()
+    layout.placements[0].slot += 1
+    let changed = try SippedV4PortablePreferencesSnapshot.captureRefreshing(
+      preferences: preferences,
+      layout: layout,
+      defaults: defaults,
+      existingIn: container,
+      migrationDate: migrationDate,
+      now: changeDate
+    )
+
+    let initialBrand = try XCTUnwrap(initial.brands.first)
+    let changedBrand = try XCTUnwrap(
+      changed.brands.first { $0.syncID == initialBrand.syncID }
+    )
+    XCTAssertEqual(changedBrand.createdAt, initialBrand.createdAt)
+    XCTAssertEqual(changedBrand.updatedAt, changeDate)
+    XCTAssertEqual(changedBrand.revision, initialBrand.revision + 1)
+    XCTAssertEqual(changedBrand.preference.createdAt, changedBrand.createdAt)
+    XCTAssertEqual(changedBrand.preference.updatedAt, changedBrand.updatedAt)
+
+    let initialTheme = try XCTUnwrap(
+      initial.appPreferences.first { $0.keyRaw == SippedAppTheme.storageKey }
+    )
+    let changedTheme = try XCTUnwrap(
+      changed.appPreferences.first { $0.keyRaw == SippedAppTheme.storageKey }
+    )
+    XCTAssertEqual(changedTheme.createdAt, initialTheme.createdAt)
+    XCTAssertEqual(changedTheme.updatedAt, changeDate)
+    XCTAssertEqual(changedTheme.revision, initialTheme.revision + 1)
+    let unchangedCollection = try XCTUnwrap(
+      changed.appPreferences.first { $0.keyRaw == CollectionShelfPreference.storageKey }
+    )
+    XCTAssertEqual(unchangedCollection.revision, 0)
+    XCTAssertEqual(unchangedCollection.updatedAt, migrationDate)
+
+    XCTAssertEqual(changed.layout.createdAt, initial.layout.createdAt)
+    XCTAssertEqual(changed.layout.updatedAt, changeDate)
+    XCTAssertEqual(changed.layout.revision, initial.layout.revision + 1)
+    _ = try SippedV4PortablePreferencesCopy.replaceLocalSnapshot(
+      changed,
+      in: container
+    )
+    XCTAssertEqual(
+      try SippedV4PortablePreferencesSnapshot.capture(from: container),
+      changed
+    )
+  }
+
+  func testV4PortableCaptureRejectsInvalidHydratedLayout() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    context.insert(
+      SippedSchemaV4.FridgeLayout(
+        syncID: SippedPortablePreferenceIdentity.fridgeLayout(),
+        roleRaw: "primary",
+        formatVersion: FridgeLayoutDocument.currentFormatVersion,
+        layoutVersion: FridgeLayoutDocument.currentLayoutVersion,
+        placementsData: Data("not-json".utf8)
+      )
+    )
+    try context.save()
+
+    XCTAssertThrowsError(
+      try SippedV4PortablePreferencesSnapshot.capture(from: container)
+    )
+  }
+
   private func isolatedDefaults() -> (defaults: UserDefaults, suiteName: String) {
     let name = "SippedPortablePreferencesTests-\(UUID().uuidString)"
     return (UserDefaults(suiteName: name)!, name)

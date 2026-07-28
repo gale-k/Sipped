@@ -6,6 +6,34 @@ import SwiftData
 extension SippedSchemaV4 {
   @Model
   final class Can {
+    // These established keys remain the public preference API used by forms, backups and tests.
+    // V4 stores their portable values separately without changing the call sites that read them.
+    static let defaultEstimatedPriceKey = "defaultEstimatedPrice"
+    static let defaultSizeKey = "defaultCanSize"
+
+    static var defaultEstimatedPrice: Double {
+      SippedProcessDefaults.current.object(forKey: defaultEstimatedPriceKey) as? Double ?? 2.0
+    }
+
+    static var defaultSize: CanSize {
+      let raw =
+        SippedProcessDefaults.current.string(forKey: defaultSizeKey)
+        ?? CanSize.ml500.rawValue
+      return CanSize(rawValue: raw) ?? .ml500
+    }
+
+    static func defaultValues(for brandID: BrandID) -> BrandDefaultValues {
+      BrandDefaultsStore.values(for: brandID)
+    }
+
+    static func defaultEstimatedPrice(for brandID: BrandID) -> Double {
+      defaultValues(for: brandID).estimatedPrice
+    }
+
+    static func defaultSize(for brandID: BrandID) -> CanSize {
+      defaultValues(for: brandID).size
+    }
+
     // The setter is private because sync identity is assigned exactly once. It is deliberately
     // independent from backupID, which can legitimately be shared by separate tracking records.
     private(set) var syncID: UUID = UUID()
@@ -75,6 +103,7 @@ extension SippedSchemaV4 {
       aliases: [String]? = nil,
       manuallyStoredBarcodes: [String]? = nil,
       statusRaw: String = CanStatus.drank.rawValue,
+      status: CanStatus? = nil,
       notes: String = "",
       story: String = "",
       hasStory: Bool = true,
@@ -98,15 +127,23 @@ extension SippedSchemaV4 {
       shelfNames: [String]? = nil,
       contextTags: [String]? = nil,
       occasionTagRaw: String? = nil,
+      occasionTag: CanOccasion? = nil,
       moodTagRaw: String? = nil,
+      moodTag: CanMood? = nil,
       occasionTags: [String]? = nil,
       moodTags: [String]? = nil,
       temperatureRaw: String? = nil,
+      temperature: DrinkTemperature? = nil,
       sizeRaw: String? = nil,
+      size: CanSize? = nil,
       buyAgainRaw: String? = nil,
+      buyAgain: BuyAgain? = nil,
       flavourTagRecords: [SippedSchemaV4.Tag]? = nil,
+      flavourTags: [SippedSchemaV4.Tag]? = nil,
       editionTagRecords: [SippedSchemaV4.Tag]? = nil,
-      specialTagRecords: [SippedSchemaV4.Tag]? = nil
+      editionTags: [SippedSchemaV4.Tag]? = nil,
+      specialTagRecords: [SippedSchemaV4.Tag]? = nil,
+      specialTags: [SippedSchemaV4.Tag]? = nil
     ) {
       self.syncID = syncID
       self.backupID = backupID
@@ -118,7 +155,7 @@ extension SippedSchemaV4 {
       self.catalogueDrinkIDRaw = catalogueDrinkIDRaw
       self.aliases = aliases
       self.manuallyStoredBarcodes = manuallyStoredBarcodes
-      self.statusRaw = statusRaw
+      self.statusRaw = status?.rawValue ?? statusRaw
       self.notes = notes
       self.story = story
       self.hasStory = hasStory
@@ -141,16 +178,104 @@ extension SippedSchemaV4 {
       self.isFavourite = isFavourite
       self.shelfNames = shelfNames
       self.contextTags = contextTags
-      self.occasionTagRaw = occasionTagRaw
-      self.moodTagRaw = moodTagRaw
+      self.occasionTagRaw = occasionTag?.rawValue ?? occasionTagRaw
+      self.moodTagRaw = moodTag?.rawValue ?? moodTagRaw
       self.occasionTags = occasionTags
       self.moodTags = moodTags
-      self.temperatureRaw = temperatureRaw
-      self.sizeRaw = sizeRaw
-      self.buyAgainRaw = buyAgainRaw
-      self.flavourTagRecords = flavourTagRecords
-      self.editionTagRecords = editionTagRecords
-      self.specialTagRecords = specialTagRecords
+      self.temperatureRaw = temperature?.rawValue ?? temperatureRaw
+      self.sizeRaw = size?.rawValue ?? sizeRaw
+      self.buyAgainRaw = buyAgain?.rawValue ?? buyAgainRaw
+      self.flavourTagRecords = flavourTags ?? flavourTagRecords
+      self.editionTagRecords = editionTags ?? editionTagRecords
+      self.specialTagRecords = specialTags ?? specialTagRecords
+    }
+
+    // Preserve the established feature/test construction order while the designated V4 migration
+    // initializer keeps sync metadata first. Both routes create the same CloudKit-safe model.
+    convenience init(
+      name: String = "",
+      backupID: UUID = UUID(),
+      brandIDRaw: String,
+      catalogueDrinkIDRaw: String? = nil,
+      aliases: [String]? = nil,
+      manuallyStoredBarcodes: [String]? = nil,
+      status: CanStatus = .drank,
+      buyAgain: BuyAgain? = nil,
+      notes: String = "",
+      story: String = "",
+      hasStory: Bool = true,
+      hasTexture: Bool = false,
+      rating: Double = 0,
+      tasteRating: Double? = nil,
+      canDesignRating: Double? = nil,
+      chaosRating: Double? = nil,
+      emotionalAttachmentRating: Double? = nil,
+      photoData: Data? = nil,
+      photoRevision: UUID = UUID(),
+      dateAdded: Date = .now,
+      dateBought: Date? = nil,
+      dateDrank: Date? = nil,
+      customPrice: Double? = nil,
+      customCaffeineMilligrams: Int? = nil,
+      customTaurineMilligrams: Int? = nil,
+      customSugarGrams: Int? = nil,
+      customSizeMilliliters: Int? = nil,
+      isFavourite: Bool = false,
+      shelfNames: [String] = [],
+      contextTags: [String] = [],
+      occasionTag: CanOccasion? = nil,
+      moodTag: CanMood? = nil,
+      occasionTags: [String]? = nil,
+      moodTags: [String]? = nil,
+      temperature: DrinkTemperature? = nil,
+      size: CanSize = .ml500,
+      flavourTags: [SippedSchemaV4.Tag] = [],
+      editionTags: [SippedSchemaV4.Tag] = [],
+      specialTags: [SippedSchemaV4.Tag] = []
+    ) {
+      self.init(
+        backupID: backupID,
+        createdAt: dateAdded,
+        updatedAt: dateAdded,
+        name: name,
+        brandIDRaw: brandIDRaw,
+        catalogueDrinkIDRaw: catalogueDrinkIDRaw,
+        aliases: aliases,
+        manuallyStoredBarcodes: manuallyStoredBarcodes,
+        status: status,
+        notes: notes,
+        story: story,
+        hasStory: hasStory,
+        hasTexture: hasTexture,
+        rating: rating,
+        tasteRating: tasteRating,
+        canDesignRating: canDesignRating,
+        chaosRating: chaosRating,
+        emotionalAttachmentRating: emotionalAttachmentRating,
+        photoData: photoData,
+        photoRevision: photoRevision,
+        dateAdded: dateAdded,
+        dateBought: dateBought,
+        dateDrank: dateDrank,
+        customPrice: customPrice,
+        customCaffeineMilligrams: customCaffeineMilligrams,
+        customTaurineMilligrams: customTaurineMilligrams,
+        customSugarGrams: customSugarGrams,
+        customSizeMilliliters: customSizeMilliliters,
+        isFavourite: isFavourite,
+        shelfNames: shelfNames,
+        contextTags: contextTags,
+        occasionTag: occasionTag,
+        moodTag: moodTag,
+        occasionTags: occasionTags,
+        moodTags: moodTags,
+        temperature: temperature,
+        size: size,
+        buyAgain: buyAgain,
+        flavourTags: flavourTags,
+        editionTags: editionTags,
+        specialTags: specialTags
+      )
     }
 
     var status: CanStatus {
@@ -204,6 +329,177 @@ extension SippedSchemaV4 {
 
     var resolvedBrandID: BrandID { BrandID(rawValue: brandIDRaw) }
 
+    var catalogueDrinkKey: DrinkKey? {
+      guard let catalogueDrinkIDRaw, !catalogueDrinkIDRaw.isEmpty else { return nil }
+      return DrinkKey(brandID: resolvedBrandID, catalogueDrinkID: catalogueDrinkIDRaw)
+    }
+
+    @discardableResult
+    func replacePhotoData(with newPhotoData: Data?) -> Bool {
+      guard photoData != newPhotoData else { return false }
+      photoData = newPhotoData
+      photoRevision = UUID()
+      recordMutation()
+      return true
+    }
+
+    var estimatedPrice: Double {
+      customPrice ?? BrandDefaultsStore.values(for: resolvedBrandID).estimatedPrice
+    }
+
+    var displaySizeMilliliters: Int {
+      customSizeMilliliters ?? (size ?? .ml500).volumeMilliliters
+    }
+
+    var displaySizeDescription: String {
+      customSizeMilliliters.map { "\($0)ml" } ?? (size ?? .ml500).rawValue
+    }
+
+    var caffeineMilligrams: Int {
+      customCaffeineMilligrams
+        ?? Self.nutritionEdition(from: editionTags)?.caffeineMilligrams
+        ?? SippedSchemaV4.Tag.defaultCaffeineMilligrams
+    }
+
+    var taurineMilligrams: Int {
+      customTaurineMilligrams
+        ?? Self.nutritionEdition(from: editionTags)?.taurineMilligrams
+        ?? SippedSchemaV4.Tag.defaultTaurineMilligrams
+    }
+
+    var sugarGrams: Int {
+      customSugarGrams
+        ?? Self.nutritionEdition(from: editionTags)?.sugarGrams
+        ?? SippedSchemaV4.Tag.defaultSugarGrams
+    }
+
+    static func nutritionEdition(
+      from tags: [SippedSchemaV4.Tag]
+    ) -> SippedSchemaV4.Tag? {
+      // CloudKit relationship order is not stable, so name order keeps nutrition deterministic.
+      tags.min {
+        $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+      }
+    }
+
+    var displayShelfNames: [String] {
+      get { shelfNames ?? [] }
+      set { shelfNames = newValue }
+    }
+
+    var displayContextTags: [String] {
+      get { contextTags ?? [] }
+      set { contextTags = newValue }
+    }
+
+    var displayOccasionTags: [String] {
+      get {
+        Self.uniqueContextValues(
+          occasionTags ?? occasionTag.map { [$0.rawValue] } ?? []
+        )
+      }
+      set { occasionTags = Self.uniqueContextValues(newValue) }
+    }
+
+    var displayMoodTags: [String] {
+      get {
+        Self.uniqueContextValues(
+          moodTags ?? moodTag.map { [$0.rawValue] } ?? []
+        )
+      }
+      set { moodTags = Self.uniqueContextValues(newValue) }
+    }
+
+    private static func uniqueContextValues(_ values: [String]) -> [String] {
+      var seen: Set<String> = []
+      return values.compactMap { value in
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return seen.insert(trimmed.localizedLowercase).inserted ? trimmed : nil
+      }
+    }
+
+    var displaySize: CanSize {
+      get { size ?? .ml500 }
+      set { size = newValue }
+    }
+
+    var displayDateBought: Date? {
+      status == .wishlist ? nil : dateBought ?? dateAdded
+    }
+
+    func normalizeDateBought() {
+      if status == .wishlist {
+        dateBought = nil
+      } else if dateBought == nil {
+        dateBought = dateAdded
+      }
+    }
+
+    var vibeRatings: [Double] {
+      [tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating]
+        .compactMap { $0 }
+        .filter { $0 > 0 }
+    }
+
+    var averageCatalogueRating: Double? {
+      let ratings = (rating > 0 ? [rating] : []) + vibeRatings
+      guard !ratings.isEmpty else { return nil }
+      return ratings.reduce(0, +) / Double(ratings.count)
+    }
+
+    var averageSillyRating: Double? {
+      guard !vibeRatings.isEmpty else { return nil }
+      return vibeRatings.reduce(0, +) / Double(vibeRatings.count)
+    }
+
+    static func topRatedPrecedes(_ lhs: Can, _ rhs: Can) -> Bool {
+      if lhs.rating != rhs.rating { return lhs.rating > rhs.rating }
+      return topRatedTieBreakPrecedes(lhs, rhs)
+    }
+
+    static func topRatedTieBreakPrecedes(_ lhs: Can, _ rhs: Can) -> Bool {
+      let lhsBuyAgainRank = lhs.buyAgain.topRatedTieBreakRank
+      let rhsBuyAgainRank = rhs.buyAgain.topRatedTieBreakRank
+      if lhsBuyAgainRank != rhsBuyAgainRank {
+        return lhsBuyAgainRank > rhsBuyAgainRank
+      }
+      if lhs.isFavourite != rhs.isFavourite { return lhs.isFavourite }
+
+      let lhsSillyAverage = lhs.averageSillyRating ?? 0
+      let rhsSillyAverage = rhs.averageSillyRating ?? 0
+      if lhsSillyAverage != rhsSillyAverage {
+        return lhsSillyAverage > rhsSillyAverage
+      }
+
+      let nameComparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+      if nameComparison != .orderedSame {
+        return nameComparison == .orderedAscending
+      }
+      return lhs.dateAdded < rhs.dateAdded
+    }
+
+    func normalizeForStatus() {
+      switch status {
+      case .drank:
+        if dateBought == nil { dateBought = dateAdded }
+        if buyAgain == nil { buyAgain = .unsure }
+      case .bought:
+        if dateBought == nil { dateBought = dateAdded }
+      case .wishlist:
+        break
+      }
+    }
+
+    func transition(to newStatus: CanStatus, recordsDrankNow: Bool = false) {
+      status = newStatus
+      if newStatus == .drank, recordsDrankNow, dateDrank == nil {
+        dateDrank = .now
+      }
+      normalizeForStatus()
+      recordMutation()
+    }
+
     // Local and remote writers call this only for meaningful user changes. Reconciliation can
     // therefore rank otherwise duplicate records without changing immutable sync identity.
     func recordMutation(at date: Date = .now) {
@@ -214,6 +510,10 @@ extension SippedSchemaV4 {
 
   @Model
   final class Tag {
+    static let defaultCaffeineMilligrams = 160
+    static let defaultTaurineMilligrams = 2000
+    static let defaultSugarGrams = 55
+
     private(set) var syncID: UUID = UUID()
     var createdAt: Date = Foundation.Date.now
     var updatedAt: Date = Foundation.Date.now
@@ -237,6 +537,7 @@ extension SippedSchemaV4 {
       revision: Int64 = 0,
       name: String = "",
       kindRaw: String = "",
+      kind: TagKind? = nil,
       brandIDRaw: String? = nil,
       caffeineMilligrams: Int? = nil,
       taurineMilligrams: Int? = nil,
@@ -248,7 +549,7 @@ extension SippedSchemaV4 {
       self.updatedAt = updatedAt
       self.revision = revision
       self.name = name
-      self.kindRaw = kindRaw
+      self.kindRaw = kind?.rawValue ?? kindRaw
       self.brandIDRaw = brandIDRaw
       self.caffeineMilligrams = caffeineMilligrams
       self.taurineMilligrams = taurineMilligrams
@@ -321,9 +622,11 @@ extension SippedSchemaV4 {
       createdAt: Date = .now,
       updatedAt: Date = .now,
       revision: Int64 = 0,
+      instanceID: UUID? = nil,
       packID: String = "",
       brandIDRaw: String? = nil,
       packTypeRaw: String = "",
+      packType: ExpeditionPackType? = nil,
       title: String = "",
       countryOrRegion: String? = nil,
       lastUpdated: Date = .now,
@@ -331,15 +634,16 @@ extension SippedSchemaV4 {
       customIcon: String? = nil,
       importedAt: Date = .now,
       isActive: Bool = false,
-      itemRecords: [SippedSchemaV4.ExpeditionItem]? = nil
+      itemRecords: [SippedSchemaV4.ExpeditionItem]? = nil,
+      items: [SippedSchemaV4.ExpeditionItem]? = nil
     ) {
-      self.syncID = syncID
+      self.syncID = instanceID ?? syncID
       self.createdAt = createdAt
       self.updatedAt = updatedAt
       self.revision = revision
       self.packID = packID
       self.brandIDRaw = brandIDRaw
-      self.packTypeRaw = packTypeRaw
+      self.packTypeRaw = packType?.rawValue ?? packTypeRaw
       self.title = title
       self.countryOrRegion = countryOrRegion
       self.lastUpdated = lastUpdated
@@ -347,7 +651,7 @@ extension SippedSchemaV4 {
       self.customIcon = customIcon
       self.importedAt = importedAt
       self.isActive = isActive
-      self.itemRecords = itemRecords
+      self.itemRecords = items ?? itemRecords
     }
 
     var instanceID: UUID { syncID }
@@ -403,20 +707,24 @@ extension SippedSchemaV4 {
       updatedAt: Date = .now,
       revision: Int64 = 0,
       itemID: String = "",
+      storageID: UUID? = nil,
       globalDrinkKey: String = "",
       brandIDRaw: String? = nil,
       canonicalName: String = "",
       brand: String = "",
       aliasValues: [String]? = nil,
+      aliases: [String]? = nil,
       availability: String = "",
       rarity: String = "",
       priority: Int = 0,
       bestStoreValues: [String]? = nil,
+      bestStores: [String]? = nil,
       itemNotes: String = "",
       originalOrder: Int = 0,
-      packRecord: SippedSchemaV4.ExpeditionPack? = nil
+      packRecord: SippedSchemaV4.ExpeditionPack? = nil,
+      pack: SippedSchemaV4.ExpeditionPack? = nil
     ) {
-      self.syncID = syncID
+      self.syncID = storageID ?? syncID
       self.createdAt = createdAt
       self.updatedAt = updatedAt
       self.revision = revision
@@ -425,14 +733,48 @@ extension SippedSchemaV4 {
       self.brandIDRaw = brandIDRaw
       self.canonicalName = canonicalName
       self.brand = brand
-      self.aliasValues = aliasValues
+      self.aliasValues = aliases ?? aliasValues
       self.availability = availability
       self.rarity = rarity
       self.priority = priority
-      self.bestStoreValues = bestStoreValues
+      self.bestStoreValues = bestStores ?? bestStoreValues
       self.itemNotes = itemNotes
       self.originalOrder = originalOrder
-      self.packRecord = packRecord
+      self.packRecord = pack ?? packRecord
+    }
+
+    // V3 feature code placed storageID before itemID. Retaining that source-compatible initializer
+    // avoids broad call-site rewrites while mapping the same app-owned UUID into V4 syncID.
+    convenience init(
+      storageID: UUID = UUID(),
+      itemID: String,
+      globalDrinkKey: String,
+      brandIDRaw: String? = nil,
+      canonicalName: String,
+      brand: String,
+      aliases: [String],
+      availability: String,
+      rarity: String,
+      priority: Int,
+      bestStores: [String],
+      itemNotes: String,
+      originalOrder: Int
+    ) {
+      self.init(
+        syncID: storageID,
+        itemID: itemID,
+        globalDrinkKey: globalDrinkKey,
+        brandIDRaw: brandIDRaw,
+        canonicalName: canonicalName,
+        brand: brand,
+        aliases: aliases,
+        availability: availability,
+        rarity: rarity,
+        priority: priority,
+        bestStores: bestStores,
+        itemNotes: itemNotes,
+        originalOrder: originalOrder
+      )
     }
 
     var storageID: UUID { syncID }
@@ -500,8 +842,12 @@ extension SippedSchemaV4 {
       targetCanSyncID: UUID? = nil,
       lastKnownDrinkName: String = "",
       sourceRaw: String = GlobalDrinkAssociationSource.automatic.rawValue,
+      source: GlobalDrinkAssociationSource? = nil,
+      // A newly hydrated row stays unresolved until both its stable target ID and relationship
+      // arrive. Feature code must opt into a resolved state only when it has a proven target.
       requiresResolution: Bool = true,
-      targetCanRecord: SippedSchemaV4.Can? = nil
+      targetCanRecord: SippedSchemaV4.Can? = nil,
+      targetCan: SippedSchemaV4.Can? = nil
     ) {
       self.syncID = syncID
       self.createdAt = createdAt
@@ -509,12 +855,12 @@ extension SippedSchemaV4 {
       self.revision = revision
       self.globalDrinkKey = globalDrinkKey
       self.brandIDRaw = brandIDRaw
-      self.targetDrinkBackupID = targetDrinkBackupID
-      self.targetCanSyncID = targetCanSyncID
+      self.targetDrinkBackupID = targetDrinkBackupID ?? targetCan?.backupID
+      self.targetCanSyncID = targetCan?.syncID ?? targetCanSyncID
       self.lastKnownDrinkName = lastKnownDrinkName
-      self.sourceRaw = sourceRaw
+      self.sourceRaw = source?.rawValue ?? sourceRaw
       self.requiresResolution = requiresResolution
-      self.targetCanRecord = targetCanRecord
+      self.targetCanRecord = targetCan ?? targetCanRecord
     }
 
     var source: GlobalDrinkAssociationSource {
@@ -536,6 +882,21 @@ extension SippedSchemaV4 {
 
     var resolvedBrandID: BrandID? { brandIDRaw.map(BrandID.init(rawValue:)) }
 
+    // Both the backup identity and explicit brand provenance must match before feature code treats
+    // an association as a usable link. A partial CloudKit relationship remains unresolved.
+    func hasMatchingBrand(with can: SippedSchemaV4.Can) -> Bool {
+      guard !requiresResolution,
+        targetCanSyncID == can.syncID,
+        targetCanRecord?.syncID == can.syncID,
+        targetDrinkBackupID == can.backupID,
+        let resolvedBrandID
+      else { return false }
+      guard resolvedBrandID == can.resolvedBrandID else { return false }
+      return LegacyBrandCompatibility.structurallyEncodedBrandID(
+        fromGlobalDrinkKey: globalDrinkKey
+      ).map { $0 == resolvedBrandID } ?? true
+    }
+
     func recordMutation(at date: Date = .now) {
       revision += 1
       updatedAt = date
@@ -543,7 +904,7 @@ extension SippedSchemaV4 {
   }
 
   // This record contains only the portable portion of BrandPreference. Device navigation and
-  // startup state remain outside V4 and issue #148 owns the eventual file-to-record migration.
+  // startup state remain in the explicitly local preferences document and never enter CloudKit.
   @Model
   final class PortableBrandPreference {
     private(set) var syncID: UUID = UUID()
