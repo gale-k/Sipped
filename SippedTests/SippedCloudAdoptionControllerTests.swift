@@ -6,6 +6,158 @@ import XCTest
 
 @MainActor
 final class SippedCloudAdoptionControllerTests: XCTestCase {
+  func testLaunchRebasesVerifiedStoresAfterSandboxContainerRelocation() async throws {
+    let localCan = CanSeed(
+      syncID: UUID(uuidString: "05000000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "05000000-0000-4000-8000-000000000002")!,
+      name: "Relocated local can"
+    )
+    let fixture = try makeFixture(localCans: [localCan])
+    let relocatedRoot = fixture.rootURL.deletingLastPathComponent()
+      .appendingPathComponent(
+        "SippedCloudAdoptionControllerTests-relocated-\(UUID().uuidString)",
+        isDirectory: true
+      )
+    defer {
+      fixture.defaults.removePersistentDomain(forName: fixture.defaultsSuiteName)
+      try? FileManager.default.removeItem(at: fixture.rootURL)
+      try? FileManager.default.removeItem(at: relocatedRoot)
+    }
+
+    // Moving the entire test root models iOS assigning a new sandbox UUID while preserving every
+    // Application Support file. The ledger still contains the former absolute paths at launch.
+    try FileManager.default.moveItem(at: fixture.rootURL, to: relocatedRoot)
+    let relocatedConfiguration = makeRelocatedConfiguration(
+      fixture: fixture,
+      rootURL: relocatedRoot
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .noAccount),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    let result = try await controller.prepareForLaunch(
+      configuration: relocatedConfiguration,
+      brandPreferencesController: fixture.preferencesController,
+      fridgeLayoutController: fixture.layoutController,
+      defaults: fixture.defaults
+    )
+
+    XCTAssertEqual(try fetchCans(from: result.container), [localCan])
+    let persisted = try XCTUnwrap(
+      try SippedCloudAdoptionLedgerStore(
+        directoryURL: relocatedConfiguration.adoptionDirectoryURL
+      ).read()
+    )
+    XCTAssertEqual(
+      persisted.preservedV3StorePath,
+      relocatedConfiguration.v3StoreURL.path
+    )
+    XCTAssertEqual(
+      persisted.localV4StorePath,
+      relocatedConfiguration.localV4StoreURL.path
+    )
+    XCTAssertEqual(
+      persisted.cloudV4StorePath,
+      relocatedConfiguration.cloudV4StoreURL.path
+    )
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: fixture.v3StoreURL.path),
+      "The recovery path must be rebased only after the former store family disappeared."
+    )
+  }
+
+  func testLaunchRejectsCopiedLedgerWhileOriginalStoreFamilyStillExists() async throws {
+    let fixture = try makeFixture(localCans: [])
+    let copiedRoot = fixture.rootURL.deletingLastPathComponent()
+      .appendingPathComponent(
+        "SippedCloudAdoptionControllerTests-copied-\(UUID().uuidString)",
+        isDirectory: true
+      )
+    defer {
+      fixture.cleanUp()
+      try? FileManager.default.removeItem(at: copiedRoot)
+    }
+
+    // A copied recovery directory is not an OS relocation because the original stores remain
+    // reachable. Failing closed prevents a copied ledger from authorising unrelated store files.
+    try FileManager.default.copyItem(at: fixture.rootURL, to: copiedRoot)
+    let copiedConfiguration = makeRelocatedConfiguration(
+      fixture: fixture,
+      rootURL: copiedRoot
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .noAccount),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    do {
+      _ = try await controller.prepareForLaunch(
+        configuration: copiedConfiguration,
+        brandPreferencesController: fixture.preferencesController,
+        fridgeLayoutController: fixture.layoutController,
+        defaults: fixture.defaults
+      )
+      XCTFail("A copied ledger must not rebind while its original store family still exists.")
+    } catch let error as SippedCloudAdoptionLaunchError {
+      XCTAssertEqual(
+        error.underlyingDescription,
+        SippedCloudAdoptionError.storePathMismatch.localizedDescription
+      )
+    }
+  }
+
+  func testLaunchRejectsRelocationWhenPreservedV3EvidenceChanged() async throws {
+    let fixture = try makeFixture(localCans: [])
+    let relocatedRoot = fixture.rootURL.deletingLastPathComponent()
+      .appendingPathComponent(
+        "SippedCloudAdoptionControllerTests-tampered-\(UUID().uuidString)",
+        isDirectory: true
+      )
+    defer {
+      fixture.defaults.removePersistentDomain(forName: fixture.defaultsSuiteName)
+      try? FileManager.default.removeItem(at: fixture.rootURL)
+      try? FileManager.default.removeItem(at: relocatedRoot)
+    }
+
+    try FileManager.default.moveItem(at: fixture.rootURL, to: relocatedRoot)
+    let relocatedConfiguration = makeRelocatedConfiguration(
+      fixture: fixture,
+      rootURL: relocatedRoot
+    )
+    // The absolute path shape still looks like a relocation, but changed immutable V3 bytes prove
+    // that this is not the exact preserved source authorised by the ledger.
+    try Data("different-v3-store".utf8).write(
+      to: relocatedConfiguration.v3StoreURL,
+      options: .atomic
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .noAccount),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    do {
+      _ = try await controller.prepareForLaunch(
+        configuration: relocatedConfiguration,
+        brandPreferencesController: fixture.preferencesController,
+        fridgeLayoutController: fixture.layoutController,
+        defaults: fixture.defaults
+      )
+      XCTFail("Changed V3 evidence must not authorise rebasing the recovery ledger.")
+    } catch let error as SippedCloudAdoptionLaunchError {
+      XCTAssertEqual(
+        error.underlyingDescription,
+        SippedPreservedStoreEvidenceError.storeChanged.localizedDescription
+      )
+    }
+  }
+
   func testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport() async throws {
     let localCan = CanSeed(
       syncID: UUID(uuidString: "10000000-0000-4000-8000-000000000001")!,
@@ -1247,6 +1399,61 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       operationID: operationID,
       fixedDate: fixedDate,
       cloudVerification: cloudVerification
+    )
+  }
+
+  private func makeRelocatedConfiguration(
+    fixture: Fixture,
+    rootURL: URL
+  ) -> SippedCloudAdoptionConfiguration {
+    let v3StoreURL = rootURL.appendingPathComponent(
+      fixture.v3StoreURL.lastPathComponent
+    )
+    let localV4StoreURL = rootURL.appendingPathComponent(
+      fixture.localV4StoreURL.lastPathComponent
+    )
+    let cloudV4StoreURL = rootURL.appendingPathComponent(
+      fixture.cloudV4StoreURL.lastPathComponent
+    )
+    let adoptionDirectoryURL = rootURL.appendingPathComponent(
+      fixture.adoptionDirectoryURL.lastPathComponent,
+      isDirectory: true
+    )
+    let safetyBackupDirectoryURL = rootURL.appendingPathComponent(
+      fixture.safetyBackupDirectoryURL.lastPathComponent,
+      isDirectory: true
+    )
+    let migrationCoordinator = SippedMigrationCoordinator(
+      storeURL: v3StoreURL,
+      recoveryDirectoryURL: rootURL.appendingPathComponent(
+        "LegacyRecovery",
+        isDirectory: true
+      ),
+      migrationDirectoryURL: rootURL.appendingPathComponent(
+        "LegacyMigration",
+        isDirectory: true
+      ),
+      userDefaults: fixture.defaults
+    )
+    return SippedCloudAdoptionConfiguration(
+      v3StoreURL: v3StoreURL,
+      localV4StoreURL: localV4StoreURL,
+      cloudV4StoreURL: cloudV4StoreURL,
+      adoptionDirectoryURL: adoptionDirectoryURL,
+      safetyBackupDirectoryURL: safetyBackupDirectoryURL,
+      legacyMigrationCoordinator: migrationCoordinator,
+      // Relocation tests exercise only local recovery and cannot discover a managed cloud store.
+      cloudPermitted: false,
+      makeLocalV4Container: {
+        try SippedStoreConfiguration.makeV4LocalApplicationContainer(
+          at: localV4StoreURL
+        )
+      },
+      makeCloudV4Container: {
+        try SippedStoreConfiguration.makeV4RecoveryContainer(
+          at: cloudV4StoreURL
+        )
+      }
     )
   }
 
