@@ -113,6 +113,94 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(try fetchCans(from: result.container).map(\.syncID), [sharedCan.syncID])
   }
 
+  func testSuccessfulOngoingImportTriggersIdempotentReconciliation() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "20500000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "20500000-0000-4000-8000-000000000002")!,
+      name: "Existing cloud can"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .seeding,
+      authorityConfirmed: true,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let verifiedLease = SippedCloudSeedLease(
+      operationID: fixture.operationID,
+      sourceVerificationHash: try XCTUnwrap(fixture.cloudVerification).combinedHash,
+      state: .verified,
+      createdAt: fixture.fixedDate,
+      updatedAt: fixture.fixedDate.addingTimeInterval(10)
+    )
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: FakeCloudSeedLeaseStore(lease: verifiedLease),
+      eventObserver: eventObserver
+    )
+    let launch = try await prepare(controller, fixture: fixture)
+    eventObserver.emit(
+      SippedCloudManagedEventEvidence(
+        type: .import,
+        startedAt: fixture.fixedDate.addingTimeInterval(18),
+        endedAt: fixture.fixedDate.addingTimeInterval(19),
+        succeeded: false,
+        errorDescription: "Offline test import"
+      )
+    )
+    XCTAssertEqual(controller.remoteReconciliationFailureMessage, "Offline test import")
+
+    let context = launch.container.mainContext
+    context.insert(
+      Tag(
+        createdAt: fixture.fixedDate,
+        updatedAt: fixture.fixedDate,
+        name: "Citrus",
+        kind: .flavour,
+        brandIDRaw: BrandID.monsterEnergy.rawValue
+      )
+    )
+    context.insert(
+      Tag(
+        createdAt: fixture.fixedDate,
+        updatedAt: fixture.fixedDate.addingTimeInterval(1),
+        revision: 1,
+        name: " citrus ",
+        kind: .flavour,
+        brandIDRaw: BrandID.monsterEnergy.rawValue
+      )
+    )
+    try context.save()
+    let evidence = SippedCloudManagedEventEvidence(
+      type: .import,
+      startedAt: fixture.fixedDate.addingTimeInterval(20),
+      endedAt: fixture.fixedDate.addingTimeInterval(21),
+      succeeded: true,
+      errorDescription: nil
+    )
+
+    eventObserver.emit(evidence)
+    try await waitUntil {
+      controller.ledger?.lastCloudActivityAt == evidence.endedAt
+    }
+
+    XCTAssertEqual(
+      try ModelContext(launch.container).fetchCount(FetchDescriptor<Tag>()),
+      1
+    )
+    XCTAssertNil(controller.remoteReconciliationFailureMessage)
+    XCTAssertEqual(
+      try SippedV4Reconciler.reconcile(in: launch.container, scope: .completeGraph)
+        .totalChanges,
+      0
+    )
+  }
+
   func testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport() async throws {
     let sharedCan = CanSeed(
       syncID: UUID(uuidString: "21000000-0000-4000-8000-000000000001")!,
@@ -430,7 +518,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(controller.state, .additionalLocalData)
   }
 
-  func testHydrationCheckpointReusesImportWithoutAcceptingChangedSnapshot() async throws {
+  func testHydrationCheckpointAcceptsReconciledChangedSnapshotAfterSuccessfulImport() async throws {
     let cloudCan = CanSeed(
       syncID: UUID(uuidString: "51000000-0000-4000-8000-000000000001")!,
       backupID: UUID(uuidString: "51000000-0000-4000-8000-000000000002")!,
@@ -481,31 +569,15 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       eventObserver: eventObserver
     )
 
-    // The journalled import belongs to this durable checkpoint, but the valid cloud snapshot has
-    // changed since the immutable seed. Issue #150 must keep waiting rather than interpreting a
-    // two-second quiet period as proof that no later import batch exists.
-    let preparation = Task {
-      try await prepare(controller, fixture: fixture)
-    }
-    try await waitUntil {
-      eventObserver.eventQueryDates.contains(hydrationCheckpoint)
-    }
-    try await Task.sleep(for: .milliseconds(2_500))
-    XCTAssertEqual(controller.state, .waitingForInitialHydration)
-    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    // #151 classifies a complete evolved replica after a successful managed import. It does not
+    // require the immutable seed hash or use a quiet-time guess.
+    let launch = try await prepare(controller, fixture: fixture)
+    XCTAssertEqual(controller.state, .available)
+    XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
     XCTAssertTrue(eventObserver.eventQueryDates.contains(hydrationCheckpoint))
     XCTAssertEqual(eventObserver.waitedTypes, [])
     XCTAssertEqual(eventObserver.synthesizedWaitCount, 0)
-
-    // Account loss cancels the internal launch task at a real recovery boundary, avoiding a
-    // thirty-second test timeout while preserving the evidence that no quiet-window cutover ran.
-    await accountProvider.setSnapshot(.temporarilyUnavailable)
-    await controller.refreshAccount()
-    let launch = try await preparation.value
-    XCTAssertEqual(controller.state, .paused)
-    XCTAssertEqual(controller.ledger?.pauseReason, .cloudUnavailable)
-    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
-    XCTAssertEqual(try fetchCans(from: launch.container), [])
+    XCTAssertEqual(try fetchCans(from: launch.container).map(\.syncID), [cloudCan.syncID])
   }
 
   func testInterruptedSeedRejectsAChangedFrozenLocalSourceBeforeLeaseAccess() async throws {
@@ -1298,6 +1370,8 @@ private final class FakeCloudManagedEventObserver: SippedCloudEventObserving {
   private let blockingTypes: [SippedCloudManagedEventType]
   private let synthesizesWaitSuccess: Bool
   private var recordedEvents: [SippedCloudManagedEventEvidence]
+  private var completionHandler:
+    (@MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void)?
   private(set) var waitedTypes: [SippedCloudManagedEventType] = []
   private(set) var eventQueryDates: [Date] = []
   private(set) var synthesizedWaitCount = 0
@@ -1319,6 +1393,19 @@ private final class FakeCloudManagedEventObserver: SippedCloudEventObserving {
     return recordedEvents
       .filter { $0.startedAt >= date }
       .sorted { $0.endedAt < $1.endedAt }
+  }
+
+  func setCompletionHandler(
+    _ handler: @escaping @MainActor @Sendable (SippedCloudManagedEventEvidence) -> Void
+  ) {
+    completionHandler = handler
+  }
+
+  func emit(_ evidence: SippedCloudManagedEventEvidence) {
+    if !recordedEvents.contains(evidence) {
+      recordedEvents.append(evidence)
+    }
+    completionHandler?(evidence)
   }
 
   func waitForSuccessfulEvent(

@@ -118,36 +118,35 @@ an editor's pending changes. For otherwise safe duplicate records, candidate ord
 5. lexically smallest immutable `syncID`; and
 6. a length-prefixed representation of all scalar payload values.
 
-Distinct immutable identities have no shared causal history, so they collapse only when their
-semantic payloads match. A lexical payload is never authority to discard a divergent user value.
-When rows share a `syncID`, a strictly higher revision/update can win; matching mutation metadata
-means concurrent payloads and both remain for issue #151. An exact top tie also remains untouched
-because managed SwiftData does not expose a cross-device physical CloudKit identifier; using fetch
-order could make two devices delete opposite records.
+Canonical logical duplicates now use this complete ordering even when concurrent payloads differ.
+When rows share a `syncID`, the same ordering resolves the duplicate deterministically. An exact top
+tie remains untouched because managed SwiftData does not expose a cross-device physical CloudKit
+identifier; using fetch order could make two devices delete opposite records.
 
-Tags merge only when optional metadata and relationship footprints match, with can relationships
-rewired first. In particular, a newer `nil` is never refilled from an older duplicate. Pack items
-are reparented only when one pack revision is unambiguously newer. Orphan items, items whose pack
+Tags merge by canonical identity with can relationships rewired first. In particular, a newer
+`nil` is never refilled from an older duplicate. Pack items are reparented only when one pack
+revision is unambiguously newer. Orphan items, items whose pack
 relationships disagree (including nil versus a parent), and pack-scoped duplicates whose drink
 links disagree or are absent remain separate. Association reconciliation considers both the scalar
 target ID and hydrated relationship target independently. Competing targets—including a
 contradiction inside one record, or target presence versus absence—are retained in full and every
 candidate is marked unresolved.
 
-Can rows are not destructively collapsed in #147. Even equal stable IDs can have a photo asset that
-is delayed or only partially hydrated; issue #152 owns asset completeness, and #151 owns stale-edit
-and conflict decisions. This conservative boundary prevents metadata reconciliation from deleting
-the only complete photo.
+Can rows with one stable identity can now collapse when their complete photo states agree. Different
+photo bytes or revision states remain separate because the asset can be delayed or partially
+hydrated; issue #152 owns that completeness boundary. This prevents metadata reconciliation from
+deleting the only complete photo.
 
 Layouts are collapsed only when each candidate has an independently decoded and validated complete
 document. `nil` payload means not yet hydrated, while encoded `[]` means an intentional empty
 layout; partial or invalid rows remain available for recovery. More than one active pack for a brand
 selects the latest `importedAt`, then the smallest `syncID`, only when that leading choice is
-unambiguous. Tied physical pack copies remain active for issue #151.
+unambiguous. An indistinguishable leading tie deactivates every active candidate for that brand,
+restoring the at-most-one-active invariant without a fetch-order-dependent winner.
 
 Reconciliation reaches a fixed point: running it again without new records makes no changes.
-Tombstones, remote history processing, stale-edit UI and deletion-versus-active-edit policy remain
-the scope of #151.
+Successful managed import triggering, stale-edit UI and deletion-versus-active-edit policy are
+documented in [iCloud remote-change reconciliation and edit conflicts](ICLOUD_SYNC_RECONCILIATION.md).
 
 ## Verification boundary
 

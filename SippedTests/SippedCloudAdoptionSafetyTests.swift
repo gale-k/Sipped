@@ -6,6 +6,37 @@ import XCTest
 
 @MainActor
 final class SippedCloudAdoptionSafetyTests: XCTestCase {
+  func testSuccessfulManagedImportIsJournalledBeforeCompletionDelivery() async throws {
+    let directory = try makeTemporaryDirectory(named: "managed-import-delivery")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SippedCloudEventJournalStore(directoryURL: directory)
+    let observer = SippedCloudEventObserver(
+      notificationCenter: NotificationCenter(),
+      journalStore: store
+    )
+    let evidence = SippedCloudManagedEventEvidence(
+      type: .import,
+      startedAt: Date(timeIntervalSince1970: 1_800_000_000),
+      endedAt: Date(timeIntervalSince1970: 1_800_000_010),
+      succeeded: true,
+      errorDescription: nil
+    )
+    let delivered = expectation(description: "Managed import delivered")
+    observer.setCompletionHandler { event in
+      // The callback may schedule destructive logical repair, so the event must already survive
+      // process restart in the device-local journal when it is delivered.
+      XCTAssertEqual(try? store.read(), [evidence])
+      XCTAssertEqual(event, evidence)
+      delivered.fulfill()
+    }
+
+    observer.record(evidence)
+
+    await fulfillment(of: [delivered], timeout: 1)
+    let events = try await observer.events(since: evidence.startedAt)
+    XCTAssertEqual(events, [evidence])
+  }
+
   func testAdoptionLedgerAtomicallyRoundTripsTransitionsAndRejectsCorruption() throws {
     let directory = try makeTemporaryDirectory(named: "ledger")
     defer { try? FileManager.default.removeItem(at: directory) }

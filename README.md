@@ -24,6 +24,11 @@ An offline first launch retries private-cloud discovery when connectivity return
 edits made meanwhile receive a fresh verified v13 archive before cloud cutover. Managed
 setup/import/export evidence is journalled locally so an interrupted adoption can resume its exact
 checkpoint without guessing.
+Successful managed imports now run deterministic V4 reconciliation, and can forms detect revisions
+that changed while editing. Non-overlapping fields merge automatically; overlapping fields offer a
+review with **Keep Mine** or **Use Remote**. Remote deletion wins, with an explicit option to
+recreate the draft under a new sync identity. See
+[iCloud remote-change reconciliation and edit conflicts](docs/ICLOUD_SYNC_RECONCILIATION.md).
 CloudKit is synchronisation rather than backup, and production schema promotion remains gated on
 the remaining verification issues. See
 [Existing-user iCloud adoption and rollback](docs/ICLOUD_SYNC_ADOPTION.md),

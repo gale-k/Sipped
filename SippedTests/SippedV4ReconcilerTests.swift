@@ -98,6 +98,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
     XCTAssertEqual(try context.fetchCount(FetchDescriptor<SippedSchemaV4.Can>()), 4)
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+    XCTAssertEqual(report.mergedCans, 1)
     XCTAssertEqual(report.mergedTags, 1)
     XCTAssertEqual(report.mergedAssociations, 0)
     XCTAssertEqual(report.unresolvedAssociations, 2)
@@ -105,11 +106,11 @@ final class SippedV4ReconcilerTests: XCTestCase {
     let verification = ModelContext(container)
     let remainingCans = try verification.fetch(FetchDescriptor<SippedSchemaV4.Can>())
     XCTAssertEqual(remainingCans.filter { $0.backupID == sharedBackupID }.count, 2)
-    // Cans sharing one sync ID are retained until photo hydration and stale-edit handling can prove
-    // that destructive collapse is safe. Their unrelated backup IDs also remain untouched.
-    XCTAssertEqual(remainingCans.filter { $0.syncID == duplicateSyncID }.count, 2)
+    // Stable sync identity collapses causally ordered physical duplicates, while two separate cans
+    // sharing only backupID remain independent.
+    XCTAssertEqual(remainingCans.filter { $0.syncID == duplicateSyncID }.count, 1)
     let rewiredCan = try XCTUnwrap(
-      remainingCans.first { $0.name == "Old physical duplicate" }
+      remainingCans.first { $0.name == "Winning physical duplicate" }
     )
     XCTAssertEqual(rewiredCan.flavourTags.map(\.syncID), [winningTag.syncID])
     let remainingTags = try verification.fetch(FetchDescriptor<SippedSchemaV4.Tag>())
@@ -136,11 +137,15 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
   }
 
-  func testConflictingTagMetadataIsRetainedForExplicitResolution() throws {
+  func testConflictingTagMetadataUsesDeterministicNewestWinner() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
+    let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+    let newDate = Date(timeIntervalSince1970: 1_800_000_000)
     context.insert(
       SippedSchemaV4.Tag(
+        createdAt: oldDate,
+        updatedAt: oldDate,
         name: "Citrus",
         kindRaw: TagKind.flavour.rawValue,
         brandIDRaw: BrandID.monsterEnergy.rawValue,
@@ -149,6 +154,9 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
     context.insert(
       SippedSchemaV4.Tag(
+        createdAt: newDate,
+        updatedAt: newDate,
+        revision: 1,
         name: " citrus ",
         kindRaw: TagKind.flavour.rawValue,
         brandIDRaw: BrandID.monsterEnergy.rawValue,
@@ -158,14 +166,50 @@ final class SippedV4ReconcilerTests: XCTestCase {
     try context.save()
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
-    XCTAssertEqual(report.totalChanges, 0)
+    XCTAssertEqual(report.mergedTags, 1)
     let verification = ModelContext(container)
     XCTAssertEqual(
-      Set(
-        try verification.fetch(FetchDescriptor<SippedSchemaV4.Tag>())
-          .compactMap(\.caffeineMilligrams)
-      ),
-      Set([160, 200])
+      try verification.fetch(FetchDescriptor<SippedSchemaV4.Tag>())
+        .compactMap(\.caffeineMilligrams),
+      [200]
+    )
+  }
+
+  func testCanDuplicatesWaitWhenPhotoAssetStatesDiffer() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    let syncID = UUID()
+    let sharedPhotoRevision = UUID()
+    let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+    let newDate = Date(timeIntervalSince1970: 1_800_000_000)
+    context.insert(
+      SippedSchemaV4.Can(
+        syncID: syncID,
+        createdAt: oldDate,
+        updatedAt: oldDate,
+        name: "Hydrated photo",
+        photoData: Data([1, 2, 3]),
+        photoRevision: sharedPhotoRevision
+      )
+    )
+    context.insert(
+      SippedSchemaV4.Can(
+        syncID: syncID,
+        createdAt: oldDate,
+        updatedAt: newDate,
+        revision: 2,
+        name: "Metadata arrived first",
+        photoData: nil,
+        photoRevision: sharedPhotoRevision
+      )
+    )
+    try context.save()
+
+    let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+    XCTAssertEqual(report.mergedCans, 0)
+    XCTAssertEqual(
+      try ModelContext(container).fetchCount(FetchDescriptor<SippedSchemaV4.Can>()),
+      2
     )
   }
 
@@ -198,11 +242,10 @@ final class SippedV4ReconcilerTests: XCTestCase {
     try context.save()
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
-    XCTAssertEqual(report.totalChanges, 0)
+    XCTAssertEqual(report.mergedTags, 1)
     let tags = try ModelContext(container).fetch(FetchDescriptor<SippedSchemaV4.Tag>())
-    XCTAssertEqual(tags.count, 2)
-    XCTAssertEqual(tags.filter { $0.caffeineMilligrams == nil }.count, 1)
-    XCTAssertEqual(tags.compactMap(\.caffeineMilligrams), [160])
+    XCTAssertEqual(tags.count, 1)
+    XCTAssertNil(tags[0].caffeineMilligrams)
   }
 
   func testAssociationRepairAndSameTargetMergeArePersisted() throws {
@@ -627,6 +670,19 @@ final class SippedV4ReconcilerTests: XCTestCase {
         )
       )
     }
+    context.insert(
+      SippedSchemaV4.ExpeditionPack(
+        syncID: UUID(),
+        createdAt: tieDate.addingTimeInterval(-10),
+        updatedAt: tieDate.addingTimeInterval(-10),
+        packID: "older-active-pack",
+        brandIDRaw: "tie-brand",
+        title: "Older active pack",
+        lastUpdated: tieDate.addingTimeInterval(-10),
+        importedAt: tieDate.addingTimeInterval(-10),
+        isActive: true
+      )
+    )
 
     let packSyncID = UUID()
     for _ in 0..<2 {
@@ -638,6 +694,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
           packID: "tie-pack",
           brandIDRaw: "tie-brand",
           title: "Tie pack",
+          lastUpdated: tieDate,
           importedAt: tieDate,
           isActive: true
         )
@@ -705,12 +762,16 @@ final class SippedV4ReconcilerTests: XCTestCase {
     try context.save()
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
-    XCTAssertEqual(report.totalChanges, 0)
+    XCTAssertEqual(report.correctedActivePacks, 3)
     let verification = ModelContext(container)
     XCTAssertEqual(try verification.fetchCount(FetchDescriptor<SippedSchemaV4.Tag>()), 2)
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.ExpeditionPack>()),
-      2
+      3
+    )
+    XCTAssertTrue(
+      try verification.fetch(FetchDescriptor<SippedSchemaV4.ExpeditionPack>())
+        .allSatisfy { !$0.isActive }
     )
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.ExpeditionItem>()),
@@ -730,7 +791,7 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
   }
 
-  func testConcurrentPayloadsWithOneSyncIdentityAreRetainedForConflictHandling() throws {
+  func testConcurrentPayloadsWithOneSyncIdentityResolveDeterministically() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
     let tieDate = Date(timeIntervalSince1970: 1_760_000_000)
@@ -840,28 +901,37 @@ final class SippedV4ReconcilerTests: XCTestCase {
     try context.save()
 
     let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
-    XCTAssertEqual(report.totalChanges, 0)
+    XCTAssertEqual(report.mergedTags, 1)
+    XCTAssertEqual(report.mergedExpeditionPacks, 1)
+    XCTAssertEqual(report.mergedExpeditionItems, 1)
+    XCTAssertEqual(report.mergedAssociations, 1)
+    XCTAssertEqual(report.mergedPortableBrandPreferences, 1)
+    XCTAssertEqual(report.mergedFridgeLayouts, 1)
     let verification = ModelContext(container)
-    XCTAssertEqual(try verification.fetchCount(FetchDescriptor<SippedSchemaV4.Tag>()), 2)
+    XCTAssertEqual(try verification.fetchCount(FetchDescriptor<SippedSchemaV4.Tag>()), 1)
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.ExpeditionPack>()),
-      2
+      1
     )
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.ExpeditionItem>()),
-      2
+      1
     )
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()),
-      2
+      1
     )
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()),
-      2
+      1
     )
     XCTAssertEqual(
       try verification.fetchCount(FetchDescriptor<SippedSchemaV4.FridgeLayout>()),
-      2
+      1
+    )
+    XCTAssertEqual(
+      try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph).totalChanges,
+      0
     )
   }
 
