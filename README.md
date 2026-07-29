@@ -30,9 +30,10 @@ review with **Keep Mine** or **Use Remote**. Remote deletion wins, with an expli
 recreate the draft under a new sync identity. See
 [iCloud remote-change reconciliation and edit conflicts](docs/ICLOUD_SYNC_RECONCILIATION.md).
 CloudKit is synchronisation rather than backup, and production schema promotion remains gated on
-the remaining live verification gates. The repository matrix records automated evidence separately
-from physical-device, CloudKit Console and TestFlight results; production promotion remains an
-explicitly approved operation. See
+the remaining live verification gates. The private Development schema has been inspected and its
+schema-only export retained in the repository. The verification matrix records automated evidence
+separately from physical-device, CloudKit Console and TestFlight results; production promotion
+remains an explicitly approved operation. See
 [Existing-user iCloud adoption and rollback](docs/ICLOUD_SYNC_ADOPTION.md),
 [Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md), plus

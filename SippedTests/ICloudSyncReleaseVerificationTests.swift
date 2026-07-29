@@ -53,6 +53,36 @@ final class ICloudSyncReleaseVerificationTests: XCTestCase {
     }
   }
 
+  func testRetainedDevelopmentSchemaMatchesTheReviewedCloudKitContract() throws {
+    let schema = try sourceText("docs/evidence/cloudkit-development-2026-07-29.ckdb")
+
+    // The retained export is intentionally schema-only evidence. These assertions detect an
+    // accidental replacement with record data or a schema that loses the V4 identity, asset or
+    // coordination fields reviewed in CloudKit Console.
+    XCTAssertTrue(schema.hasPrefix("DEFINE SCHEMA"))
+    XCTAssertFalse(schema.contains(" UNIQUE"))
+    XCTAssertFalse(schema.contains("INSERT "))
+    XCTAssertFalse(schema.contains("VALUES "))
+
+    for recordType in [
+      "CD_Can", "CD_ExpeditionItem", "CD_ExpeditionPack", "CD_FridgeLayout",
+      "CD_GlobalDrinkAssociation", "CD_PortableAppPreference",
+      "CD_PortableBrandPreference", "CD_Tag", "SippedInitialSeedLeaseV1",
+    ] {
+      XCTAssertTrue(
+        schema.contains("RECORD TYPE \(recordType) ("),
+        "Missing reviewed Development record type: \(recordType)"
+      )
+    }
+
+    XCTAssertTrue(schema.contains("CD_photoData_ckAsset"))
+    XCTAssertTrue(schema.contains("ASSET"))
+    XCTAssertTrue(schema.contains("CD_packRecord"))
+    XCTAssertTrue(schema.contains("CD_targetCanRecord"))
+    XCTAssertTrue(schema.contains("CD_syncID"))
+    XCTAssertTrue(schema.contains("QUERYABLE SEARCHABLE SORTABLE"))
+  }
+
   func testRunbookDocumentsVisionOSExclusionAndUnverifiedLeaseLimitation() throws {
     let runbook = try sourceText("docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md")
 
