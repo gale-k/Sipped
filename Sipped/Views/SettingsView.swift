@@ -264,13 +264,13 @@ struct SettingsView: View {
     }
 
     private enum BackupRestoreMessage: Identifiable {
-        case success(added: Int, replaced: Int, skipped: Int)
+        case success(added: Int, replaced: Int, skipped: Int, recoveryFilename: String?)
         case failure(String)
 
         var id: String {
             switch self {
-            case .success(let added, let replaced, let skipped):
-                "success-\(added)-\(replaced)-\(skipped)"
+            case .success(let added, let replaced, let skipped, let recoveryFilename):
+                "success-\(added)-\(replaced)-\(skipped)-\(recoveryFilename ?? "none")"
             case .failure(let s): "failure-\(s)"
             }
         }
@@ -419,22 +419,31 @@ struct SettingsView: View {
                         onRestore: {
                             replacingIDs,
                             replacingExpeditionPackIDs,
-                            restoresPersonalisation in
+                            restoresPersonalisation,
+                            restoreMode in
                             completeBackupRestore(
                                 analysis,
                                 replacingIDs: replacingIDs,
                                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
-                                restoresPersonalisation: restoresPersonalisation
+                                restoresPersonalisation: restoresPersonalisation,
+                                mode: restoreMode
                             )
                         }
                     )
                 }
                 .alert(item: $backupRestoreMessage) { message in
                     switch message {
-                    case .success(let added, let replaced, let skipped):
+                    case .success(let added, let replaced, let skipped, let recoveryFilename):
                         return Alert(
                             title: Text("Restore complete"),
-                            message: Text(restoreSummary(added: added, replaced: replaced, skipped: skipped)),
+                            message: Text(
+                                restoreSummary(
+                                    added: added,
+                                    replaced: replaced,
+                                    skipped: skipped,
+                                    recoveryFilename: recoveryFilename
+                                )
+                            ),
                             dismissButton: .default(Text("OK"))
                         )
                     case .failure(let detail):
@@ -1212,7 +1221,7 @@ struct SettingsView: View {
                 isExpanded: $backupExpanded
             ) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped.")
+                    Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped. Data currently available on this device.")
                         .font(.subheadline)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1236,7 +1245,7 @@ struct SettingsView: View {
                         exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
                     }
 
-                    Text("Preview every Sipped backup before merging it. Exact matches skip automatically, while changed stable IDs require your choice.")
+                    Text("Preview every Sipped backup before merging or replacing its scope. Exact sync-ID matches never create blind duplicates.")
                         .font(.subheadline)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1247,7 +1256,7 @@ struct SettingsView: View {
                     } label: {
                         SettingsActionLabel(
                             title: "Restore Backup",
-                            subtitle: "Select a Sipped v13 ZIP backup from Files.",
+                            subtitle: "Select a Sipped v13 or v14 ZIP backup from Files.",
                             systemImage: "square.and.arrow.down"
                         )
                     }
@@ -1888,7 +1897,8 @@ struct SettingsView: View {
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
-        restoresPersonalisation: Bool
+        restoresPersonalisation: Bool,
+        mode: BackupRestoreMode
     ) {
         let previousPreferences = brandPreferencesController.document
         let previousLayout = fridgeLayoutController.document
@@ -1898,16 +1908,58 @@ struct SettingsView: View {
         var appliedPreferences: BrandPreferencesDocument?
         var appliedLayout: FridgeLayoutDocument?
         var appliedSettings = false
+        var appliedPortablePreferences = false
         var appliedHistory = false
+        var recoveryCheckpoint: SippedBackupRecoveryCheckpoint.Result?
+        let previousPortablePreferences = try? PortableAppPreferences.snapshot(
+            defaults: SippedProcessDefaults.current
+        )
 
         do {
+            if mode == .replace {
+                // Destructive replacement is authorised only after the current device snapshot
+                // has been written and read back as a durable local recovery ZIP.
+                let snapshot = CollectionExporter.makeSnapshot(
+                    from: cans,
+                    tags: tags,
+                    expeditionPacks: expeditionPacks,
+                    expeditionAssociations: expeditionAssociations,
+                    selection: .completeApp,
+                    brandPreferences: previousPreferences,
+                    fridgeLayout: previousLayout,
+                    appSettings: nil,
+                    achievementNotificationHistory: previousHistory
+                )
+                recoveryCheckpoint = try SippedBackupRecoveryCheckpoint().create(
+                    snapshot: snapshot
+                )
+            }
             if restoresPersonalisation, let personalisation = analysis.export.personalisation {
-                let mergedPreferences = personalisation.mergingBrandPreferences(
-                    into: previousPreferences
-                )
-                let mergedLayoutDraft = try personalisation.mergingFridgeLayout(
-                    into: previousLayout
-                )
+                let mergedPreferences: BrandPreferencesDocument
+                if mode == .replace,
+                   analysis.scope.kind != .selectedBrand,
+                   let imported = personalisation.brandPreferences {
+                    // Whole-scope replacement swaps portable brand intent while preserving this
+                    // device's navigation and startup document.
+                    mergedPreferences = BrandPreferencesDocument(
+                        portableDocument: imported.portableDocument,
+                        deviceLocalDocument: previousPreferences.deviceLocalDocument
+                    ).repaired()
+                } else {
+                    mergedPreferences = personalisation.mergingBrandPreferences(
+                        into: previousPreferences
+                    )
+                }
+                let mergedLayoutDraft: FridgeLayoutDocument
+                if mode == .replace,
+                   analysis.scope.kind != .selectedBrand,
+                   let imported = personalisation.fridgeLayout {
+                    mergedLayoutDraft = try imported.validated()
+                } else {
+                    mergedLayoutDraft = try personalisation.mergingFridgeLayout(
+                        into: previousLayout
+                    )
+                }
                 let mergedLayout = FridgeLayoutEditor().normalised(
                     preferences: mergedPreferences,
                     layout: mergedLayoutDraft
@@ -1939,6 +1991,20 @@ struct SettingsView: View {
                     )
                     appliedSettings = true
                 }
+                appliedPortablePreferences = personalisation.portableAppPreferences != nil
+                if mode == .replace,
+                   analysis.scope.kind != .selectedBrand,
+                   personalisation.portableAppPreferences != nil {
+                    for key in PortableAppPreferenceKey.scalarKeys {
+                        SippedProcessDefaults.current.removeObject(forKey: key)
+                    }
+                    SippedProcessDefaults.current.removeObject(
+                        forKey: BrandDefaultsStore.storageKey
+                    )
+                }
+                try personalisation.applyPortableAppPreferences(
+                    to: SippedProcessDefaults.current
+                )
             }
             if let restoredHistory = analysis.export.achievementNotificationHistory {
                 try history.mergeBackupDocument(restoredHistory)
@@ -1949,20 +2015,31 @@ struct SettingsView: View {
                 analysis,
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                mode: mode,
                 context: modelContext,
                 existingTags: tags
             )
             // Restore success is shown only after every new or updated model is durable on disk.
             try modelContext.saveWithRollback()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
+            if let recoveryCheckpoint {
+                // Reuse the existing export success card so the local checkpoint can be copied to
+                // Files immediately; its durable Application Support copy remains untouched.
+                exportURL = recoveryCheckpoint.backupURL
+                exportFilename = recoveryCheckpoint.backupURL.lastPathComponent
+                exportCreatedAt = recoveryCheckpoint.createdAt
+            }
             deferredBackupRestoreMessage = .success(
                 added: analysis.newCans.count,
-                replaced: replacingIDs.count + replacingExpeditionPackIDs.count,
+                replaced: mode == .replace
+                    ? analysis.duplicates.count + analysis.expeditionPackConflicts.count
+                    : replacingIDs.count + replacingExpeditionPackIDs.count,
                 skipped: analysis.exactDuplicateCount
                     + analysis.duplicates.count - replacingIDs.count
                     + analysis.exactExpeditionPackCount
                     + analysis.expeditionPackConflicts.count
-                    - replacingExpeditionPackIDs.count
+                    - replacingExpeditionPackIDs.count,
+                recoveryFilename: recoveryCheckpoint?.backupURL.lastPathComponent
             )
             // Queue the result before dismissal so onDismiss can never observe an empty message
             // if SwiftUI releases the preview sheet immediately after this state transaction.
@@ -1972,6 +2049,24 @@ struct SettingsView: View {
             // settings live in separate stores, so compensate each published stage in reverse.
             modelContext.rollback()
             var recoveryFailures: [String] = []
+            if appliedPortablePreferences, let previousPortablePreferences {
+                do {
+                    for key in PortableAppPreferenceKey.scalarKeys {
+                        SippedProcessDefaults.current.removeObject(forKey: key)
+                    }
+                    SippedProcessDefaults.current.removeObject(
+                        forKey: BrandDefaultsStore.storageKey
+                    )
+                    for preference in previousPortablePreferences {
+                        try PortableAppPreferences.apply(
+                            preference,
+                            to: SippedProcessDefaults.current
+                        )
+                    }
+                } catch {
+                    recoveryFailures.append("portable preferences")
+                }
+            }
             if appliedHistory {
                 do { try history.replaceWithBackupDocument(previousHistory) }
                 catch { recoveryFailures.append("notification history") }
@@ -2030,10 +2125,20 @@ struct SettingsView: View {
         backupRestoreMessage = deferredBackupRestoreMessage
     }
 
-    private func restoreSummary(added: Int, replaced: Int, skipped: Int) -> String {
+    private func restoreSummary(
+        added: Int,
+        replaced: Int,
+        skipped: Int,
+        recoveryFilename: String?
+    ) -> String {
         let addedText = "Added \(added) new can\(added == 1 ? "" : "s")."
-        guard replaced > 0 || skipped > 0 else { return addedText }
-        return "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
+        var result = replaced > 0 || skipped > 0
+            ? "\(addedText) Replaced \(replaced) duplicate\(replaced == 1 ? "" : "s") and skipped \(skipped)."
+            : addedText
+        if let recoveryFilename {
+            result += " A verified local recovery backup was saved as \(recoveryFilename)."
+        }
+        return result
     }
 
     private var brandDataFootprints: [BrandID: BrandDataFootprint] {

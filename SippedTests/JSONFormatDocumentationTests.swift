@@ -112,7 +112,7 @@ final class JSONFormatDocumentationTests: XCTestCase {
     try validateExamples(["catalogue-v1-example.json"], schema: "catalogue-v1.schema.json")
   }
 
-  func testCurrentExporterOutputConformsToBackupSchema() throws {
+  func testLegacyV13ProjectionStillConformsToCheckedInSchema() throws {
     let can = Can(
       name: "Documentation encoder fixture",
       backupID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
@@ -128,7 +128,7 @@ final class JSONFormatDocumentationTests: XCTestCase {
       selection: .selectedBrand(.redBull)
     )
     let entries = try StoredZipArchive.readEntries(
-      from: CollectionExporter.makeZipData(snapshot: snapshot)
+      from: CollectionExporter.makeZipData(snapshot: snapshot, version: 13)
     )
     let exportedJSON = try XCTUnwrap(entries["collection.json"])
     let validator = try DocumentationJSONSchema(

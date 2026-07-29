@@ -78,7 +78,7 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
 
     let createdAt = try canonicalISO8601Date(now)
     let snapshot = makeExportSnapshot(from: source)
-    let archiveData = try CollectionExporter.makeZipData(snapshot: snapshot)
+    let archiveData = try CollectionExporter.makeZipData(snapshot: snapshot, version: 13)
     let archiveSHA = sha256Hex(archiveData)
     let filename =
       "sipped-v13-adoption-\(filenameTimestamp(createdAt))-\(archiveSHA.prefix(12)).zip"
@@ -173,7 +173,7 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
     )
     let export = analysis.export
     let expected = source.content
-    guard export.version == CollectionExporter.currentVersion,
+    guard export.version == 13,
       export.backupScope?.kind == .completeApp,
       export.cans.count == expected.cans.count,
       export.tagNutrition.count == expected.tags.count,
@@ -195,7 +195,8 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
     // intentionally variable field; every user payload field, relationship projection,
     // personalisation/history value, deterministic photo path and photo byte must otherwise match.
     let expectedArchive = try CollectionExporter.makeZipData(
-      snapshot: makeExportSnapshot(from: source)
+      snapshot: makeExportSnapshot(from: source),
+      version: 13
     )
     let readBackEntries = try normalisedPayloadEntries(in: data)
     let expectedEntries = try normalisedPayloadEntries(in: expectedArchive)
@@ -248,6 +249,11 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
     return CollectionExporter.Snapshot(
       cans: content.cans.map { can in
         CollectionExporter.CanSnapshot(
+          syncID: can.syncID,
+          createdAt: can.createdAt,
+          updatedAt: can.updatedAt,
+          revision: can.revision,
+          photoRevision: can.photoRevision,
           id: can.backupID,
           brandIDRaw: can.brandIDRaw,
           catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
@@ -348,6 +354,7 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
       ),
       backupScope: BackupExportScope(kind: .completeApp),
       personalisation: BackupPersonalisation(
+        formatVersion: 1,
         brandPreferences: source.brandPreferences,
         fridgeLayout: source.fridgeLayout,
         appSettings: source.appSettings

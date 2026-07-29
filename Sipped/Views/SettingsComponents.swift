@@ -451,11 +451,13 @@ struct BackupRestorePreviewView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let analysis: BackupRestoreAnalysis
     let onCancel: () -> Void
-    let onRestore: (Set<UUID>, Set<UUID>, Bool) -> Void
+    let onRestore: (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
 
     @State private var replacingIDs: Set<UUID> = []
     @State private var replacingExpeditionPackIDs: Set<UUID> = []
     @State private var restoresPersonalisation: Bool
+    @State private var restoreMode: BackupRestoreMode = .merge
+    @State private var showingReplaceConfirmation = false
 
     private var replacementCount: Int {
         replacingIDs.count + replacingExpeditionPackIDs.count
@@ -468,7 +470,7 @@ struct BackupRestorePreviewView: View {
     init(
         analysis: BackupRestoreAnalysis,
         onCancel: @escaping () -> Void,
-        onRestore: @escaping (Set<UUID>, Set<UUID>, Bool) -> Void
+        onRestore: @escaping (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
     ) {
         self.analysis = analysis
         self.onCancel = onCancel
@@ -490,9 +492,13 @@ struct BackupRestorePreviewView: View {
                         Text("Backup v\(analysis.export.version), created \(analysis.export.exportDate.formatted(date: .abbreviated, time: .shortened)).")
                             .font(.subheadline)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                        Text("Restore merges into Sipped and never deletes local-only records.")
+                        Text(restoreModeDescription)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(SippedThemeColor.primaryText)
+                        Text("If iCloud Sync is active, restored uploads and deletions can propagate to your other devices. Sipped does not wait for iCloud to become idle.")
+                            .font(.caption)
+                            .foregroundStyle(SippedThemeColor.warning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -522,6 +528,30 @@ struct BackupRestorePreviewView: View {
                             value: analysis.export.achievementNotificationHistory?
                                 .handledIdentities.count ?? 0
                         )
+                    }
+
+                    if analysis.export.version >= 14 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Restore behaviour")
+                                .font(.headline)
+                            Picker("Restore behaviour", selection: $restoreMode) {
+                                Text("Merge").tag(BackupRestoreMode.merge)
+                                Text("Replace backup scope").tag(BackupRestoreMode.replace)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("backup.restore.mode")
+                            Text(restoreMode == .merge
+                                ? "Merge keeps local-only records and reconciles matching stable sync IDs."
+                                : "Replace removes records in this backup’s scope that are absent from the ZIP. A verified local recovery ZIP is created first.")
+                                .font(.caption)
+                                .foregroundStyle(
+                                    restoreMode == .replace
+                                        ? SippedThemeColor.warning
+                                        : SippedThemeColor.secondaryText
+                                )
+                        }
+                        .padding(14)
+                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
                     }
 
                     if !analysis.includedBrandIDs.isEmpty {
@@ -597,11 +627,11 @@ struct BackupRestorePreviewView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Restore") {
-                        onRestore(
-                            replacingIDs,
-                            replacingExpeditionPackIDs,
-                            restoresPersonalisation
-                        )
+                        if restoreMode == .replace {
+                            showingReplaceConfirmation = true
+                        } else {
+                            submitRestore()
+                        }
                     }
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("backup.restore.confirm")
@@ -610,6 +640,27 @@ struct BackupRestorePreviewView: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .alert("Replace synced data?", isPresented: $showingReplaceConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace Synced Data", role: .destructive, action: submitRestore)
+        } message: {
+            Text("Sipped will first create and verify a local recovery ZIP. It will then delete data absent from this backup’s scope; those deletions may sync to your other devices.")
+        }
+    }
+
+    private var restoreModeDescription: String {
+        restoreMode == .merge
+            ? "Merge never deletes local-only records."
+            : "Replace makes this device’s selected backup scope match the ZIP."
+    }
+
+    private func submitRestore() {
+        onRestore(
+            replacingIDs,
+            replacingExpeditionPackIDs,
+            restoresPersonalisation,
+            restoreMode
+        )
     }
 
     private var scopeTitle: String {

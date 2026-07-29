@@ -384,6 +384,10 @@ enum ExpeditionStore {
                     importedAt: pack.importedAt,
                     items: pack.items.sorted { $0.originalOrder < $1.originalOrder }.map { item in
                         ExpeditionItemBackup(
+                            syncID: item.syncID,
+                            createdAt: item.createdAt,
+                            updatedAt: item.updatedAt,
+                            revision: item.revision,
                             itemID: item.itemID,
                             globalDrinkKey: item.globalDrinkKey,
                             canonicalName: item.canonicalName,
@@ -398,7 +402,10 @@ enum ExpeditionStore {
                             brandIDRaw: exportedBrandIDRaw(for: item)
                         )
                     },
-                    brandIDRaw: exportedBrandIDRaw(for: pack)
+                    brandIDRaw: exportedBrandIDRaw(for: pack),
+                    createdAt: pack.createdAt,
+                    updatedAt: pack.updatedAt,
+                    revision: pack.revision
                 )
             },
             activePackInstanceIDsByBrand: activePackIDsByBrand,
@@ -410,6 +417,9 @@ enum ExpeditionStore {
             )?.instanceID,
             associations: associations.map { association in
                 ExpeditionAssociationBackup(
+                    syncID: association.syncID,
+                    createdAt: association.createdAt,
+                    revision: association.revision,
                     globalDrinkKey: association.globalDrinkKey,
                     targetDrinkBackupID: association.targetDrinkBackupID,
                     lastKnownDrinkName: association.lastKnownDrinkName,
@@ -419,7 +429,8 @@ enum ExpeditionStore {
                     brandIDRaw: association.brandIDRaw
                         ?? LegacyBrandCompatibility.provenBrandID(
                             fromGlobalDrinkKey: association.globalDrinkKey
-                        )?.rawValue
+                        )?.rawValue,
+                    targetCanSyncID: association.targetCanSyncID
                 )
             }
         )
@@ -470,6 +481,9 @@ enum ExpeditionStore {
                 )
             }
             let pack = packsByID[backup.instanceID] ?? ExpeditionPack(
+                createdAt: backup.createdAt ?? backup.importedAt,
+                updatedAt: backup.updatedAt ?? backup.lastUpdated,
+                revision: backup.revision ?? 0,
                 instanceID: backup.instanceID,
                 packID: backup.packID,
                 brandIDRaw: backup.brandIDRaw,
@@ -491,9 +505,16 @@ enum ExpeditionStore {
             pack.sourceNotes = backup.sourceNotes
             pack.customIcon = backup.customIcon
             pack.importedAt = backup.importedAt
+            if let createdAt = backup.createdAt { pack.createdAt = createdAt }
+            if let updatedAt = backup.updatedAt { pack.updatedAt = updatedAt }
+            if let revision = backup.revision { pack.revision = revision }
             for item in pack.items { context.delete(item) }
             pack.items = backup.items.map { item in
                 let stored = ExpeditionItem(
+                    syncID: item.syncID ?? UUID(),
+                    createdAt: item.createdAt ?? backup.importedAt,
+                    updatedAt: item.updatedAt ?? backup.lastUpdated,
+                    revision: item.revision ?? 0,
                     itemID: item.itemID,
                     globalDrinkKey: item.globalDrinkKey,
                     brandIDRaw: item.brandIDRaw,
@@ -516,15 +537,20 @@ enum ExpeditionStore {
         let existingAssociations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
         var byKey = Dictionary(uniqueKeysWithValues: existingAssociations.map { ($0.globalDrinkKey, $0) })
         for backup in payload.associations {
-            // V13 does not yet serialise V4 sync IDs. Resolve a legacy backup ID only when it
-            // identifies exactly one same-brand can; duplicate backup IDs remain reviewable.
-            let targetCandidates = backup.targetDrinkBackupID.map { targetID in
-                cans.filter {
-                    $0.backupID == targetID &&
-                        backup.brandIDRaw != nil &&
-                        $0.brandIDRaw == backup.brandIDRaw
-                }
-            } ?? []
+            // V14 uses the immutable can identity. V13 falls back to backupID only when it proves
+            // exactly one same-brand target, so legitimate duplicate backup IDs never collapse.
+            let targetCandidates: [Can]
+            if let targetCanSyncID = backup.targetCanSyncID {
+                targetCandidates = cans.filter { $0.syncID == targetCanSyncID }
+            } else {
+                targetCandidates = backup.targetDrinkBackupID.map { targetID in
+                    cans.filter {
+                        $0.backupID == targetID &&
+                            backup.brandIDRaw != nil &&
+                            $0.brandIDRaw == backup.brandIDRaw
+                    }
+                } ?? []
+            }
             let resolvedTarget = targetCandidates.count == 1 ? targetCandidates[0] : nil
             let targetIsResolved = resolvedTarget != nil && !backup.requiresResolution
             if let existing = byKey[backup.globalDrinkKey] {
@@ -540,13 +566,19 @@ enum ExpeditionStore {
                     existing.source = backup.source
                     existing.requiresResolution = !targetIsResolved
                     existing.updatedAt = backup.updatedAt
+                    if let createdAt = backup.createdAt { existing.createdAt = createdAt }
+                    if let revision = backup.revision { existing.revision = revision }
                 }
             } else {
                 let association = GlobalDrinkAssociation(
+                    syncID: backup.syncID ?? UUID(),
+                    createdAt: backup.createdAt ?? backup.updatedAt,
                     updatedAt: backup.updatedAt,
+                    revision: backup.revision ?? 0,
                     globalDrinkKey: backup.globalDrinkKey,
                     brandIDRaw: backup.brandIDRaw,
                     targetDrinkBackupID: backup.targetDrinkBackupID,
+                    targetCanSyncID: backup.targetCanSyncID,
                     lastKnownDrinkName: backup.lastKnownDrinkName,
                     source: backup.source,
                     requiresResolution: !targetIsResolved,

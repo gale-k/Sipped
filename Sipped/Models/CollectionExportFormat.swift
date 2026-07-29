@@ -56,6 +56,12 @@ nonisolated struct CollectionExport: Codable, Sendable {
 }
 
 struct TagNutritionExport: Codable, Sendable {
+    // V14 round-trips the immutable CloudKit identity and mutation clock. Older v13 archives
+    // decode these as nil and continue through the legacy merge-only path.
+    var syncID: UUID? = nil
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
+    var revision: Int64? = nil
     var name: String
     var kind: String
     var caffeineMilligrams: Int?
@@ -67,6 +73,13 @@ struct TagNutritionExport: Codable, Sendable {
 }
 
 nonisolated struct CanExport: Codable, Equatable, Sendable {
+    // backupID remains part of the user-facing backup contract, but V14 never uses it as the sole
+    // cross-device identity because distinct tracking records can legitimately share it.
+    var syncID: UUID?
+    var createdAt: Date?
+    var updatedAt: Date?
+    var revision: Int64?
+    var photoRevision: UUID?
     // V13 restores require this durable identity. The Codable field stays optional so a malformed
     // archive reaches the validator and produces a controlled, user-facing restore error.
     var id: UUID?
@@ -115,6 +128,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
     var photoBase64: String?
 
     enum CodingKeys: String, CodingKey {
+        case syncID, createdAt, updatedAt, revision, photoRevision
         case id, brandIDRaw, catalogueDrinkIDRaw, aliases, manuallyStoredBarcodes
         case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
@@ -122,7 +136,9 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64
     }
 
-    init(id: UUID?, brandIDRaw: String?,
+    init(syncID: UUID? = nil, createdAt: Date? = nil, updatedAt: Date? = nil,
+         revision: Int64? = nil, photoRevision: UUID? = nil,
+         id: UUID?, brandIDRaw: String?,
          catalogueDrinkIDRaw: String? = nil, aliases: [String]? = nil,
          manuallyStoredBarcodes: [String]? = nil, name: String, flavourTags: [String],
          editionTags: [String], specialTags: [String], status: String,
@@ -131,6 +147,11 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
          hasStory: Bool = true, hasTexture: Bool = false, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
         contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
+        self.syncID = syncID
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.revision = revision
+        self.photoRevision = photoRevision
         self.id = id
         self.brandIDRaw = brandIDRaw
         self.catalogueDrinkIDRaw = catalogueDrinkIDRaw
@@ -174,6 +195,11 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        syncID = try c.decodeIfPresent(UUID.self, forKey: .syncID)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+        revision = try c.decodeIfPresent(Int64.self, forKey: .revision)
+        photoRevision = try c.decodeIfPresent(UUID.self, forKey: .photoRevision)
         id = try c.decodeIfPresent(UUID.self, forKey: .id)
         brandIDRaw = try c.decodeIfPresent(String.self, forKey: .brandIDRaw)
         catalogueDrinkIDRaw = try c.decodeIfPresent(String.self, forKey: .catalogueDrinkIDRaw)
@@ -219,6 +245,11 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(syncID, forKey: .syncID)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(revision, forKey: .revision)
+        try c.encodeIfPresent(photoRevision, forKey: .photoRevision)
         try c.encodeIfPresent(id, forKey: .id)
         try c.encodeIfPresent(brandIDRaw, forKey: .brandIDRaw)
         try c.encodeIfPresent(catalogueDrinkIDRaw, forKey: .catalogueDrinkIDRaw)
@@ -264,7 +295,8 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 13
+    nonisolated static let currentVersion = 14
+    nonisolated static let readableVersions: Set<Int> = [13, currentVersion]
 
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -276,6 +308,11 @@ enum CollectionExporter {
     }
 
     struct CanSnapshot: Sendable {
+        var syncID: UUID
+        var createdAt: Date
+        var updatedAt: Date
+        var revision: Int64
+        var photoRevision: UUID
         var id: UUID
         var brandIDRaw: String
         var catalogueDrinkIDRaw: String?
@@ -316,7 +353,10 @@ enum CollectionExporter {
         var photoData: Data?
     }
 
-    nonisolated static func makeZipData(snapshot: Snapshot) throws -> Data {
+    nonisolated static func makeZipData(
+        snapshot: Snapshot,
+        version: Int = currentVersion
+    ) throws -> Data {
         var imageEntries: [String: Data] = [:]
         let exportCans = try snapshot.cans.map { can in
             let photoFilename: String?
@@ -328,7 +368,7 @@ enum CollectionExporter {
                 let photoHash = SHA256.hash(data: photoData)
                     .map { String(format: "%02x", $0) }
                     .joined()
-                let filename = "images/can-\(can.id.uuidString.lowercased())-\(photoHash).bin"
+                let filename = "images/can-\(can.syncID.uuidString.lowercased())-\(photoHash).bin"
                 if let existing = imageEntries[filename], existing != photoData {
                     // A SHA-256 collision must fail closed rather than attach the wrong image.
                     throw StoredZipArchive.ZipError.invalidArchive
@@ -339,15 +379,34 @@ enum CollectionExporter {
                 photoFilename = nil
             }
 
-            return canExport(for: can, photoFilename: photoFilename)
+            var export = canExport(for: can, photoFilename: photoFilename)
+            if version < 14 {
+                export.syncID = nil
+                export.createdAt = nil
+                export.updatedAt = nil
+                export.revision = nil
+                export.photoRevision = nil
+            }
+            return export
         }
 
+        let tagNutrition = version >= 14 ? snapshot.tagNutrition : snapshot.tagNutrition.map {
+            var tag = $0
+            tag.syncID = nil
+            tag.createdAt = nil
+            tag.updatedAt = nil
+            tag.revision = nil
+            return tag
+        }
+        let expeditions = version >= 14
+            ? snapshot.expeditions
+            : snapshot.expeditions.map(strippingV14Metadata)
         let export = CollectionExport(
-            version: currentVersion,
+            version: version,
             exportDate: .now,
             cans: exportCans,
-            tagNutrition: snapshot.tagNutrition,
-            expeditions: snapshot.expeditions,
+            tagNutrition: tagNutrition,
+            expeditions: expeditions,
             backupScope: snapshot.backupScope,
             personalisation: snapshot.personalisation,
             achievementNotificationHistory: snapshot.achievementNotificationHistory
@@ -361,6 +420,36 @@ enum CollectionExporter {
             imageEntries[name].map { (name, $0) }
         })
         return try StoredZipArchive.makeData(entries: entries)
+    }
+
+    nonisolated private static func strippingV14Metadata(
+        _ source: ExpeditionBackupPayload
+    ) -> ExpeditionBackupPayload {
+        var payload = source
+        payload.packs = payload.packs.map { pack in
+            var pack = pack
+            pack.createdAt = nil
+            pack.updatedAt = nil
+            pack.revision = nil
+            pack.items = pack.items.map { item in
+                var item = item
+                item.syncID = nil
+                item.createdAt = nil
+                item.updatedAt = nil
+                item.revision = nil
+                return item
+            }
+            return pack
+        }
+        payload.associations = payload.associations.map { association in
+            var association = association
+            association.syncID = nil
+            association.createdAt = nil
+            association.revision = nil
+            association.targetCanSyncID = nil
+            return association
+        }
+        return payload
     }
 
     nonisolated static func writeExportFile(snapshot: Snapshot) throws -> URL {
@@ -395,7 +484,8 @@ enum CollectionExporter {
         brandPreferences: BrandPreferencesDocument? = nil,
         fridgeLayout: FridgeLayoutDocument? = nil,
         appSettings: BackupAppSettings? = nil,
-        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil
+        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil,
+        defaults: UserDefaults = SippedProcessDefaults.current
     ) -> Snapshot {
         let projected = project(
             cans: cans,
@@ -408,12 +498,15 @@ enum CollectionExporter {
             selection: selection,
             brandPreferences: brandPreferences,
             fridgeLayout: fridgeLayout,
-            appSettings: appSettings
+            appSettings: appSettings,
+            portableAppPreferences: (try? PortableAppPreferences.snapshot(
+                defaults: defaults
+            ))?.map(BackupPortableAppPreference.init)
         )
-        let projectedHistory = projectedAchievementHistory(
-            achievementNotificationHistory,
-            selection: selection
-        )
+        // Notification delivery history is device-local in V4. The argument remains source
+        // compatible for the frozen v13 safety path, but normal v14 snapshots never export it.
+        _ = achievementNotificationHistory
+        let projectedHistory: AchievementNotificationHistoryDocument? = nil
 
         // Snapshot SwiftData models on the main actor before export work moves to a background task.
         return Snapshot(
@@ -478,17 +571,25 @@ enum CollectionExporter {
         selection: BackupExportSelection,
         brandPreferences: BrandPreferencesDocument?,
         fridgeLayout: FridgeLayoutDocument?,
-        appSettings: BackupAppSettings?
+        appSettings: BackupAppSettings?,
+        portableAppPreferences: [BackupPortableAppPreference]?
     ) -> BackupPersonalisation? {
         switch selection {
         case .completeApp, .preferencesOnly:
-            guard brandPreferences != nil || fridgeLayout != nil || appSettings != nil else {
+            guard brandPreferences != nil || fridgeLayout != nil
+                    || portableAppPreferences?.isEmpty == false else {
                 return nil
             }
+            // V14 exports the portable brand projection only. Navigation/startup state and the
+            // mixed v13 app-settings document stay device-local and never enter a new archive.
+            let portableBrands = brandPreferences.map {
+                BrandPreferencesDocument(brands: $0.brands)
+            }
             return BackupPersonalisation(
-                brandPreferences: brandPreferences,
+                brandPreferences: portableBrands,
                 fridgeLayout: fridgeLayout,
-                appSettings: appSettings
+                appSettings: nil,
+                portableAppPreferences: portableAppPreferences
             )
         case .selectedBrand(let brandID):
             let scopedPreferences = brandPreferences.map { document in
@@ -511,7 +612,8 @@ enum CollectionExporter {
             return BackupPersonalisation(
                 brandPreferences: scopedPreferences,
                 fridgeLayout: scopedLayout,
-                appSettings: nil
+                appSettings: nil,
+                portableAppPreferences: nil
             )
         }
     }
@@ -575,6 +677,11 @@ enum CollectionExporter {
 
     static func canSnapshot(for can: Can) -> CanSnapshot {
         CanSnapshot(
+            syncID: can.syncID,
+            createdAt: can.createdAt,
+            updatedAt: can.updatedAt,
+            revision: can.revision,
+            photoRevision: can.photoRevision,
             id: can.backupID,
             brandIDRaw: can.brandIDRaw,
             catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
@@ -632,6 +739,11 @@ enum CollectionExporter {
     ) -> CanExport {
         // Use the immutable snapshot so background export never touches SwiftData-managed objects.
         CanExport(
+            syncID: can.syncID,
+            createdAt: can.createdAt,
+            updatedAt: can.updatedAt,
+            revision: can.revision,
+            photoRevision: can.photoRevision,
             id: can.id,
             brandIDRaw: can.brandIDRaw,
             catalogueDrinkIDRaw: can.catalogueDrinkIDRaw,
@@ -678,6 +790,10 @@ enum CollectionExporter {
         tags
             .map { tag in
                 TagNutritionExport(
+                    syncID: tag.syncID,
+                    createdAt: tag.createdAt,
+                    updatedAt: tag.updatedAt,
+                    revision: tag.revision,
                     name: tag.name,
                     kind: tag.kind.rawValue,
                     caffeineMilligrams: tag.caffeineMilligrams,
@@ -705,7 +821,7 @@ struct BackupRestoreConflictItem: Identifiable {
     let photoData: Data?
 
     init(id: UUID? = nil, existing: Can, incoming: CanExport, photoData: Data?) {
-        self.id = id ?? incoming.id ?? existing.backupID
+        self.id = id ?? incoming.syncID ?? incoming.id ?? existing.syncID
         self.existing = existing
         self.incoming = incoming
         self.photoData = photoData
@@ -716,6 +832,13 @@ struct ExpeditionPackRestoreConflict: Identifiable {
     let id: UUID
     let existing: ExpeditionPack
     let incoming: ExpeditionPackBackup
+}
+
+nonisolated enum BackupRestoreMode: String, CaseIterable, Identifiable, Sendable {
+    case merge
+    case replace
+
+    var id: String { rawValue }
 }
 
 struct BackupRestoreAnalysis: Identifiable {
@@ -813,7 +936,7 @@ enum BackupRestorer {
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13 or v14 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
@@ -825,14 +948,25 @@ enum BackupRestorer {
             do { _ = try AchievementNotificationHistory.validatedBackupDocument(history) }
             catch { throw BackupRestoreError.invalidFormat(error.localizedDescription) }
         }
-        // Every restorable v13 record must already carry its durable ID and explicit brand. The
-        // restore path never guesses identity from a name, date or retired fallback convention.
+        // V13 keeps its legacy backup-ID merge path. V14 additionally requires the immutable V4
+        // identity and mutation metadata needed for deterministic cross-device reconciliation.
         for canExport in export.cans {
             try validate(
                 canExport,
                 requiresStableID: true,
                 backupVersion: export.version
             )
+            if export.version >= 14 {
+                guard canExport.syncID != nil,
+                      canExport.createdAt != nil,
+                      canExport.updatedAt != nil,
+                      canExport.revision != nil,
+                      canExport.photoRevision != nil else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A version 14 can is missing its CloudKit sync identity or mutation metadata."
+                    )
+                }
+            }
         }
         for tag in export.tagNutrition {
             let kind = try tagKind(from: tag.kind)
@@ -856,18 +990,26 @@ enum BackupRestorer {
             if kind != .special, tag.brandIDRaw == nil {
                 throw BackupRestoreError.invalidFormat("A version 13 flavour or edition tag is missing its brand scope.")
             }
+            if export.version >= 14,
+               tag.syncID == nil || tag.createdAt == nil || tag.updatedAt == nil || tag.revision == nil {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 14 tag is missing its CloudKit sync identity or mutation metadata."
+                )
+            }
         }
         // Some v13 backups can contain preserved v1 expedition rows. Their structured global key
         // remains valid identity evidence, but collection records themselves receive no fallback.
         applyCurrentBackupBrandIdentity(to: &export)
         try validateExpeditionBrandIDs(
             export.expeditions,
-            requiresExplicitBrandIDs: true
+            requiresExplicitBrandIDs: true,
+            backupVersion: export.version
         )
 
         var existingByID: [UUID: [Can]] = [:]
         for can in existingCans {
-            existingByID[can.backupID, default: []].append(can)
+            let identity = export.version >= 14 ? can.syncID : can.backupID
+            existingByID[identity, default: []].append(can)
         }
 
         var validatedPhotoData: [Data?] = []
@@ -883,9 +1025,10 @@ enum BackupRestorer {
         // one-to-one, but it never permits the same incoming ID to cross brand boundaries.
         var incomingBrandByID: [UUID: String] = [:]
         for canExport in export.cans {
-            guard let id = canExport.id, let brandIDRaw = canExport.brandIDRaw else {
+            let identity = export.version >= 14 ? canExport.syncID : canExport.id
+            guard let id = identity, let brandIDRaw = canExport.brandIDRaw else {
                 throw BackupRestoreError.invalidFormat(
-                    "A version 13 can is missing its stable identity."
+                    "A version \(export.version) can is missing its stable identity."
                 )
             }
             if let existingBrand = incomingBrandByID[id], existingBrand != brandIDRaw {
@@ -895,15 +1038,19 @@ enum BackupRestorer {
             }
             incomingBrandByID[id] = brandIDRaw
         }
-        let incomingCountsByID = Dictionary(grouping: export.cans.compactMap(\.id), by: { $0 })
+        let incomingIdentities = export.cans.compactMap {
+            export.version >= 14 ? $0.syncID : $0.id
+        }
+        let incomingCountsByID = Dictionary(grouping: incomingIdentities, by: { $0 })
             .mapValues(\.count)
         var matchedExistingPersistentIDs: Set<PersistentIdentifier> = []
 
         for (index, photoData) in validatedPhotoData.enumerated() {
             let canExport = export.cans[index]
-            guard let id = canExport.id else {
+            let identity = export.version >= 14 ? canExport.syncID : canExport.id
+            guard let id = identity else {
                 throw BackupRestoreError.invalidFormat(
-                    "A version 13 can is missing its stable ID."
+                    "A version \(export.version) can is missing its stable ID."
                 )
             }
             let existing: Can?
@@ -980,10 +1127,20 @@ enum BackupRestorer {
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID> = [],
+        mode: BackupRestoreMode = .merge,
         context: ModelContext,
         existingTags: [Tag]
     ) throws -> Int {
+        if mode == .replace {
+            guard analysis.export.version >= 14 else {
+                throw BackupRestoreError.unsupportedBackup(
+                    "Whole-scope replacement requires a version 14 backup with stable sync identities."
+                )
+            }
+            try deleteRecordsAbsentFromReplacement(analysis, context: context)
+        }
         var tagCache: [TagRestoreKey: Tag] = [:]
+        var tagsBySyncID = Dictionary(uniqueKeysWithValues: existingTags.map { ($0.syncID, $0) })
         for tag in existingTags {
             let key = TagRestoreKey(
                 kindRaw: tag.kind.rawValue,
@@ -1013,15 +1170,44 @@ enum BackupRestorer {
         // The archive carries every tag, including ones which are not currently attached to a can.
         for exportedTag in analysis.export.tagNutrition {
             let kind = try tagKind(from: exportedTag.kind)
-            let tag = findOrCreateTag(
-                name: exportedTag.name,
-                kind: kind,
-                brandIDRaw: exportedTag.brandIDRaw
+            let key = TagRestoreKey(
+                kindRaw: kind.rawValue,
+                brandIDRaw: exportedTag.brandIDRaw,
+                normalisedName: tagKey(exportedTag.name)
             )
+            let tag: Tag
+            if let syncID = exportedTag.syncID {
+                tag = tagsBySyncID[syncID] ?? Tag(
+                    syncID: syncID,
+                    createdAt: exportedTag.createdAt ?? .now,
+                    updatedAt: exportedTag.updatedAt ?? .now,
+                    revision: exportedTag.revision ?? 0,
+                    name: exportedTag.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                    kind: kind,
+                    brandIDRaw: exportedTag.brandIDRaw
+                )
+                if tagsBySyncID[syncID] == nil {
+                    context.insert(tag)
+                    tagsBySyncID[syncID] = tag
+                }
+                tagCache[key] = tag
+            } else {
+                tag = findOrCreateTag(
+                    name: exportedTag.name,
+                    kind: kind,
+                    brandIDRaw: exportedTag.brandIDRaw
+                )
+            }
+            tag.name = exportedTag.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            tag.kind = kind
+            tag.brandIDRaw = exportedTag.brandIDRaw
             tag.caffeineMilligrams = exportedTag.caffeineMilligrams
             tag.taurineMilligrams = exportedTag.taurineMilligrams
             tag.sugarGrams = exportedTag.sugarGrams
             tag.completionTotal = exportedTag.completionTotal
+            if let createdAt = exportedTag.createdAt { tag.createdAt = createdAt }
+            if let updatedAt = exportedTag.updatedAt { tag.updatedAt = updatedAt }
+            if let revision = exportedTag.revision { tag.revision = revision }
         }
 
         var count = 0
@@ -1030,7 +1216,10 @@ enum BackupRestorer {
             count += 1
         }
 
-        for item in analysis.duplicates where replacingIDs.contains(item.id) {
+        let effectiveReplacingIDs = mode == .replace
+            ? Set(analysis.duplicates.map(\.id))
+            : replacingIDs
+        for item in analysis.duplicates where effectiveReplacingIDs.contains(item.id) {
             try applyExport(item.incoming, photoData: item.photoData, to: item.existing, tagResolver: findOrCreateTag)
             count += 1
         }
@@ -1038,16 +1227,19 @@ enum BackupRestorer {
         // Restore expedition state after inserting collection records so links can reconnect by backupID.
         if var expeditions = analysis.export.expeditions {
             let conflictIDs = Set(analysis.expeditionPackConflicts.map(\.id))
+            let effectivePackIDs = mode == .replace
+                ? conflictIDs
+                : replacingExpeditionPackIDs
             // Exact packs and skipped conflicts keep their healthy local rows. New packs and
             // explicitly selected same-brand replacements are the only pack bodies restored.
             expeditions.packs.removeAll { incoming in
                 if analysis.exactExpeditionPackIDs.contains(incoming.instanceID) { return true }
                 if conflictIDs.contains(incoming.instanceID) {
-                    return !replacingExpeditionPackIDs.contains(incoming.instanceID)
+                    return !effectivePackIDs.contains(incoming.instanceID)
                 }
                 return false
             }
-            let skippedConflictIDs = conflictIDs.subtracting(replacingExpeditionPackIDs)
+            let skippedConflictIDs = conflictIDs.subtracting(effectivePackIDs)
             if var activeByBrand = expeditions.activePackInstanceIDsByBrand {
                 activeByBrand = activeByBrand.filter { !skippedConflictIDs.contains($0.value) }
                 expeditions.activePackInstanceIDsByBrand = activeByBrand
@@ -1061,6 +1253,52 @@ enum BackupRestorer {
         return count
     }
 
+    private static func deleteRecordsAbsentFromReplacement(
+        _ analysis: BackupRestoreAnalysis,
+        context: ModelContext
+    ) throws {
+        let incomingCanIDs = Set(analysis.export.cans.compactMap(\.syncID))
+        let incomingTagIDs = Set(analysis.export.tagNutrition.compactMap(\.syncID))
+        let incomingPackIDs = Set(analysis.export.expeditions?.packs.map(\.instanceID) ?? [])
+        let incomingAssociationIDs = Set(
+            analysis.export.expeditions?.associations.compactMap(\.syncID) ?? []
+        )
+        let selectedBrandIDRaw = analysis.scope.selectedBrandIDRaw
+
+        func isInScope(brandIDRaw: String?) -> Bool {
+            switch analysis.scope.kind {
+            case .completeApp:
+                return true
+            case .selectedBrand:
+                return brandIDRaw == selectedBrandIDRaw
+            case .preferencesOnly:
+                return false
+            }
+        }
+
+        // Deleting from the managed context intentionally creates CloudKit deletions. The caller
+        // must first create a verified local recovery checkpoint and obtain destructive consent.
+        for can in try context.fetch(FetchDescriptor<Can>())
+        where isInScope(brandIDRaw: can.brandIDRaw) && !incomingCanIDs.contains(can.syncID) {
+            context.delete(can)
+        }
+        for tag in try context.fetch(FetchDescriptor<Tag>())
+        where isInScope(brandIDRaw: tag.brandIDRaw)
+            && (analysis.scope.kind == .completeApp || tag.kind != .special)
+            && !incomingTagIDs.contains(tag.syncID) {
+            context.delete(tag)
+        }
+        for pack in try context.fetch(FetchDescriptor<ExpeditionPack>())
+        where isInScope(brandIDRaw: pack.brandIDRaw) && !incomingPackIDs.contains(pack.syncID) {
+            context.delete(pack)
+        }
+        for association in try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        where isInScope(brandIDRaw: association.brandIDRaw)
+            && !incomingAssociationIDs.contains(association.syncID) {
+            context.delete(association)
+        }
+    }
+
     private static func parseBackupArchive(
         at url: URL
     ) throws -> (
@@ -1072,7 +1310,7 @@ enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13 or v14 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -1109,9 +1347,9 @@ enum BackupRestorer {
             )
         }
 
-        guard export.version == CollectionExporter.currentVersion else {
+        guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped now restores version 13 ZIP backups only."
+                "Version \(export.version) cannot be restored. Sipped restores version 13 and 14 ZIP backups."
             )
         }
         return (export, entries)
@@ -1182,7 +1420,17 @@ enum BackupRestorer {
             for: existingSnapshot,
             includeInlinePhoto: true
         )
-        return canonicalised(existingExport, photoData: existingSnapshot.photoData)
+        var comparableExisting = existingExport
+        if incoming.syncID == nil {
+            // A v13 archive predates V4 mutation metadata. Ignore only those absent successor
+            // fields so a legacy archive exported from the same values remains an exact match.
+            comparableExisting.syncID = nil
+            comparableExisting.createdAt = nil
+            comparableExisting.updatedAt = nil
+            comparableExisting.revision = nil
+            comparableExisting.photoRevision = nil
+        }
+        return canonicalised(comparableExisting, photoData: existingSnapshot.photoData)
             == canonicalised(incoming, photoData: photoData)
     }
 
@@ -1272,6 +1520,8 @@ enum BackupRestorer {
         value.dateAdded = archivePrecision(value.dateAdded)
         value.dateBought = value.dateBought.map(archivePrecision)
         value.dateDrank = value.dateDrank.map(archivePrecision)
+        value.createdAt = value.createdAt.map(archivePrecision)
+        value.updatedAt = value.updatedAt.map(archivePrecision)
         return value
     }
 
@@ -1364,13 +1614,18 @@ enum BackupRestorer {
             throw BackupRestoreError.invalidFormat("A can is missing its stable ID.")
         }
         let can = Can(
-            backupID: backupID,
+            syncID: export.syncID ?? UUID(),
             name: export.name.trimmingCharacters(in: .whitespacesAndNewlines),
+            backupID: backupID,
+            createdAt: export.createdAt,
+            updatedAt: export.updatedAt,
+            revision: export.revision ?? 0,
             brandIDRaw: brandIDRaw,
             catalogueDrinkIDRaw: export.catalogueDrinkIDRaw,
             aliases: export.aliases,
             manuallyStoredBarcodes: export.manuallyStoredBarcodes,
             status: status,
+            buyAgain: try buyAgain(from: export.buyAgain, status: status),
             notes: export.notes,
             story: export.story,
             hasStory: export.hasStory,
@@ -1381,6 +1636,7 @@ enum BackupRestorer {
             chaosRating: export.chaosRating,
             emotionalAttachmentRating: export.emotionalAttachmentRating,
             photoData: photoData,
+            photoRevision: export.photoRevision ?? UUID(),
             dateAdded: export.dateAdded,
             dateBought: export.dateBought,
             dateDrank: export.dateDrank,
@@ -1398,7 +1654,6 @@ enum BackupRestorer {
             moodTags: export.moodTags,
             temperature: try temperature(from: export.temperature, status: status),
             size: try size(from: export.size),
-            buyAgain: try buyAgain(from: export.buyAgain, status: status),
             flavourTags: export.flavourTags.map { tagResolver($0, .flavour, brandIDRaw) },
             editionTags: export.editionTags.map { tagResolver($0, .edition, brandIDRaw) },
             specialTags: export.specialTags.map { tagResolver($0, .special, nil) }
@@ -1418,6 +1673,11 @@ enum BackupRestorer {
             throw BackupRestoreError.invalidFormat("A can is missing its stable brand ID.")
         }
         can.backupID = export.id ?? can.backupID
+        // syncID is immutable and the analysis matched this exact V14 row before replacement.
+        // Mutation metadata is restored verbatim so another device can reconcile idempotently.
+        if let createdAt = export.createdAt { can.createdAt = createdAt }
+        if let updatedAt = export.updatedAt { can.updatedAt = updatedAt }
+        if let revision = export.revision { can.revision = revision }
         can.brandIDRaw = brandIDRaw
         can.catalogueDrinkIDRaw = export.catalogueDrinkIDRaw
         can.aliases = export.aliases
@@ -1438,6 +1698,7 @@ enum BackupRestorer {
             // Restored replacements receive a fresh cache revision and discard obsolete variants.
             ThumbnailCache.invalidate(for: can.persistentModelID)
         }
+        if let photoRevision = export.photoRevision { can.photoRevision = photoRevision }
         can.dateAdded = export.dateAdded
         can.dateBought = export.dateBought
         can.dateDrank = export.dateDrank
@@ -1503,10 +1764,17 @@ enum BackupRestorer {
 
     private static func validateExpeditionBrandIDs(
         _ payload: ExpeditionBackupPayload?,
-        requiresExplicitBrandIDs: Bool
+        requiresExplicitBrandIDs: Bool,
+        backupVersion: Int
     ) throws {
         guard let payload else { return }
         for pack in payload.packs {
+            if backupVersion >= 14,
+               pack.createdAt == nil || pack.updatedAt == nil || pack.revision == nil {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 14 expedition pack is missing mutation metadata."
+                )
+            }
             try validateOptionalBrandID(pack.brandIDRaw, field: "pack")
             if requiresExplicitBrandIDs, pack.brandIDRaw == nil {
                 throw BackupRestoreError.invalidFormat(
@@ -1514,6 +1782,13 @@ enum BackupRestorer {
                 )
             }
             for item in pack.items {
+                if backupVersion >= 14,
+                   item.syncID == nil || item.createdAt == nil
+                    || item.updatedAt == nil || item.revision == nil {
+                    throw BackupRestoreError.invalidFormat(
+                        "A version 14 expedition item is missing its stable sync identity."
+                    )
+                }
                 try validateOptionalBrandID(item.brandIDRaw, field: "expedition item")
                 if requiresExplicitBrandIDs, item.brandIDRaw == nil {
                     throw BackupRestoreError.invalidFormat(
@@ -1537,6 +1812,13 @@ enum BackupRestorer {
             }
         }
         for association in payload.associations {
+            if backupVersion >= 14,
+               association.syncID == nil || association.createdAt == nil
+                || association.revision == nil {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 14 drink association is missing its stable sync identity."
+                )
+            }
             try validateOptionalBrandID(association.brandIDRaw, field: "drink association")
             if requiresExplicitBrandIDs, association.brandIDRaw == nil {
                 throw BackupRestoreError.invalidFormat(
