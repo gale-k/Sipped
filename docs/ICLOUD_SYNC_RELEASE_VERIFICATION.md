@@ -17,13 +17,13 @@ point-in-time recovery path, while readable version 13 archives remain merge-onl
 
 | Item | Evidence |
 | --- | --- |
-| Source | `issue-154-refresh-stale-safety-backup` from `12a2d45174d0801bc45c2123d548a341e0e8e07f` |
+| Source | `issue-154-live-verification-results` from `3d29bd0222c4944b20a0558925d0cb731757cbe8` |
 | Xcode | 26.6 (`17F113`) |
 | macOS test host | macOS 26.5.2, Apple silicon |
 | Automated suite | 553 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
 | iPhone runtime | Signed Debug build installed and launched on a physical iPhone 17 Pro Max (iOS 26.5.2); simulator fallback also passed |
 | CloudKit container | `iCloud.Kai.Sipped`, private database |
-| Development schema | Initialisation was exercised on 27 July 2026; remote Console inspection is blocked by Apple sign-in |
+| Development schema | Inspected and exported from the private Development database on 29 July 2026 |
 | Production schema | **Not promoted** |
 | TestFlight | **Not uploaded or verified** |
 | visionOS | Deliberately local-only and excluded from first-release iCloud sync; the Xcode platform component is not installed |
@@ -65,7 +65,7 @@ Status meanings:
 | --- | --- | --- | --- | --- |
 | ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Existing-user physical iPhone reached verified cloud V4 `.available` state | Automated and physical iPhone pass |
 | ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Stale generation was retained, refreshed generation verified and share action remained available | Automated and physical iPhone pass; independently opening exported ZIP remains pending |
-| ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Physical iPhone reached the post-export, verified-lease `.available` checkpoint | Automated and physical iPhone pass; Console inspection remains pending |
+| ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Physical iPhone reached the post-export, verified-lease `.available` checkpoint; the Development Console exposes the content-free seed-lease type | Automated, physical iPhone and Console inspection pass |
 | ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | Managed copy passed the complete verification gate before `.available` | Automated and physical runtime pass; independent iPhone/Mac count record remains pending |
 | ADOPT-05 | Interrupted adoption resumes the same operation and identities | `testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport`, `testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport` | Terminate at each displayed checkpoint and relaunch | Automated pass; manual pending |
 | ADOPT-06 | Failed verification selects the preserved local V4 copy and keeps V3/ZIP evidence | `SippedCloudAdoptionControllerTests` rollback and projection tests | Force a failed verification and inspect the recovery files | Automated pass; manual pending |
@@ -120,7 +120,7 @@ Status meanings:
 
 | ID | Scenario | Required evidence | Status |
 | --- | --- | --- | --- |
-| RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots or exported schema, reviewer and environment | Manual pending |
+| RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots and [`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), reviewed against `SippedSchemaV4` | Manual pass — Development only |
 | RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual pending |
 | RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked pending approval |
 | RELEASE-04 | TestFlight iPhone uses Production and passes the complete matrix | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
@@ -129,16 +129,29 @@ Status meanings:
 
 ## Development-schema inspection record
 
-Before changing the Production environment, record:
+The Development private database was inspected by Kai in CloudKit Console on 29 July 2026 and
+compared with the checked-in `SippedSchemaV4` models and schema tests. The retained export is
+[`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), SHA-256
+`c11410be028a81dc828012ee538931bf53f7d791491501e0cd4e4383093e1b5d`. It is a schema-only
+`DEFINE SCHEMA` export: it contains no record values, photos or other private user content.
 
-- [ ] CloudKit Console account and environment are explicitly **Development**.
-- [ ] `Can`, `Tag`, `ExpeditionPack`, `ExpeditionItem`, `GlobalDrinkAssociation`,
+The Console and export confirm:
+
+- [x] CloudKit Console account and environment are explicitly **Development**.
+- [x] `Can`, `Tag`, `ExpeditionPack`, `ExpeditionItem`, `GlobalDrinkAssociation`,
   `PortableBrandPreference`, `PortableAppPreference` and `FridgeLayout` exist.
-- [ ] Generated fields match `SippedSchemaV4`; no unsupported uniqueness constraint exists.
-- [ ] Every relationship is optional during hydration, has its inverse and does not use deny delete.
-- [ ] `Can.photoData` is represented as external/asset-backed storage.
-- [ ] Only the content-free `SippedInitialSeedLeaseV1` record is raw CloudKit coordination state.
-- [ ] The inspected schema is exported or captured, dated and reviewed.
+- [x] Generated fields match `SippedSchemaV4`; stable `CD_syncID` fields are string-backed and
+  queryable/searchable/sortable, with no unsupported uniqueness constraint.
+- [x] Managed relationship fields are present. `SippedSchemaV4Tests` separately verifies that every
+  relationship is optional during hydration, inverse-linked and does not use deny delete.
+- [x] `Can.photoData` is represented by `CD_photoData_ckAsset ASSET`.
+- [x] Only the content-free `SippedInitialSeedLeaseV1` record is raw CloudKit coordination state.
+- [x] The inspected schema is exported, dated, checksummed and reviewed.
+
+`CDMR` and `Users` are CloudKit-managed metadata types rather than Sipped user-content models.
+`SippedInitialSeedLeaseV1` contains only operation identity, source-verification hash, state and
+creation/update timestamps. The Production environment remains unpromoted and was not inspected,
+edited or deployed during this Development review.
 
 ## Production promotion and TestFlight gate
 
