@@ -63,16 +63,24 @@ struct SippedV13AdoptionSafetyBackupCoordinator {
       manifest.sourceVerificationHash == source.verification.combinedHash
     {
       let backupURL = directoryURL.appendingPathComponent(manifest.backupFilename)
-      if try verifyPublishedBackup(
-        at: backupURL,
-        manifest: manifest,
-        source: source
-      ) {
-        return Result(
-          backupURL: backupURL,
-          evidence: manifest.evidence,
-          wasCreated: false
-        )
+      do {
+        if try verifyPublishedBackup(
+          at: backupURL,
+          manifest: manifest,
+          source: source
+        ) {
+          return Result(
+            backupURL: backupURL,
+            evidence: manifest.evidence,
+            wasCreated: false
+          )
+        }
+      } catch SippedV13AdoptionSafetyBackupError.payloadMismatch {
+        // The cloud verification hash intentionally excludes v13-only device-local settings and
+        // achievement history. The existing archive has already passed its manifest byte/hash
+        // checks at this point, so a payload mismatch means those legitimate local values changed
+        // after the previous generation. Retain that intact archive and publish a fresh verified
+        // generation below instead of pausing adoption on a stale manifest.
       }
     }
 
