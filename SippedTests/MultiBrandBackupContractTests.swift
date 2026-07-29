@@ -73,7 +73,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         XCTAssertTrue(preferencesAnalysis.export.cans.isEmpty)
     }
 
-    func testSelectedBrandExportFiltersRecordsTagsExpeditionsPreferencesAndHistory() throws {
+    func testSelectedBrandExportFiltersRecordsTagsExpeditionsAndPortablePreferences() throws {
         let fixture = makeTwoBrandFixture()
 
         let snapshot = CollectionExporter.makeSnapshot(
@@ -127,10 +127,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             [BrandID.redBull.rawValue]
         )
         XCTAssertNil(analysis.export.personalisation?.appSettings)
-        XCTAssertEqual(
-            analysis.export.achievementNotificationHistory?.handledIdentities,
-            [.brand(achievementIDRaw: "red-bull-fixture", brandID: .redBull)]
-        )
+        XCTAssertNil(analysis.export.achievementNotificationHistory)
     }
 
     func testPreferencesOnlyExportExcludesCollectionExpeditionsAndHistory() throws {
@@ -156,14 +153,20 @@ final class MultiBrandBackupContractTests: XCTestCase {
         XCTAssertTrue(analysis.export.expeditions?.packs.isEmpty ?? false)
         XCTAssertTrue(analysis.export.expeditions?.associations.isEmpty ?? false)
         XCTAssertNil(analysis.export.achievementNotificationHistory)
-        XCTAssertEqual(analysis.export.personalisation?.brandPreferences, fixture.preferences)
+        XCTAssertEqual(
+            analysis.export.personalisation?.brandPreferences?.brands,
+            fixture.preferences.brands
+        )
+        XCTAssertNil(analysis.export.personalisation?.brandPreferences?.lastOpenedBrandIDRaw)
+        XCTAssertNil(analysis.export.personalisation?.brandPreferences?.startupModeRaw)
+        XCTAssertNil(analysis.export.personalisation?.brandPreferences?.lastNavigationSnapshot)
         XCTAssertEqual(
             analysis.export.personalisation?.brandPreferences?
                 .canDesignSecondaryColour(for: .monsterEnergy),
             .adaptiveMonochrome
         )
         XCTAssertEqual(analysis.export.personalisation?.fridgeLayout, fixture.layout)
-        XCTAssertEqual(analysis.export.personalisation?.appSettings, settings)
+        XCTAssertNil(analysis.export.personalisation?.appSettings)
     }
 
     func testCompleteAppExportKeepsBothBrandsAndPortablePersonalisation() throws {
@@ -194,10 +197,13 @@ final class MultiBrandBackupContractTests: XCTestCase {
             Set(analysis.export.expeditions?.activePackInstanceIDsByBrand?.keys.map { $0 } ?? []),
             Set([BrandID.monsterEnergy.rawValue, BrandID.redBull.rawValue])
         )
-        XCTAssertEqual(analysis.export.personalisation?.brandPreferences, fixture.preferences)
+        XCTAssertEqual(
+            analysis.export.personalisation?.brandPreferences?.brands,
+            fixture.preferences.brands
+        )
         XCTAssertEqual(analysis.export.personalisation?.fridgeLayout, fixture.layout)
-        XCTAssertEqual(analysis.export.personalisation?.appSettings, settings)
-        XCTAssertEqual(analysis.export.achievementNotificationHistory, fixture.history)
+        XCTAssertNil(analysis.export.personalisation?.appSettings)
+        XCTAssertNil(analysis.export.achievementNotificationHistory)
     }
 
     func testExactDuplicateSkipsAutomaticallyButChangedStableIDBecomesConflict() throws {
@@ -231,7 +237,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         let conflict = try analyse(snapshot: snapshot, existingCans: [existing])
         XCTAssertEqual(conflict.exactDuplicateCount, 0)
         XCTAssertTrue(conflict.newCans.isEmpty)
-        XCTAssertEqual(conflict.duplicates.map(\.id), [backupID])
+        XCTAssertEqual(conflict.duplicates.map(\.id), [existing.syncID])
     }
 
     func testUnknownBrandPreferenceIsPreservedButForcedDisabledWhenMerged() throws {
@@ -489,7 +495,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         ).packs.first)
         pack.items[0].brandIDRaw = nil
         var export = CollectionExport(
-            version: CollectionExporter.currentVersion,
+            version: 13,
             exportDate: .now,
             cans: [],
             expeditions: ExpeditionBackupPayload(
@@ -540,7 +546,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
             brandIDRaw: nil
         )
         let export = CollectionExport(
-            version: CollectionExporter.currentVersion,
+            version: 13,
             exportDate: .now,
             cans: [],
             expeditions: ExpeditionBackupPayload(

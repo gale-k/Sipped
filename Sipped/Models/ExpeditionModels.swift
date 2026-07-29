@@ -630,9 +630,19 @@ nonisolated struct ExpeditionPackBackup: Codable, Equatable, Sendable {
     var items: [ExpeditionItemBackup]
     // Nil is meaningful for legacy or structurally unproven third-party packs.
     var brandIDRaw: String? = nil
+    // V14 preserves the complete V4 mutation clock while instanceID continues to carry syncID.
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
+    var revision: Int64? = nil
 }
 
 nonisolated struct ExpeditionItemBackup: Codable, Equatable, Sendable {
+    // Items previously regenerated their storage UUID on restore. V14 carries it explicitly so
+    // imports on another device remain idempotent.
+    var syncID: UUID? = nil
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
+    var revision: Int64? = nil
     var itemID: String
     var globalDrinkKey: String
     var canonicalName: String
@@ -649,6 +659,9 @@ nonisolated struct ExpeditionItemBackup: Codable, Equatable, Sendable {
 }
 
 nonisolated struct ExpeditionAssociationBackup: Codable, Equatable, Sendable {
+    var syncID: UUID? = nil
+    var createdAt: Date? = nil
+    var revision: Int64? = nil
     var globalDrinkKey: String
     var targetDrinkBackupID: UUID?
     var lastKnownDrinkName: String
@@ -657,4 +670,6 @@ nonisolated struct ExpeditionAssociationBackup: Codable, Equatable, Sendable {
     var updatedAt: Date
     // Association scope is explicit in V13; older payloads prove it only from app-owned keys.
     var brandIDRaw: String? = nil
+    // V14 targets the immutable can identity. The backup ID remains for v13 compatibility only.
+    var targetCanSyncID: UUID? = nil
 }

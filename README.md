@@ -35,6 +35,11 @@ the remaining verification issues. See
 [Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md).
 
+Manual ZIP backup remains available with iCloud Sync. Version 14 round-trips immutable V4 sync
+identities, exports only portable preferences, previews merge or scope replacement, and requires a
+verified local recovery ZIP plus a second confirmation before destructive replacement. See
+[iCloud-aware backup, import and restore](docs/ICLOUD_SYNC_BACKUP_RESTORE.md).
+
 The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
 named private V4 SwiftData configuration. The live runtime uses V4 only after a non-destructive,
 hash-verified V3-to-V4 copy; tests, previews, fixtures, migrations, recovery and visionOS remain

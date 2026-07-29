@@ -193,8 +193,12 @@ extension SippedSchemaV4 {
     // Preserve the established feature/test construction order while the designated V4 migration
     // initializer keeps sync metadata first. Both routes create the same CloudKit-safe model.
     convenience init(
+      syncID: UUID = UUID(),
       name: String = "",
       backupID: UUID = UUID(),
+      createdAt: Date? = nil,
+      updatedAt: Date? = nil,
+      revision: Int64 = 0,
       brandIDRaw: String,
       catalogueDrinkIDRaw: String? = nil,
       aliases: [String]? = nil,
@@ -234,9 +238,11 @@ extension SippedSchemaV4 {
       specialTags: [SippedSchemaV4.Tag] = []
     ) {
       self.init(
+        syncID: syncID,
         backupID: backupID,
-        createdAt: dateAdded,
-        updatedAt: dateAdded,
+        createdAt: createdAt ?? dateAdded,
+        updatedAt: updatedAt ?? dateAdded,
+        revision: revision,
         name: name,
         brandIDRaw: brandIDRaw,
         catalogueDrinkIDRaw: catalogueDrinkIDRaw,

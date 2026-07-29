@@ -60,7 +60,7 @@ final class BackupRestoreValidationTests: XCTestCase {
 
         XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("JSON"))
-            XCTAssertTrue(error.localizedDescription.contains("v13 ZIP"))
+            XCTAssertTrue(error.localizedDescription.contains("v13 or v14 ZIP"))
         }
     }
 
@@ -70,7 +70,7 @@ final class BackupRestoreValidationTests: XCTestCase {
 
         XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("Version 12"))
-            XCTAssertTrue(error.localizedDescription.contains("version 13 ZIP"))
+            XCTAssertTrue(error.localizedDescription.contains("version 13 and 14 ZIP"))
         }
     }
 
@@ -141,13 +141,13 @@ final class BackupRestoreValidationTests: XCTestCase {
     }
 
     private func makeBackup(
-        version: Int = CollectionExporter.currentVersion,
+        version: Int = 13,
         scope: BackupExportScope? = BackupExportScope(kind: .completeApp),
         cans: [CanExport] = [],
         tags: [TagNutritionExport] = []
     ) -> CollectionExport {
-        // Every ordinary fixture is a current, explicitly scoped backup. Tests opt out of those
-        // guarantees only when proving that the retired collection formats are rejected.
+        // Validation fixtures use the readable legacy v13 shape unless a test explicitly selects
+        // another envelope version; v14 identity coverage lives in CloudKitAwareBackupTests.
         CollectionExport(
             version: version,
             exportDate: .now,

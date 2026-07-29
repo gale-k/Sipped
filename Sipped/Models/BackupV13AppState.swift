@@ -357,16 +357,51 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   }
 }
 
+// V14 serialises only the allow-listed portable defaults. The deterministic sync ID proves the
+// record belongs to its key and no CloudKit account, event, adoption or temporary state is present.
+nonisolated struct BackupPortableAppPreference: Codable, Equatable, Sendable {
+  let syncID: UUID
+  let keyRaw: String
+  let valueData: Data
+
+  init(_ seed: PortableAppPreferenceSeed) {
+    syncID = seed.syncID
+    keyRaw = seed.keyRaw
+    valueData = seed.valueData
+  }
+
+  var seed: PortableAppPreferenceSeed {
+    get throws {
+      try PortableAppPreferenceSeed(syncID: syncID, keyRaw: keyRaw, valueData: valueData)
+    }
+  }
+}
+
 nonisolated struct BackupPersonalisation: Codable, Equatable, Sendable {
-  static let currentFormatVersion = 1
+  static let currentFormatVersion = 2
 
   var formatVersion: Int = currentFormatVersion
   var brandPreferences: BrandPreferencesDocument?
   var fridgeLayout: FridgeLayoutDocument?
   var appSettings: BackupAppSettings?
+  var portableAppPreferences: [BackupPortableAppPreference]?
+
+  init(
+    formatVersion: Int = currentFormatVersion,
+    brandPreferences: BrandPreferencesDocument? = nil,
+    fridgeLayout: FridgeLayoutDocument? = nil,
+    appSettings: BackupAppSettings? = nil,
+    portableAppPreferences: [BackupPortableAppPreference]? = nil
+  ) {
+    self.formatVersion = formatVersion
+    self.brandPreferences = brandPreferences
+    self.fridgeLayout = fridgeLayout
+    self.appSettings = appSettings
+    self.portableAppPreferences = portableAppPreferences
+  }
 
   func validated() throws -> BackupPersonalisation {
-    guard formatVersion == Self.currentFormatVersion else {
+    guard formatVersion == 1 || formatVersion == Self.currentFormatVersion else {
       throw BackupV13AppStateError.unsupportedPersonalisationVersion(formatVersion)
     }
     if let brandPreferences,
@@ -384,7 +419,23 @@ nonisolated struct BackupPersonalisation: Codable, Equatable, Sendable {
     }
     _ = try fridgeLayout?.validated()
     _ = try appSettings?.validated()
+    if let portableAppPreferences {
+      let seeds = try portableAppPreferences.map { try $0.seed }
+      guard Set(seeds.map(\.syncID)).count == seeds.count,
+        Set(seeds.map(\.keyRaw)).count == seeds.count
+      else {
+        throw BackupV13AppStateError.invalidSetting("portable preference identity")
+      }
+    }
     return self
+  }
+
+  @MainActor
+  func applyPortableAppPreferences(to defaults: UserDefaults = .standard) throws {
+    guard let portableAppPreferences else { return }
+    for preference in portableAppPreferences {
+      try PortableAppPreferences.apply(try preference.seed, to: defaults)
+    }
   }
 
   func mergingBrandPreferences(

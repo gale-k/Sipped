@@ -1,0 +1,71 @@
+# iCloud-aware backup, import and restore
+
+Sipped backup version 14 is a manual, point-in-time ZIP snapshot of **data currently available on
+this device**. It is available whether iCloud Sync is off, being set up, active, paused or
+unavailable. CloudKit synchronisation is not a backup and Sipped does not delay an export until
+CloudKit appears idle.
+
+The adoption workflow's verified v13 safety backup remains local and frozen. Normal v14 backups do
+not modify, replace or prune the preserved V3 store or that safety archive.
+
+## What version 14 includes
+
+- Every can's immutable V4 `syncID`, legacy `backupID`, creation/update times, revision and photo
+  revision. `backupID` is never the sole cross-device identity.
+- Every tag, expedition pack, expedition item and drink association's stable V4 identity and
+  mutation clock. Associations target `targetCanSyncID`; the legacy backup-ID target remains only
+  for v13 compatibility.
+- Photos currently hydrated on this device as ZIP attachments. Thumbnails and other regenerable
+  caches are excluded.
+- Portable brand preferences, fridge layout and the allow-listed portable app-preference records,
+  including their deterministic IDs.
+
+The archive does not contain an iCloud account identifier or fingerprint, CloudKit credentials,
+managed-sync events, seed leases, adoption checkpoints, notification permission/history,
+navigation, startup destination, app-icon selection, caches or temporary UI state.
+
+## Import modes
+
+Every import is previewed before mutation. If iCloud Sync is active, the preview warns that restored
+uploads and deletions can propagate to other devices.
+
+### Merge
+
+Merge is the default. V14 matches cans by immutable `syncID`, keeps local-only records and adds
+records absent from this device. Changed matching records remain explicit preview conflicts and are
+skipped or replaced according to the person's choice. Re-importing the same archive is idempotent.
+V13 remains readable through its legacy, merge-only path; a duplicate `backupID` is never guessed
+when it could identify more than one local record.
+
+### Replace backup scope
+
+Replace is available only for v14 and requires a second destructive confirmation. Before any
+preference or SwiftData mutation, Sipped writes and read-back verifies a complete local v14 recovery
+ZIP under Application Support. If checkpoint creation fails, the restore stops without changing
+data.
+
+Replace reuses incoming sync IDs and deletes local records in the selected archive scope that are
+absent from the ZIP. A complete-app replacement covers all synchronised collection records; a
+selected-brand replacement covers that brand while leaving other brands intact. Preferences-only
+archives do not delete collection data. These writes occur through the mounted managed SwiftData
+store: Sipped does not attempt to pause CloudKit, so uploads and deletions may propagate.
+
+If a cloud record is newer than the snapshot, merge keeps it unless the person explicitly selects
+that conflict for replacement. Whole-scope replace intentionally makes this device match the
+reviewed snapshot; a later managed import is reconciled by the normal stable-ID rules. A remote
+deletion that arrives during an active edit remains governed by the edit-conflict policy, not by a
+backup-specific hidden merge.
+
+## Recovery and partial data
+
+The success message names the recovery ZIP created for a destructive replacement, and the ordinary
+export-success card makes the same verified file available to copy into Files. Restoring that ZIP
+is the recovery route if a replacement was unwanted or interrupted after commit.
+
+Exports and imports are offline operations and never require CloudKit account access. Missing photo
+assets or relationships can remain absent while CloudKit hydration is delayed; the export wording
+therefore never claims to represent the globally complete private database. Importing on two local
+test containers verifies stable-ID reuse, duplicate prevention and scoped deletion without using a
+production CloudKit environment.
+
+No production CloudKit schema is deployed or promoted by this backup feature.

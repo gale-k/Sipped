@@ -1,6 +1,8 @@
 # Multi-brand backups
 
-Sipped backup version 13 is a merge-only, offline ZIP contract. The exact JSON structure is
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract. New exports use
+version 14 as documented in [iCloud-aware backup and restore](ICLOUD_SYNC_BACKUP_RESTORE.md).
+The exact legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
 

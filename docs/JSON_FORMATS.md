@@ -8,7 +8,7 @@ and must not be edited or distributed as restore or exchange files.
 
 | Format | Current version | Direction | Canonical contract |
 | --- | ---: | --- | --- |
-| App backup ZIP (`collection.json`) | 13 | Restore and export | [Multi-brand backups](MULTI_BRAND_BACKUPS.md), [schema](schemas/backup-v13.schema.json), [examples](examples/) |
+| App backup ZIP (`collection.json`) | 14 (v13 restore compatibility) | Restore and export | [iCloud-aware backup and restore](ICLOUD_SYNC_BACKUP_RESTORE.md), [legacy v13 contract](MULTI_BRAND_BACKUPS.md) |
 | Expedition pack | 2 (v1 compatibility) | Import | [Expedition pack format](EXPEDITION_PACK_FORMAT.md), [schema](schemas/expedition-v2.schema.json) |
 | Catalogue pack | 1 | Decode/validate | [Catalogue pack format](CATALOGUE_PACK_FORMAT.md), [schema](schemas/catalogue-v1.schema.json) |
 
@@ -22,7 +22,8 @@ through those same production paths.
 Brand preferences, fridge layout, tracking activity, context-tag presets, daily appearance state,
 achievement history, the V1 safety manifest/recovery document, and the V1→V2 migration ledger are
 documented in [Local JSON documents](LOCAL_JSON_DOCUMENTS.md). Only the portable subset explicitly
-embedded in backup v13 is part of a public backup contract.
+embedded in backup v14 is part of a public backup contract. The checked-in v13 schema and examples
+remain the compatibility contract for older ZIPs.
 
 ## Encoding rules shared by Sipped formats
 
@@ -43,7 +44,8 @@ embedded in backup v13 is part of a public backup contract.
 ## Compatibility policy
 
 Readers reject unsupported envelope versions rather than guessing. Backup restore accepts only an
-explicitly scoped v13 ZIP containing `collection.json`; raw JSON, scope-less archives and versions
+explicitly scoped v13 or v14 ZIP containing `collection.json`; v13 is merge-only, while v14 adds
+stable V4 sync identity and reviewed scope replacement. Raw JSON, scope-less archives and versions
 1–12 are unsupported. Expedition v2 still reads legacy v1 only when its Monster identity can be
 proven, and catalogue v1 has no older version. Changing an existing meaning requires a version
 increment; adding an optional key may be compatible because unknown keys are ignored, but it will
