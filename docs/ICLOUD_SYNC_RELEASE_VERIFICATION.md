@@ -17,22 +17,45 @@ point-in-time recovery path, while readable version 13 archives remain merge-onl
 
 | Item | Evidence |
 | --- | --- |
-| Source | `issue-154-icloud-verification` from `f8e7a3286240f1c96060bb7260932e7e5b3c76aa` |
+| Source | `issue-154-refresh-stale-safety-backup` from `12a2d45174d0801bc45c2123d548a341e0e8e07f` |
 | Xcode | 26.6 (`17F113`) |
 | macOS test host | macOS 26.5.2, Apple silicon |
-| Automated suite | 552 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
-| iPhone runtime | Debug build installed and launched on iPhone 17 Pro Max simulator (iOS 26.5); physical iPhone destination was unavailable |
+| Automated suite | 553 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
+| iPhone runtime | Signed Debug build installed and launched on a physical iPhone 17 Pro Max (iOS 26.5.2); simulator fallback also passed |
 | CloudKit container | `iCloud.Kai.Sipped`, private database |
 | Development schema | Initialisation was exercised on 27 July 2026; remote Console inspection is blocked by Apple sign-in |
 | Production schema | **Not promoted** |
 | TestFlight | **Not uploaded or verified** |
 | visionOS | Deliberately local-only and excluded from first-release iCloud sync; the Xcode platform component is not installed |
 
+### Physical iPhone adoption incident
+
+On 29 July 2026, the first physical-iPhone adoption attempt correctly paused before claiming the
+seed lease. An initial transient `CKErrorDomain` network failure recovered when connectivity
+returned. A second attempt then reproduced a safety-backup defect: the cloud verification hash was
+unchanged, but v13-only device settings or achievement history had changed since the retained
+archive was created. The coordinator verified the older archive’s bytes, then treated its exact
+payload mismatch as fatal instead of retaining it and creating a new generation.
+
+The issue #154 fix keeps every intact historical generation and publishes a fresh content-addressed
+v13 archive when only those local-only payload values drift. Corrupt or filename-colliding archives
+still fail closed. Automated regression, the complete safety-backup class and all 553 macOS tests
+pass.
+
+The corrected Debug build was then signed, installed and launched on the same physical iPhone.
+Resuming at 17:52 BST created/reused a current verified archive and reached the durable
+`.available` state. That state is published only after Sipped has verified the managed V4 copy,
+observed a successful managed export, marked the one-time private seed lease verified and selected
+the cloud V4 store. Settings displayed **iCloud sync is available** and continued to offer **Save
+Verified Safety Backup**. No data or retained backup generation was deleted during recovery.
+
 ## Scenario evidence matrix
 
 Status meanings:
 
 - **Automated pass**: deterministic local containers or unit/integration tests cover the contract.
+- **Physical iPhone pass**: a signed build reached the named durable checkpoint on the recorded
+  physical device.
 - **Manual pending**: the scenario needs signed hardware, CloudKit Console or TestFlight evidence.
 - **Blocked**: the named prerequisite is unavailable; do not infer a pass.
 
@@ -40,10 +63,10 @@ Status meanings:
 
 | ID | Scenario | Automated evidence | Live evidence | Status |
 | --- | --- | --- | --- | --- |
-| ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Run the physical-device fixture in Development | Automated pass; manual pending |
-| ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Export and independently open the retained ZIP | Automated pass; manual pending |
-| ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Observe one managed export and one verified seed lease | Automated pass; manual pending |
-| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | Record before/after counts on iPhone and Mac | Automated pass; manual pending |
+| ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Existing-user physical iPhone reached verified cloud V4 `.available` state | Automated and physical iPhone pass |
+| ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Stale generation was retained, refreshed generation verified and share action remained available | Automated and physical iPhone pass; independently opening exported ZIP remains pending |
+| ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Physical iPhone reached the post-export, verified-lease `.available` checkpoint | Automated and physical iPhone pass; Console inspection remains pending |
+| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | Managed copy passed the complete verification gate before `.available` | Automated and physical runtime pass; independent iPhone/Mac count record remains pending |
 | ADOPT-05 | Interrupted adoption resumes the same operation and identities | `testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport`, `testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport` | Terminate at each displayed checkpoint and relaunch | Automated pass; manual pending |
 | ADOPT-06 | Failed verification selects the preserved local V4 copy and keeps V3/ZIP evidence | `SippedCloudAdoptionControllerTests` rollback and projection tests | Force a failed verification and inspect the recovery files | Automated pass; manual pending |
 

@@ -489,6 +489,63 @@ final class SippedCloudAdoptionSafetyTests: XCTestCase {
     }
   }
 
+  func testCurrentV13SafetyBackupRefreshesWhenLocalOnlyPayloadChanges() throws {
+    let directory = try makeTemporaryDirectory(named: "v13-local-only-refresh")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = try makeSafetyBackupSource()
+    let originalCoordinator = SippedV13AdoptionSafetyBackupCoordinator(
+      directoryURL: directory,
+      now: fixtureDate
+    )
+    let original = try originalCoordinator.ensureVerifiedBackup(for: source)
+
+    // Cloud verification deliberately excludes device-local v13 settings and notification
+    // history. If either changes before the seed lease is claimed, adoption must retain the old
+    // verified generation and create a fresh exact archive instead of pausing on a stale manifest.
+    var changedSettings = source.appSettings
+    changedSettings.globalThemeRaw = "changed-after-local-conversion"
+    let refreshedSource = SippedV13AdoptionSafetyBackupCoordinator.Source(
+      content: source.content,
+      brandPreferences: source.brandPreferences,
+      fridgeLayout: source.fridgeLayout,
+      appSettings: changedSettings,
+      achievementHistory: AchievementNotificationHistoryDocument(
+        version: AchievementNotificationHistoryDocument.currentVersion,
+        handledIdentities: [
+          .global(achievementIDRaw: AchievementID.firstSip.rawValue)
+        ]
+      ),
+      verification: source.verification
+    )
+    XCTAssertEqual(
+      refreshedSource.verification.combinedHash,
+      source.verification.combinedHash,
+      "Local-only v13 payload changes must not alter the CloudKit source identity"
+    )
+
+    let refreshed = try SippedV13AdoptionSafetyBackupCoordinator(
+      directoryURL: directory,
+      now: fixtureDate.addingTimeInterval(60)
+    ).ensureVerifiedBackup(for: refreshedSource)
+
+    XCTAssertTrue(refreshed.wasCreated)
+    XCTAssertNotEqual(refreshed.backupURL, original.backupURL)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: original.backupURL.path))
+    XCTAssertEqual(
+      try originalCoordinator.verifiedBackupURL(matching: refreshed.evidence),
+      refreshed.backupURL
+    )
+    // Both generations remain byte-faithful to the source they were created from.
+    try originalCoordinator.verifyArchive(
+      Data(contentsOf: original.backupURL),
+      source: source
+    )
+    try originalCoordinator.verifyArchive(
+      Data(contentsOf: refreshed.backupURL),
+      source: refreshedSource
+    )
+  }
+
   func testCurrentV13SafetyBackupRejectsValidButDifferentPayloadFields() throws {
     let directory = try makeTemporaryDirectory(named: "v13-payload-fidelity")
     defer { try? FileManager.default.removeItem(at: directory) }
