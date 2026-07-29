@@ -30,10 +30,13 @@ review with **Keep Mine** or **Use Remote**. Remote deletion wins, with an expli
 recreate the draft under a new sync identity. See
 [iCloud remote-change reconciliation and edit conflicts](docs/ICLOUD_SYNC_RECONCILIATION.md).
 CloudKit is synchronisation rather than backup, and production schema promotion remains gated on
-the remaining verification issues. See
+the remaining live verification gates. The repository matrix records automated evidence separately
+from physical-device, CloudKit Console and TestFlight results; production promotion remains an
+explicitly approved operation. See
 [Existing-user iCloud adoption and rollback](docs/ICLOUD_SYNC_ADOPTION.md),
 [Portable and device-local preference storage](docs/ICLOUD_SYNC_PREFERENCE_STORAGE.md) and the
-[iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md).
+[iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md), plus
+[iCloud sync release verification](docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md).
 
 Manual ZIP backup remains available with iCloud Sync. Version 14 round-trips immutable V4 sync
 identities, exports only portable preferences, previews merge or scope replacement, and requires a
@@ -203,9 +206,10 @@ migration, notification and disabled-brand rules.
 - Restore summary shows added / replaced / skipped counts
 - Preserve images, expeditions, themes, fridge preferences and scoped notification history while leaving local-only records untouched
 - Keep disabled and unknown-brand data stored without silently enabling it
-- Restore only explicitly scoped Sipped v13 ZIP backups; raw JSON and versions 1–12 are intentionally unsupported
-- Backup v13 preserves stable brand and imported-definition identity, aliases, manual barcodes,
-  scoped tags, and expedition brand metadata
+- Restore explicitly scoped Sipped v14 ZIP backups, while retained v13 archives remain readable
+  for merge-only recovery; raw JSON and versions 1–12 are intentionally unsupported
+- Backup v14 preserves immutable V4 sync identity and mutation metadata as well as stable brand and
+  imported-definition identity, aliases, manual barcodes, scoped tags, and expedition metadata
 - Per-device app icons, system permissions and recent activity are intentionally excluded
 
 See [JSON formats](docs/JSON_FORMATS.md) for the complete format inventory and

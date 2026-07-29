@@ -1,0 +1,168 @@
+# iCloud sync release verification
+
+- Status: **repository verification in progress; production schema remains unpromoted**
+- GitHub issue: [#154](https://github.com/gale-k/Sipped/issues/154)
+- Depends on: [#145](https://github.com/gale-k/Sipped/issues/145)–[#153](https://github.com/gale-k/Sipped/issues/153)
+- Last reviewed: 29 July 2026
+
+This is the release evidence and operator checklist for Sipped’s first managed SwiftData and
+private CloudKit release. A checked box means that the named environment produced retained
+evidence; automated coverage is not presented as proof of a physical-device, remote CloudKit or
+TestFlight result.
+
+CloudKit is synchronisation, not a point-in-time backup. Manual version 14 ZIP backups remain the
+point-in-time recovery path, while readable version 13 archives remain merge-only.
+
+## Current verification environment
+
+| Item | Evidence |
+| --- | --- |
+| Source | `issue-154-icloud-verification` from `f8e7a3286240f1c96060bb7260932e7e5b3c76aa` |
+| Xcode | 26.6 (`17F113`) |
+| macOS test host | macOS 26.5.2, Apple silicon |
+| Automated suite | 552 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
+| iPhone runtime | Debug build installed and launched on iPhone 17 Pro Max simulator (iOS 26.5); physical iPhone destination was unavailable |
+| CloudKit container | `iCloud.Kai.Sipped`, private database |
+| Development schema | Initialisation was exercised on 27 July 2026; remote Console inspection is blocked by Apple sign-in |
+| Production schema | **Not promoted** |
+| TestFlight | **Not uploaded or verified** |
+| visionOS | Deliberately local-only and excluded from first-release iCloud sync; the Xcode platform component is not installed |
+
+## Scenario evidence matrix
+
+Status meanings:
+
+- **Automated pass**: deterministic local containers or unit/integration tests cover the contract.
+- **Manual pending**: the scenario needs signed hardware, CloudKit Console or TestFlight evidence.
+- **Blocked**: the named prerequisite is unavailable; do not infer a pass.
+
+### Initial adoption
+
+| ID | Scenario | Automated evidence | Live evidence | Status |
+| --- | --- | --- | --- | --- |
+| ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Run the physical-device fixture in Development | Automated pass; manual pending |
+| ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Export and independently open the retained ZIP | Automated pass; manual pending |
+| ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Observe one managed export and one verified seed lease | Automated pass; manual pending |
+| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | Record before/after counts on iPhone and Mac | Automated pass; manual pending |
+| ADOPT-05 | Interrupted adoption resumes the same operation and identities | `testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport`, `testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport` | Terminate at each displayed checkpoint and relaunch | Automated pass; manual pending |
+| ADOPT-06 | Failed verification selects the preserved local V4 copy and keeps V3/ZIP evidence | `SippedCloudAdoptionControllerTests` rollback and projection tests | Force a failed verification and inspect the recovery files | Automated pass; manual pending |
+
+### New-device hydration
+
+| ID | Scenario | Automated evidence | Live evidence | Status |
+| --- | --- | --- | --- | --- |
+| HYDRATE-01 | Empty installation hydrates from the verified private seed | `testHeldVerifiedLeaseHydratesCloudBeforeReviewingIndependentLocalData` | Clean second installation using the same test account | Automated pass; manual pending |
+| HYDRATE-02 | An initial empty fetch is not treated as an empty cloud | Adoption controller requires a verified lease and complete snapshot | Launch the second installation before imports complete | Automated pass; manual pending |
+| HYDRATE-03 | Partial records and relationships remain non-destructive while hydrating | `testHydrationGuardMergesSafeTagsAndPreservesConflictingRecords` | Open list/detail screens during staged imports | Automated pass; manual pending |
+| HYDRATE-04 | Photo metadata can render before asset bytes arrive | `SippedV4ReconcilerTests`, `DrinkDetailPhotoLoaderTests` | Open a can before its asset downloads | Automated pass; manual pending |
+| HYDRATE-05 | Reinstallation hydrates without uploading an empty replacement | Adoption controller verified-lease path | Delete and reinstall only after the original seed is verified | Automated pass; manual pending |
+| HYDRATE-06 | Reinstalling the seeder during an unverified lease fails closed | A foreign unverified lease remains held and cannot be overwritten | Confirm the recovery message and preserved remote partial data | Automated pass; manual pending |
+
+### Concurrent and offline changes
+
+| ID | Scenario | Automated evidence | Live evidence | Status |
+| --- | --- | --- | --- | --- |
+| CONCUR-01 | Same-can non-overlapping edits merge; overlapping edits require review | `SippedCanEditConflictTests` | Edit one can concurrently on iPhone and Mac | Automated pass; manual pending |
+| CONCUR-02 | Remote deletion wins over an active local edit until explicit recreation | `testRemoteDeletionWinsUntilDraftIsExplicitlyRecreated` | Delete on one device while editing on the other | Automated pass; manual pending |
+| CONCUR-03 | Equal offline tag keys reconcile to one deterministic winner | `SippedV4ReconcilerTests` | Create the same tag offline on both devices | Automated pass; manual pending |
+| CONCUR-04 | Different active expeditions converge deterministically per brand | `SippedV4ReconcilerTests` active-pack repair | Activate different packs offline, then reconnect | Automated pass; manual pending |
+| CONCUR-05 | Unrelated portable preferences reconcile independently | `testPortablePreferenceAndLayoutLogicalKeysReconcileIndependently` | Change different preferences on each device | Automated pass; manual pending |
+| CONCUR-06 | Separate cans sharing `backupID` remain separate by immutable `syncID` | `SippedV4ReconcilerTests`, `CloudKitAwareBackupTests` | Add both cans offline, then reconnect | Automated pass; manual pending |
+| CONCUR-07 | Launch and editing work from a complete cached replica while offline | `testOfflineAdoptedLaunchUsesCompleteCachedCloudReplica` | Deny network access, relaunch and edit | Automated pass; manual pending |
+| CONCUR-08 | Offline edits reconcile after connectivity returns | `testOfflineFirstLaunchRetriesDiscoveryAndHoldsNewerLocalEditForReview` | Restore network and observe import/export completion | Automated pass; manual pending |
+
+### Connectivity, account and storage states
+
+| ID | Scenario | Automated evidence | Live evidence | Status |
+| --- | --- | --- | --- | --- |
+| STATE-01 | iCloud disabled or signed out restores the preserved local copy | `testConfirmedSignOutAfterCutoverRestoresLocalPortablePreferences` | Disable iCloud Drive, then sign out using a test account | Automated pass; manual pending |
+| STATE-02 | Account change never merges two accounts | `testAccountFingerprintChangePausesWithoutCopyingIntoTheNewAccount` | Switch between two disposable test accounts | Automated pass; manual pending |
+| STATE-03 | Network or quota export failure keeps the local edit and reports delay | `testFailedManagedExportKeepsLocalPhotoAndSurfacesDelayedSync` | Deny network, then exercise a quota-restricted account | Automated pass; manual pending |
+| STATE-04 | Deleting Sipped cloud data does not silently treat a stale cache as authority | Account-bound verified-lease and complete-snapshot gates | Delete Development data in CloudKit Console and relaunch both devices | Automated pass; manual pending |
+
+### Backup, restore and photos
+
+| ID | Scenario | Automated evidence | Live evidence | Status |
+| --- | --- | --- | --- | --- |
+| BACKUP-01 | Export clearly contains data currently available on that device | `CloudKitAwareBackupTests`; Settings copy contract | Delay a remote edit, export, and inspect the preview wording | Automated pass; manual pending |
+| BACKUP-02 | Older v13 backup remains readable and merge-only | `testLegacyV13ZipRemainsReadableButCannotReplace` | Merge a retained real v13 ZIP | Automated pass; manual pending |
+| BACKUP-03 | V14 merge and replace preserve stable identities | `testV14RoundTripUsesSyncIDWhenBackupIDsAreSharedAcrossDevices`, `testV14ReplaceDeletesOnlyAbsentRecordsInScopeAndReusesIdentity` | Merge, then replace, while the second device is offline | Automated pass; manual pending |
+| BACKUP-04 | Replace creates a verified local recovery ZIP before deletion | `testDestructiveRecoveryCheckpointIsVerifiedAndContainsNoCloudAccountMetadata` | Copy the checkpoint to Files and verify it independently | Automated pass; manual pending |
+| PHOTO-01 | Large imports are bounded canonical assets | `SippedPhotoAssetPolicyTests` | Import representative large and rotated photos on iPhone and Mac | Automated pass; manual pending |
+| PHOTO-02 | Delayed or missing assets show retryable placeholders | `DrinkDetailPhotoLoaderTests`, `CanPhotoViewerTests` | Open metadata before bytes arrive on the second device | Automated pass; manual pending |
+| PHOTO-03 | Thumbnails regenerate locally and never synchronise | `ThumbnailCacheTests` | Delete a thumbnail cache and reopen the can offline | Automated pass; manual pending |
+| PHOTO-04 | Low-storage, network and quota failures retain the canonical local photo | Adoption controller failed-export test | Exercise low-storage and quota-restricted environments | Automated pass; manual pending |
+
+### Release environments
+
+| ID | Scenario | Required evidence | Status |
+| --- | --- | --- | --- |
+| RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots or exported schema, reviewer and environment | Manual pending |
+| RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual pending |
+| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked pending approval |
+| RELEASE-04 | TestFlight iPhone uses Production and passes the complete matrix | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
+| RELEASE-05 | TestFlight macOS uses Production and passes the complete matrix | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
+| RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
+
+## Development-schema inspection record
+
+Before changing the Production environment, record:
+
+- [ ] CloudKit Console account and environment are explicitly **Development**.
+- [ ] `Can`, `Tag`, `ExpeditionPack`, `ExpeditionItem`, `GlobalDrinkAssociation`,
+  `PortableBrandPreference`, `PortableAppPreference` and `FridgeLayout` exist.
+- [ ] Generated fields match `SippedSchemaV4`; no unsupported uniqueness constraint exists.
+- [ ] Every relationship is optional during hydration, has its inverse and does not use deny delete.
+- [ ] `Can.photoData` is represented as external/asset-backed storage.
+- [ ] Only the content-free `SippedInitialSeedLeaseV1` record is raw CloudKit coordination state.
+- [ ] The inspected schema is exported or captured, dated and reviewed.
+
+## Production promotion and TestFlight gate
+
+Production promotion is a separate, destructive release operation. Do not select **Deploy Schema Changes**
+until every Development manual scenario above has evidence, no reproducible data-loss or
+uncontrolled-duplicate defect remains, and the user has explicitly approved promotion.
+
+After approval:
+
+1. Capture the current Production and Development schemas.
+2. Confirm every pending change is additive.
+3. Promote schema types and fields only; do not copy Development records.
+4. Archive signed iPhone and macOS Release products and inspect their embedded entitlements.
+5. Upload a new build number to TestFlight.
+6. Run the complete matrix using disposable test accounts and retain results.
+7. Stop release if either platform does not use the Production environment.
+
+## Rollback and emergency disable
+
+CloudKit schema promotion cannot be rolled back. The operational response therefore disables the
+client rollout rather than attempting to delete production fields:
+
+1. Stop TestFlight external distribution and do not submit the affected build to App Review.
+2. Preserve the Development/Production schema captures, device ledgers, managed-event journal,
+   preserved V3 store and verified v13/v14 ZIP evidence.
+3. Ask affected testers to stop editing on additional devices; do not delete their private
+   CloudKit data.
+4. Ship or reinstall the last known-good build only when its schema is compatible. The adoption
+   ledger selects the preserved local V4 copy after a confirmed account loss and never reopens V3
+   with CloudKit.
+5. If a code emergency-disable is required, release an additive patch whose platform policy
+   selects `SippedLocalV4` before mounting the cloud store. Copy verified data out through the
+   existing adoption/recovery workflow; never repoint the CloudKit configuration at V3.
+6. Keep manual ZIP export available so the data currently cached on each device can be recovered.
+7. Diagnose using copies. Never delete Production records or reset the container as a first
+   response.
+
+## Known limitations before release
+
+- Live cross-device, account-switch, quota, reinstall and TestFlight evidence is still pending.
+- An installation that loses its device-local ledger while it owns an **unverified** initial seed
+  lease fails closed. Another device cannot take over automatically because it cannot prove
+  whether the first device partially uploaded records. Recovery requires the original installation
+  or an operator-led review; this prevents duplicate or destructive reseeding.
+- CloudKit imports and external photo assets are asynchronous. The UI intentionally shows partial
+  metadata and retryable placeholders rather than promising an arrival time.
+- iPad and visionOS use explicit local V4 stores for this first cloud release.
+  visionOS has no iCloud or push entitlement and is deliberately excluded from the cloud verification matrix.
+- CloudKit is not a historical backup. A synced deletion propagates, so users still need manual ZIP
+  backups for point-in-time recovery.
