@@ -85,7 +85,7 @@ Status meanings:
 
 | ID | Scenario | Automated evidence | Live evidence | Status |
 | --- | --- | --- | --- | --- |
-| CONCUR-01 | Same-can non-overlapping edits merge; overlapping edits require review | `SippedCanEditConflictTests` | Edit one can concurrently on iPhone and Mac | Automated pass; manual pending |
+| CONCUR-01 | Same-can non-overlapping edits merge; overlapping edits require review | `SippedCanEditConflictTests`, including delayed-import patch coverage | Edit one can concurrently on iPhone and Mac | Automated pass; live regression fix retest pending |
 | CONCUR-02 | Remote deletion wins over an active local edit until explicit recreation | `testRemoteDeletionWinsUntilDraftIsExplicitlyRecreated` | Delete on one device while editing on the other | Automated pass; manual pending |
 | CONCUR-03 | Equal offline tag keys reconcile to one deterministic winner | `SippedV4ReconcilerTests` | Create the same tag offline on both devices | Automated pass; manual pending |
 | CONCUR-04 | Different active expeditions converge deterministically per brand | `SippedV4ReconcilerTests` active-pack repair | Activate different packs offline, then reconnect | Automated pass; manual pending |

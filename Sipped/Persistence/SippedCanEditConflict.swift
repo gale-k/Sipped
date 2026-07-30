@@ -2,7 +2,7 @@ import Foundation
 
 // These are the fields owned by CanFormView. Fields edited elsewhere, such as favourite state or
 // shelf membership, are deliberately absent so a form save always preserves their latest value.
-nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Sendable {
+nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, Sendable {
   case name
   case aliases
   case manuallyStoredBarcodes
@@ -226,6 +226,52 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     }
   }
 
+  // Returning fields in the enum's declaration order keeps patches, review copy and tests
+  // deterministic. Each comparison is semantic: optional nil/empty distinctions and relationship
+  // identities remain visible because they are part of the portable CloudKit data contract.
+  func changedFields(comparedTo other: SippedCanEditValues) -> [SippedCanEditField] {
+    SippedCanEditField.allCases.filter { hasDifferentValue(for: $0, than: other) }
+  }
+
+  func hasDifferentValue(
+    for field: SippedCanEditField,
+    than other: SippedCanEditValues
+  ) -> Bool {
+    switch field {
+    case .name: name != other.name
+    case .aliases: aliases != other.aliases
+    case .manuallyStoredBarcodes:
+      manuallyStoredBarcodes != other.manuallyStoredBarcodes
+    case .status: statusRaw != other.statusRaw
+    case .notes: notes != other.notes
+    case .rating: rating != other.rating
+    case .tasteRating: tasteRating != other.tasteRating
+    case .canDesignRating: canDesignRating != other.canDesignRating
+    case .chaosRating: chaosRating != other.chaosRating
+    case .emotionalAttachmentRating:
+      emotionalAttachmentRating != other.emotionalAttachmentRating
+    case .photo: photo != other.photo
+    case .dateAdded: dateAdded != other.dateAdded
+    case .dateBought: dateBought != other.dateBought
+    case .dateDrank: dateDrank != other.dateDrank
+    case .customPrice: customPrice != other.customPrice
+    case .customCaffeine:
+      customCaffeineMilligrams != other.customCaffeineMilligrams
+    case .customTaurine:
+      customTaurineMilligrams != other.customTaurineMilligrams
+    case .customSugar: customSugarGrams != other.customSugarGrams
+    case .customSize: customSizeMilliliters != other.customSizeMilliliters
+    case .occasionTags: occasionTags != other.occasionTags
+    case .moodTags: moodTags != other.moodTags
+    case .temperature: temperatureRaw != other.temperatureRaw
+    case .size: sizeRaw != other.sizeRaw
+    case .buyAgain: buyAgainRaw != other.buyAgainRaw
+    case .flavourTags: flavourTagSyncIDs != other.flavourTagSyncIDs
+    case .editionTags: editionTagSyncIDs != other.editionTagSyncIDs
+    case .specialTags: specialTagSyncIDs != other.specialTagSyncIDs
+    }
+  }
+
   private static func sortedIDs(_ tags: [Tag]) -> [UUID] {
     sortedIDs(tags.map(\.syncID))
   }
@@ -261,6 +307,100 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
 
   private static func countDescription(_ values: [UUID], singular: String) -> String {
     "\(values.count) \(singular)\(values.count == 1 ? "" : "s")"
+  }
+}
+
+// A patch separates the fields the person actually changed from the complete form snapshot.
+// Managed SwiftData/CloudKit can then export only those property mutations instead of replacing
+// unrelated values that may already have changed on another device but not yet imported locally.
+nonisolated struct SippedCanEditPatch: Equatable, Sendable {
+  let values: SippedCanEditValues
+  let fields: [SippedCanEditField]
+
+  init(
+    baseValues: SippedCanEditValues,
+    draftValues: SippedCanEditValues,
+    resolvedValues: SippedCanEditValues,
+    currentValues: SippedCanEditValues
+  ) {
+    values = resolvedValues
+    fields = draftValues.changedFields(comparedTo: baseValues).filter {
+      resolvedValues.hasDifferentValue(for: $0, than: currentValues)
+    }
+  }
+
+  var isEmpty: Bool {
+    fields.isEmpty
+  }
+
+  var requiresStatusNormalisation: Bool {
+    // These fields participate in Can's status invariants. Normalising a notes-only patch would
+    // create unrelated property mutations and reintroduce the overwrite this patch prevents.
+    !Set(fields).isDisjoint(with: [.status, .dateAdded, .dateBought, .buyAgain])
+  }
+
+  @MainActor
+  func apply(to can: Can, tagsBySyncID: [UUID: Tag]) {
+    for field in fields {
+      switch field {
+      case .name:
+        can.name = values.name
+      case .aliases:
+        can.aliases = values.aliases
+      case .manuallyStoredBarcodes:
+        can.manuallyStoredBarcodes = values.manuallyStoredBarcodes
+      case .status:
+        can.statusRaw = values.statusRaw
+      case .notes:
+        can.notes = values.notes
+      case .rating:
+        can.rating = values.rating
+      case .tasteRating:
+        can.tasteRating = values.tasteRating
+      case .canDesignRating:
+        can.canDesignRating = values.canDesignRating
+      case .chaosRating:
+        can.chaosRating = values.chaosRating
+      case .emotionalAttachmentRating:
+        can.emotionalAttachmentRating = values.emotionalAttachmentRating
+      case .photo:
+        // Photo data and its revision token form one logical field and must move atomically.
+        can.photoData = values.photo.data
+        can.photoRevision = values.photo.revision
+      case .dateAdded:
+        can.dateAdded = values.dateAdded
+      case .dateBought:
+        can.dateBought = values.dateBought
+      case .dateDrank:
+        can.dateDrank = values.dateDrank
+      case .customPrice:
+        can.customPrice = values.customPrice
+      case .customCaffeine:
+        can.customCaffeineMilligrams = values.customCaffeineMilligrams
+      case .customTaurine:
+        can.customTaurineMilligrams = values.customTaurineMilligrams
+      case .customSugar:
+        can.customSugarGrams = values.customSugarGrams
+      case .customSize:
+        can.customSizeMilliliters = values.customSizeMilliliters
+      case .occasionTags:
+        can.occasionTags = values.occasionTags
+      case .moodTags:
+        can.moodTags = values.moodTags
+      case .temperature:
+        can.temperatureRaw = values.temperatureRaw
+      case .size:
+        can.sizeRaw = values.sizeRaw
+      case .buyAgain:
+        can.buyAgainRaw = values.buyAgainRaw
+      case .flavourTags:
+        can.flavourTags = values.flavourTagSyncIDs.compactMap { tagsBySyncID[$0] }
+      case .editionTags:
+        can.editionTags = values.editionTagSyncIDs.compactMap { tagsBySyncID[$0] }
+      case .specialTags:
+        can.specialTags = values.specialTagSyncIDs.compactMap { tagsBySyncID[$0] }
+      }
+    }
   }
 }
 

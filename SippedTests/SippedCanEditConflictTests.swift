@@ -3,6 +3,128 @@ import XCTest
 @testable import Sipped
 
 final class SippedCanEditConflictTests: XCTestCase {
+  @MainActor
+  func testDelayedRemoteImportCreatesNotesOnlyPatchThatPreservesServerName() throws {
+    let base = makeValues(name: "Absolutely Zero", notes: "")
+    var iphoneDraft = base
+    iphoneDraft.notes = "iCloud non-overlap test"
+    let session = SippedCanEditSession(
+      syncID: UUID(),
+      baseRevision: 4,
+      baseValues: base
+    )
+
+    // The iPhone has not imported the Mac rename yet, so its current snapshot is still the base.
+    let evaluation = session.evaluate(
+      currentRevision: 4,
+      currentValues: base,
+      draftValues: iphoneDraft
+    )
+    guard case .ready(let merge) = evaluation else {
+      return XCTFail("Expected a merge result")
+    }
+    let patch = SippedCanEditPatch(
+      baseValues: base,
+      draftValues: iphoneDraft,
+      resolvedValues: merge.valuesKeepingMine,
+      currentValues: merge.remoteValues
+    )
+
+    XCTAssertEqual(patch.fields, [.notes])
+
+    // Applying the exported field patch to the newer server representation models CloudKit's
+    // delayed-import case: the Mac name must survive while the iPhone note is added.
+    let serverCan = Can(
+      name: "Absolutely Zero [Mac sync test]",
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_010),
+      revision: 5,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      notes: ""
+    )
+    patch.apply(to: serverCan, tagsBySyncID: [:])
+    serverCan.recordMutation(at: Date(timeIntervalSince1970: 1_700_000_020))
+
+    XCTAssertEqual(serverCan.name, "Absolutely Zero [Mac sync test]")
+    XCTAssertEqual(serverCan.notes, "iCloud non-overlap test")
+    XCTAssertEqual(serverCan.revision, 6)
+    XCTAssertEqual(serverCan.updatedAt, Date(timeIntervalSince1970: 1_700_000_020))
+  }
+
+  @MainActor
+  func testOneFieldPatchMutatesOnlyNotesAndMutationMetadata() {
+    let can = Can(
+      name: "Original",
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+      revision: 9,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      notes: "Before",
+      story: "Preserve this story",
+      isFavourite: true
+    )
+    let base = SippedCanEditValues(can: can)
+    var draft = base
+    draft.notes = "After"
+    let patch = SippedCanEditPatch(
+      baseValues: base,
+      draftValues: draft,
+      resolvedValues: draft,
+      currentValues: base
+    )
+    let mutationDate = Date(timeIntervalSince1970: 1_700_000_030)
+
+    patch.apply(to: can, tagsBySyncID: [:])
+    can.recordMutation(at: mutationDate)
+
+    let after = SippedCanEditValues(can: can)
+    XCTAssertEqual(after.changedFields(comparedTo: base), [.notes])
+    XCTAssertEqual(can.revision, 10)
+    XCTAssertEqual(can.updatedAt, mutationDate)
+    XCTAssertEqual(can.story, "Preserve this story")
+    XCTAssertTrue(can.isFavourite)
+  }
+
+  @MainActor
+  func testPatchRetainsOptionalPhotoAndTagRelationshipSemantics() {
+    let base = makeValues()
+    let photoRevision = UUID()
+    let flavourID = UUID()
+    var draft = base
+    draft.aliases = []
+    draft.photo = SippedCanEditPhoto(revision: photoRevision, data: Data([0xCA, 0xFE]))
+    draft.flavourTagSyncIDs = [flavourID]
+    let patch = SippedCanEditPatch(
+      baseValues: base,
+      draftValues: draft,
+      resolvedValues: draft,
+      currentValues: base
+    )
+    let can = Can(
+      name: base.name,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      aliases: nil,
+      photoData: nil,
+      photoRevision: base.photo.revision
+    )
+    let flavour = Tag(
+      syncID: flavourID,
+      name: "Citrus",
+      kind: .flavour,
+      brandIDRaw: BrandID.monsterEnergy.rawValue
+    )
+
+    patch.apply(to: can, tagsBySyncID: [flavourID: flavour])
+
+    XCTAssertEqual(patch.fields, [.aliases, .photo, .flavourTags])
+    XCTAssertEqual(can.aliases, [])
+    XCTAssertEqual(can.photoData, Data([0xCA, 0xFE]))
+    XCTAssertEqual(can.photoRevision, photoRevision)
+    XCTAssertEqual(can.flavourTags.map(\.syncID), [flavourID])
+    // SwiftData may materialise an untouched optional to-many relationship as an empty
+    // collection, so assert its semantic value instead of its internal nil representation.
+    XCTAssertTrue(can.editionTagRecords?.isEmpty ?? true)
+    XCTAssertTrue(can.specialTagRecords?.isEmpty ?? true)
+  }
+
   func testNonOverlappingLocalAndRemoteEditsMergeAutomatically() throws {
     let base = makeValues(name: "Original", notes: "Original notes")
     var local = base
