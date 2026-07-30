@@ -136,9 +136,9 @@ was performed.
 | --- | --- | --- | --- |
 | RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots and [`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), reviewed against `SippedSchemaV4` | Manual pass — Development only |
 | RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual cross-device pass; iPhone-to-Mac and Mac-to-iPhone favourite changes converged |
-| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked by incomplete Development manual matrix; no promotion performed |
-| RELEASE-04 | TestFlight iPhone uses Production and passes the complete matrix | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
-| RELEASE-05 | TestFlight macOS uses Production and passes the complete matrix | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
+| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked pending approval; no promotion performed |
+| RELEASE-04 | Internal TestFlight iPhone uses Production and passes the release-candidate baseline | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-03 |
+| RELEASE-05 | Internal TestFlight macOS uses Production and passes the release-candidate baseline | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-03 |
 | RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
 
 ## Development-schema inspection record
@@ -192,9 +192,10 @@ does not claim foreground delivery within a fixed time bound.
 
 ## Production promotion and TestFlight gate
 
-Production promotion is a separate, destructive release operation. Do not select **Deploy Schema Changes**
-until every Development manual scenario above has evidence, no reproducible data-loss or
-uncontrolled-duplicate defect remains, and the user has explicitly approved promotion.
+Production promotion is a separate, irreversible release operation. Do not select **Deploy Schema
+Changes** until the retained Development schema has been compared with a dated Production capture,
+every pending change is confirmed additive, no reproducible data-loss or uncontrolled-duplicate
+defect remains from the completed baseline, and the user has explicitly approved promotion.
 
 After approval:
 
@@ -202,39 +203,44 @@ After approval:
 2. Confirm every pending change is additive.
 3. Promote schema types and fields only; do not copy Development records.
 4. Archive signed iPhone and macOS Release products and inspect their embedded entitlements.
-5. Upload a new build number to TestFlight.
-6. Run the complete matrix using disposable test accounts and retain results.
-7. Stop release if either platform does not use the Production environment.
+5. Run `scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` against both
+   distribution archives.
+6. Upload build `2` to internal TestFlight.
+7. Run the release-candidate baseline using disposable Production data and retain results.
+8. Leave public distribution disabled while #171 remains open.
+9. Stop release if either platform does not use the Production environment.
 
 ### 30 July 2026 readiness decision
 
-Kai explicitly asked to proceed with the Production/TestFlight step while omitting the remaining
-manual scenarios. That request authorises this readiness review, but it cannot satisfy the release
-contract above or issue #154's acceptance criteria. The decision is therefore **NO-GO**:
+Kai deliberately split the remaining offline, account-change, quota/storage, reinstall and
+cross-device backup/restore scenarios into
+[#171](https://github.com/gale-k/Sipped/issues/171), labelled `needs-testing`. The split does not
+claim those scenarios passed. It narrows #154 to Production promotion and internal TestFlight
+verification while public release remains gated by #171.
 
-- The Development schema export exists, but a dated before-promotion Production schema capture does
-  not.
-- Offline reconnection, account separation, deletion-versus-edit, backup/restore, reinstall,
-  low-storage and quota scenarios still lack live results.
+Repository preparation for #154 is ready for review:
+
+- The retained Development schema export exists and the live iPhone/macOS baseline converged.
+- Build `2` is assigned as the deliberate TestFlight candidate.
+- macOS Release no longer pins an Apple Development signing identity; automatic archive/export
+  signing must select the distribution identity.
 - `Sipped.entitlements` requests the Development APNs environment in source. A distribution archive
   must be signed and its embedded entitlements inspected before a TestFlight build can be claimed to
   use Production.
-- A generic macOS Release build succeeds locally, but it is signed with an Apple Development
-  identity. Its embedded entitlements retain `com.apple.developer.aps-environment = development`
-  and `get-task-allow = true`, so it is Development evidence rather than a distributable TestFlight
-  archive.
-- A generic iOS Release build reached entitlement generation and asset compilation, but the local
-  build environment could not finish the asset catalogue because no iOS Simulator runtime was
-  available to `actool`. The generated signing entitlements also used the Development APNs
-  environment and `get-task-allow`; this is not a successful distribution archive.
-- The project build number is still `1`; an uploaded TestFlight build needs a deliberate, unique
-  build number.
-- No Production schema change has been deployed, no TestFlight build has been uploaded and no
-  Production user records have been created by this review.
+- The read-only archive verifier rejects the wrong bundle ID, build number, container, CloudKit
+  service, APNs environment, development identity or `get-task-allow` value.
+- An unsigned generic macOS Release build passes in the repository verification environment.
+- The focused release-verification tests compile, but this environment cannot start Xcode's
+  sandboxed test-runner helper. The generic iOS Release build reaches asset compilation but cannot
+  finish because CoreSimulator exposes no iOS runtime to `actool`. These infrastructure limits are
+  not recorded as passing test or iOS build evidence.
+- The production schema remains unpromoted. A dated before-promotion Production schema capture,
+  additive comparison and explicit approval are still required.
+- No TestFlight build has been uploaded and no Production user records have been created by this
+  preparation.
 
-Because CloudKit Production schema promotion is irreversible, explicit approval cannot safely waive
-the missing verification evidence. Promotion and upload remain blocked unless the omitted scenarios
-are completed or issue #154 is deliberately respecified with a documented risk acceptance.
+The readiness state is therefore **READY FOR EXPLICITLY APPROVED PROMOTION AND ARCHIVING**, not a
+claim that RELEASE-03–05 passed. Public release remains gated by #171.
 
 ## Rollback and emergency disable
 
@@ -258,8 +264,10 @@ client rollout rather than attempting to delete production fields:
 
 ## Known limitations before release
 
-- Live baseline cross-device convergence and photo arrival passed. Account-switch, offline,
-  deletion-versus-edit, backup/restore, quota, reinstall and TestFlight evidence is still pending.
+- Live baseline cross-device convergence, photo arrival and non-overlapping edit reconciliation
+  passed. Offline, account-change, quota/storage, reinstall and cross-device backup/restore
+  evidence remains pending in #171.
+- Production promotion and internal TestFlight evidence remain pending in #154.
 - During the recorded Development run, some remote changes became visible only after a longer wait
   or app relaunch. No data was lost, but a foreground-delivery latency guarantee has not been
   established.

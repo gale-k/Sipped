@@ -154,7 +154,9 @@ Local automated tests cover:
 - ongoing import-triggered reconciliation; and
 - fixed-point idempotence on a second pass.
 
-Physical iPhone/macOS multi-device, offline, reinstall, account-switch, quota, TestFlight and
-development-schema verification remains the scope of
-[#154](https://github.com/gale-k/Sipped/issues/154). Production schema promotion remains prohibited
-until that issue and the remaining sync gates are complete.
+Development-schema inspection, photo hydration and bidirectional iPhone/macOS convergence are
+recorded in [iCloud sync release verification](ICLOUD_SYNC_RELEASE_VERIFICATION.md). Production
+promotion and internal TestFlight verification remain the scope of
+[#154](https://github.com/gale-k/Sipped/issues/154). Offline, reinstall, account-change,
+quota/storage and cross-device backup/restore evidence is deferred to
+[#171](https://github.com/gale-k/Sipped/issues/171) and remains a public-release gate.

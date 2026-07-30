@@ -94,6 +94,7 @@ Automated coverage includes large-image dimensions, the encoded-byte ceiling, or
 idempotent canonical encoding, invalid input, cache cleanup, retry after delayed hydration,
 matching-revision partial assets, non-resurrection across revisions and failed-export retention.
 
-No production CloudKit schema is deployed or promoted by this work. Physical two-device,
-TestFlight, quota-recovery and reinstall evidence remains the release gate in
-[#154](https://github.com/gale-k/Sipped/issues/154).
+No production CloudKit schema is deployed or promoted by this work. Production promotion and
+internal TestFlight photo hydration are tracked in
+[#154](https://github.com/gale-k/Sipped/issues/154). Quota-recovery and reinstall evidence remains a
+public-release gate in [#171](https://github.com/gale-k/Sipped/issues/171).
