@@ -3,7 +3,7 @@
 - Status: **repository verification in progress; production schema remains unpromoted**
 - GitHub issue: [#154](https://github.com/gale-k/Sipped/issues/154)
 - Depends on: [#145](https://github.com/gale-k/Sipped/issues/145)–[#153](https://github.com/gale-k/Sipped/issues/153)
-- Last reviewed: 29 July 2026
+- Last reviewed: 30 July 2026
 
 This is the release evidence and operator checklist for Sipped’s first managed SwiftData and
 private CloudKit release. A checked box means that the named environment produced retained
@@ -85,7 +85,7 @@ Status meanings:
 
 | ID | Scenario | Automated evidence | Live evidence | Status |
 | --- | --- | --- | --- | --- |
-| CONCUR-01 | Same-can non-overlapping edits merge; overlapping edits require review | `SippedCanEditConflictTests` | Edit one can concurrently on iPhone and Mac | Automated pass; manual pending |
+| CONCUR-01 | Same-can non-overlapping edits merge; overlapping edits require review | `SippedCanEditConflictTests`, including delayed-import patch coverage | Concurrent Mac title and iPhone note edits both survived delayed import; both devices converged after relaunch | Automated and live regression pass |
 | CONCUR-02 | Remote deletion wins over an active local edit until explicit recreation | `testRemoteDeletionWinsUntilDraftIsExplicitlyRecreated` | Delete on one device while editing on the other | Automated pass; manual pending |
 | CONCUR-03 | Equal offline tag keys reconcile to one deterministic winner | `SippedV4ReconcilerTests` | Create the same tag offline on both devices | Automated pass; manual pending |
 | CONCUR-04 | Different active expeditions converge deterministically per brand | `SippedV4ReconcilerTests` active-pack repair | Activate different packs offline, then reconnect | Automated pass; manual pending |
@@ -93,6 +93,20 @@ Status meanings:
 | CONCUR-06 | Separate cans sharing `backupID` remain separate by immutable `syncID` | `SippedV4ReconcilerTests`, `CloudKitAwareBackupTests` | Add both cans offline, then reconnect | Automated pass; manual pending |
 | CONCUR-07 | Launch and editing work from a complete cached replica while offline | `testOfflineAdoptedLaunchUsesCompleteCachedCloudReplica` | Deny network access, relaunch and edit | Automated pass; manual pending |
 | CONCUR-08 | Offline edits reconcile after connectivity returns | `testOfflineFirstLaunchRetriesDiscoveryAndHoldsNewerLocalEditForReview` | Restore network and observe import/export completion | Automated pass; manual pending |
+
+#### CONCUR-01 live regression record
+
+On 30 July 2026, Kai reran the issue
+[#168](https://github.com/gale-k/Sipped/issues/168) reproduction using the current branch on a
+physical iPhone and the macOS app against the private Development database. Both devices opened
+`Monster — Absolutely Zero` before either saved. The Mac changed only the title and the iPhone
+changed only Notes while its original editor remained open. The iPhone save completed normally,
+without an unnecessary conflict-review screen.
+
+After managed CloudKit import and app relaunch, both devices showed the Mac title and the iPhone
+note together. Restoring the original title and removing the test note on the Mac also propagated
+to the iPhone, proving that the temporary test data was cleaned up. No Production schema action
+was performed.
 
 ### Connectivity, account and storage states
 

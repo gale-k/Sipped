@@ -96,6 +96,16 @@ merge:
 - the same final value on both devices is accepted without a conflict;
 - different local and remote edits to the same field open **Review Changes**.
 
+The form also derives an explicit patch by comparing its detached opening snapshot with the draft.
+Only locally changed fields whose resolved value differs from the current local replica are assigned
+to the SwiftData model. Mutation revision and update time are added once for that patch. This is
+important when another device's edit has reached CloudKit but has not yet imported locally: a
+notes-only save does not place the form's stale name, photo, tags or other properties into SwiftData
+persistent history, so managed CloudKit can preserve those independently changed values.
+
+Status normalisation runs only when status or one of its invariant inputs changes. It is not allowed
+to turn an unrelated notes, rating or tag edit into additional date or buy-again mutations.
+
 The review sheet lists the local and remote values for every overlapping field:
 
 - **Keep Mine** applies the local conflicting fields while still preserving non-overlapping remote
@@ -132,7 +142,8 @@ records or overwriting the recovery copy.
 
 Local automated tests cover:
 
-- non-overlapping, overlapping and equal concurrent can edits;
+- non-overlapping, overlapping and equal concurrent can edits, including a delayed-import field
+  patch regression from [#168](https://github.com/gale-k/Sipped/issues/168);
 - remote deletion and explicit recreation policy;
 - stable can identity versus shared `backupID`;
 - deterministic tag, expedition, association and preference duplicates;

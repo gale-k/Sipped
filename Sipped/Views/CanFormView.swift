@@ -1242,16 +1242,31 @@ struct CanFormView: View {
                 return
             }
 
+            let patch = SippedCanEditPatch(
+                baseValues: editSession.baseValues,
+                draftValues: draftValues,
+                resolvedValues: merge.valuesKeepingMine,
+                currentValues: merge.remoteValues
+            )
+            guard !patch.isEmpty else {
+                // An equal concurrent value or a form saved without edits needs no new revision.
+                // Avoiding even equal assignments keeps SwiftData's persistent history precise.
+                completeSuccessfulSave(for: current, recordsEdit: true)
+                return
+            }
+
             insertStagedTagsIfNeeded()
             let previousPhotoRevision = current.photoRevision
-            apply(merge.valuesKeepingMine, to: current)
-            if SippedCanEditValues(can: current) != merge.remoteValues {
-                // One mutation revision covers the complete atomic form save, including a photo
-                // replacement. Reconciliation can therefore compare whole-record revisions.
+            patch.apply(to: current, tagsBySyncID: availableTagsBySyncID())
+            if patch.requiresStatusNormalisation {
+                // Only status-related edits may produce the model's derived date/buy-again
+                // defaults. A notes-only patch must never rewrite unrelated fields.
                 current.normalizeForStatus()
-                current.recordMutation()
-                try modelContext.saveWithRollback()
             }
+            // One mutation revision covers the complete atomic patch, including a photo
+            // replacement. Unchanged form fields never enter the SwiftData transaction.
+            current.recordMutation()
+            try modelContext.saveWithRollback()
             if previousPhotoRevision != current.photoRevision {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
             }
@@ -1407,38 +1422,6 @@ struct CanFormView: View {
             editionTagSyncIDs: editionTags.map(\.syncID),
             specialTagSyncIDs: specialTags.map(\.syncID)
         )
-    }
-
-    private func apply(_ values: SippedCanEditValues, to can: Can) {
-        let tagsBySyncID = availableTagsBySyncID()
-        can.name = values.name
-        can.aliases = values.aliases
-        can.manuallyStoredBarcodes = values.manuallyStoredBarcodes
-        can.statusRaw = values.statusRaw
-        can.notes = values.notes
-        can.rating = values.rating
-        can.tasteRating = values.tasteRating
-        can.canDesignRating = values.canDesignRating
-        can.chaosRating = values.chaosRating
-        can.emotionalAttachmentRating = values.emotionalAttachmentRating
-        can.photoData = values.photo.data
-        can.photoRevision = values.photo.revision
-        can.dateAdded = values.dateAdded
-        can.dateBought = values.dateBought
-        can.dateDrank = values.dateDrank
-        can.customPrice = values.customPrice
-        can.customCaffeineMilligrams = values.customCaffeineMilligrams
-        can.customTaurineMilligrams = values.customTaurineMilligrams
-        can.customSugarGrams = values.customSugarGrams
-        can.customSizeMilliliters = values.customSizeMilliliters
-        can.occasionTags = values.occasionTags
-        can.moodTags = values.moodTags
-        can.temperatureRaw = values.temperatureRaw
-        can.sizeRaw = values.sizeRaw
-        can.buyAgainRaw = values.buyAgainRaw
-        can.flavourTags = resolvedTags(values.flavourTagSyncIDs, from: tagsBySyncID)
-        can.editionTags = resolvedTags(values.editionTagSyncIDs, from: tagsBySyncID)
-        can.specialTags = resolvedTags(values.specialTagSyncIDs, from: tagsBySyncID)
     }
 
     private func persistedCan(syncID: UUID) throws -> Can? {
