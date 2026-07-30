@@ -17,7 +17,7 @@ point-in-time recovery path, while readable version 13 archives remain merge-onl
 
 | Item | Evidence |
 | --- | --- |
-| Source | `issue-154-live-verification-results` from `3d29bd0222c4944b20a0558925d0cb731757cbe8` |
+| Source | `issue-154-production-readiness` based on `511e325b5e523e04649dc41bd91a1db68a0d2cab` |
 | Xcode | 26.6 (`17F113`) |
 | macOS test host | macOS 26.5.2, Apple silicon |
 | Automated suite | 553 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
@@ -66,7 +66,7 @@ Status meanings:
 | ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Existing-user physical iPhone reached verified cloud V4 `.available` state | Automated and physical iPhone pass |
 | ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Stale generation was retained, refreshed generation verified and share action remained available | Automated and physical iPhone pass; independently opening exported ZIP remains pending |
 | ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Physical iPhone reached the post-export, verified-lease `.available` checkpoint; the Development Console exposes the content-free seed-lease type | Automated, physical iPhone and Console inspection pass |
-| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | Managed copy passed the complete verification gate before `.available` | Automated and physical runtime pass; independent iPhone/Mac count record remains pending |
+| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | iPhone and Mac independently showed 35 tracked, 33 logged, 2 bought and 5 favourites; the inspected can identity, payload and photo also matched | Automated and partial live cross-platform pass; a complete relationship and portable-preference ledger remains pending |
 | ADOPT-05 | Interrupted adoption resumes the same operation and identities | `testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport`, `testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport` | Terminate at each displayed checkpoint and relaunch | Automated pass; manual pending |
 | ADOPT-06 | Failed verification selects the preserved local V4 copy and keeps V3/ZIP evidence | `SippedCloudAdoptionControllerTests` rollback and projection tests | Force a failed verification and inspect the recovery files | Automated pass; manual pending |
 
@@ -126,7 +126,7 @@ was performed.
 | BACKUP-03 | V14 merge and replace preserve stable identities | `testV14RoundTripUsesSyncIDWhenBackupIDsAreSharedAcrossDevices`, `testV14ReplaceDeletesOnlyAbsentRecordsInScopeAndReusesIdentity` | Merge, then replace, while the second device is offline | Automated pass; manual pending |
 | BACKUP-04 | Replace creates a verified local recovery ZIP before deletion | `testDestructiveRecoveryCheckpointIsVerifiedAndContainsNoCloudAccountMetadata` | Copy the checkpoint to Files and verify it independently | Automated pass; manual pending |
 | PHOTO-01 | Large imports are bounded canonical assets | `SippedPhotoAssetPolicyTests` | Import representative large and rotated photos on iPhone and Mac | Automated pass; manual pending |
-| PHOTO-02 | Delayed or missing assets show retryable placeholders | `DrinkDetailPhotoLoaderTests`, `CanPhotoViewerTests` | Open metadata before bytes arrive on the second device | Automated pass; manual pending |
+| PHOTO-02 | Delayed or missing assets show retryable placeholders | `DrinkDetailPhotoLoaderTests`, `CanPhotoViewerTests` | `Monster — Absolutely Zero` hydrated the same custom photo on iPhone and Mac; the delayed-placeholder state was not observed during this run | Automated and cross-device asset-arrival pass; delayed-placeholder manual check remains pending |
 | PHOTO-03 | Thumbnails regenerate locally and never synchronise | `ThumbnailCacheTests` | Delete a thumbnail cache and reopen the can offline | Automated pass; manual pending |
 | PHOTO-04 | Low-storage, network and quota failures retain the canonical local photo | Adoption controller failed-export test | Exercise low-storage and quota-restricted environments | Automated pass; manual pending |
 
@@ -135,8 +135,8 @@ was performed.
 | ID | Scenario | Required evidence | Status |
 | --- | --- | --- | --- |
 | RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots and [`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), reviewed against `SippedSchemaV4` | Manual pass — Development only |
-| RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual pending |
-| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked pending approval |
+| RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual cross-device pass; iPhone-to-Mac and Mac-to-iPhone favourite changes converged |
+| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Blocked by incomplete Development manual matrix; no promotion performed |
 | RELEASE-04 | TestFlight iPhone uses Production and passes the complete matrix | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
 | RELEASE-05 | TestFlight macOS uses Production and passes the complete matrix | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-01–03 |
 | RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
@@ -167,6 +167,29 @@ The Console and export confirm:
 creation/update timestamps. The Production environment remains unpromoted and was not inspected,
 edited or deployed during this Development review.
 
+## Live cross-device baseline record
+
+On 29–30 July 2026, Kai manually verified the current Development private database using a physical
+iPhone and the macOS app. The Mac already held an imported local copy, so this was deliberately not
+recorded as an empty-installation test. Sipped presented **Local data needs review**, showed the
+preserved local counts, restored the private iCloud copy first and held the separate local copy back
+from upload. Kai selected **Keep iCloud Copy**.
+
+After that decision:
+
+- [x] iPhone and Mac both showed 35 tracked cans, 33 logged cans, 2 bought cans and 5 favourites.
+- [x] `Monster — Absolutely Zero` showed the same identity, rating, tags, context, dates and custom
+  photo on both platforms.
+- [x] Marking that can as a favourite on the iPhone propagated to the Mac.
+- [x] Removing the favourite on the Mac propagated back to the iPhone.
+- [x] The temporary non-overlapping title and note edits from CONCUR-01 converged on both devices.
+- [x] Cleanup restored the original title, removed the temporary note and returned the favourite
+  count to five.
+
+Managed imports were asynchronous during this run. Some changes were not visible while both apps
+remained open and appeared after a longer wait or app relaunch. The data converged, but this evidence
+does not claim foreground delivery within a fixed time bound.
+
 ## Production promotion and TestFlight gate
 
 Production promotion is a separate, destructive release operation. Do not select **Deploy Schema Changes**
@@ -182,6 +205,36 @@ After approval:
 5. Upload a new build number to TestFlight.
 6. Run the complete matrix using disposable test accounts and retain results.
 7. Stop release if either platform does not use the Production environment.
+
+### 30 July 2026 readiness decision
+
+Kai explicitly asked to proceed with the Production/TestFlight step while omitting the remaining
+manual scenarios. That request authorises this readiness review, but it cannot satisfy the release
+contract above or issue #154's acceptance criteria. The decision is therefore **NO-GO**:
+
+- The Development schema export exists, but a dated before-promotion Production schema capture does
+  not.
+- Offline reconnection, account separation, deletion-versus-edit, backup/restore, reinstall,
+  low-storage and quota scenarios still lack live results.
+- `Sipped.entitlements` requests the Development APNs environment in source. A distribution archive
+  must be signed and its embedded entitlements inspected before a TestFlight build can be claimed to
+  use Production.
+- A generic macOS Release build succeeds locally, but it is signed with an Apple Development
+  identity. Its embedded entitlements retain `com.apple.developer.aps-environment = development`
+  and `get-task-allow = true`, so it is Development evidence rather than a distributable TestFlight
+  archive.
+- A generic iOS Release build reached entitlement generation and asset compilation, but the local
+  build environment could not finish the asset catalogue because no iOS Simulator runtime was
+  available to `actool`. The generated signing entitlements also used the Development APNs
+  environment and `get-task-allow`; this is not a successful distribution archive.
+- The project build number is still `1`; an uploaded TestFlight build needs a deliberate, unique
+  build number.
+- No Production schema change has been deployed, no TestFlight build has been uploaded and no
+  Production user records have been created by this review.
+
+Because CloudKit Production schema promotion is irreversible, explicit approval cannot safely waive
+the missing verification evidence. Promotion and upload remain blocked unless the omitted scenarios
+are completed or issue #154 is deliberately respecified with a documented risk acceptance.
 
 ## Rollback and emergency disable
 
@@ -205,7 +258,11 @@ client rollout rather than attempting to delete production fields:
 
 ## Known limitations before release
 
-- Live cross-device, account-switch, quota, reinstall and TestFlight evidence is still pending.
+- Live baseline cross-device convergence and photo arrival passed. Account-switch, offline,
+  deletion-versus-edit, backup/restore, quota, reinstall and TestFlight evidence is still pending.
+- During the recorded Development run, some remote changes became visible only after a longer wait
+  or app relaunch. No data was lost, but a foreground-delivery latency guarantee has not been
+  established.
 - An installation that loses its device-local ledger while it owns an **unverified** initial seed
   lease fails closed. Another device cannot take over automatically because it cannot prove
   whether the first device partially uploaded records. Recovery requires the original installation
