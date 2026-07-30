@@ -149,7 +149,10 @@ scenarios passed: public release remains gated by #171 while it is open.
 Before promotion:
 
 1. Review every pending record type, field and index in CloudKit Console.
-2. Capture the current Production schema and compare it with the retained Development export.
+2. Capture the current Production schema and compare it with the retained Development export. The
+   30 July 2026 pre-promotion capture is retained as
+   [`cloudkit-production-before-promotion-2026-07-30.ckdb`](evidence/cloudkit-production-before-promotion-2026-07-30.ckdb);
+   repeat this check if the Console shows newer unsaved schema changes before promotion.
 3. Confirm the change is additive to any existing Production schema. CloudKit Production record
    types and fields cannot be deleted or changed after deployment.
 4. Obtain explicit release approval immediately before promotion.
