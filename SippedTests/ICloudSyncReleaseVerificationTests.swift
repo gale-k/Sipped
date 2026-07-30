@@ -8,8 +8,9 @@ final class ICloudSyncReleaseVerificationTests: XCTestCase {
     let runbook = try sourceText("docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md")
 
     // Stable IDs make omissions visible in code review when the release matrix is edited. They
-    // cover every scenario named by issue #154 without pretending that automated evidence replaces
-    // a physical-device, CloudKit Console or TestFlight result.
+    // cover every scenario retained by the release record without pretending that automated
+    // evidence replaces a physical-device, CloudKit Console or TestFlight result. Deferred live
+    // resilience scenarios remain visible in issue #171.
     let expectedScenarioIDs: Set<String> = [
       "ADOPT-01", "ADOPT-02", "ADOPT-03", "ADOPT-04", "ADOPT-05", "ADOPT-06",
       "HYDRATE-01", "HYDRATE-02", "HYDRATE-03", "HYDRATE-04", "HYDRATE-05", "HYDRATE-06",
@@ -47,6 +48,8 @@ final class ICloudSyncReleaseVerificationTests: XCTestCase {
       "Do not select **Deploy Schema Changes**",
       "explicitly approved promotion",
       "signed iPhone and macOS Release products",
+      "scripts/verify_cloudkit_distribution_archive.sh",
+      "public release remains gated by #171",
       "Rollback and emergency disable",
     ] {
       XCTAssertTrue(runbook.contains(requiredText), "Missing release gate: \(requiredText)")
@@ -81,6 +84,26 @@ final class ICloudSyncReleaseVerificationTests: XCTestCase {
     XCTAssertTrue(schema.contains("CD_targetCanRecord"))
     XCTAssertTrue(schema.contains("CD_syncID"))
     XCTAssertTrue(schema.contains("QUERYABLE SEARCHABLE SORTABLE"))
+  }
+
+  func testDistributionArchiveVerifierRequiresEffectiveProductionEntitlements() throws {
+    let verifier = try sourceText("scripts/verify_cloudkit_distribution_archive.sh")
+
+    // The source entitlement plist is a development template. Release evidence must come from the
+    // effective entitlements embedded in each signed archive, so keep every distribution invariant
+    // explicit and reviewable in the read-only verifier.
+    for requiredText in [
+      "/usr/bin/codesign -d --entitlements :-",
+      "expected_bundle_identifier=\"Kai.Sipped\"",
+      "expected_build_number=\"2\"",
+      "expected_cloud_container=\"iCloud.Kai.Sipped\"",
+      "Apple Development",
+      "push_environment",
+      "production",
+      "get-task-allow",
+    ] {
+      XCTAssertTrue(verifier.contains(requiredText), "Missing archive check: \(requiredText)")
+    }
   }
 
   func testRunbookDocumentsVisionOSExclusionAndUnverifiedLeaseLimitation() throws {

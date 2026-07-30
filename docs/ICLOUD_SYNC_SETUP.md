@@ -135,22 +135,30 @@ performed by the app or its test suite.
 
 ## Production promotion gate
 
-Do **not** select Deploy Schema Changes during #149. Promotion is allowed only after #150–#154
-complete the adoption, reconciliation, assets, backup and multi-device matrix against the
-development environment.
+Do **not** select Deploy Schema Changes while implementing the persistence stack. Issues #150–#153
+completed adoption, reconciliation, assets and cloud-aware backup work. The Development schema and
+live iPhone/macOS convergence baseline are retained in
+[iCloud sync release verification](ICLOUD_SYNC_RELEASE_VERIFICATION.md).
+
+Issue [#154](https://github.com/gale-k/Sipped/issues/154) owns the explicitly approved Production
+promotion and internal TestFlight candidate. Issue
+[#171](https://github.com/gale-k/Sipped/issues/171) owns the deferred offline, account-change,
+quota/storage, reinstall and cross-device backup/restore matrix. That split does not claim those
+scenarios passed: public release remains gated by #171 while it is open.
 
 Before promotion:
 
-1. Verify iPhone and macOS against the same development container, including offline work,
-   deletion/edit conflict cases, delayed relationships and photo hydration.
-2. Verify TestFlight uses the intended production entitlement without seeding production data.
-3. Review every pending record type, field and index in CloudKit Console.
-4. Confirm the change is additive to any existing production schema. CloudKit production record
+1. Review every pending record type, field and index in CloudKit Console.
+2. Capture the current Production schema and compare it with the retained Development export.
+3. Confirm the change is additive to any existing Production schema. CloudKit Production record
    types and fields cannot be deleted or changed after deployment.
-5. Export or record the reviewed development schema and obtain explicit release approval.
+4. Obtain explicit release approval immediately before promotion.
 
 Then an Account Holder or Admin may use CloudKit Console’s **Deploy Schema Changes** action. Schema
-deployment copies types and fields, not development records.
+deployment copies types, fields and indexes, not Development records. After promotion, archive both
+platforms with distribution signing and run
+`scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` before uploading build `2`
+to internal TestFlight.
 
 Apple reference:
 [Deploying an iCloud container’s schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).

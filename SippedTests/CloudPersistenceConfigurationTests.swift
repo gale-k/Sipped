@@ -128,6 +128,23 @@ final class CloudPersistenceConfigurationTests: XCTestCase {
     ] {
       XCTAssertTrue(project.contains(requiredSetting), "Missing project setting \(requiredSetting)")
     }
+
+    // Both development and distribution builds use the deliberate TestFlight candidate number.
+    // Keeping this assertion next to the entitlement checks prevents an old build string from
+    // being uploaded after a persistence or CloudKit change.
+    XCTAssertEqual(
+      project.components(separatedBy: "CURRENT_PROJECT_VERSION = 2;").count - 1,
+      2
+    )
+
+    // Debug keeps its convenient development identity, while Release allows automatic signing to
+    // choose the distribution identity required by the archive/export operation.
+    XCTAssertEqual(
+      project.components(
+        separatedBy: "\"CODE_SIGN_IDENTITY[sdk=macosx*]\" = \"Apple Development\";"
+      ).count - 1,
+      1
+    )
   }
 
   #if DEBUG && !os(visionOS)

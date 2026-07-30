@@ -213,12 +213,12 @@ without discarding the local payload. See
 
 ## Scope still gated
 
-This implementation does not promote the production schema. The following remain prerequisites:
+This implementation does not promote the Production schema. General cloud-aware backup, import and
+restore semantics are complete in [#153](https://github.com/gale-k/Sipped/issues/153). Production
+promotion and internal TestFlight verification are tracked in
+[#154](https://github.com/gale-k/Sipped/issues/154), and require the additive schema review and
+explicit approval documented in [iCloud and CloudKit setup](ICLOUD_SYNC_SETUP.md).
 
-- [#153](https://github.com/gale-k/Sipped/issues/153): general cloud-aware backup, import and
-  restore semantics; and
-- [#154](https://github.com/gale-k/Sipped/issues/154): physical multi-device, offline,
-  reinstall, account-switch, TestFlight and platform verification.
-
-CloudKit Console production schema promotion remains prohibited until those gates and the
-development-schema review in [iCloud and CloudKit setup](ICLOUD_SYNC_SETUP.md) are complete.
+Offline, reinstall, account-change, quota/storage and cross-device backup/restore verification is
+tracked separately in [#171](https://github.com/gale-k/Sipped/issues/171). Public release remains
+blocked while that deferred matrix is open.

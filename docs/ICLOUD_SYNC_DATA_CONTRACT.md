@@ -25,10 +25,11 @@ In this document:
 - **Recovery artefact** means a local or user-exported snapshot used for rollback or point-in-time
   recovery. CloudKit is synchronisation and is not a recovery archive.
 
-Issues #147–#150 implement the V4 representation, preference split, explicit
-capability/configuration and existing-user adoption described here. Ongoing remote reconciliation,
-asset policy, cloud-aware general restore and the release verification matrix remain gated by
-#151–#154.
+Issues #147–#153 implement the V4 representation, preference split, explicit
+capability/configuration, existing-user adoption, remote reconciliation, asset policy and
+cloud-aware restore described here. Production promotion and internal TestFlight verification are
+tracked by #154. The deferred offline, account-change, quota/storage, reinstall and cross-device
+backup/restore matrix is tracked by #171 and remains a public-release gate.
 
 ## Product policy
 
@@ -308,8 +309,8 @@ While sync is active:
 - Their navigation, window restoration, app icon, accessibility and form-factor presentation remain
   independent.
 - iPad shares the iOS executable and entitlement but selects an explicit local V4 configuration.
-  It must not join the private database until it has its own #154 verification matrix.
-- visionOS is deliberately excluded from the first sync release. Until it has the full #154
+  It must not join the private database until it has its own verification matrix.
+- visionOS is deliberately excluded from the first sync release. Until it has a full
   verification matrix, its application store must be explicitly local and must not discover the
   CloudKit container automatically.
 - Tests, previews, fixtures, migration staging, rollback and recovery stores are local on every
@@ -324,13 +325,13 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | A separate CloudKit-compatible V4 defines immutable sync IDs, optional/defaulted storage, a two-phase V3 representation seam and application-level reconciliation. The adoption ledger now selects only a verified fresh V4 store. | Keep the preserved V3 store outside the V4 migration plan and retain it for rollback. | #147 and #150 complete |
 | `portable-brand-preferences-v1.json` and `device-local-preferences-v1.json` now split the preserved combined source. | Portable brand records and local navigation storage are separate; deterministic V4 records are ready for adoption. | #148 complete |
 | Portable UserDefaults now have independently keyed V4 value records; `BackupAppSettings` still includes some target-local notification, appearance and layout state. | V4 capture excludes device-local values; issue #153 owns the separately versioned backup change. | #148 complete; #153 |
-| The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration exist. Verified adoption selects it only on iPhone and macOS; every nonproduction, iPad and visionOS store remains `.none`. | Keep production schema promotion disabled until the remaining verification epic is complete. | #149 and #150 complete; #154 |
+| The shared iOS/macOS entitlement and explicit private `SippedCloudV4` configuration exist. Verified adoption selects it only on iPhone and macOS; every nonproduction, iPad and visionOS store remains `.none`. | Promote only after an additive schema review and explicit approval; verify the signed internal TestFlight archives. | #149 and #150 complete; #154 |
 | V1→V3 migration opens one local store after verifying a V1 safety ZIP. Adoption preserves that store and seeds a fresh V4 cloud replica through a resumable verified flow. | Keep the V3 evidence and current verified v13 safety ZIP after cutover and rollback. | #150 complete |
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
-| Revision-aware, idempotent remote reconciliation observes successful managed imports; can forms three-way merge non-overlapping changes and review overlapping edits, while delete wins without reusing the deleted sync identity. | Keep production schema promotion gated until physical multi-device verification. | #151 complete; #154 |
-| iOS and macOS now share bounded ImageIO normalisation; thumbnails stay local, delayed assets have placeholders/retry, and managed-export failures preserve local bytes. | Keep physical multi-device and quota-recovery evidence as a release gate. | #152 complete; #154 |
-| Backup v13 is merge-only and exports a local snapshot without cloud status copy. | Retain manual backup; add stable sync IDs, cloud warnings and explicit replace/recovery semantics. | #153 |
-| Development schema creation is verified, but no end-to-end multi-device or production CloudKit verification has occurred. | Complete physical multi-device, offline, account, TestFlight and rollback evidence before production promotion. | #154 |
+| Revision-aware, idempotent remote reconciliation observes successful managed imports; can forms three-way merge non-overlapping changes and review overlapping edits, while delete wins without reusing the deleted sync identity. | Retain live conflict evidence and finish deferred resilience verification before public release. | #151 and #168 complete; #171 |
+| iOS and macOS now share bounded ImageIO normalisation; thumbnails stay local, delayed assets have placeholders/retry, and managed-export failures preserve local bytes. | Retain cross-device hydration evidence; quota-recovery remains a public-release gate. | #152 complete; #171 |
+| Backup v14 preserves stable sync IDs, warns when sync is active and requires verified recovery checkpoints for replacement. | Retain manual ZIP backup after sync; verify cross-device restore behaviour before public release. | #153 complete; #171 |
+| The Development schema and live iPhone/macOS baseline are verified; Production remains unpromoted and no TestFlight candidate has been uploaded. | Perform additive Production promotion and signed internal TestFlight verification, while #171 remains the public-release gate. | #154 |
 
 ## Acceptance map for issue #146
 
