@@ -163,5 +163,11 @@ platforms with distribution signing and run
 `scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` before uploading build `2`
 to internal TestFlight.
 
+The first Production schema promotion for `iCloud.Kai.Sipped` was explicitly approved and completed
+on 30 July 2026. The retained post-promotion export is
+[`cloudkit-production-after-promotion-2026-07-30.ckdb`](evidence/cloudkit-production-after-promotion-2026-07-30.ckdb)
+and matches the retained Development schema export byte-for-byte. Future schema promotions must
+repeat the same before/after export, additive comparison and explicit approval process.
+
 Apple reference:
 [Deploying an iCloud container’s schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).

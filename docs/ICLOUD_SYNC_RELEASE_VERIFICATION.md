@@ -1,6 +1,6 @@
 # iCloud sync release verification
 
-- Status: **repository verification in progress; production schema remains unpromoted**
+- Status: **Production schema promoted; distribution archive and TestFlight verification pending**
 - GitHub issue: [#154](https://github.com/gale-k/Sipped/issues/154)
 - Depends on: [#145](https://github.com/gale-k/Sipped/issues/145)–[#153](https://github.com/gale-k/Sipped/issues/153)
 - Last reviewed: 30 July 2026
@@ -24,7 +24,7 @@ point-in-time recovery path, while readable version 13 archives remain merge-onl
 | iPhone runtime | Signed Debug build installed and launched on a physical iPhone 17 Pro Max (iOS 26.5.2); simulator fallback also passed |
 | CloudKit container | `iCloud.Kai.Sipped`, private database |
 | Development schema | Inspected and exported from the private Development database on 29 July 2026 |
-| Production schema | Pre-promotion export retained; **not promoted** |
+| Production schema | Pre- and post-promotion exports retained; promoted on 30 July 2026 |
 | TestFlight | **Not uploaded or verified** |
 | visionOS | Deliberately local-only and excluded from first-release iCloud sync; the Xcode platform component is not installed |
 
@@ -136,7 +136,7 @@ was performed.
 | --- | --- | --- | --- |
 | RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots and [`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), reviewed against `SippedSchemaV4` | Manual pass — Development only |
 | RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual cross-device pass; iPhone-to-Mac and Mac-to-iPhone favourite changes converged |
-| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Pre-promotion capture retained and additive comparison passed; blocked pending explicit approval and promotion |
+| RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Manual pass — explicitly approved, promoted definitions only, and post-promotion export matches Development |
 | RELEASE-04 | Internal TestFlight iPhone uses Production and passes the release-candidate baseline | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-03 |
 | RELEASE-05 | Internal TestFlight macOS uses Production and passes the release-candidate baseline | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-03 |
 | RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
@@ -181,6 +181,24 @@ stable-ID index is therefore additive. This comparison does **not** promote the 
 approve the irreversible Production action; it only satisfies the retained before-promotion capture
 and additive-review evidence gate.
 
+## Production post-promotion schema capture
+
+Kai explicitly approved promoting the Sipped CloudKit schema to Production for `iCloud.Kai.Sipped`
+on 30 July 2026, immediately before using CloudKit Console's **Deploy Schema Changes** action. The
+promotion created schema definitions only; no Development records were copied, and neither
+environment was reset or deleted.
+
+Kai then exported the private Production database schema again. The retained post-promotion export is
+[`cloudkit-production-after-promotion-2026-07-30.ckdb`](evidence/cloudkit-production-after-promotion-2026-07-30.ckdb),
+SHA-256 `c11410be028a81dc828012ee538931bf53f7d791491501e0cd4e4383093e1b5d`. It is a schema-only
+`DEFINE SCHEMA` export: it contains no record values, photos or other private user content.
+
+The post-promotion Production export matches the retained Development export byte-for-byte. It
+contains `Can`, `Tag`, `ExpeditionPack`, `ExpeditionItem`, `GlobalDrinkAssociation`,
+`PortableBrandPreference`, `PortableAppPreference`, `FridgeLayout`, `SippedInitialSeedLeaseV1`,
+`CDMR` and `Users`, including the expected V4 stable-ID fields, asset fields and managed SwiftData
+schema metadata.
+
 ## Live cross-device baseline record
 
 On 29–30 July 2026, Kai manually verified the current Development private database using a physical
@@ -206,25 +224,19 @@ does not claim foreground delivery within a fixed time bound.
 
 ## Production promotion and TestFlight gate
 
-Production promotion is a separate, irreversible release operation. Do not select **Deploy Schema
-Changes** until the retained Development schema and dated pre-promotion Production capture above
-have been reviewed immediately before promotion, no reproducible data-loss or uncontrolled-duplicate
-defect remains from the completed baseline, and the user has explicitly approved promotion.
+Production promotion is irreversible and has now been completed for the additive Sipped V4 schema.
+The retained before/after exports above are the release evidence for that operation. The remaining
+#154 work starts at distribution archiving and TestFlight verification.
 
-After approval:
+After schema promotion:
 
-1. Reconfirm the current Production and Development schemas have not drifted since the retained
-   captures.
-2. Confirm every pending change is still additive.
-3. Promote schema types and fields only; do not copy Development records.
-4. Capture and retain the post-promotion Production schema export.
-5. Archive signed iPhone and macOS Release products and inspect their embedded entitlements.
-6. Run `scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` against both
+1. Archive signed iPhone and macOS Release products and inspect their embedded entitlements.
+2. Run `scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` against both
    distribution archives.
-7. Upload build `2` to internal TestFlight.
-8. Run the release-candidate baseline using disposable Production data and retain results.
-9. Leave public distribution disabled while #171 remains open.
-10. Stop release if either platform does not use the Production environment.
+3. Upload build `2` to internal TestFlight.
+4. Run the release-candidate baseline using disposable Production data and retain results.
+5. Leave public distribution disabled while #171 remains open.
+6. Stop release if either platform does not use the Production environment.
 
 ### 30 July 2026 readiness decision
 
@@ -250,14 +262,13 @@ Repository preparation for #154 is ready for review:
   sandboxed test-runner helper. The generic iOS Release build reaches asset compilation but cannot
   finish because CoreSimulator exposes no iOS runtime to `actool`. These infrastructure limits are
   not recorded as passing test or iOS build evidence.
-- The production schema remains unpromoted. A dated before-promotion Production schema capture is
-  retained and the initial comparison is additive, but explicit approval, promotion and the
-  post-promotion Production export are still required.
+- The Production schema was explicitly approved and promoted. Dated before- and post-promotion
+  Production schema captures are retained, and the post-promotion export matches Development.
 - No TestFlight build has been uploaded and no Production user records have been created by this
   preparation.
 
-The readiness state is therefore **READY FOR EXPLICITLY APPROVED PROMOTION AND ARCHIVING**, not a
-claim that RELEASE-03–05 passed. Public release remains gated by #171.
+The readiness state is therefore **READY FOR DISTRIBUTION ARCHIVING AND INTERNAL TESTFLIGHT**, not
+a claim that RELEASE-04–05 passed. Public release remains gated by #171.
 
 ## Rollback and emergency disable
 
