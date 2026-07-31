@@ -126,8 +126,14 @@ struct BrandAndFridgeSettingsView: View {
   }
 
   var body: some View {
-    List {
-      Section {
+    SippedSettingsPage(
+      title: "Brand & Fridge",
+      accessibilityIdentifier: "settings.page.brand-fridge"
+    ) {
+      SippedSettingsSection(
+        title: "Brands",
+        subtitle: "Create, rename, enable, disable and configure brands without changing their saved identities."
+      ) {
         // Keep the combined Brand & Fridge route stable while giving the staged brand editor enough
         // room on a dedicated child page. The destination receives the existing controller and
         // draft workflow, so this navigation change does not introduce a second source of truth.
@@ -138,93 +144,104 @@ struct BrandAndFridgeSettingsView: View {
             presentationChanged: brandEditorPresentationChanged
           )
         } label: {
-          Label("Manage Brands", systemImage: "slider.horizontal.3")
+          SettingsActionLabel(
+            title: "Manage Brands",
+            subtitle: "Edit brand identities, visibility and presentation.",
+            systemImage: "slider.horizontal.3"
+          )
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("brand-fridge.manage")
-      } header: {
-        Text("Brands")
-      } footer: {
-        Text("Create, rename, enable, disable and configure brands without changing their saved identities.")
       }
-      // Grouped List rows otherwise fall back to the platform's white material. Using the shared
-      // elevated-card token keeps every section surface in sync with the selected Sipped theme.
-      .listRowBackground(SippedThemeColor.elevatedCard)
 
-      Section {
-        Picker("When Sipped opens", selection: startupModeBinding) {
-          ForEach(AppStartupMode.allCases) { mode in
-            Text(mode.title).tag(mode)
+      SippedSettingsSectionDivider()
+
+      SippedSettingsControlSection(
+        title: "Startup",
+        subtitle: "Choose where Sipped opens. This keeps using the existing launch preference."
+      ) {
+        VStack(alignment: .leading, spacing: 10) {
+          Picker("When Sipped opens", selection: startupModeBinding) {
+            ForEach(AppStartupMode.allCases) { mode in
+              Text(mode.title).tag(mode)
+            }
+          }
+          .pickerStyle(.menu)
+          .disabled(brandPreferencesController.loadErrorMessage != nil)
+          .accessibilityIdentifier("brand-fridge.startup.picker")
+
+          Text(brandPreferencesController.document.startupMode.explanation)
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+
+      SippedSettingsSectionDivider()
+
+      SippedSettingsSection(
+        title: "Fridge Style",
+        subtitle: "Presentation changes save immediately and update the Fridge tab through its existing preferences."
+      ) {
+        SippedSettingsContentCard {
+          VStack(alignment: .leading, spacing: 14) {
+            Picker("Fridge Style", selection: selectedFridgeOption) {
+              ForEach(FridgeSettingsOption.allCases) { option in
+                Text(option.title).tag(option)
+              }
+            }
+            // The four full names do not fit reliably into compact horizontal segments. The inline
+            // picker retains a full target for every option inside the shared Settings card.
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .onChange(of: selectedFridgeOption.wrappedValue) {
+              SippedHaptics.selection()
+            }
+            // Home has always forced its semantic list at accessibility text sizes. Disabling the
+            // effective List selection preserves that behaviour without offering an inapplicable mode.
+            .disabled(dynamicTypeSize.isAccessibilitySize)
+            .accessibilityIdentifier("brand-fridge.style.picker")
+
+            Text(selectedFridgeOptionExplanation)
+              .font(.caption)
+              .foregroundStyle(SippedThemeColor.secondaryText)
+              .fixedSize(horizontal: false, vertical: true)
+
+            SippedSettingsActionButton(
+              title: "Reset Fridge Style",
+              systemImage: "arrow.counterclockwise",
+              kind: .reset
+            ) {
+              // Reset keeps the established AppStorage key and intentionally leaves the separate
+              // List/Fridge presentation choice untouched, matching the previous behaviour.
+              fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
+              SippedHaptics.selection()
+            }
+            .accessibilityIdentifier("brand-fridge.style.reset")
           }
         }
-        .pickerStyle(.menu)
-        .disabled(brandPreferencesController.loadErrorMessage != nil)
-        .accessibilityIdentifier("brand-fridge.startup.picker")
-
-        Text(brandPreferencesController.document.startupMode.explanation)
-          .font(.caption)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-          .fixedSize(horizontal: false, vertical: true)
-      } header: {
-        Text("Startup")
-      } footer: {
-        Text("This choice is saved immediately and keeps using the existing launch preference.")
       }
-      .listRowBackground(SippedThemeColor.elevatedCard)
 
-      Section {
-        Picker("Fridge Style", selection: selectedFridgeOption) {
-          ForEach(FridgeSettingsOption.allCases) { option in
-            Text(option.title).tag(option)
-          }
-        }
-        // The four full names do not fit reliably into compact horizontal segments. Keeping the
-        // native inline picker directly in the Section gives every option a full List-row target.
-        .pickerStyle(.inline)
-        .labelsHidden()
-        .onChange(of: selectedFridgeOption.wrappedValue) {
-          SippedHaptics.selection()
-        }
-        // Home has always forced its semantic list at accessibility text sizes. Disabling the
-        // effective List selection preserves that behaviour without offering an inapplicable mode.
-        .disabled(dynamicTypeSize.isAccessibilitySize)
-        .accessibilityIdentifier("brand-fridge.style.picker")
+      SippedSettingsSectionDivider()
 
-        Text(selectedFridgeOptionExplanation)
-          .font(.caption)
-          .foregroundStyle(SippedThemeColor.secondaryText)
-          .fixedSize(horizontal: false, vertical: true)
-
-        Button("Reset Fridge Style") {
-          fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
-          SippedHaptics.selection()
-        }
-        .accessibilityIdentifier("brand-fridge.style.reset")
-      } header: {
-        Text("Fridge Style")
-      } footer: {
-        Text("Presentation changes are saved immediately and update the Fridge tab through its existing preferences.")
-      }
-      .listRowBackground(SippedThemeColor.elevatedCard)
-
-      Section {
+      SippedSettingsSection(
+        title: "Fridge Organisation",
+        subtitle: "\(layoutEditingMode.explanation) Hide brands or restore the default order in the staged editor."
+      ) {
         Button {
           SippedHaptics.selection()
           editFridge()
         } label: {
-          Label(layoutEditingMode.settingsActionTitle, systemImage: "square.grid.2x2")
+          SettingsActionLabel(
+            title: layoutEditingMode.settingsActionTitle,
+            subtitle: "Edit the order and visibility for this presentation.",
+            systemImage: "square.grid.2x2"
+          )
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("brand-fridge.organisation.edit")
-      } header: {
-        Text("Fridge Organisation")
-      } footer: {
-        Text("\(layoutEditingMode.explanation) Hide brands or restore the default order in the staged editor.")
       }
-      .listRowBackground(SippedThemeColor.elevatedCard)
     }
-    .scrollContentBackground(.hidden)
-    .sippedScreenBackground()
-    .navigationTitle("Brand & Fridge")
-    .sippedInlineNavigationTitle()
     .alert("Couldn’t save startup preference", isPresented: startupSaveErrorBinding) {
       Button("OK", role: .cancel) { startupSaveErrorMessage = nil }
     } message: {

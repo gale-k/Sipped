@@ -4,7 +4,12 @@ Sipped keeps drink taxonomy, context presets, and defaults as three deliberately
 
 ## Tags
 
-`Settings → Tags` shows Drink Tags and Context Tags directly beneath their own headings, without intermediate destination cards. The Drink Tags area manages Edition, Flavour, and Special tags. Edition and Flavour tags are scoped to the selected brand; a labelled visual rule separates them from the global Special tags shared across every brand. SwiftData identity and `brandIDRaw` remain authoritative, so matching display names across brands never merge.
+`Settings → Tags` shows Drink Tags and Context Tags directly beneath their own shared headings,
+without intermediate destination cards. The Drink Tags area manages Edition, Flavour, and Special
+tags. Its labelled Brand picker uses the same heading and elevated control surface as Defaults and
+Missing Data. Edition and Flavour tags are scoped to the selected brand; a labelled visual rule
+separates them from the global Special tags shared across every brand. SwiftData identity and
+`brandIDRaw` remain authoritative, so matching display names across brands never merge.
 
 The Context Tags area manages reusable Moods and Occasions. The catalogue is stored as a versioned
 preference document. Drink records continue storing `moodTags` and `occasionTags` string arrays.
@@ -20,6 +25,10 @@ Defaults stores starter price and can size in the versioned `brandDefaults.v1` d
 Monster installations fall back to the historical `defaultEstimatedPrice` and `defaultCanSize`
 values until Monster receives an explicit brand entry; other brands start at neutral £2 and 500ml
 values without inheriting Monster's personalised choices.
+
+The Brand picker, Overall Defaults and Edition Defaults are direct shared Settings sections. Their
+presentation is centralised, but the optional brand binding and brand-change clearing of the local
+Edition selection remain unchanged.
 
 Edition Defaults lists only Edition tags owned by the chosen brand. Equal Edition names in different
 brands remain separate SwiftData identities. Nutrition resolution remains deterministic:

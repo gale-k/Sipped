@@ -33,13 +33,15 @@ extension SettingsView {
                     appearanceSection(section)
                 }
 
-                Button(role: .destructive) {
+                SippedSettingsActionButton(
+                    title: "Reset All Appearance Settings",
+                    systemImage: "arrow.counterclockwise",
+                    kind: .reset
+                ) {
+                    // Resetting visual preferences keeps every collection record and can be changed
+                    // again immediately, so it uses the shared neutral reset hierarchy.
                     showingAppearanceResetConfirmation = true
-                } label: {
-                    Label("Reset All Appearance Settings", systemImage: "arrow.counterclockwise")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
                 .accessibilityHint("Restores visual defaults without changing your collection or logs.")
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.78), value: draftThemeRaw)
@@ -80,44 +82,7 @@ extension SettingsView {
     private var dailyAppearanceSettings: AnyView {
         AnyView(
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    // This symbol is available on every supported iOS runtime; the former
-                    // sparkles variant rendered as an empty square and emitted a console fault.
-                    Image(systemName: AppearanceSettingsSymbols.dailyRandom)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.accentText)
-                        .frame(width: 30, height: 30)
-                        .background(
-                            SippedThemeColor.accent.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Random Appearance Each Day")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.primaryText)
-                        Text("Give Sipped a different theme, can header and collection shelf style each day.")
-                            .font(.caption)
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Toggle("", isOn: Binding(
-                        get: { dailyAppearanceController.isEnabled },
-                        set: { enabled in
-                            dailyAppearanceController.setEnabled(
-                                enabled,
-                                profile: dailyAccessibilityProfile
-                            )
-                            SippedHaptics.selection()
-                        }
-                    ))
-                    .labelsHidden()
-                    .sippedThemeTint()
-                    .accessibilityIdentifier("appearance.daily.toggle")
-                }
+                dailyAppearanceHeader
 
                 if dailyAppearanceController.isEnabled,
                    let bundle = dailyAppearanceController.currentBundle {
@@ -153,6 +118,73 @@ extension SettingsView {
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
             .animation(.easeInOut(duration: 0.2), value: dailyAppearanceController.isEnabled)
         )
+    }
+
+    @ViewBuilder
+    private var dailyAppearanceHeader: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Accessibility sizes separate the fixed-size chrome from the copy so neither the
+            // icon nor toggle can collide with the enlarged title and explanation.
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    dailyAppearanceIcon
+                    Spacer(minLength: 0)
+                    dailyAppearanceToggle
+                }
+                dailyAppearanceCopy
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                dailyAppearanceIcon
+                dailyAppearanceCopy
+                Spacer(minLength: 0)
+                dailyAppearanceToggle
+            }
+        }
+    }
+
+    private var dailyAppearanceIcon: some View {
+        // This symbol is available on every supported iOS runtime; the former sparkles variant
+        // rendered as an empty square and emitted a console fault.
+        Image(systemName: AppearanceSettingsSymbols.dailyRandom)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(SippedThemeColor.accentText)
+            .frame(width: 30, height: 30)
+            .background(
+                SippedThemeColor.accent.opacity(0.14),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+    }
+
+    private var dailyAppearanceCopy: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Random Appearance Each Day")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Text("Give Sipped a different theme, can header and collection shelf style each day.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var dailyAppearanceToggle: some View {
+        // The helper owns the original binding unchanged while allowing the surrounding layout to
+        // choose a horizontal or stacked presentation for the current Dynamic Type category.
+        Toggle("", isOn: Binding(
+            get: { dailyAppearanceController.isEnabled },
+            set: { enabled in
+                dailyAppearanceController.setEnabled(
+                    enabled,
+                    profile: dailyAccessibilityProfile
+                )
+                SippedHaptics.selection()
+            }
+        ))
+        .labelsHidden()
+        .sippedThemeTint()
+        .accessibilityIdentifier("appearance.daily.toggle")
     }
 
     private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {
@@ -681,13 +713,16 @@ extension SettingsView {
 
     @ViewBuilder
     func appearanceResetButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title) {
+        SippedSettingsActionButton(
+            title: title,
+            systemImage: "arrow.counterclockwise",
+            kind: .reset
+        ) {
+            // Every per-section appearance reset uses the same neutral treatment and preserves the
+            // original storage mutation supplied by its caller.
             action()
             SippedHaptics.selection()
         }
-        .font(.caption.weight(.semibold))
-        .buttonStyle(.borderless)
-        .foregroundStyle(SippedThemeColor.secondaryText)
     }
 
     var previewColorScheme: ColorScheme {

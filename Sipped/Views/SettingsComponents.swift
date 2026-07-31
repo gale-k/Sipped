@@ -3,6 +3,378 @@ import SwiftData
 import UniformTypeIdentifiers
 
 // Reusable settings and restore views are separate so SettingsView focuses on app state and actions.
+struct SippedSettingsPage<Content: View>: View {
+    let title: String
+    let accessibilityIdentifier: String
+    let content: Content
+
+    init(
+        title: String,
+        accessibilityIdentifier: String,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            // Every Settings destination now consumes the same readable lane, vertical rhythm and
+            // safe-area treatment while its feature-specific controls remain supplied by the caller.
+            VStack(
+                alignment: .leading,
+                spacing: SippedPrimaryContentLayout.settingsSectionSpacing
+            ) {
+                content
+            }
+            .sippedPrimaryContentLayout(
+                topPadding: SippedPrimaryContentLayout.settingsPagePadding,
+                bottomPadding: SippedPrimaryContentLayout.settingsPagePadding
+            )
+        }
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground()
+        .navigationTitle(title)
+        .sippedInlineNavigationTitle()
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
+struct SippedSettingsSectionHeader: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        // Direct headings sit on the page background so hierarchy is consistent even when the
+        // section content is a picker surface, a card, or a disclosure region.
+        VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.settingsHeaderSpacing) {
+            Text(title)
+                .font(.title3.bold())
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sippedThemeResponsive()
+    }
+}
+
+struct SippedSettingsSection<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let content: Content
+
+    init(
+        title: String,
+        subtitle: String,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.content = content()
+    }
+
+    var body: some View {
+        // One direct heading pattern protects flattened pages such as Defaults and Tags from
+        // regaining intermediate navigation-style cards during later visual changes.
+        VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.settingsContentSpacing) {
+            SippedSettingsSectionHeader(title: title, subtitle: subtitle)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SippedSettingsContentCard<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        // Feature controls keep their established bindings inside one shared card shell; this view
+        // owns presentation only and deliberately introduces no local or persisted state.
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(SippedPrimaryContentLayout.cardPadding)
+            .sippedPrimaryCardStyle()
+    }
+}
+
+struct SippedSettingsControlSurface<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(
+            cornerRadius: SippedPrimaryContentLayout.settingsControlCornerRadius
+        )
+
+        // Pickers and similarly compact controls use the same elevated labelled surface on every
+        // page, including Defaults, Tags and Missing Data.
+        content
+            // Menu-backed pickers can wrap to multiple lines at accessibility sizes. Preserve
+            // their ideal vertical height so the shared surface never trims the final line.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(SippedPrimaryContentLayout.settingsControlPadding)
+            .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
+            .background(SippedThemeColor.elevatedCard, in: shape)
+            .overlay(shape.stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
+            .sippedThemeResponsive()
+    }
+}
+
+struct SippedSettingsControlSection<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let content: Content
+
+    init(
+        title: String,
+        subtitle: String,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.content = content()
+    }
+
+    var body: some View {
+        // Composing the shared heading and control surface prevents picker labels from becoming
+        // unlabeled floating menus or one-off full cards on different Settings destinations.
+        SippedSettingsSection(title: title, subtitle: subtitle) {
+            SippedSettingsControlSurface {
+                content
+            }
+        }
+    }
+}
+
+struct SippedSettingsMenuValueLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let value: String
+
+    var body: some View {
+        // A custom menu label avoids the fixed internal height used by menu-style Picker, which
+        // trims multiline selected values at accessibility text sizes.
+        HStack(alignment: .center, spacing: 12) {
+            Text(value)
+                .font(.headline)
+                .foregroundStyle(SippedThemeColor.accentText)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(SippedThemeColor.accentText)
+                .fixedSize()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+struct SippedSettingsSectionDivider: View {
+    var body: some View {
+        // A semantic divider separates sibling direct sections without creating another container.
+        Divider()
+            .overlay(SippedThemeColor.strongSurfaceStroke)
+            .accessibilityHidden(true)
+    }
+}
+
+struct SippedSettingsDisclosureSection<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    @Binding var isExpanded: Bool
+    let content: Content
+
+    init(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        _isExpanded = isExpanded
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.settingsContentSpacing) {
+            Button {
+                SippedHaptics.selection()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                disclosureLabel
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Collapses this settings section." : "Expands this settings section.")
+
+            if isExpanded {
+                SippedSettingsContentCard {
+                    content
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded)
+    }
+
+    @ViewBuilder
+    private var disclosureLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Accessibility text receives the full content lane below the compact icon row,
+            // preventing the icon and chevron from compressing either heading into fragments.
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    disclosureIcon
+                    Spacer(minLength: 0)
+                    disclosureChevron
+                }
+                SippedSettingsSectionHeader(title: title, subtitle: subtitle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // Standard text sizes keep the familiar single-row disclosure presentation.
+            HStack(alignment: .top, spacing: 12) {
+                disclosureIcon
+                SippedSettingsSectionHeader(title: title, subtitle: subtitle)
+                disclosureChevron
+            }
+        }
+    }
+
+    private var disclosureIcon: some View {
+        Image(systemName: systemImage)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.accentText)
+            .frame(width: 28, height: 28)
+    }
+
+    private var disclosureChevron: some View {
+        Image(systemName: "chevron.down")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .rotationEffect(.degrees(isExpanded ? 0 : -90))
+            .frame(minHeight: 28)
+    }
+}
+
+enum SippedSettingsActionKind {
+    case primary
+    case reset
+    case destructive
+}
+
+struct SippedSettingsActionButton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let title: String
+    let subtitle: String?
+    let systemImage: String
+    let kind: SippedSettingsActionKind
+    let action: () -> Void
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        systemImage: String,
+        kind: SippedSettingsActionKind,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        self.kind = kind
+        self.action = action
+    }
+
+    var body: some View {
+        // The role controls semantics and colour together: resets remain neutral, primary actions
+        // use the accent, and only irreversible operations receive the destructive treatment.
+        switch kind {
+        case .primary:
+            actionButton
+                .sippedPrimaryAction()
+        case .reset:
+            actionButton
+                .sippedSecondaryAction()
+        case .destructive:
+            destructiveActionButton
+                .sippedDestructiveAction()
+        }
+    }
+
+    private var actionButton: some View {
+        Button(action: action) {
+            actionLabel
+        }
+    }
+
+    private var destructiveActionButton: some View {
+        Button(role: .destructive, action: action) {
+            actionLabel
+        }
+    }
+
+    @ViewBuilder
+    private var actionLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Moving the symbol above the copy leaves the whole button width available to large
+            // text while preserving one generous, tappable action surface.
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: systemImage)
+                actionCopy
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                actionCopy
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
+        }
+    }
+
+    private var actionCopy: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .fontWeight(.regular)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 struct SettingsMetricTile: View {
     let label: String
     let value: Int
@@ -34,32 +406,33 @@ struct SettingsMetricTile: View {
 }
 
 struct SettingsActionLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let title: String
     let subtitle: String
     let systemImage: String
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.onAccent)
-                .frame(width: 40, height: 40)
-                .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 10))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.primaryText)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // Keeping navigation chrome on its own row gives the title and explanation the
+                // full card width at accessibility sizes instead of forcing narrow word wrapping.
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        actionIcon
+                        Spacer(minLength: 0)
+                        actionChevron
+                    }
+                    actionCopy
+                }
+            } else {
+                HStack(spacing: 12) {
+                    actionIcon
+                    actionCopy
+                    Spacer(minLength: 0)
+                    actionChevron
+                }
             }
-
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(14)
         .frame(minHeight: 68)
@@ -70,6 +443,33 @@ struct SettingsActionLabel: View {
                 .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
         .sippedThemeResponsive()
+    }
+
+    private var actionIcon: some View {
+        Image(systemName: systemImage)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.onAccent)
+            .frame(width: 40, height: 40)
+            .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var actionCopy: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var actionChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
     }
 }
 
@@ -185,6 +585,7 @@ struct MissingDataSettingsSection: View {
     // Keep the query beside the count UI so SwiftData invalidates this section whenever
     // any persisted drink detail changes, rather than relying on a parent array snapshot.
     @Query private var cans: [Can]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let brandID: BrandID
     let onSelect: (MissingDataCategory) -> Void
@@ -214,22 +615,7 @@ struct MissingDataSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Text("Find drinks that could use a little more collection detail.")
-                    .font(.subheadline)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 0)
-
-                Text(totalMissing == 0 ? "All tidy" : "\(totalMissing) to review")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(totalMissing == 0 ? SippedThemeColor.success : SippedThemeColor.secondaryText)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(SippedThemeColor.elevatedCard, in: Capsule())
-                    .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
-            }
+            missingDataSummary
 
             VStack(spacing: 8) {
                 ForEach(rows, id: \.category) { row in
@@ -246,41 +632,72 @@ struct MissingDataSettingsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sippedThemeResponsive()
     }
+
+    @ViewBuilder
+    private var missingDataSummary: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // The status badge moves below the explanation so both remain readable without
+            // forcing the explanatory sentence into a one-word-wide column.
+            VStack(alignment: .leading, spacing: 10) {
+                missingDataExplanation
+                missingDataCountBadge
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                missingDataExplanation
+                Spacer(minLength: 0)
+                missingDataCountBadge
+            }
+        }
+    }
+
+    private var missingDataExplanation: some View {
+        Text("Find drinks that could use a little more collection detail.")
+            .font(.subheadline)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var missingDataCountBadge: some View {
+        Text(totalMissing == 0 ? "All tidy" : "\(totalMissing) to review")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(totalMissing == 0 ? SippedThemeColor.success : SippedThemeColor.secondaryText)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(SippedThemeColor.elevatedCard, in: Capsule())
+            .overlay(Capsule().stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1))
+    }
 }
 
 private struct MissingDataCategoryRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let category: MissingDataCategory
     let count: Int
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: category.systemImage)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.accent)
-                .frame(width: 36, height: 36)
-                .background((count == 0 ? SippedThemeColor.success : SippedThemeColor.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(category.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.primaryText)
-                Text(count == 0 ? category.emptyMessage : "\(count) drink\(count == 1 ? "" : "s") to fill in")
-                    .font(.caption)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-                    .lineLimit(2)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // The icon, count and navigation affordance retain a compact first row while the
+                // category copy receives the full card width below it.
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        categoryIcon
+                        Spacer(minLength: 0)
+                        categoryCount
+                        categoryChevron
+                    }
+                    categoryCopy
+                }
+            } else {
+                HStack(spacing: 12) {
+                    categoryIcon
+                    categoryCopy
+                    Spacer(minLength: 0)
+                    categoryCount
+                    categoryChevron
+                }
             }
-
-            Spacer(minLength: 0)
-
-            Text("\(count)")
-                .font(.callout.weight(.bold))
-                .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.primaryText)
-                .monospacedDigit()
-                .frame(minWidth: 28, alignment: .trailing)
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -289,6 +706,44 @@ private struct MissingDataCategoryRow: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(SippedThemeColor.strongSurfaceStroke, lineWidth: 1)
         )
+    }
+
+    private var categoryIcon: some View {
+        Image(systemName: category.systemImage)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.accent)
+            .frame(width: 36, height: 36)
+            .background(
+                (count == 0 ? SippedThemeColor.success : SippedThemeColor.accent).opacity(0.14),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+    }
+
+    private var categoryCopy: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(category.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Text(count == 0 ? category.emptyMessage : "\(count) drink\(count == 1 ? "" : "s") to fill in")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var categoryCount: some View {
+        Text("\(count)")
+            .font(.callout.weight(.bold))
+            .foregroundStyle(count == 0 ? SippedThemeColor.success : SippedThemeColor.primaryText)
+            .monospacedDigit()
+            .frame(minWidth: 28, alignment: .trailing)
+    }
+
+    private var categoryChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
     }
 }
 

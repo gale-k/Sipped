@@ -163,14 +163,13 @@ struct ContextTagsSettingsView: View {
     if isEmbedded {
       managementContent
     } else {
-      ScrollView {
+      SippedSettingsPage(
+        title: "Context Tags",
+        accessibilityIdentifier: "settings.page.context-tags"
+      ) {
+        // Historical deep links use the same direct hierarchy as the combined Tags destination.
         managementContent
-          .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
       }
-      .sippedScrollableBottomInset()
-      .sippedScreenBackground()
-      .navigationTitle("Context Tags")
-      .sippedInlineNavigationTitle()
     }
   }
 
@@ -375,14 +374,13 @@ struct DrinkTagsSettingsView: View {
     if isEmbedded {
       managementContent
     } else {
-      ScrollView {
+      SippedSettingsPage(
+        title: "Drink Tags",
+        accessibilityIdentifier: "settings.page.drink-tags"
+      ) {
+        // Historical deep links keep the same management state while adopting the shared page lane.
         managementContent
-          .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
       }
-      .sippedScrollableBottomInset()
-      .sippedScreenBackground()
-      .navigationTitle("Drink Tags")
-      .sippedInlineNavigationTitle()
     }
   }
 
@@ -395,14 +393,36 @@ struct DrinkTagsSettingsView: View {
           description: Text("Create a brand in Brand & Fridge before adding drink tags.")
         )
       } else {
-        Picker("Brand", selection: $selectedBrandID) {
-          ForEach(brandOptions) { brandID in
-            Text(brandDisplayName(brandID)).tag(Optional(brandID))
+        SippedSettingsControlSection(
+          title: "Brand",
+          subtitle: "Pick which brand owns its Edition and Flavour tags"
+        ) {
+          Menu {
+            ForEach(brandOptions) { brandID in
+              Button {
+                // The menu updates the same local selection used by every existing tag editor and
+                // reconciliation path, while its shared label remains multiline at large text.
+                selectedBrandID = brandID
+              } label: {
+                if selectedBrandID == brandID {
+                  Label(brandDisplayName(brandID), systemImage: "checkmark")
+                } else {
+                  Text(brandDisplayName(brandID))
+                }
+              }
+            }
+          } label: {
+            SippedSettingsMenuValueLabel(
+              value: selectedBrandID.map(brandDisplayName) ?? "Choose a brand"
+            )
           }
+          .accessibilityIdentifier("settings.tags.brand")
+          .accessibilityLabel("Brand")
+          .accessibilityValue(selectedBrandID.map(brandDisplayName) ?? "Choose a brand")
+          .accessibilityHint("Selects the brand whose Edition and Flavour tags are shown.")
+          .onAppear { reconcileSelectedBrand() }
+          .onChange(of: brandOptions) { _, _ in reconcileSelectedBrand() }
         }
-        .pickerStyle(.menu)
-        .onAppear { reconcileSelectedBrand() }
-        .onChange(of: brandOptions) { _, _ in reconcileSelectedBrand() }
 
         drinkTagSection(kind: .edition, newName: $newEditionName, isExpanded: $editionExpanded)
         drinkTagSection(kind: .flavour, newName: $newFlavourName, isExpanded: $flavourExpanded)
@@ -636,50 +656,25 @@ struct TagsSettingsView: View {
   let selectedBrandID: BrandID?
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 24) {
-        titledSection(
-          title: "Drink Tags",
-          subtitle: "Edition, flavour and special tags"
-        ) {
-          DrinkTagsSettingsView(selectedBrandID: selectedBrandID, isEmbedded: true)
-        }
-
-        Divider()
-
-        titledSection(
-          title: "Context Tags",
-          subtitle: "Moods and occasions"
-        ) {
-          ContextTagsSettingsView(isEmbedded: true)
-        }
-      }
-      .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
-    }
-    .sippedScrollableBottomInset()
-    .sippedScreenBackground()
-    .navigationTitle("Tags")
-    .sippedInlineNavigationTitle()
-  }
-
-  // The heading is intentionally outside the management content so each category is a direct
-  // part of Tags instead of appearing as another tappable settings section.
-  private func titledSection<Content: View>(
-    title: String,
-    subtitle: String,
-    @ViewBuilder content: () -> Content
-  ) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title)
-          .font(.title3.bold())
-          .foregroundStyle(SippedThemeColor.primaryText)
-        Text(subtitle)
-          .font(.subheadline)
-          .foregroundStyle(SippedThemeColor.secondaryText)
+    SippedSettingsPage(
+      title: "Tags",
+      accessibilityIdentifier: "settings.page.tags"
+    ) {
+      SippedSettingsSection(
+        title: "Drink Tags",
+        subtitle: "Edition, flavour and special tags"
+      ) {
+        DrinkTagsSettingsView(selectedBrandID: selectedBrandID, isEmbedded: true)
       }
 
-      content()
+      SippedSettingsSectionDivider()
+
+      SippedSettingsSection(
+        title: "Context Tags",
+        subtitle: "Moods and occasions"
+      ) {
+        ContextTagsSettingsView(isEmbedded: true)
+      }
     }
   }
 }

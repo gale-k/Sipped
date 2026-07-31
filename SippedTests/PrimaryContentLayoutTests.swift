@@ -40,6 +40,18 @@ final class PrimaryContentLayoutTests: XCTestCase {
     XCTAssertEqual(SippedPrimaryContentLayout.cardBorderWidth, 1)
     XCTAssertEqual(SippedPrimaryContentLayout.cardBorderOpacity, 0.08)
   }
+
+  func testSettingsPresentationContractUsesOnePageAndControlRhythm() {
+    // These tokens back every audited Settings destination. Pinning them together prevents a new
+    // page or labelled picker from quietly returning to an unrelated local spacing scheme.
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsPagePadding, 24)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsSectionSpacing, 24)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsHeaderSpacing, 3)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsContentSpacing, 14)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsControlPadding, 14)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsControlCornerRadius, 10)
+    XCTAssertEqual(SippedPrimaryContentLayout.settingsActionMinimumHeight, 44)
+  }
 }
 
 final class PrimaryContentLayoutSourceAuditTests: XCTestCase {

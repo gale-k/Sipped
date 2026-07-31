@@ -8,6 +8,17 @@ enum SippedPrimaryContentLayout {
   static let horizontalPadding: CGFloat = 28
   static let sectionSpacing: CGFloat = 18
 
+  // Settings destinations use a slightly more generous vertical rhythm than card grids. Keeping
+  // these values beside the outer-lane contract makes page, heading and picker spacing change as
+  // one system rather than drifting between destination files.
+  static let settingsPagePadding: CGFloat = 24
+  static let settingsSectionSpacing: CGFloat = 24
+  static let settingsHeaderSpacing: CGFloat = 3
+  static let settingsContentSpacing: CGFloat = 14
+  static let settingsControlPadding: CGFloat = 14
+  static let settingsControlCornerRadius: CGFloat = 10
+  static let settingsActionMinimumHeight: CGFloat = 44
+
   // Primary cards share the established Settings treatment instead of restating these values in
   // every feature. Special-purpose surfaces such as fridge cabinets can keep their own styling.
   static let cardPadding: CGFloat = 18

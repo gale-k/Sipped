@@ -10,12 +10,15 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
 - Settings exposes one **Brand & Fridge** destination with **Brands**, **Startup**, **Fridge
   Style**, and **Fridge Organisation** groups. The main Settings page contains no direct
   management controls.
+- The destination uses the same direct title/subtitle hierarchy, responsive lane and card geometry
+  as every other Settings page. It does not use a separate grouped `List`; the staged **Manage
+  Brands** child editor retains its denser list presentation.
 - A new installation starts with no predefined brands and offers **Add Brand** on the dedicated
   **Manage Brands** child page.
 - **Manage Brands** is a navigation destination beneath Brand & Fridge rather than an inline
   disclosure. Each brand’s theme, texture, story, tracking and fridge controls still expand
   inside that manager.
-- Every section row, nested management card, Add/Edit form section and move-data row uses the
+- Every shared destination surface, nested management card, Add/Edit form section and move-data row uses the
   active theme’s semantic card colours rather than an opaque system-white background.
 - Any number of local brands can be created; only a trimmed, non-empty name is required.
 - Each brand has independent tracking, fridge visibility, presentation, and preferred theme

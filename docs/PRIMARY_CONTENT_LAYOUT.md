@@ -35,6 +35,10 @@ These modifiers keep iPhone layouts fluid while preserving identical content edg
 resizable macOS windows. Changing the shared width later therefore updates every participating
 screen together.
 
+Settings destinations add a shared hierarchy, picker and action layer on top of this geometry. See
+[Settings presentation contract](SETTINGS_PRESENTATION_CONTRACT.md) before adding or changing a
+Settings page.
+
 ## Exceptions
 
 Dense editors and compact modal workspaces can use a different numeric width only when the shared

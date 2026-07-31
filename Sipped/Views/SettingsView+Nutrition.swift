@@ -77,14 +77,19 @@ extension SettingsView {
                 .font(.caption)
                 .foregroundStyle(SippedThemeColor.secondaryText)
 
-                Button("Reset Selected Edition to Defaults") {
+                SippedSettingsActionButton(
+                    title: "Reset Selected Edition to Defaults",
+                    systemImage: "arrow.counterclockwise",
+                    kind: .reset
+                ) {
+                    // Clearing the optional overrides restores inherited values without deleting
+                    // the Edition tag or changing its stable SwiftData identity.
                     selectedEdition?.caffeineMilligrams = nil
                     selectedEdition?.taurineMilligrams = nil
                     selectedEdition?.sugarGrams = nil
                     selectedEdition?.completionTotal = nil
+                    SippedHaptics.selection()
                 }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.accentText)
             }
         }
     }

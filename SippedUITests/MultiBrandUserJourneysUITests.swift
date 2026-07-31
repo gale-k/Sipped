@@ -237,6 +237,65 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Delete Entire Collection"].exists)
     }
 
+    func testSettingsDestinationsShareThePresentationContract() {
+        verifySettingsPresentationContract(
+            preferredContentSizeCategory: nil,
+            screenshotSuffix: ""
+        )
+    }
+
+    func testSettingsDestinationsShareThePresentationContractAtLargeDynamicType() {
+        verifySettingsPresentationContract(
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
+            screenshotSuffix: " - Large Type"
+        )
+    }
+
+    private func verifySettingsPresentationContract(
+        preferredContentSizeCategory: String?,
+        screenshotSuffix: String
+    ) {
+        // Running the same public journey at normal and accessibility sizes catches both visual
+        // drift and controls that stop reflowing while preserving one set of navigation assertions.
+        let app = launchApp(
+            usesUserCreatedBrandFixture: true,
+            preferredContentSizeCategory: preferredContentSizeCategory
+        )
+        openTab("Settings", in: app)
+
+        let destinations = [
+            ("settings.brand-fridge.open", "Brand & Fridge", "settings.page.brand-fridge"),
+            ("settings.appearance.open", "Appearance", "settings.page.appearance"),
+            ("settings.defaults.open", "Defaults", "settings.page.defaults"),
+            ("settings.tags.open", "Tags", "settings.page.tags"),
+            ("settings.missing-data.open", "Missing Data", "settings.page.missing-data"),
+            ("settings.expeditions.open", "Expeditions", "settings.page.expeditions"),
+            ("settings.notifications.open", "Notifications", "settings.page.notifications"),
+            ("settings.data-management.open", "Data Management", "settings.page.data-management"),
+        ]
+
+        for (rowIdentifier, title, pageIdentifier) in destinations {
+            // The journey uses the same public navigation rows a person uses, then verifies the
+            // shared page seam and retains representative top/bottom screenshots in the xcresult.
+            let destination = app.buttons[rowIdentifier]
+            scrollToElement(destination, in: app)
+            destination.tap()
+
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            let page = app.descendants(matching: .any)[pageIdentifier]
+            XCTAssertTrue(page.waitForExistence(timeout: 5), "Missing shared page for \(title)")
+            keepScreenshot(named: "Issue 179 - \(title)\(screenshotSuffix) top", from: app)
+
+            app.swipeUp()
+            keepScreenshot(named: "Issue 179 - \(title)\(screenshotSuffix) lower", from: app)
+
+            let backButton = app.navigationBars[title].buttons["Settings"]
+            XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+            backButton.tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        }
+    }
+
     func testExpeditionsSettingsOffersPackImportForEachBrand() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: app)
