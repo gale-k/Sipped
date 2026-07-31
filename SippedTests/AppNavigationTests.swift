@@ -123,6 +123,7 @@ final class AppNavigationTests: XCTestCase {
       .overallDefaultsSettings,
       .editionDefaultsSettings,
       .notificationSettings,
+      .dataManagementSettings,
     ]
 
     let data = try JSONEncoder().encode(routes)

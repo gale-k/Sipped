@@ -17,10 +17,8 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case missingData
     case expeditions
     case notifications
-    case cloudSync
-    case backup
-    case exportError
-    case dangerZone
+    // These controls share one discovery card because they all manage the app's stored data.
+    case dataManagement
 
     var id: Int { rawValue }
 }
@@ -80,8 +78,6 @@ struct SettingsView: View {
     // backup UUID; the persisted route itself remains durable and value-only.
     @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
-    // Backup actions start tucked away to keep the main Settings overview compact.
-    @State private var backupExpanded: Bool = false
     @State private var dangerZoneExpanded: Bool = false
     @State private var achievementNotificationsExpanded: Bool = true
     @State private var notificationDebugExpanded: Bool = false
@@ -586,6 +582,8 @@ struct SettingsView: View {
             .sippedScreenBackground()
             .navigationTitle("Notifications")
             .sippedInlineNavigationTitle()
+        case .dataManagementSettings:
+            dataManagementSettingsPage
         case .appearanceSettings:
             ScrollView {
                 appearanceSettings
@@ -661,13 +659,7 @@ struct SettingsView: View {
     }
 
     private var visibleSettingsSections: [SettingsScreenSection] {
-        SettingsScreenSection.allCases.filter { section in
-            // Omitting absent conditional rows avoids leaving empty vertical spacing behind.
-            if section == .exportError, exportError == nil {
-                return false
-            }
-            return true
-        }
+        SettingsScreenSection.allCases
     }
 
     private func settingsScreenSection(_ section: SettingsScreenSection) -> AnyView {
@@ -690,14 +682,8 @@ struct SettingsView: View {
             return tagsSettingsCard
         case .notifications:
             return notificationsSettingsCard
-        case .cloudSync:
-            return cloudSyncSettingsCard
-        case .backup:
-            return backupSettingsCard
-        case .exportError:
-            return exportErrorSettingsCard
-        case .dangerZone:
-            return AnyView(dangerZoneCard)
+        case .dataManagement:
+            return dataManagementSettingsCard
         }
     }
 
@@ -1213,12 +1199,49 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
+    private var dataManagementSettingsCard: AnyView {
+        AnyView(
+            settingsDestinationCard(
+                title: "Data Management",
+                subtitle: "iCloud sync, backups, restore and destructive actions",
+                systemImage: "externaldrive.connected.to.line.below"
+            ) {
+                // A single route keeps the Settings overview compact while the destination page
+                // reuses the existing stateful cards without changing their behaviour.
+                navigationPath.append(.dataManagementSettings)
+            }
+            .accessibilityIdentifier("settings.data-management.open")
+            .accessibilityHint("Opens iCloud sync, backup and restore, and danger zone settings.")
+        )
+    }
+
+    private var dataManagementSettingsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
+                // These are the original cards, now hosted together on their own page so existing
+                // bindings, controllers, confirmations and accessibility identifiers remain intact.
+                cloudSyncSettingsCard
+                backupSettingsCard
+                if exportError != nil {
+                    exportErrorSettingsCard
+                }
+                dangerZoneCard
+            }
+            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+        }
+        .sippedScrollableBottomInset()
+        .sippedScreenBackground()
+        .navigationTitle("Data Management")
+        .sippedInlineNavigationTitle()
+    }
+
     private var backupSettingsCard: AnyView {
         AnyView(
-            collapsibleSettingsCard(
+            // Backup and restore actions stay visible on the dedicated page so the full set of
+            // recovery controls is immediately discoverable without changing their behaviour.
+            settingsCard(
                 title: "Backup & Restore",
-                systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
-                isExpanded: $backupExpanded
+                systemImage: "arrow.trianglehead.2.clockwise.rotate.90"
             ) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped. Data currently available on this device.")
@@ -1290,7 +1313,7 @@ struct SettingsView: View {
 
                     cloudSyncActions
 
-                    Text("iCloud synchronises your current private collection; it is not a point-in-time backup. ZIP Backup & Restore remains available below in every sync state.")
+                    Text("iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state.")
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)

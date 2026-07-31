@@ -351,7 +351,7 @@ nonisolated enum AppRouteValidator {
       return tab == .settings ? nil : .unsupportedDestination
     case .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
       .defaultsSettings, .overallDefaultsSettings, .editionDefaultsSettings,
-      .notificationSettings:
+      .notificationSettings, .dataManagementSettings:
       return tab == .settings ? nil : .unsupportedDestination
     case .monthlyReport(let scope), .yearInReview(let scope):
       return tab == .log && scopeIsEnabled(scope, preferences: preferences)
@@ -490,7 +490,7 @@ nonisolated enum AppRouteValidator {
     case .settings:
       guard let first = path.first else { return true }
       switch first {
-      case .brandManagement, .notificationSettings:
+      case .brandManagement, .notificationSettings, .dataManagementSettings:
         // These are global settings surfaces and never host brand drink descendants.
         return scope == .allEnabled && path.count == 1
       case .missingDataSettings:

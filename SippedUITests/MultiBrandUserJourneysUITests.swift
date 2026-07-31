@@ -220,6 +220,23 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertFalse(editionNameField.exists)
     }
 
+    func testDataManagementSettingsGroupsSyncBackupAndDangerZone() {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Settings", in: app)
+
+        let dataManagement = app.buttons["settings.data-management.open"]
+        scrollToElement(dataManagement, in: app)
+        dataManagement.tap()
+        XCTAssertTrue(app.navigationBars["Data Management"].waitForExistence(timeout: 5))
+
+        // The standalone page proves the three existing data-management surfaces are presented
+        // together without changing their individual controls.
+        XCTAssertTrue(app.staticTexts["iCloud Sync"].exists)
+        XCTAssertTrue(app.staticTexts["Backup & Restore"].exists)
+        XCTAssertTrue(app.buttons["Danger Zone"].exists)
+        XCTAssertFalse(app.buttons["Delete Entire Collection"].exists)
+    }
+
     func testExpeditionsSettingsOffersPackImportForEachBrand() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: app)

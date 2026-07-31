@@ -101,6 +101,8 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case overallDefaultsSettings
   case editionDefaultsSettings
   case notificationSettings
+  // Data Management is a standalone Settings destination so its related controls share a page.
+  case dataManagementSettings
 
   var brandID: BrandID? {
     switch self {
@@ -116,7 +118,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
     case .allEnabledCollection, .expeditionSettings, .missingDataSettings, .brandManagement,
       .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
       .defaultsSettings, .overallDefaultsSettings, .editionDefaultsSettings,
-      .notificationSettings:
+      .notificationSettings, .dataManagementSettings:
       nil
     case .monthlyReport(let scope), .yearInReview(let scope), .sillyStats(let scope),
       .achievements(let scope):
@@ -190,6 +192,7 @@ extension AppRoute: Codable {
     case overallDefaultsSettings = "overall-defaults-settings"
     case editionDefaultsSettings = "edition-defaults-settings"
     case notificationSettings = "notification-settings"
+    case dataManagementSettings = "data-management-settings"
   }
 
   init(from decoder: Decoder) throws {
@@ -264,6 +267,8 @@ extension AppRoute: Codable {
       self = .editionDefaultsSettings
     case .notificationSettings:
       self = .notificationSettings
+    case .dataManagementSettings:
+      self = .dataManagementSettings
     }
   }
 
@@ -338,6 +343,8 @@ extension AppRoute: Codable {
       try container.encode(Kind.editionDefaultsSettings, forKey: .kind)
     case .notificationSettings:
       try container.encode(Kind.notificationSettings, forKey: .kind)
+    case .dataManagementSettings:
+      try container.encode(Kind.dataManagementSettings, forKey: .kind)
     }
   }
 }
