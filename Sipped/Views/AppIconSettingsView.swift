@@ -50,12 +50,15 @@ struct AppIconSettingsView: View {
 
             if controller.selectedIconID != .defaultIcon,
                let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
-                Button("Reset App Icon") {
+                SippedSettingsActionButton(
+                    title: "Reset App Icon",
+                    systemImage: "arrow.counterclockwise",
+                    kind: .reset
+                ) {
+                    // The app-icon controller continues to own the asynchronous system request;
+                    // this component changes only the reset action's presentation hierarchy.
                     Task { await controller.select(defaultIcon) }
                 }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.borderless)
-                .foregroundStyle(SippedThemeColor.secondaryText)
                 .disabled(controller.isApplying || !controller.supportsSelection)
             }
         }

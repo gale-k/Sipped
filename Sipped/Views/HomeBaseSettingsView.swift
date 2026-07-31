@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeBaseSettingsView: View {
     let packs: [ExpeditionPack]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
     private var choices: [ExpeditionLocation] {
@@ -41,23 +42,7 @@ struct HomeBaseSettingsView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "house.and.flag.fill")
-                        .foregroundStyle(SippedThemeColor.accentText)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Home Base")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(SippedThemeColor.secondaryText)
-                        Text(selectedName)
-                            .font(.headline)
-                            .foregroundStyle(SippedThemeColor.primaryText)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                }
+                homeBasePickerLabel
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
@@ -76,11 +61,64 @@ struct HomeBaseSettingsView: View {
             }
 
             if !homeBaseIdentifier.isEmpty {
-                Button("Clear Home Base", role: .destructive) { select("") }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityHint("Returns expedition wording to its neutral state.")
+                SippedSettingsActionButton(
+                    title: "Clear Home Base",
+                    systemImage: "xmark.circle",
+                    kind: .reset
+                ) {
+                    // Clearing the presentation preference is immediately reversible, so it uses
+                    // the shared neutral reset treatment rather than destructive red.
+                    select("")
+                }
+                .accessibilityHint("Returns expedition wording to its neutral state.")
             }
         }
+    }
+
+    @ViewBuilder
+    private var homeBasePickerLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Accessibility text receives the full row width beneath the fixed picker chrome.
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    homeBaseIcon
+                    Spacer(minLength: 0)
+                    homeBaseChevron
+                }
+                homeBaseCopy
+            }
+        } else {
+            HStack(spacing: 12) {
+                homeBaseIcon
+                homeBaseCopy
+                Spacer(minLength: 0)
+                homeBaseChevron
+            }
+        }
+    }
+
+    private var homeBaseIcon: some View {
+        Image(systemName: "house.and.flag.fill")
+            .foregroundStyle(SippedThemeColor.accentText)
+    }
+
+    private var homeBaseCopy: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Home Base")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            Text(selectedName)
+                .font(.headline)
+                .foregroundStyle(SippedThemeColor.primaryText)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var homeBaseChevron: some View {
+        Image(systemName: "chevron.up.chevron.down")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
     }
 
     private func select(_ identifier: String) {

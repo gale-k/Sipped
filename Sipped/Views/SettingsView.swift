@@ -568,37 +568,40 @@ struct SettingsView: View {
                 UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
             }
         case .notificationSettings:
-            ScrollView {
-                // Keep both notification tools on one destination so the main Settings page
-                // presents notifications as a single category without changing either binding.
-                VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
-                    achievementNotificationSettings
-                    #if DEBUG
-                    notificationDebugSettings
-                    #endif
-                }
-                .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+            SippedSettingsPage(
+                title: "Notifications",
+                accessibilityIdentifier: "settings.page.notifications"
+            ) {
+                // Both notification tools retain their existing bindings while sharing the same
+                // direct disclosure-heading presentation as every other destination section.
+                achievementNotificationSettings
+                #if DEBUG
+                SippedSettingsSectionDivider()
+                notificationDebugSettings
+                #endif
             }
-            .sippedScreenBackground()
-            .navigationTitle("Notifications")
-            .sippedInlineNavigationTitle()
         case .dataManagementSettings:
             dataManagementSettingsPage
         case .appearanceSettings:
-            ScrollView {
-                appearanceSettings
-                    .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
+            SippedSettingsPage(
+                title: "Appearance",
+                accessibilityIdentifier: "settings.page.appearance"
+            ) {
+                SippedSettingsSection(
+                    title: "Visual Preferences",
+                    subtitle: "Themes, icons and presentation throughout Sipped"
+                ) {
+                    appearanceSettings
+                }
             }
-            .sippedScrollableBottomInset()
-            .sippedScreenBackground()
-            .navigationTitle("Appearance")
-            .sippedInlineNavigationTitle()
             .confirmationDialog(
                 "Reset all appearance settings?",
                 isPresented: $showingAppearanceResetConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("Reset All Appearance Settings", role: .destructive) {
+                // Restoring defaults is reversible through the same controls, so the confirmation
+                // remains neutral instead of borrowing irreversible deletion semantics.
+                Button("Reset All Appearance Settings") {
                     resetAllAppearanceSettings()
                 }
                 Button("Cancel", role: .cancel) {}
@@ -771,52 +774,74 @@ struct SettingsView: View {
     }
 
     private var missingDataSettingsPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
-                if let selectedBrandID {
-                    // Keep brand selection on the destination page so counts and category routes
-                    // always describe the same active brand.
-                    HStack {
-                        Text("Brand")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        BrandScopeSwitcher(
-                            scope: .brand(selectedBrandID),
-                            includesAllEnabled: false,
-                            select: { scope in
-                                guard case .brand(let brandID) = scope else { return }
-                                selectBrand(brandID)
-                            },
-                            manageBrands: { navigationPath = [.brandManagement] }
-                        )
+        SippedSettingsPage(
+            title: "Missing Data",
+            accessibilityIdentifier: "settings.page.missing-data"
+        ) {
+            if let selectedBrandID {
+                // Keep brand selection on the destination page so counts and category routes always
+                // describe the same active brand, now inside the shared labelled picker treatment.
+                SippedSettingsControlSection(
+                    title: "Brand",
+                    subtitle: "Pick which brand’s incomplete collection details to review"
+                ) {
+                    Menu {
+                        ForEach(enabledSettingsBrands) { brand in
+                            Button {
+                                // Reuse the root brand-selection callback so the collection and
+                                // Missing Data continue to share one active brand source of truth.
+                                selectBrand(brand.id)
+                            } label: {
+                                if selectedBrandID == brand.id {
+                                    Label(brand.resolvedDisplayName(), systemImage: "checkmark")
+                                } else {
+                                    Text(brand.resolvedDisplayName())
+                                }
+                            }
+                        }
+                    } label: {
+                        // Defaults, Tags and Missing Data now render the exact same value label,
+                        // chevron, padding and multiline Dynamic Type behaviour.
+                        SippedSettingsMenuValueLabel(value: settingsBrandName(selectedBrandID))
                     }
-                    .padding(SippedPrimaryContentLayout.cardPadding)
-                    .sippedPrimaryCardStyle()
+                    .accessibilityIdentifier("brand-scope.switcher")
+                    .accessibilityLabel("Active brand: \(settingsBrandName(selectedBrandID))")
+                    .accessibilityHint("Opens the brand menu.")
+                }
 
-                    MissingDataSettingsSection(brandID: selectedBrandID) { category in
-                        SippedHaptics.selection()
-                        navigationPath.append(
-                            .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
-                        )
+                SippedSettingsSectionDivider()
+
+                SippedSettingsSection(
+                    title: "Collection Details",
+                    subtitle: "Review incomplete details for \(settingsBrandName(selectedBrandID))"
+                ) {
+                    SippedSettingsContentCard {
+                        MissingDataSettingsSection(brandID: selectedBrandID) { category in
+                            SippedHaptics.selection()
+                            navigationPath.append(
+                                .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
+                            )
+                        }
                     }
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("No enabled brands", systemImage: "refrigerator")
-                            .font(.headline)
-                        Text("Enable a brand before using its missing-data tools.")
-                            .font(.subheadline)
-                            .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+            } else {
+                SippedSettingsSection(
+                    title: "Brand",
+                    subtitle: "Missing-data tools require an enabled brand"
+                ) {
+                    SippedSettingsContentCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("No enabled brands", systemImage: "refrigerator")
+                                .font(.headline)
+                            Text("Enable a brand before using its missing-data tools.")
+                                .font(.subheadline)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(SippedPrimaryContentLayout.cardPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .sippedPrimaryCardStyle()
                 }
             }
-            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
         }
-        .sippedScreenBackground()
-        .navigationTitle("Missing Data")
-        .sippedInlineNavigationTitle()
     }
 
     private var defaultsSettingsCard: AnyView {
@@ -836,29 +861,32 @@ struct SettingsView: View {
     // Both groups stay on one page, but no control exists until the person explicitly chooses its
     // stable brand identity. This prevents an app-wide selection from silently redirecting edits.
     private var defaultsSettingsPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                defaultsBrandPicker
+        SippedSettingsPage(
+            title: "Defaults",
+            accessibilityIdentifier: "settings.page.defaults"
+        ) {
+            defaultsBrandPicker
 
-                if let defaultsBrandID {
-                    Divider()
+            if let defaultsBrandID {
+                SippedSettingsSectionDivider()
 
-                    defaultsPageSection(
-                        title: "Overall Defaults",
-                        subtitle: "Starter price and can size for \(defaultsBrandName(defaultsBrandID))"
-                    ) {
-                        overallDefaultsControls(for: defaultsBrandID)
-                    }
+                SippedSettingsSection(
+                    title: "Overall Defaults",
+                    subtitle: "Starter price and can size for \(settingsBrandName(defaultsBrandID))"
+                ) {
+                    overallDefaultsControls(for: defaultsBrandID)
+                }
 
-                    Divider()
+                SippedSettingsSectionDivider()
 
-                    defaultsPageSection(
-                        title: "Edition Defaults",
-                        subtitle: "Nutrition and completion totals for \(defaultsBrandName(defaultsBrandID))"
-                    ) {
-                        editionNutritionSettings
-                    }
-                } else {
+                SippedSettingsSection(
+                    title: "Edition Defaults",
+                    subtitle: "Nutrition and completion totals for \(settingsBrandName(defaultsBrandID))"
+                ) {
+                    editionNutritionSettings
+                }
+            } else {
+                SippedSettingsContentCard {
                     Label(
                         "Choose a brand to edit its overall and edition defaults.",
                         systemImage: "arrow.up.circle.fill"
@@ -866,19 +894,16 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
                 }
+            }
 
-                if let brandDefaultsError {
+            if let brandDefaultsError {
+                SippedSettingsContentCard {
                     Label(brandDefaultsError, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.dangerText)
                 }
             }
-            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
         }
-        .sippedScrollableBottomInset()
-        .sippedScreenBackground()
-        .navigationTitle("Defaults")
-        .sippedInlineNavigationTitle()
         .onChange(of: defaultsBrandID) { _, _ in
             // SwiftData identities are store-local and edition tags are brand-owned, so a scope
             // change must discard the previous edition selection before rendering the new list.
@@ -888,41 +913,43 @@ struct SettingsView: View {
     }
 
     private var defaultsBrandPicker: some View {
-        defaultsPageSection(
+        SippedSettingsControlSection(
             title: "Brand",
             subtitle: "Pick which brand these defaults belong to"
         ) {
-            Picker("Brand", selection: $defaultsBrandID) {
-                Text("Choose a brand").tag(Optional<BrandID>.none)
-                ForEach(enabledSettingsBrands) { brand in
-                    Text(brand.resolvedDisplayName()).tag(Optional(brand.id))
+            Menu {
+                Button {
+                    // The explicit assignment preserves the original optional Picker binding while
+                    // allowing the visible label to grow beyond Picker's fixed internal height.
+                    defaultsBrandID = nil
+                } label: {
+                    if defaultsBrandID == nil {
+                        Label("Choose a brand", systemImage: "checkmark")
+                    } else {
+                        Text("Choose a brand")
+                    }
                 }
+
+                ForEach(enabledSettingsBrands) { brand in
+                    Button {
+                        defaultsBrandID = brand.id
+                    } label: {
+                        if defaultsBrandID == brand.id {
+                            Label(brand.resolvedDisplayName(), systemImage: "checkmark")
+                        } else {
+                            Text(brand.resolvedDisplayName())
+                        }
+                    }
+                }
+            } label: {
+                SippedSettingsMenuValueLabel(
+                    value: defaultsBrandID.map(settingsBrandName) ?? "Choose a brand"
+                )
             }
-            .pickerStyle(.menu)
             .accessibilityIdentifier("settings.defaults.brand")
+            .accessibilityLabel("Brand")
+            .accessibilityValue(defaultsBrandID.map(settingsBrandName) ?? "Choose a brand")
             .accessibilityHint("Selects the brand whose overall and edition defaults are shown.")
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
-        }
-    }
-
-    private func defaultsPageSection<Content: View>(
-        title: String,
-        subtitle: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.title3.bold())
-                    .foregroundStyle(SippedThemeColor.primaryText)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-            }
-
-            content()
         }
     }
 
@@ -986,7 +1013,9 @@ struct SettingsView: View {
         }
     }
 
-    private func defaultsBrandName(_ brandID: BrandID) -> String {
+    private func settingsBrandName(_ brandID: BrandID) -> String {
+        // One display-name helper serves every scoped Settings destination without coupling the
+        // shared presentation components to the brand preferences controller.
         brandPreferencesController.document.displayName(for: brandID)
     }
 
@@ -1072,56 +1101,67 @@ struct SettingsView: View {
     }
 
     private var expeditionSettingsPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
-                settingsCard(title: "Home Base", systemImage: "house.and.flag.fill") {
+        SippedSettingsPage(
+            title: "Expeditions",
+            accessibilityIdentifier: "settings.page.expeditions"
+        ) {
+            SippedSettingsSection(
+                title: "Home Base",
+                subtitle: "Choose the country or region used for expedition context"
+            ) {
+                SippedSettingsContentCard {
                     HomeBaseSettingsView(packs: expeditionPacks)
                 }
+            }
 
-                settingsCard(title: "Expedition Packs", systemImage: "map.fill") {
-                    Text("Choose a brand to import, replace or manage its expedition packs.")
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+            SippedSettingsSectionDivider()
 
-                    if enabledSettingsBrands.isEmpty {
-                        Text("Enable a brand before adding an expedition pack.")
+            SippedSettingsSection(
+                title: "Expedition Packs",
+                subtitle: "Import, replace or manage packs for each enabled brand"
+            ) {
+                SippedSettingsContentCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Choose a brand to import, replace or manage its expedition packs.")
                             .font(.subheadline)
                             .foregroundStyle(SippedThemeColor.secondaryText)
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(enabledSettingsBrands) { brand in
-                                let brandPacks = ExpeditionStore.packs(
-                                    for: brand.id,
-                                    among: expeditionPacks
-                                )
-                                Button {
-                                    SippedHaptics.selection()
-                                    navigationPath.append(.expeditions(brand.id))
-                                } label: {
-                                    SettingsActionLabel(
-                                        title: brand.resolvedDisplayName(),
-                                        subtitle: expeditionBrandSubtitle(packCount: brandPacks.count),
-                                        systemImage: "map.fill"
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if enabledSettingsBrands.isEmpty {
+                            Text("Enable a brand before adding an expedition pack.")
+                                .font(.subheadline)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
+                        } else {
+                            VStack(spacing: 10) {
+                                ForEach(enabledSettingsBrands) { brand in
+                                    let brandPacks = ExpeditionStore.packs(
+                                        for: brand.id,
+                                        among: expeditionPacks
+                                    )
+                                    Button {
+                                        SippedHaptics.selection()
+                                        navigationPath.append(.expeditions(brand.id))
+                                    } label: {
+                                        SettingsActionLabel(
+                                            title: brand.resolvedDisplayName(),
+                                            subtitle: expeditionBrandSubtitle(packCount: brandPacks.count),
+                                            systemImage: "map.fill"
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier(
+                                        "settings.expeditions.brand.\(brand.id.rawValue)"
+                                    )
+                                    .accessibilityHint(
+                                        "Opens expedition packs and import tools for this brand."
                                     )
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier(
-                                    "settings.expeditions.brand.\(brand.id.rawValue)"
-                                )
-                                .accessibilityHint(
-                                    "Opens expedition packs and import tools for this brand."
-                                )
                             }
                         }
                     }
                 }
             }
-            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
         }
-        .sippedScreenBackground()
-        .navigationTitle("Expeditions")
-        .sippedInlineNavigationTitle()
     }
 
     private func expeditionBrandSubtitle(packCount: Int) -> String {
@@ -1216,112 +1256,134 @@ struct SettingsView: View {
     }
 
     private var dataManagementSettingsPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SippedPrimaryContentLayout.sectionSpacing) {
-                // These are the original cards, now hosted together on their own page so existing
-                // bindings, controllers, confirmations and accessibility identifiers remain intact.
-                cloudSyncSettingsCard
-                backupSettingsCard
-                if exportError != nil {
-                    exportErrorSettingsCard
+        SippedSettingsPage(
+            title: "Data Management",
+            accessibilityIdentifier: "settings.page.data-management"
+        ) {
+            SippedSettingsSection(
+                title: "iCloud Sync",
+                subtitle: "Review this device’s sync availability and adoption state"
+            ) {
+                SippedSettingsContentCard {
+                    cloudSyncSettingsContent
                 }
+            }
+
+            SippedSettingsSectionDivider()
+
+            SippedSettingsSection(
+                title: "Backup & Restore",
+                subtitle: "Create, save, preview and restore portable Sipped backups"
+            ) {
+                SippedSettingsContentCard {
+                    backupSettingsContent
+                }
+            }
+
+            if exportError != nil {
+                SippedSettingsSectionDivider()
+
+                SippedSettingsSection(
+                    title: "Issue",
+                    subtitle: "The most recent backup action needs attention"
+                ) {
+                    SippedSettingsContentCard {
+                        exportErrorSettingsContent
+                    }
+                }
+            }
+
+            SippedSettingsSectionDivider()
+
+            SippedSettingsSection(
+                title: "Data Safety",
+                subtitle: "Export first and review irreversible collection actions carefully"
+            ) {
+                // The red disclosure remains a deliberate semantic exception inside the shared
+                // direct hierarchy because its only operation permanently deletes stored data.
                 dangerZoneCard
             }
-            .sippedPrimaryContentLayout(topPadding: 24, bottomPadding: 24)
         }
-        .sippedScrollableBottomInset()
-        .sippedScreenBackground()
-        .navigationTitle("Data Management")
-        .sippedInlineNavigationTitle()
     }
 
-    private var backupSettingsCard: AnyView {
-        AnyView(
-            // Backup and restore actions stay visible on the dedicated page so the full set of
-            // recovery controls is immediately discoverable without changing their behaviour.
-            settingsCard(
-                title: "Backup & Restore",
-                systemImage: "arrow.trianglehead.2.clockwise.rotate.90"
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped. Data currently available on this device.")
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+    private var backupSettingsContent: some View {
+        // Backup and restore controls retain their original state and actions while the destination
+        // now owns the shared heading and card shell around them.
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Create a complete, one-brand or preferences-only backup and restore it into Sipped. Data currently available on this device.")
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
 
-                    Button {
-                        SippedHaptics.selection()
-                        showingExportOptions = true
-                    } label: {
-                        SettingsActionLabel(
-                            title: isGeneratingExport ? "Generating ZIP Export" : "Generate ZIP Export",
-                            subtitle: isGeneratingExport
-                                ? "Building your backup in the background."
-                                : "Choose exactly which portable data to include.",
-                            systemImage: isGeneratingExport ? "hourglass" : "doc.zipper"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isGeneratingExport)
-
-                    if let exportURL, let exportCreatedAt {
-                        exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
-                    }
-
-                    Text("Preview every Sipped backup before merging or replacing its scope. Exact sync-ID matches never create blind duplicates.")
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Button {
-                        SippedHaptics.selection()
-                        showingBackupPicker = true
-                    } label: {
-                        SettingsActionLabel(
-                            title: "Restore Backup",
-                            subtitle: "Select a Sipped v13 or v14 ZIP backup from Files.",
-                            systemImage: "square.and.arrow.down"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("backup.restore.open-picker")
-                }
+            Button {
+                SippedHaptics.selection()
+                showingExportOptions = true
+            } label: {
+                SettingsActionLabel(
+                    title: isGeneratingExport ? "Generating ZIP Export" : "Generate ZIP Export",
+                    subtitle: isGeneratingExport
+                        ? "Building your backup in the background."
+                        : "Choose exactly which portable data to include.",
+                    systemImage: isGeneratingExport ? "hourglass" : "doc.zipper"
+                )
             }
-        )
+            .buttonStyle(.plain)
+            .disabled(isGeneratingExport)
+
+            if let exportURL, let exportCreatedAt {
+                exportSuccessCard(exportURL: exportURL, createdAt: exportCreatedAt)
+            }
+
+            Text("Preview every Sipped backup before merging or replacing its scope. Exact sync-ID matches never create blind duplicates.")
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                SippedHaptics.selection()
+                showingBackupPicker = true
+            } label: {
+                SettingsActionLabel(
+                    title: "Restore Backup",
+                    subtitle: "Select a Sipped v13 or v14 ZIP backup from Files.",
+                    systemImage: "square.and.arrow.down"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("backup.restore.open-picker")
+        }
     }
 
-    private var cloudSyncSettingsCard: AnyView {
-        AnyView(
-            settingsCard(title: "iCloud Sync", systemImage: "icloud.fill") {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if cloudAdoptionController.isPerformingAction {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: cloudSyncStatusSymbol)
-                                .foregroundStyle(cloudSyncStatusColour)
-                        }
-                        Text(cloudAdoptionController.statusTitle)
-                            .font(.headline)
-                    }
-
-                    Text(cloudAdoptionController.statusDetail)
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    cloudSyncActions
-
-                    Text("iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state.")
-                        .font(.caption)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+    private var cloudSyncSettingsContent: some View {
+        // The adoption controller remains the sole source of sync state; only its visual container
+        // has moved into the shared Settings section contract.
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if cloudAdoptionController.isPerformingAction {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: cloudSyncStatusSymbol)
+                        .foregroundStyle(cloudSyncStatusColour)
                 }
+                Text(cloudAdoptionController.statusTitle)
+                    .font(.headline)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("settings.icloud-sync")
-        )
+
+            Text(cloudAdoptionController.statusDetail)
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            cloudSyncActions
+
+            Text("iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.icloud-sync")
     }
 
     @ViewBuilder
@@ -1431,23 +1493,19 @@ struct SettingsView: View {
         }
     }
 
-    private var exportErrorSettingsCard: AnyView {
-        guard let exportError else {
-            return AnyView(EmptyView())
-        }
-        return AnyView(
-            settingsCard(title: "Issue", systemImage: "exclamationmark.triangle") {
-                Text(exportError)
-                    .foregroundStyle(SippedThemeColor.dangerText)
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        )
+    private var exportErrorSettingsContent: some View {
+        // The caller presents this view only while an error exists, avoiding a competing optional
+        // card path while keeping the detailed export message unchanged.
+        Text(exportError ?? "The backup action could not be completed.")
+            .foregroundStyle(SippedThemeColor.dangerText)
+            .font(.footnote)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var achievementNotificationSettings: some View {
-        collapsibleSettingsCard(
+        SippedSettingsDisclosureSection(
             title: "Achievement Notifications",
+            subtitle: "Choose which achievement unlocks can reach the system",
             systemImage: "bell.badge.fill",
             isExpanded: $achievementNotificationsExpanded
         ) {
@@ -1470,8 +1528,9 @@ struct SettingsView: View {
     #if DEBUG
     private var notificationDebugSettings: some View {
         // Debug builds expose both categories so their final system presentation can be checked without unlocking data.
-        collapsibleSettingsCard(
+        SippedSettingsDisclosureSection(
             title: "Notification Debug",
+            subtitle: "Send representative notification payloads while testing",
             systemImage: "wrench.and.screwdriver.fill",
             isExpanded: $notificationDebugExpanded
         ) {
@@ -1524,10 +1583,15 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Notifications are blocked in system settings.", systemImage: "bell.slash.fill")
                     .foregroundStyle(SippedThemeColor.dangerText)
-                Button("Open System Settings") {
+                SippedSettingsActionButton(
+                    title: "Open System Settings",
+                    systemImage: "gearshape.fill",
+                    kind: .primary
+                ) {
+                    // The platform URL and permission flow remain owned by the existing helper;
+                    // this is the section's primary recovery action rather than a destructive one.
                     openNotificationSystemSettings()
                 }
-                .buttonStyle(.bordered)
                 .accessibilityHint("Opens the system settings where Sipped notification permission can be changed.")
             }
         case .authorised, .provisional, .ephemeral:
@@ -1566,46 +1630,6 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(SippedPrimaryContentLayout.cardPadding)
         .sippedPrimaryCardStyle()
-    }
-
-    private func collapsibleSettingsCard<Content: View>(
-        title: String,
-        systemImage: String,
-        isExpanded: Binding<Bool>,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: isExpanded.wrappedValue ? 14 : 0) {
-            Button {
-                SippedHaptics.selection()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    isExpanded.wrappedValue.toggle()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Label(title, systemImage: systemImage)
-                        .font(.headline)
-                        .foregroundStyle(SippedThemeColor.accentText)
-
-                    Spacer()
-
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 0 : -90))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if isExpanded.wrappedValue {
-                content()
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(SippedPrimaryContentLayout.cardPadding)
-        .sippedPrimaryCardStyle()
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isExpanded.wrappedValue)
     }
 
     private func exportSuccessCard(exportURL: URL, createdAt: Date) -> some View {
@@ -1710,17 +1734,17 @@ struct SettingsView: View {
                     .foregroundStyle(SippedThemeColor.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Button(role: .destructive) {
+                SippedSettingsActionButton(
+                    title: "Delete Entire Collection",
+                    subtitle: collectionDeleteSummary,
+                    systemImage: "trash.fill",
+                    kind: .destructive
+                ) {
+                    // This irreversible collection action receives the red destructive hierarchy
+                    // before the existing two-stage confirmation flow.
                     SippedHaptics.notification(.warning)
                     showingCollectionDeleteWarning = true
-                } label: {
-                    SettingsActionLabel(
-                        title: "Delete Entire Collection",
-                        subtitle: collectionDeleteSummary,
-                        systemImage: "trash.fill"
-                    )
                 }
-                .sippedDestructiveAction()
                 .disabled(cans.isEmpty && tags.isEmpty)
             }
             .transition(.opacity.combined(with: .move(edge: .top)))
