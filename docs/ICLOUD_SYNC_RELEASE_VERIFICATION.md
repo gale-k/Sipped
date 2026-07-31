@@ -3,7 +3,7 @@
 - Status: **Production schema promoted; distribution archive and TestFlight verification pending**
 - GitHub issue: [#154](https://github.com/gale-k/Sipped/issues/154)
 - Depends on: [#145](https://github.com/gale-k/Sipped/issues/145)–[#153](https://github.com/gale-k/Sipped/issues/153)
-- Last reviewed: 30 July 2026
+- Last reviewed: 31 July 2026
 
 This is the release evidence and operator checklist for Sipped’s first managed SwiftData and
 private CloudKit release. A checked box means that the named environment produced retained
@@ -17,7 +17,7 @@ point-in-time recovery path, while readable version 13 archives remain merge-onl
 
 | Item | Evidence |
 | --- | --- |
-| Source | `issue-154-production-readiness` based on `511e325b5e523e04649dc41bd91a1db68a0d2cab` |
+| Source | `main` at `fa930e61fd4086df2b90e1b17aff49cdc813202d` |
 | Xcode | 26.6 (`17F113`) |
 | macOS test host | macOS 26.5.2, Apple silicon |
 | Automated suite | 553 macOS tests passed, 0 failed, 0 skipped on 29 July 2026 |
@@ -137,8 +137,8 @@ was performed.
 | RELEASE-01 | Development record types, fields, assets, relationships and indexes inspected | Dated CloudKit Console screenshots and [`cloudkit-development-2026-07-29.ckdb`](evidence/cloudkit-development-2026-07-29.ckdb), reviewed against `SippedSchemaV4` | Manual pass — Development only |
 | RELEASE-02 | Signed iPhone and macOS use the same Development private container | Signed entitlements plus cross-device changes in both directions | Manual cross-device pass; iPhone-to-Mac and Mac-to-iPhone favourite changes converged |
 | RELEASE-03 | Production promotion is additive and explicitly approved | Approval record plus before/after schema evidence | Manual pass — explicitly approved, promoted definitions only, and post-promotion export matches Development |
-| RELEASE-04 | Internal TestFlight iPhone uses Production and passes the release-candidate baseline | Build number, device/OS, signed entitlements and results | Blocked by RELEASE-03 |
-| RELEASE-05 | Internal TestFlight macOS uses Production and passes the release-candidate baseline | Build number, Mac/OS, signed entitlements and results | Blocked by RELEASE-03 |
+| RELEASE-04 | Internal TestFlight iPhone uses Production and passes the release-candidate baseline | Build number, device/OS, signed entitlements and results | Blocked pending a distribution-signed iPhone archive and internal TestFlight upload |
+| RELEASE-05 | Internal TestFlight macOS uses Production and passes the release-candidate baseline | Build number, Mac/OS, signed entitlements and results | Blocked pending a distribution-signed macOS archive and internal TestFlight upload |
 | RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
 
 ## Development-schema inspection record
@@ -164,8 +164,8 @@ The Console and export confirm:
 
 `CDMR` and `Users` are CloudKit-managed metadata types rather than Sipped user-content models.
 `SippedInitialSeedLeaseV1` contains only operation identity, source-verification hash, state and
-creation/update timestamps. The Production environment remains unpromoted and was not inspected,
-edited or deployed during this Development review.
+creation/update timestamps. This Development inspection predates the 30 July 2026 Production
+promotion; the retained before/after Production exports document the subsequent additive deployment.
 
 ## Production pre-promotion schema capture
 
@@ -228,7 +228,7 @@ Production promotion is irreversible and has now been completed for the additive
 The retained before/after exports above are the release evidence for that operation. The remaining
 #154 work starts at distribution archiving and TestFlight verification.
 
-After schema promotion:
+Remaining after schema promotion:
 
 1. Archive signed iPhone and macOS Release products and inspect their embedded entitlements.
 2. Run `scripts/verify_cloudkit_distribution_archive.sh <ios|macos> <archive>` against both
@@ -301,7 +301,7 @@ client rollout rather than attempting to delete production fields:
 - Live baseline cross-device convergence, photo arrival and non-overlapping edit reconciliation
   passed. Offline, account-change, quota/storage, reinstall and cross-device backup/restore
   evidence remains pending in #171.
-- Production promotion and internal TestFlight evidence remain pending in #154.
+- Production promotion is complete; internal TestFlight evidence remains pending in #154.
 - During the recorded Development run, some remote changes became visible only after a longer wait
   or app relaunch. No data was lost, but a foreground-delivery latency guarantee has not been
   established.
