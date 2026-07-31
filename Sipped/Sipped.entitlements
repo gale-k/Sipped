@@ -2,12 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The iOS build uses this APNs entitlement; provisioning selects the final environment. -->
+	<!-- The build configuration supplies development for Debug and production for Release archives. -->
 	<key>aps-environment</key>
-	<string>development</string>
-	<!-- macOS uses the namespaced APNs entitlement for silent CloudKit change notifications. -->
+	<string>$(SIPPED_APS_ENVIRONMENT)</string>
+	<!-- macOS uses the same build setting for silent CloudKit change notifications. -->
 	<key>com.apple.developer.aps-environment</key>
-	<string>development</string>
+	<string>$(SIPPED_APS_ENVIRONMENT)</string>
 	<!-- iPhone and macOS must resolve the same private CloudKit database. -->
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array>

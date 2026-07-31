@@ -169,5 +169,10 @@ on 30 July 2026. The retained post-promotion export is
 and matches the retained Development schema export byte-for-byte. Future schema promotions must
 repeat the same before/after export, additive comparison and explicit approval process.
 
+Release signing must also keep the runtime environment explicit: `Sipped.entitlements` expands the
+APNs value from `SIPPED_APS_ENVIRONMENT`, with Debug set to `development` and Release set to
+`production`. The archive verifier must still inspect the final signed product because the
+provisioning profile and signing identity decide whether the archive is TestFlight-ready.
+
 Apple reference:
 [Deploying an iCloud container’s schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).
