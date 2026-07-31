@@ -250,11 +250,12 @@ Repository preparation for #154 is ready for review:
 
 - The retained Development schema export exists and the live iPhone/macOS baseline converged.
 - Build `2` is assigned as the deliberate TestFlight candidate.
-- macOS Release no longer pins an Apple Development signing identity; automatic archive/export
-  signing must select the distribution identity.
-- `Sipped.entitlements` requests the Development APNs environment in source. A distribution archive
-  must be signed and its embedded entitlements inspected before a TestFlight build can be claimed to
-  use Production.
+- `Sipped.entitlements` now expands the APNs environment from `SIPPED_APS_ENVIRONMENT`: Debug uses
+  `development`, while Release uses `production`. The checked-in visionOS entitlement file remains
+  empty so visionOS stays explicitly local-only for this release.
+- Automatic signing must still select a distribution identity and distribution provisioning profile
+  during archive/export. A distribution archive must be signed and its embedded entitlements
+  inspected before a TestFlight build can be claimed to use Production.
 - The read-only archive verifier rejects the wrong bundle ID, build number, container, CloudKit
   service, APNs environment, development identity or `get-task-allow` value.
 - An unsigned generic macOS Release build passes in the repository verification environment.
@@ -262,6 +263,11 @@ Repository preparation for #154 is ready for review:
   sandboxed test-runner helper. The generic iOS Release build reaches asset compilation but cannot
   finish because CoreSimulator exposes no iOS runtime to `actool`. These infrastructure limits are
   not recorded as passing test or iOS build evidence.
+- A 30 July 2026 iOS Release archive attempt succeeded only after Xcode automatically selected
+  `Apple Development: its.kai.gale@gmail.com (8788SZ4535)` and `iOS Team Provisioning Profile:
+  Kai.Sipped`. The verifier rejected that archive with `Archive uses a development signing
+  identity`, so the Distribution Build checklist remains incomplete until Xcode/App Store Connect
+  produces distribution-signed iPhone and macOS archives.
 - The Production schema was explicitly approved and promoted. Dated before- and post-promotion
   Production schema captures are retained, and the post-promotion export matches Development.
 - No TestFlight build has been uploaded and no Production user records have been created by this
