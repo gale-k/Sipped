@@ -481,6 +481,77 @@ final class ExpeditionPersistenceTests: XCTestCase {
         }
     }
 
+    func testResolverAllowsRedBullAssignmentAlongsideProvenLegacyMonsterRowsWithoutOwners() throws {
+        let redBullOwnerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let legacyMonsterPack = makePack(
+            brandID: .monsterEnergy,
+            sourceBrandID: .monsterEnergy,
+            packID: "monster-energy-united-kingdom-2026"
+        )
+        // V1 Monster rows can reach the current store without explicit owner fields. Their exact
+        // historical key namespace is the only evidence that may recover the built-in owner.
+        legacyMonsterPack.brandIDRaw = nil
+        legacyMonsterPack.items[0].brandIDRaw = nil
+        legacyMonsterPack.items[0].globalDrinkKey = "monster:ultra-white"
+        let legacyMonsterAssociation = GlobalDrinkAssociation(
+            globalDrinkKey: "monster:ultra-white",
+            brandIDRaw: nil,
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Ultra White",
+            source: .manual,
+            requiresResolution: true
+        )
+
+        let assignment = try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [legacyMonsterPack],
+            associations: [legacyMonsterAssociation]
+        )
+
+        XCTAssertEqual(assignment.sourceBrandID, .redBull)
+        XCTAssertEqual(assignment.ownerBrandID, redBullOwnerBrandID)
+        XCTAssertTrue(assignment.isNewAssignment)
+    }
+
+    func testResolverDoesNotInferMissingOwnersForNonMonsterRows() throws {
+        let redBullOwnerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let unownedRedBullPack = makePack(
+            brandID: redBullOwnerBrandID,
+            sourceBrandID: .redBull,
+            packID: "red-bull:legacy"
+        )
+        // Arbitrary source provenance cannot choose a local owner, even when every key agrees.
+        unownedRedBullPack.brandIDRaw = nil
+        unownedRedBullPack.items[0].brandIDRaw = nil
+
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [unownedRedBullPack],
+            associations: []
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+
+        let unownedRedBullAssociation = GlobalDrinkAssociation(
+            globalDrinkKey: "red-bull:original",
+            brandIDRaw: nil,
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Original",
+            source: .manual,
+            requiresResolution: true
+        )
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [],
+            associations: [unownedRedBullAssociation]
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+    }
+
     func testResolverRejectsEmptyAndUnprovenStoredPackSources() throws {
         let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
         let analysis = makeAnalysis(sourceBrandID: .redBull)

@@ -39,7 +39,11 @@ enum ExpeditionStore {
         guard let sourceBrandID = analysis.sourceBrandID else {
             throw ExpeditionStoreError.unresolvedPackSource
         }
-        let index = try brandAssignmentIndex(packs: packs, associations: associations)
+        let index = try brandAssignmentIndex(
+            packs: packs,
+            associations: associations,
+            allowsLegacyMonsterOwnerCompatibility: true
+        )
 
         if let existingOwner = index.sourceToOwner[sourceBrandID], existingOwner != ownerBrandID {
             throw ExpeditionStoreError.sourceAlreadyAssigned(
@@ -842,9 +846,14 @@ enum ExpeditionStore {
     private static func brandAssignmentIndex(
         packs: [ExpeditionPack],
         associations: [GlobalDrinkAssociation],
-        allowedSharedSourceOwners: Set<BrandID> = []
+        allowedSharedSourceOwners: Set<BrandID> = [],
+        allowsLegacyMonsterOwnerCompatibility: Bool = false
     ) throws -> BrandAssignmentIndex {
-        let mappings = try storedBrandMappings(packs: packs, associations: associations)
+        let mappings = try storedBrandMappings(
+            packs: packs,
+            associations: associations,
+            allowsLegacyMonsterOwnerCompatibility: allowsLegacyMonsterOwnerCompatibility
+        )
         var index = BrandAssignmentIndex()
         for mapping in mappings {
             if let existingOwner = index.sourceToOwner[mapping.sourceBrandID],
@@ -871,15 +880,26 @@ enum ExpeditionStore {
 
     private static func storedBrandMappings(
         packs: [ExpeditionPack],
-        associations: [GlobalDrinkAssociation]
+        associations: [GlobalDrinkAssociation],
+        allowsLegacyMonsterOwnerCompatibility: Bool
     ) throws -> [StoredBrandMapping] {
         var mappings: [StoredBrandMapping] = []
         for pack in packs {
-            guard let ownerBrandID = pack.resolvedBrandID else {
+            let sourceBrandID = try sourceBrandID(for: pack)
+            guard let ownerBrandID = compatibleStoredOwnerBrandID(
+                explicitOwnerBrandID: pack.resolvedBrandID,
+                sourceBrandID: sourceBrandID,
+                isEnabled: allowsLegacyMonsterOwnerCompatibility
+            ) else {
                 throw ExpeditionStoreError.invalidStoredBrandAssignment
             }
-            let sourceBrandID = try sourceBrandID(for: pack)
-            guard pack.items.allSatisfy({ $0.resolvedBrandID == ownerBrandID }) else {
+            guard pack.items.allSatisfy({ item in
+                compatibleStoredOwnerBrandID(
+                    explicitOwnerBrandID: item.resolvedBrandID,
+                    sourceBrandID: sourceBrandID,
+                    isEnabled: allowsLegacyMonsterOwnerCompatibility
+                ) == ownerBrandID
+            }) else {
                 throw ExpeditionStoreError.invalidStoredBrandAssignment
             }
             mappings.append(StoredBrandMapping(
@@ -893,7 +913,11 @@ enum ExpeditionStore {
             // scoped without creating or blocking a source assignment.
             guard let sourceBrandID = sourceBrandID(fromGlobalDrinkKey: association.globalDrinkKey)
             else { continue }
-            guard let ownerBrandID = association.resolvedBrandID else {
+            guard let ownerBrandID = compatibleStoredOwnerBrandID(
+                explicitOwnerBrandID: association.resolvedBrandID,
+                sourceBrandID: sourceBrandID,
+                isEnabled: allowsLegacyMonsterOwnerCompatibility
+            ) else {
                 throw ExpeditionStoreError.invalidStoredBrandAssignment
             }
             mappings.append(StoredBrandMapping(
@@ -902,6 +926,19 @@ enum ExpeditionStore {
             ))
         }
         return mappings
+    }
+
+    private static func compatibleStoredOwnerBrandID(
+        explicitOwnerBrandID: BrandID?,
+        sourceBrandID: BrandID,
+        isEnabled: Bool
+    ) -> BrandID? {
+        if let explicitOwnerBrandID { return explicitOwnerBrandID }
+        // V1 Sipped supported only Monster and persisted no owner field. Its two app-owned key
+        // namespaces therefore prove the built-in Monster owner without consulting display text.
+        // Every other source remains fail-closed because its local owner cannot be reconstructed.
+        guard isEnabled, sourceBrandID == .monsterEnergy else { return nil }
+        return .monsterEnergy
     }
 
     private static func sourceBrandID(for pack: ExpeditionPack) throws -> BrandID {
