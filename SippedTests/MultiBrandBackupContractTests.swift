@@ -482,6 +482,269 @@ final class MultiBrandBackupContractTests: XCTestCase {
         }
     }
 
+    func testVersionFifteenRoundTripsCanonicalRedBullSourceIntoUUIDOwner() throws {
+        let ownerBrandID = BrandID(rawValue: "b96904c1-a25f-4ab6-bdaf-76c24da6a332")
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let target = Can(
+            name: "Locally owned Red Bull",
+            backupID: UUID(),
+            brandIDRaw: ownerBrandID.rawValue,
+            status: .bought,
+            dateAdded: fixedDate,
+            dateBought: fixedDate
+        )
+        let fixture = makeSplitIdentityExpedition(
+            ownerBrandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            title: "Portable Red Bull",
+            targetCan: target,
+            fixedDate: fixedDate
+        )
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: [target],
+            tags: [],
+            expeditionPacks: [fixture.pack],
+            expeditionAssociations: [fixture.association],
+            selection: .selectedBrand(ownerBrandID)
+        )
+
+        let analysis = try analyse(snapshot: snapshot, existingCans: [])
+
+        XCTAssertEqual(analysis.export.version, 15)
+        XCTAssertEqual(analysis.export.expeditions?.packs.first?.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(
+            analysis.export.expeditions?.packs.first?.items.first?.brandIDRaw,
+            ownerBrandID.rawValue
+        )
+        XCTAssertEqual(
+            analysis.export.expeditions?.packs.first?.items.first?.globalDrinkKey,
+            "red-bull:portable-red-bull"
+        )
+        XCTAssertEqual(
+            analysis.export.expeditions?.associations.first?.brandIDRaw,
+            ownerBrandID.rawValue
+        )
+        XCTAssertEqual(
+            Set(analysis.export.expeditions?.activePackInstanceIDsByBrand?.keys.map { $0 } ?? []),
+            [ownerBrandID.rawValue]
+        )
+
+        let destination = try makeContainer()
+        _ = try BackupRestorer.restore(
+            analysis,
+            replacingIDs: [],
+            context: destination.mainContext,
+            existingTags: []
+        )
+        try destination.mainContext.save()
+
+        let restoredPack = try XCTUnwrap(
+            destination.mainContext.fetch(FetchDescriptor<ExpeditionPack>()).first
+        )
+        let restoredAssociation = try XCTUnwrap(
+            destination.mainContext.fetch(FetchDescriptor<GlobalDrinkAssociation>()).first
+        )
+        XCTAssertEqual(restoredPack.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(restoredPack.items.first?.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(restoredPack.items.first?.globalDrinkKey, "red-bull:portable-red-bull")
+        XCTAssertEqual(restoredAssociation.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(restoredAssociation.globalDrinkKey, "red-bull:portable-red-bull")
+        XCTAssertEqual(restoredAssociation.targetCan?.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertFalse(restoredAssociation.requiresResolution)
+    }
+
+    func testVersionFourteenRemainsReadableUnderOwnerEqualsSourceContract() throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let legacyFixture = makeExpedition(
+            brandID: .redBull,
+            title: "V14 Red Bull",
+            targetBackupID: UUID(),
+            fixedDate: fixedDate
+        )
+        let legacySnapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [legacyFixture.pack],
+            selection: .selectedBrand(.redBull)
+        )
+
+        let readable = try analyse(
+            snapshot: legacySnapshot,
+            existingCans: [],
+            version: 14
+        )
+        XCTAssertEqual(readable.export.version, 14)
+
+        let ownerBrandID = BrandID(rawValue: "6a491ac0-800d-42d5-bfa8-26ff63ebe249")
+        let splitFixture = makeSplitIdentityExpedition(
+            ownerBrandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            title: "Invalid split V14",
+            fixedDate: fixedDate
+        )
+        let splitSnapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [splitFixture.pack],
+            selection: .selectedBrand(ownerBrandID)
+        )
+        XCTAssertThrowsError(try analyse(
+            snapshot: splitSnapshot,
+            existingCans: [],
+            version: 14
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not match its global drink key"))
+        }
+    }
+
+    func testVersionFifteenRejectsConflictingSourceOwnerAssignments() throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let firstOwner = BrandID(rawValue: "17823235-e8a1-46f5-bfee-ecf0f4cc6e23")
+        let secondOwner = BrandID(rawValue: "d49fb69e-d9bd-4ee6-a25d-0e46ff1bcd1c")
+        let firstRedBull = makeSplitIdentityExpedition(
+            ownerBrandID: firstOwner,
+            sourceBrandID: .redBull,
+            title: "First Red Bull owner",
+            fixedDate: fixedDate
+        )
+        let secondRedBull = makeSplitIdentityExpedition(
+            ownerBrandID: secondOwner,
+            sourceBrandID: .redBull,
+            title: "Second Red Bull owner",
+            fixedDate: fixedDate
+        )
+        let duplicateSourceSnapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [firstRedBull.pack, secondRedBull.pack]
+        )
+        XCTAssertThrowsError(try analyse(
+            snapshot: duplicateSourceSnapshot,
+            existingCans: []
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("more than one local owner"))
+        }
+
+        let sameOwnerMonster = makeSplitIdentityExpedition(
+            ownerBrandID: firstOwner,
+            sourceBrandID: .monsterEnergy,
+            title: "Same owner Monster",
+            fixedDate: fixedDate
+        )
+        let duplicateOwnerSnapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [firstRedBull.pack, sameOwnerMonster.pack]
+        )
+        XCTAssertThrowsError(try analyse(
+            snapshot: duplicateOwnerSnapshot,
+            existingCans: []
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("more than one source brand"))
+        }
+    }
+
+    func testVersionFifteenRejectsMixedPackSourcesAndWrongOwnerTarget() throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let ownerBrandID = BrandID(rawValue: "25355988-009b-46a8-9d95-896e7b1412c9")
+        let otherBrandID = BrandID(rawValue: "868eb1f3-0f1e-448e-a39b-3292db85845a")
+        let mixedFixture = makeSplitIdentityExpedition(
+            ownerBrandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            title: "Mixed source pack",
+            fixedDate: fixedDate
+        )
+        mixedFixture.pack.items.append(ExpeditionItem(
+            itemID: "monster-item",
+            globalDrinkKey: "monster-energy:monster-item",
+            brandIDRaw: ownerBrandID.rawValue,
+            canonicalName: "Monster item",
+            brand: "Display text only",
+            aliases: [],
+            availability: "current",
+            rarity: "common",
+            priority: 1,
+            bestStores: [],
+            itemNotes: "",
+            originalOrder: 1
+        ))
+        let mixedSnapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [mixedFixture.pack]
+        )
+        XCTAssertThrowsError(try analyse(snapshot: mixedSnapshot, existingCans: [])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("more than one source brand"))
+        }
+
+        let wrongOwnerTarget = Can(
+            name: "Wrong owner target",
+            backupID: UUID(),
+            brandIDRaw: otherBrandID.rawValue,
+            status: .bought,
+            dateAdded: fixedDate,
+            dateBought: fixedDate
+        )
+        let associationFixture = makeSplitIdentityExpedition(
+            ownerBrandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            title: "Wrong owner association",
+            targetCan: wrongOwnerTarget,
+            fixedDate: fixedDate
+        )
+        let wrongTargetSnapshot = CollectionExporter.makeSnapshot(
+            from: [wrongOwnerTarget],
+            tags: [],
+            expeditionAssociations: [associationFixture.association]
+        )
+        XCTAssertThrowsError(try analyse(
+            snapshot: wrongTargetSnapshot,
+            existingCans: []
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("target can owner"))
+        }
+    }
+
+    func testVersionFifteenRejectsAssignmentsConflictingWithLocalPacksOrLinks() throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let existingOwner = BrandID(rawValue: "8e8fc54b-506b-4be3-8270-d69e506a1ae3")
+        let incomingOwner = BrandID(rawValue: "e919c108-c597-4f3c-850a-f6910525544f")
+        let existing = makeSplitIdentityExpedition(
+            ownerBrandID: existingOwner,
+            sourceBrandID: .redBull,
+            title: "Existing Red Bull",
+            fixedDate: fixedDate
+        )
+        let incoming = makeSplitIdentityExpedition(
+            ownerBrandID: incomingOwner,
+            sourceBrandID: .redBull,
+            title: "Incoming Red Bull",
+            fixedDate: fixedDate
+        )
+        let snapshot = CollectionExporter.makeSnapshot(
+            from: [],
+            tags: [],
+            expeditionPacks: [incoming.pack]
+        )
+
+        // A pack and a saved link independently retain the assignment. Restore must reject either
+        // conflict during analysis, before the preview can authorise any model mutation.
+        XCTAssertThrowsError(try analyse(
+            snapshot: snapshot,
+            existingCans: [],
+            existingExpeditionPacks: [existing.pack]
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("more than one local owner"))
+        }
+        XCTAssertThrowsError(try analyse(
+            snapshot: snapshot,
+            existingCans: [],
+            existingExpeditionAssociations: [existing.association]
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("more than one local owner"))
+        }
+    }
+
     func testExplicitV13ScopeRejectsUnscopedOrCrossBrandExpeditionItems() throws {
         let fixture = makeExpedition(
             brandID: .redBull,
@@ -717,6 +980,57 @@ final class MultiBrandBackupContractTests: XCTestCase {
         return (pack, association)
     }
 
+    private func makeSplitIdentityExpedition(
+        ownerBrandID: BrandID,
+        sourceBrandID: BrandID,
+        title: String,
+        targetCan: Can? = nil,
+        fixedDate: Date,
+        instanceID: UUID = UUID()
+    ) -> (pack: ExpeditionPack, association: GlobalDrinkAssociation) {
+        let drinkID = title.replacingOccurrences(of: " ", with: "-").lowercased()
+        let globalKey = "\(sourceBrandID.rawValue):\(drinkID)"
+        let item = ExpeditionItem(
+            itemID: drinkID,
+            globalDrinkKey: globalKey,
+            brandIDRaw: ownerBrandID.rawValue,
+            canonicalName: title,
+            brand: title,
+            aliases: [],
+            availability: "current",
+            rarity: "common",
+            priority: 1,
+            bestStores: [],
+            itemNotes: "",
+            originalOrder: 0
+        )
+        let pack = ExpeditionPack(
+            instanceID: instanceID,
+            packID: "\(sourceBrandID.rawValue):fixture",
+            brandIDRaw: ownerBrandID.rawValue,
+            packType: .custom,
+            title: title,
+            countryOrRegion: "United Kingdom",
+            lastUpdated: fixedDate,
+            sourceNotes: "Split identity test fixture",
+            importedAt: fixedDate,
+            isActive: true,
+            items: [item]
+        )
+        let association = GlobalDrinkAssociation(
+            updatedAt: fixedDate,
+            globalDrinkKey: globalKey,
+            brandIDRaw: ownerBrandID.rawValue,
+            targetDrinkBackupID: targetCan?.backupID,
+            targetCanSyncID: targetCan?.syncID,
+            lastKnownDrinkName: title,
+            source: .manual,
+            requiresResolution: targetCan == nil,
+            targetCan: targetCan
+        )
+        return (pack, association)
+    }
+
     private func makeAppSettings() -> BackupAppSettings {
         BackupAppSettings(
             defaultEstimatedPrice: 2.5,
@@ -741,16 +1055,20 @@ final class MultiBrandBackupContractTests: XCTestCase {
     private func analyse(
         snapshot: CollectionExporter.Snapshot,
         existingCans: [Can],
-        existingExpeditionPacks: [ExpeditionPack] = []
+        existingExpeditionPacks: [ExpeditionPack] = [],
+        existingExpeditionAssociations: [GlobalDrinkAssociation] = [],
+        version: Int = CollectionExporter.currentVersion
     ) throws -> BackupRestoreAnalysis {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("multi-brand-contract-\(UUID().uuidString).zip")
-        try CollectionExporter.makeZipData(snapshot: snapshot).write(to: url, options: .atomic)
+        try CollectionExporter.makeZipData(snapshot: snapshot, version: version)
+            .write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
         return try BackupRestorer.analyze(
             at: url,
             existingCans: existingCans,
-            existingExpeditionPacks: existingExpeditionPacks
+            existingExpeditionPacks: existingExpeditionPacks,
+            existingExpeditionAssociations: existingExpeditionAssociations
         )
     }
 

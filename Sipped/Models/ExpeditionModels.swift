@@ -268,15 +268,51 @@ nonisolated struct ExpeditionItemDocument: Codable, Sendable {
     let notes: String
 }
 
+// An imported pack keeps its portable source identity separate from the local brand that owns
+// the resulting SwiftData records. The confirmation flag lets the preview explain when the user
+// is establishing a new one-to-one pairing rather than reusing an existing assignment.
+nonisolated struct ExpeditionBrandAssignment: Equatable, Sendable {
+    let sourceBrandID: BrandID
+    let ownerBrandID: BrandID
+    let isNewAssignment: Bool
+
+    init(sourceBrandID: BrandID, ownerBrandID: BrandID, isNewAssignment: Bool) {
+        self.sourceBrandID = sourceBrandID
+        self.ownerBrandID = ownerBrandID
+        self.isNewAssignment = isNewAssignment
+    }
+}
+
 nonisolated struct ExpeditionImportAnalysis: Identifiable, Sendable {
     let id = UUID()
     let document: ExpeditionPackDocument
     let lastUpdated: Date
     let warnings: [String]
 
-    var resolvedBrandID: BrandID? {
+    // Source identity comes from the portable document contract and must never be inferred from
+    // the selected local brand's editable display name or UUID-backed owner identity.
+    var sourceBrandID: BrandID? {
         if document.schemaVersion == ExpeditionPackParser.currentSchemaVersion {
-            return document.brandID
+            // Semantic validation requires every structured key to equal document.brandID. Derive
+            // the persisted source from all items as a second fail-closed boundary for direct
+            // internal callers that construct an analysis without using the public parser.
+            let encodedBrands = document.items.compactMap {
+                LegacyBrandCompatibility.structurallyEncodedBrandID(
+                    fromGlobalDrinkKey: $0.globalDrinkKey.trimmingCharacters(
+                        in: .whitespacesAndNewlines
+                    )
+                )
+            }
+            guard !document.items.isEmpty,
+                  encodedBrands.count == document.items.count,
+                  Set(encodedBrands).count == 1,
+                  let encodedBrand = encodedBrands.first,
+                  encodedBrand == document.brandID else {
+                return nil
+            }
+            // The original Monster namespace is the sole structural compatibility alias. Keeping
+            // this normalisation here matches source identity later reconstructed from stored keys.
+            return encodedBrand.rawValue == "monster" ? .monsterEnergy : encodedBrand
         }
         // Version 1 had only display text. It is accepted as Monster exclusively when every
         // structured item key independently proves the original Sipped brand.
@@ -290,6 +326,10 @@ nonisolated struct ExpeditionImportAnalysis: Identifiable, Sendable {
         }
         return provenBrands[0]
     }
+
+    // Retain the former spelling for callers that have not yet adopted the source/owner
+    // terminology. It has always described the incoming pack rather than a local owner.
+    var resolvedBrandID: BrandID? { sourceBrandID }
 }
 
 nonisolated enum ExpeditionImportError: LocalizedError, Equatable {
@@ -340,6 +380,11 @@ nonisolated enum ExpeditionPackParser {
             if let brandID = document.brandID {
                 if brandID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     errors.append("brandID must not be empty.")
+                }
+                // V2 pack identity is namespaced by the exact portable brand ID. Matching this
+                // documented rule here prevents an unrelated packID from entering persistence.
+                if !trimmedPackID.hasPrefix("\(brandID.rawValue):") {
+                    errors.append("packID must begin with brandID followed by ':'.")
                 }
             } else {
                 errors.append("brandID is required for schemaVersion 2.")

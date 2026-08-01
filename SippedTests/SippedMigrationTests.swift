@@ -415,13 +415,21 @@ final class SippedMigrationTests: XCTestCase {
         )
       ]
     )
+    let analysis = ExpeditionImportAnalysis(
+      document: document,
+      lastUpdated: Date(timeIntervalSince1970: 1_700_000_000),
+      warnings: []
+    )
+    let assignment = try ExpeditionStore.resolveBrandAssignment(
+      for: analysis,
+      ownerBrandID: .monsterEnergy,
+      packs: [],
+      associations: []
+    )
     let pack = try ExpeditionStore.importPack(
-      ExpeditionImportAnalysis(
-        document: document,
-        lastUpdated: Date(timeIntervalSince1970: 1_700_000_000),
-        warnings: []
-      ),
+      analysis,
       replacing: nil,
+      assignment: assignment,
       context: context
     )
     XCTAssertEqual(pack.brandIDRaw, BrandID.monsterEnergy.rawValue)
@@ -435,6 +443,7 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertThrowsError(
       try ExpeditionStore.link(
         globalDrinkKey: "monster-energy:proven",
+        ownerBrandID: .monsterEnergy,
         to: redBullCan,
         source: .manual,
         associations: [],
@@ -452,6 +461,7 @@ final class SippedMigrationTests: XCTestCase {
     XCTAssertThrowsError(
       try ExpeditionStore.link(
         globalDrinkKey: "red-bull:original",
+        ownerBrandID: .redBull,
         to: monsterTarget,
         source: .manual,
         associations: [],
@@ -463,6 +473,7 @@ final class SippedMigrationTests: XCTestCase {
 
     try ExpeditionStore.link(
       globalDrinkKey: "external-unstructured-key",
+      ownerBrandID: .redBull,
       to: redBullCan,
       source: .manual,
       associations: [],

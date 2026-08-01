@@ -10,8 +10,9 @@ private CloudKit release. A checked box means that the named environment produce
 evidence; automated coverage is not presented as proof of a physical-device, remote CloudKit or
 TestFlight result.
 
-CloudKit is synchronisation, not a point-in-time backup. Manual version 14 ZIP backups remain the
-point-in-time recovery path, while readable version 13 archives remain merge-only.
+CloudKit is synchronisation, not a point-in-time backup. Manual version 15 ZIP backups remain the
+point-in-time recovery path, while readable version 13 archives remain merge-only and version 14
+archives retain their original V4 identity contract.
 
 ## Current verification environment
 

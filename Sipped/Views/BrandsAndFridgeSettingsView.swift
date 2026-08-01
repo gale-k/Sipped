@@ -959,24 +959,54 @@ private struct BrandManagementView: View {
   }
 
   private func moveBrandData(from sourceID: BrandID, to destinationID: BrandID) throws {
+    let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
+    let associations = try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+    // Validate the complete source/owner ledger before touching any model so a conflicting
+    // Expedition assignment or link target cannot leave half of a brand move persisted.
+    try ExpeditionStore.validateBrandMove(
+      from: sourceID,
+      to: destinationID,
+      packs: packs,
+      associations: associations
+    )
+
+    let mutationDate = Date.now
     for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == sourceID {
       can.brandIDRaw = destinationID.rawValue
+      can.recordMutation(at: mutationDate)
     }
     for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == sourceID {
       tag.brandIDRaw = destinationID.rawValue
+      tag.recordMutation(at: mutationDate)
     }
-    for pack in try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
-      where pack.resolvedBrandID == sourceID
-    {
+    for pack in packs where pack.resolvedBrandID == sourceID {
       pack.brandIDRaw = destinationID.rawValue
-      for item in pack.items { item.brandIDRaw = destinationID.rawValue }
+      pack.recordMutation(at: mutationDate)
+      for item in pack.items {
+        item.brandIDRaw = destinationID.rawValue
+        item.recordMutation(at: mutationDate)
+      }
     }
-    for association in try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
-      where association.resolvedBrandID == sourceID
-    {
+
+    var retainedAssociationKeys: Set<String> = []
+    for association in associations where association.resolvedBrandID == destinationID {
+      // Preflight proves projected duplicates are semantically equivalent link claims. Prefer an
+      // existing destination row and remove only redundant copies before moving source-owned rows.
+      if !retainedAssociationKeys.insert(association.globalDrinkKey).inserted {
+        modelContext.delete(association)
+      }
+    }
+    for association in associations where association.resolvedBrandID == sourceID {
+      if !retainedAssociationKeys.insert(association.globalDrinkKey).inserted {
+        // Preflight proved the two rows have the same complete link state. Keep the
+        // first destination-owned or moved row and delete only the redundant association.
+        modelContext.delete(association)
+        continue
+      }
       association.brandIDRaw = destinationID.rawValue
+      association.recordMutation(at: mutationDate)
     }
-    try modelContext.save()
+    try modelContext.saveWithRollback()
 
     var updated = draft
     updated.removeBrand(sourceID)
