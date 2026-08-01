@@ -1317,10 +1317,20 @@ extension View {
         .sippedThemeResponsive()
     }
 
-    func sippedScrollableBottomInset(_ extraPadding: CGFloat = 0) -> some View {
-        // The shared bottom inset is now opt-in only, so screens only reserve extra space when they
-        // explicitly ask for it.
-        safeAreaPadding(.bottom, extraPadding)
+    @ViewBuilder
+    func sippedScrollableBottomInset(_ clearance: CGFloat = 0) -> some View {
+        #if os(iOS)
+            // A transparent safe-area inset reduces the scroll viewport, so meaningful controls do
+            // not render underneath the floating tab bar while the themed backdrop remains visible.
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear
+                    .frame(height: max(0, clearance))
+                    .accessibilityHidden(true)
+            }
+        #else
+            // macOS has no floating tab bar; retain only a caller's explicit trailing breathing room.
+            safeAreaPadding(.bottom, max(0, clearance))
+        #endif
     }
 
     func sippedTextFieldStyle(cornerRadius: CGFloat = 10) -> some View {

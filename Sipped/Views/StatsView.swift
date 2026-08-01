@@ -304,13 +304,13 @@ struct StatsView: View {
                     }
                     .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
                 }
-                .sippedScrollableBottomInset()
+                .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
             } else {
                 ScrollView {
                     statsCardStack
                         .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
                 }
-                .sippedScrollableBottomInset()
+                .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
             }
         }
     }

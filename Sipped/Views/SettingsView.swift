@@ -650,7 +650,7 @@ struct SettingsView: View {
             }
             // The floating tab bar overlays the bottom edge on iPhone. The export-success target
             // needs enough scroll room to bring both its buttons above that persistent control.
-            .sippedScrollableBottomInset(96)
+            .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
             .onChange(of: exportCreatedAt) { _, createdAt in
                 guard createdAt != nil else { return }
                 withAnimation(.easeInOut) {

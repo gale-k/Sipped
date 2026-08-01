@@ -1,10 +1,21 @@
 import SwiftUI
 
+// This value-only contract keeps compact column decisions testable without rendering the picker.
+enum CanDesignPickerLayout {
+  static func compactColumnCount(isAccessibilitySize: Bool) -> Int {
+    // Two accessibility columns leave room for larger labels; normal compact widths keep the
+    // requested three-card rhythm that prevents short preset names being split mid-word.
+    isAccessibilitySize ? 2 : 3
+  }
+}
+
 // The picker owns a temporary selection so Cancel never changes the parent brand-management draft.
 // Its previews use the exact same CanDesignView as Home, preventing Settings and fridge artwork from
 // drifting apart as more built-in presets are added later.
 struct CanDesignPickerView: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
   let brandName: String
   let accent: Color
@@ -66,9 +77,18 @@ struct CanDesignPickerView: View {
   }
 
   private var columns: [GridItem] {
-    // Three 88-point cards plus two gaps fit the picker's narrowest 284-point content lane exactly.
-    // Adaptive sizing therefore guarantees at least three columns and adds more on wider windows.
-    [GridItem(.adaptive(minimum: 88, maximum: 150), spacing: 10)]
+    if horizontalSizeClass == .compact {
+      // Compact phones use a deterministic grid: three readable cards normally and two wider
+      // cards when accessibility text needs room for a controlled second label line.
+      let count = CanDesignPickerLayout.compactColumnCount(
+        isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+      )
+      return Array(repeating: GridItem(.flexible(minimum: 88), spacing: 10), count: count)
+    }
+
+    // iPad and macOS can continue expanding naturally because their content lane has enough room
+    // for additional cards without forcing preset names to split in the middle of a word.
+    return [GridItem(.adaptive(minimum: 110, maximum: 150), spacing: 10)]
   }
 
   var body: some View {
@@ -259,6 +279,12 @@ struct CanDesignPickerView: View {
         Text(preset.title)
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(SippedThemeColor.primaryText)
+          .multilineTextAlignment(.center)
+          // Normal-size labels stay on one tightened line. Accessibility layouts have two wider
+          // columns and may use two lines without changing the rest of the card geometry.
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+          .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.9 : 0.75)
+          .allowsTightening(true)
       }
       .frame(maxWidth: .infinity, minHeight: 126)
       .padding(12)

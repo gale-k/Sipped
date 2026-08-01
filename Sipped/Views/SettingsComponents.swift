@@ -33,7 +33,7 @@ struct SippedSettingsPage<Content: View>: View {
                 bottomPadding: SippedPrimaryContentLayout.settingsPagePadding
             )
         }
-        .sippedScrollableBottomInset()
+        .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
         .sippedScreenBackground()
         .navigationTitle(title)
         .sippedInlineNavigationTitle()
@@ -510,6 +510,20 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var listHeading: String {
+        // Destination navigation keeps the concise category name while the first card explains
+        // exactly what is missing instead of duplicating that title.
+        switch self {
+        case .image: "Missing shelf photos"
+        case .flavourTags: "Missing flavour tags"
+        case .rating: "Missing ratings"
+        case .originMarket: "Missing edition tags"
+        case .contextTags: "Missing context tags"
+        case .notes: "Missing notes"
+        case .story: "Missing can stories"
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .image: "photo"
@@ -756,7 +770,7 @@ struct MissingDataDrinkListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(category.title, systemImage: category.systemImage)
+                    Label(category.listHeading, systemImage: category.systemImage)
                         .font(.title3.weight(.bold))
                         .foregroundStyle(SippedThemeColor.primaryText)
 
@@ -788,7 +802,7 @@ struct MissingDataDrinkListView: View {
         }
         .navigationTitle(category.title)
         .sippedInlineNavigationTitle()
-        .sippedScrollableBottomInset()
+        .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
         .sippedScreenBackground()
         .sippedThemeResponsive()
     }

@@ -65,7 +65,7 @@ extension StatsView {
             sillyStatsContent
                 .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
-        .sippedScrollableBottomInset()
+        .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
         .sippedScreenBackground()
         .navigationTitle("Silly Stats")
         .sippedInlineNavigationTitle()
@@ -81,8 +81,9 @@ extension StatsView {
     @ViewBuilder
     var sillyStatsContent: some View {
         if sillyRatedCans.isEmpty {
-            StatsCard(title: "Silly Stats") {
-                Text("No silly ratings yet. Add taste, design, chaos, or emotional attachment ratings to unlock this section.")
+            // The navigation title owns the destination name; the empty card explains its state.
+            StatsCard(title: "No Ratings Yet") {
+                Text("Add taste, design, chaos, or emotional attachment ratings to unlock this section.")
                     .font(.subheadline)
                     .foregroundStyle(SippedThemeColor.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)

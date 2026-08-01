@@ -1283,14 +1283,30 @@ struct GlobalDrinkLinksView: View {
         List {
             if visibleAssociations.isEmpty {
                 ContentUnavailableView("No Global Drink Links", systemImage: "link", description: Text("Unique automatic and manual matches will appear here."))
+                    // Empty states sit directly over the shared backdrop instead of inheriting the
+                    // stock opaque List row that caused this destination to leave Sipped's theme.
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else {
                 ForEach(visibleAssociations) { association in
                     linkRow(association)
+                        // Each association is its own themed card, matching the Expedition page
+                        // that links here while preserving List's scrolling and accessibility.
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
+        .sippedScreenBackground()
         .navigationTitle("Global Drink Links")
         .sippedInlineNavigationTitle()
+        .sippedNavBarStyle()
+        .sippedThemeTint()
+        .sippedThemeResponsive()
         .sheet(item: $presentedSheet, onDismiss: resetPresentedSheet) { sheet in
             switch sheet {
             case .link(let request):
@@ -1312,12 +1328,24 @@ struct GlobalDrinkLinksView: View {
     private func linkRow(_ association: GlobalDrinkAssociation) -> some View {
         let can = linkedCan(association)
         let unresolved = association.requiresResolution || can == nil
+        let displayName = can?.name
+            ?? association.lastKnownDrinkName.ifEmpty("Needs a collection drink")
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(association.globalDrinkKey).font(.subheadline.monospaced().weight(.semibold))
-                    Text(can?.name ?? association.lastKnownDrinkName.ifEmpty("Needs a collection drink"))
-                        .font(.caption).foregroundStyle(unresolved ? SippedThemeColor.warning : SippedThemeColor.secondaryText)
+                    // The drink name is the useful identity; the portable global key remains
+                    // available as secondary technical context without dominating the row.
+                    Text(displayName)
+                        .font(.headline)
+                        .foregroundStyle(
+                            unresolved ? SippedThemeColor.warningText : SippedThemeColor.primaryText
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(association.globalDrinkKey)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer()
                 Text(unresolved ? "Needs Attention" : association.source.rawValue.capitalized)
@@ -1336,7 +1364,8 @@ struct GlobalDrinkLinksView: View {
             }
             .font(.caption.weight(.semibold))
         }
-        .padding(.vertical, 5)
+        .padding(14)
+        .sippedGlassCardStyle(cornerRadius: 16)
     }
 
     private func linkedCan(_ association: GlobalDrinkAssociation) -> Can? {
