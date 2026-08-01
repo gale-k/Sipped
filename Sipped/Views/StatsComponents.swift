@@ -331,8 +331,10 @@ struct TopRatingCard: View {
 
             Text(bucket.category)
                 .font(.headline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                // Both paired cards reserve two compact lines, so the distinguishing part of a
+                // long edition remains visible without giving the siblings different heights.
+                .lineLimit(2, reservesSpace: true)
+                .minimumScaleFactor(0.82)
                 .allowsTightening(true)
 
             HStack(spacing: 8) {
@@ -792,7 +794,9 @@ struct YearReviewView: View {
         ScrollView {
             VStack(spacing: 18) {
                 StatsCard(
-                    title: "Year in Review",
+                    // The navigation bar already names the destination; this card describes the
+                    // review content instead of repeating the page title directly underneath it.
+                    title: "Review Highlights",
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
                         // The year chip keeps the review anchored to a plain numeric year so the heading never depends on locale formatting.

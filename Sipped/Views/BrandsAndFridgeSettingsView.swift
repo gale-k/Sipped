@@ -255,6 +255,7 @@ struct BrandAndFridgeSettingsView: View {
 private struct BrandManagementView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.modelContext) private var modelContext
   @ObservedObject private var controller: BrandPreferencesController
 
@@ -323,6 +324,9 @@ private struct BrandManagementView: View {
       .listRowBackground(SippedThemeColor.elevatedCard)
     }
     .scrollContentBackground(.hidden)
+    // This page remains inside the persistent Settings tab, so its staged actions must finish
+    // above the floating bar rather than merely becoming reachable after an extra swipe.
+    .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
     .sippedScreenBackground()
     .navigationTitle("Manage Brands")
     .sippedInlineNavigationTitle()
@@ -494,7 +498,7 @@ private struct BrandManagementView: View {
 
   @ViewBuilder
   private var managementActions: some View {
-    if dynamicTypeSize.isAccessibilitySize {
+    if usesStackedActions {
       VStack(spacing: 10) { managementActionButtons }
     } else {
       HStack(spacing: 10) { managementActionButtons }
@@ -671,7 +675,7 @@ private struct BrandManagementView: View {
       .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
 
       // Primitive button styles keep Edit and Delete as independent hit targets within the row.
-      if dynamicTypeSize.isAccessibilitySize {
+      if usesStackedActions {
         VStack(spacing: 10) {
           brandActionButtons(for: preference)
         }
@@ -685,6 +689,12 @@ private struct BrandManagementView: View {
     .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 12))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("brand-settings.card.\(brandID.rawValue)")
+  }
+
+  private var usesStackedActions: Bool {
+    // Full icon-and-text actions do not fit reliably side by side on compact iPhone cards. Stacking
+    // them there also gives accessibility text the same predictable full-width presentation.
+    horizontalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
   }
 
   @ViewBuilder
@@ -1045,29 +1055,65 @@ private struct BrandEditorView: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Identity") {
-          TextField("Brand name", text: $draft.name)
+        Section {
+          TextField(
+            "Brand name",
+            text: $draft.name,
+            prompt: Text("Brand name").foregroundStyle(SippedThemeColor.secondaryText)
+          )
             .sippedNameInputTraits()
+            .foregroundStyle(SippedThemeColor.primaryText)
             .accessibilityLabel("Brand name")
-          TextField("Emoji (optional)", text: optionalBinding(\.customEmoji))
+          TextField(
+            "Emoji (optional)",
+            text: optionalBinding(\.customEmoji),
+            prompt: Text("Emoji (optional)").foregroundStyle(SippedThemeColor.secondaryText)
+          )
+            .foregroundStyle(SippedThemeColor.primaryText)
             .accessibilityLabel("Brand emoji")
-          TextField("SF Symbol name (optional)", text: optionalBinding(\.symbolName))
+          TextField(
+            "SF Symbol name (optional)",
+            text: optionalBinding(\.symbolName),
+            prompt: Text("SF Symbol name (optional)").foregroundStyle(SippedThemeColor.secondaryText)
+          )
             .sippedNumericInputTraits()
+            .foregroundStyle(SippedThemeColor.primaryText)
             .accessibilityLabel("Brand symbol")
-          TextField("Colour hex, for example #7A5CFA", text: optionalBinding(\.colourHex))
+          TextField(
+            "Colour hex, for example #7A5CFA",
+            text: optionalBinding(\.colourHex),
+            prompt: Text("Colour hex, for example #7A5CFA")
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          )
             .sippedNumericInputTraits()
+            .foregroundStyle(SippedThemeColor.primaryText)
             .accessibilityLabel("Brand display colour")
+        } header: {
+          // Explicit semantic colour prevents Form's stock muted header treatment becoming too
+          // faint against pale custom themes.
+          Text("Identity")
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         // Forms otherwise use an opaque platform material for section rows. The shared token lets
         // this focused editor follow the same active Sipped theme as its parent Settings page.
         .listRowBackground(SippedThemeColor.elevatedCard)
 
-        Section("Details") {
-          TextField("Description (optional)", text: optionalBinding(\.brandDescription), axis: .vertical)
+        Section {
+          TextField(
+            "Description (optional)",
+            text: optionalBinding(\.brandDescription),
+            prompt: Text("Description (optional)")
+              .foregroundStyle(SippedThemeColor.secondaryText),
+            axis: .vertical
+          )
             .lineLimit(3...8)
+            .foregroundStyle(SippedThemeColor.primaryText)
           // Historic shelf-style data remains in the draft for downgrade compatibility, but every
           // current design now intentionally renders at one consistent Red Bull can size.
           Toggle("Brand is enabled", isOn: $draft.isEnabled)
+        } header: {
+          Text("Details")
+            .foregroundStyle(SippedThemeColor.secondaryText)
         }
         .listRowBackground(SippedThemeColor.elevatedCard)
       }

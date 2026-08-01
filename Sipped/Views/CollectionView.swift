@@ -345,7 +345,10 @@ struct CollectionView: View {
             }
             .coordinateSpace(name: selectionGridCoordinateSpace)
             .simultaneousGesture(dragSelectionGesture)
-            .sippedScrollableBottomInset(isSelecting && selectedCount > 0 ? 44 : 0)
+            .sippedScrollableBottomInset(
+                SippedScrollableChrome.floatingTabBarClearance
+                    + (isSelecting && selectedCount > 0 ? 44 : 0)
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // NavigationStack already covers this content while detail is visible. Applying blur
             // from `path.isEmpty` broke embedded collections because their root brand route makes

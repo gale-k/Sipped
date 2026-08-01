@@ -106,7 +106,7 @@ struct AchievementsView: View {
                 #else
                 .searchable(text: $searchText, prompt: "Search achievements")
                 #endif
-                .sippedScrollableBottomInset()
+                .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
             }
         }
         .navigationTitle("Achievements")
@@ -284,6 +284,24 @@ struct AchievementsView: View {
                 }
             }
             .padding(.vertical, 2)
+            // Extra trailing room lets the final chip scroll beyond the fade and become fully
+            // readable, while target layout snaps completed drags to whole category chips.
+            .padding(.trailing, 28)
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .mask {
+            HStack(spacing: 0) {
+                Rectangle()
+                // A short fade communicates horizontal continuation without hard-clipping the
+                // next category name at the viewport edge.
+                LinearGradient(
+                    colors: [.black, .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 28)
+            }
         }
     }
 
@@ -321,6 +339,9 @@ struct AchievementsView: View {
             )
         }
         .buttonStyle(.plain)
+        // A title-based identifier keeps simulator checks stable when the visible accessibility
+        // label also includes the dynamic achievement count rendered inside the chip.
+        .accessibilityIdentifier("achievement.category.\(title.lowercased())")
     }
 
     private func filterBar(snapshot: AchievementSnapshot, visibleCount: Int) -> some View {
@@ -943,11 +964,18 @@ private struct AchievementDetailSheet: View {
             content()
         }
         .padding(16)
+        // Sibling sections share one visual lane even when one contains only a short sentence.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 18))
         .overlay(
             RoundedRectangle(cornerRadius: 18)
                 .stroke(SippedThemeColor.surfaceStroke.opacity(0.8), lineWidth: 1)
         )
+        // Treat the visual card as an accessibility container while preserving its children, so
+        // assistive technologies receive a coherent group and tests can inspect the full bounds.
+        .accessibilityElement(children: .contain)
+        // A stable identifier avoids depending on body copy or a particular achievement record.
+        .accessibilityIdentifier("achievement.detail.\(title)")
     }
 }
 

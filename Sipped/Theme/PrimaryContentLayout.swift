@@ -1,5 +1,11 @@
 import SwiftUI
 
+// The iOS floating tab bar occupies roughly 76 points; the shared clearance includes a 20-point
+// breathing gap so interactive content finishes above the glass instead of showing through it.
+enum SippedScrollableChrome {
+  static let floatingTabBarClearance: CGFloat = 96
+}
+
 // One geometry contract keeps card-oriented pages aligned when tabs, navigation destinations, or
 // future features change. New page layouts should consume the modifiers below instead of adding a
 // numeric maxWidth; docs/PRIMARY_CONTENT_LAYOUT.md records the contract and exception process.

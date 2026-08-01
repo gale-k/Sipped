@@ -262,7 +262,7 @@ struct CanDetailView: View {
         .coordinateSpace(name: detailScrollCoordinateSpace)
         // Use the shared tab-bar inset so the final section can clear the floating bar without
         // leaving the old oversized gap below the last card.
-        .sippedScrollableBottomInset()
+        .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
         // The detail page needs a themed root surface so the window background does not leak through.
         .sippedScreenBackground()
         .sippedThemeResponsive()

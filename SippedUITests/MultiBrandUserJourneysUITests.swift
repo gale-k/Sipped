@@ -401,11 +401,144 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
             visibleWindowFrame.contains(CGPoint(x: topFlavour.frame.midX, y: topFlavour.frame.midY))
         )
         XCTAssertEqual(topEdition.frame.midY, topFlavour.frame.midY, accuracy: 1)
+        // Two reserved category lines keep the cards equal-height even when only one value wraps.
+        XCTAssertEqual(topEdition.frame.height, topFlavour.frame.height, accuracy: 1)
         XCTAssertLessThan(topEdition.frame.maxX, topFlavour.frame.minX)
         // Let the final swipe finish decelerating so the retained image records settled text rather
         // than Core Animation's transient scroll snapshot.
         Thread.sleep(forTimeInterval: 0.5)
         keepScreenshot(named: "UI Fix - Top rating row", from: app)
+    }
+
+    func testIssue181TabBackedSettingsFormatting() {
+        let app = launchApp(
+            routeURL: "sipped://v1/settings/brands",
+            usesUserCreatedBrandFixture: true
+        )
+
+        let manageBrands = app.buttons["brand-fridge.manage"]
+        scrollToElement(manageBrands, in: app)
+        manageBrands.tap()
+        XCTAssertTrue(app.navigationBars["Manage Brands"].waitForExistence(timeout: 8))
+
+        // Compact brand actions use two full-width rows, so neither visible title is compressed.
+        let editBrand = app.buttons["Edit Aurora Energy"]
+        let deleteBrand = app.buttons["Delete Aurora Energy"]
+        XCTAssertTrue(editBrand.waitForExistence(timeout: 8))
+        XCTAssertTrue(deleteBrand.exists)
+        XCTAssertEqual(editBrand.frame.width, deleteBrand.frame.width, accuracy: 1)
+        XCTAssertLessThan(editBrand.frame.maxY, deleteBrand.frame.minY)
+        keepScreenshot(named: "Issue 181 - Manage Brands actions", from: app)
+
+        // The final destructive action must scroll clear of the persistent floating tab bar;
+        // isHittable guards the shared bottom-clearance contract with a real end-of-list control.
+        let finalDeleteBrand = app.buttons["Delete Summit Charge"]
+        scrollToElement(finalDeleteBrand, in: app)
+        XCTAssertTrue(finalDeleteBrand.isHittable)
+        // Return to the page header before continuing with the top-pinned Add Brand action;
+        // repeated downward swipes are harmless once the scroll view reaches its leading edge.
+        for _ in 0..<3 {
+            app.swipeDown()
+        }
+
+        // The empty editor screenshot records semantic section and prompt contrast on the live
+        // pale-green fixture theme, where the stock Form treatment was previously weakest.
+        let addBrand = app.buttons["brand-fridge.add"]
+        scrollToElement(addBrand, in: app)
+        addBrand.tap()
+        XCTAssertTrue(app.textFields["Brand name"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Identity"].exists)
+        XCTAssertTrue(app.staticTexts["Details"].exists)
+        keepScreenshot(named: "Issue 181 - Add Brand contrast", from: app)
+        app.buttons["Cancel"].tap()
+
+        let brandSettings = app.buttons["brand-settings.details.\(auroraBrandID)"]
+        scrollToElement(brandSettings, in: app)
+        brandSettings.tap()
+        let canDesign = app.buttons["brand-settings.can-design.\(auroraBrandID)"]
+        scrollToElement(canDesign, in: app)
+        canDesign.tap()
+        XCTAssertTrue(app.navigationBars["Can Design"].waitForExistence(timeout: 8))
+
+        let classic = app.buttons["can-design.classic"]
+        let split = app.buttons["can-design.split"]
+        let stripe = app.buttons["can-design.stripe"]
+        let wave = app.buttons["can-design.wave"]
+        for design in [classic, split, stripe, wave] {
+            XCTAssertTrue(design.waitForExistence(timeout: 8))
+        }
+        // The first three presets share one compact row and the fourth begins the next, proving
+        // the old four-column layout cannot reintroduce mid-word preset labels.
+        XCTAssertEqual(classic.frame.midY, split.frame.midY, accuracy: 1)
+        XCTAssertEqual(split.frame.midY, stripe.frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(wave.frame.midY, classic.frame.midY)
+        keepScreenshot(named: "Issue 181 - Can Design three columns", from: app)
+    }
+
+    func testIssue181GlobalLinksHierarchy() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/expedition/55555555-5555-4555-8555-555555555555",
+            usesUserCreatedBrandFixture: true
+        )
+
+        XCTAssertTrue(app.navigationBars["Aurora Test Expedition"].waitForExistence(timeout: 15))
+        let manageLinks = app.buttons["Manage Links"]
+        XCTAssertTrue(manageLinks.waitForExistence(timeout: 8))
+        manageLinks.tap()
+        XCTAssertTrue(app.navigationBars["Global Drink Links"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Aurora Citrus"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts[
+            "11111111-1111-4111-8111-111111111111:aurora-citrus"
+        ].exists)
+        keepScreenshot(named: "Issue 181 - Themed Global Drink Links", from: app)
+    }
+
+    func testIssue181MissingDataHierarchy() {
+        // A separate journey gives this Settings-backed route a clean process and independent
+        // screenshot evidence instead of relaunching midway through the Global Links test.
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/missing-data/image",
+            usesUserCreatedBrandFixture: true
+        )
+        XCTAssertTrue(app.navigationBars["Image"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Missing shelf photos"].waitForExistence(timeout: 8))
+        keepScreenshot(named: "Issue 181 - Missing Data hierarchy", from: app)
+    }
+
+    func testIssue181AchievementRailAndDetailCards() {
+        let app = launchApp(
+            routeURL: "sipped://v1/global/achievements",
+            usesUserCreatedBrandFixture: true
+        )
+
+        XCTAssertTrue(app.navigationBars["Achievements"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["achievement.category.all"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["achievement.category.collection"].exists)
+        XCTAssertTrue(app.buttons["achievement.category.tracking"].exists)
+        keepScreenshot(named: "Issue 181 - Achievement rail fade", from: app)
+
+        let firstAchievement = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "achievement.card.")
+        ).firstMatch
+        XCTAssertTrue(firstAchievement.waitForExistence(timeout: 8))
+        firstAchievement.tap()
+
+        // SwiftUI can expose both a composed card and its labelled descendants with the same
+        // identifier, so querying otherElements selects the card container rather than its title.
+        let aboutCard = app.otherElements
+            .matching(identifier: "achievement.detail.About")
+            .firstMatch
+        XCTAssertTrue(aboutCard.waitForExistence(timeout: 8))
+        let unlockedCard = app.otherElements
+            .matching(identifier: "achievement.detail.Unlocked")
+            .firstMatch
+        let statusCard = app.otherElements
+            .matching(identifier: "achievement.detail.Status")
+            .firstMatch
+        let stateCard = unlockedCard.exists ? unlockedCard : statusCard
+        XCTAssertTrue(stateCard.waitForExistence(timeout: 8))
+        XCTAssertEqual(aboutCard.frame.width, stateCard.frame.width, accuracy: 1)
+        keepScreenshot(named: "Issue 181 - Achievement detail widths", from: app)
     }
 
     func testSillyStatsAwardsAndBuyAgainSeriesRemainVisibleAcrossBrands() {
