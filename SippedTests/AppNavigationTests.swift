@@ -1,9 +1,56 @@
 import Combine
+import SwiftUI
 import XCTest
 
 @testable import Sipped
 
 final class AppNavigationTests: XCTestCase {
+  @MainActor
+  func testTypedCanPathAdapterPublishesOnlyCompleteRouteReplacements() {
+    let brandID = BrandID.monsterEnergy
+    let alphaID = UUID()
+    let bravoID = UUID()
+    let charlieID = UUID()
+    let cansByID = [
+      alphaID: Can(name: "Alpha", backupID: alphaID, brandIDRaw: brandID.rawValue),
+      bravoID: Can(name: "Bravo", backupID: bravoID, brandIDRaw: brandID.rawValue),
+      charlieID: Can(name: "Charlie", backupID: charlieID, brandIDRaw: brandID.rawValue),
+    ]
+    let ancestor = AppRoute.brandCollection(brandID)
+    var typedPath: [AppRoute] = [ancestor, .drink(brandID: brandID, backupID: alphaID)]
+    var publishedPaths: [[AppRoute]] = []
+
+    // Recording the typed Binding's setter proves each can-path change publishes exactly one
+    // complete AppRoute value and never exposes the feature ancestor as an intermediate pop.
+    let typedBinding = Binding<[AppRoute]>(
+      get: { typedPath },
+      set: { newPath in
+        typedPath = newPath
+        publishedPaths.append(newPath)
+      }
+    )
+    let canBinding = CanNavigationPathBindingAdapter.binding(
+      appRoutes: typedBinding,
+      resolveCan: { routeBrandID, backupID in
+        guard routeBrandID == brandID else { return nil }
+        return cansByID[backupID]
+      }
+    )
+
+    canBinding.wrappedValue = [cansByID[bravoID]!]
+    canBinding.wrappedValue = [cansByID[charlieID]!]
+
+    XCTAssertEqual(
+      publishedPaths,
+      [
+        [ancestor, .drink(brandID: brandID, backupID: bravoID)],
+        [ancestor, .drink(brandID: brandID, backupID: charlieID)],
+      ]
+    )
+    XCTAssertEqual(typedPath, [ancestor, .drink(brandID: brandID, backupID: charlieID)])
+    XCTAssertFalse(publishedPaths.contains([ancestor]))
+  }
+
   @MainActor
   func testRootNavigationCoordinatorWaitsForExactMountedTab() async {
     let coordinator = RootNavigationTransitionCoordinator()

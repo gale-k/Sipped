@@ -339,6 +339,7 @@ enum SippedUITestConfiguration {
                 "user-created-brands",
                 "user-created-populated",
                 "photo-navigation",
+                "route-owner-navigation",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
             ].contains(
@@ -458,6 +459,7 @@ enum SippedUITestConfiguration {
         guard [
             "user-created-populated",
             "photo-navigation",
+            "route-owner-navigation",
             "silly-stats-multi-brand",
             "wishlist-hidden",
         ].contains(fixture)
@@ -470,6 +472,11 @@ enum SippedUITestConfiguration {
         #if os(iOS)
         if fixture == "photo-navigation" {
             installPhotoNavigationFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        if fixture == "route-owner-navigation" {
+            installRouteOwnerNavigationFixture(in: context, brandIDRaw: auroraID)
             try context.saveWithRollback()
             return
         }
@@ -619,6 +626,9 @@ enum SippedUITestConfiguration {
         ]
 
         for (offset, fixture) in fixtures.enumerated() {
+            // Collection defaults to newest-drank first, while its pre-result fallback uses oldest
+            // added first. Opposing the drink dates keeps both paths in Alpha-to-Delta order and
+            // prevents test timing from silently reversing the Previous/Next boundaries.
             let can = Can(
                 name: fixture.name,
                 backupID: UUID(uuidString: fixture.id)!,
@@ -626,9 +636,45 @@ enum SippedUITestConfiguration {
                 status: .drank,
                 photoData: fixture.photoData,
                 dateAdded: Date(timeIntervalSince1970: 1_700_001_000 + Double(offset)),
-                dateDrank: Date(timeIntervalSince1970: 1_700_001_000 + Double(offset))
+                dateDrank: Date(timeIntervalSince1970: 1_700_001_000 - Double(offset))
             )
             context.insert(can)
+        }
+    }
+
+    private static func installRouteOwnerNavigationFixture(
+        in context: ModelContext,
+        brandIDRaw: String
+    ) {
+        let duplicateBackupID = UUID(uuidString: "62000000-0000-4000-8000-000000000002")!
+        let today = Calendar.current.startOfDay(for: .now).addingTimeInterval(12 * 60 * 60)
+        let fixtures: [(name: String, backupID: UUID, offset: TimeInterval)] = [
+            (
+                "Route Alpha",
+                UUID(uuidString: "62000000-0000-4000-8000-000000000001")!,
+                0
+            ),
+            ("Route Duplicate One", duplicateBackupID, 60),
+            ("Route Duplicate Two", duplicateBackupID, 120),
+            (
+                "Route Delta",
+                UUID(uuidString: "62000000-0000-4000-8000-000000000004")!,
+                180
+            ),
+        ]
+
+        for fixture in fixtures {
+            // Two store rows deliberately share one durable backup UUID. Direct UI taps must retain
+            // PersistentIdentifier long enough for every typed-route owner to open the exact row.
+            context.insert(Can(
+                name: fixture.name,
+                backupID: fixture.backupID,
+                brandIDRaw: brandIDRaw,
+                status: .drank,
+                rating: 4,
+                dateAdded: today.addingTimeInterval(fixture.offset),
+                dateDrank: today.addingTimeInterval(fixture.offset)
+            ))
         }
     }
 

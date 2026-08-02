@@ -45,6 +45,35 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Photo of Charlie Portrait"].waitForExistence(timeout: 1))
     }
 
+    func testSingleStepArrowsReturnAndRespectBoundaries() {
+        let app = launchPhotoFixture()
+        let alphaCard = app.staticTexts["Alpha Portrait"]
+        XCTAssertTrue(alphaCard.waitForExistence(timeout: 8))
+        alphaCard.tap()
+
+        let previous = app.buttons["Previous drink"]
+        let next = app.buttons["Next drink"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(previous.isEnabled)
+
+        // A single step in each direction must replace the typed detail route without popping it.
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 5))
+        previous.tap()
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 5))
+        XCTAssertFalse(previous.isEnabled)
+
+        // Reaching the mixed no-photo final record proves the opposite boundary is also stable.
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Charlie Portrait"].waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Delta No Photo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled)
+    }
+
     func testCompactHeaderFitsPhotosAndClearsOldIdentity() {
         let app = launchPhotoFixture(headerLayout: "compact")
         let alphaCard = app.staticTexts["Alpha Portrait"]
@@ -139,6 +168,62 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertFalse(app.images["can-photo-viewer.image"].exists)
     }
 
+    func testTimelineOpensTappedDuplicateWithoutMissingSheetDependencies() {
+        let app = launchRouteOwnerFixture()
+        let timeline = app.buttons["Open timeline"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 8))
+        timeline.tap()
+
+        XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
+        let duplicate = app.staticTexts["Route Duplicate Two"]
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5))
+        duplicate.tap()
+
+        // The live tap must first disambiguate the duplicate durable UUID; Can Detail then reads the
+        // logging coordinator while building its header, so the sheet must inherit that dependency.
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Next drink"].waitForExistence(timeout: 5))
+    }
+
+    func testStatsCalendarOpensTheTappedDuplicateRecord() {
+        let app = launchRouteOwnerFixture()
+        app.tabBars.buttons["Stats"].tap()
+
+        let calendarTitle = app.staticTexts["Sip Happens Calendar"]
+        scrollToElement(calendarTitle, in: app)
+        let populatedDay = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "4 unique drinks")
+        ).firstMatch
+        XCTAssertTrue(populatedDay.waitForExistence(timeout: 5))
+        populatedDay.tap()
+
+        let duplicate = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Route Duplicate Two")
+        ).firstMatch
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5))
+        duplicate.tap()
+
+        // The two duplicate rows share a durable UUID, so only the live tap identity can select the
+        // requested row rather than displaying the route-recovery destination.
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
+    }
+
+    func testRandomPossiblePickOpensTheTappedDuplicateRecord() {
+        let app = launchRouteOwnerFixture()
+        let random = app.buttons["Choose a random drink"]
+        XCTAssertTrue(random.waitForExistence(timeout: 8))
+        random.tap()
+
+        XCTAssertTrue(app.navigationBars["Random"].waitForExistence(timeout: 5))
+        let duplicate = app.staticTexts["Route Duplicate Two"]
+        scrollToElement(duplicate, in: app)
+        duplicate.tap()
+
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
+    }
+
     private func launchPhotoFixture(
         headerLayout: String? = nil,
         routeCanID: String? = nil
@@ -161,6 +246,23 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app
+    }
+
+    private func launchRouteOwnerFixture() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-186-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "route-owner-navigation"
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 where !element.exists || !element.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
     }
 
     private func keepScreenshot(named name: String, from app: XCUIApplication) {

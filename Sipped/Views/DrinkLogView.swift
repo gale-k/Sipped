@@ -7,6 +7,7 @@ struct DrinkLogView: View {
     @Query private var allCans: [Can]
     @State private var trackingCategory: TrackingLogCategory = .history
     @State private var recentActivity: [TrackingActivityEvent] = []
+    @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @Binding var navigationPath: [AppRoute]
     let brandScope: BrandScope
     let selectScope: (BrandScope) -> Void
@@ -40,19 +41,31 @@ struct DrinkLogView: View {
     }
 
     private var canNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                navigationPath.compactMap { route in
-                    guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
-                }
+        CanNavigationPathBindingAdapter.binding(
+            appRoutes: $navigationPath,
+            resolveCan: { brandID, backupID in
+                // Drink Log projects only records in its active brand scope into Can Detail.
+                uniqueTrackingRecord(
+                    brandID: brandID,
+                    backupID: backupID,
+                    selectionHint: trackingSelectionHint,
+                    in: cans
+                )
             },
-            set: { newPath in
-                navigationPath.removeAll(where: \.isDrink)
-                navigationPath.append(contentsOf: newPath.map {
-                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                })
+            didSetCanPath: { newPath in
+                // Arrow navigation supplies an exact live object, so carry its store identity into
+                // the next durable route without changing the persisted brand + UUID contract.
+                trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
             }
+        )
+    }
+
+    private func openTrackedDrink(_ can: Can) {
+        // Timeline rows can include legitimate migrated duplicates. Capture the tapped row before
+        // publishing its value-only route so the destination never selects an arbitrary sibling.
+        trackingSelectionHint = TrackingRouteSelectionHint(can: can)
+        navigationPath.append(
+            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
         )
     }
 
@@ -202,6 +215,7 @@ struct DrinkLogView: View {
                         if let can = uniqueTrackingRecord(
                             brandID: brandID,
                             backupID: backupID,
+                            selectionHint: trackingSelectionHint,
                             in: cans
                         ) {
                             CanDetailView(
@@ -256,9 +270,7 @@ struct DrinkLogView: View {
                                 )
 
                                 Button {
-                                    navigationPath.append(
-                                        .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-                                    )
+                                    openTrackedDrink(can)
                                 } label: {
                                     entry
                                 }
@@ -356,11 +368,8 @@ struct DrinkLogView: View {
                 LazyVStack(spacing: 10) {
                     ForEach(recentActivity) { event in
                         Button {
-                            guard activityCanExists(event) else { return }
-                            navigationPath.append(.drink(
-                                brandID: event.brandID,
-                                backupID: event.backupID
-                            ))
+                            guard let can = activityCan(for: event) else { return }
+                            openTrackedDrink(can)
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: event.kind.systemImage)
@@ -383,7 +392,7 @@ struct DrinkLogView: View {
                             .sippedGlassCardStyle(cornerRadius: 14)
                         }
                         .buttonStyle(.plain)
-                        .disabled(!activityCanExists(event))
+                        .disabled(activityCan(for: event) == nil)
                         .accessibilityElement(children: .combine)
                     }
                 }
@@ -413,10 +422,15 @@ struct DrinkLogView: View {
         return "\(event.kind.displayName) • \(brand)\(status)"
     }
 
-    private func activityCanExists(_ event: TrackingActivityEvent) -> Bool {
-        event.kind != .deleted && cans.contains {
-            $0.resolvedBrandID == event.brandID && $0.backupID == event.backupID
-        }
+    private func activityCan(for event: TrackingActivityEvent) -> Can? {
+        guard event.kind != .deleted else { return nil }
+        // Activity history has no PersistentIdentifier, so ambiguous legacy routes continue to
+        // fail closed while ordinary unique records open through the same identity-aware helper.
+        return uniqueTrackingRecord(
+            brandID: event.brandID,
+            backupID: event.backupID,
+            in: cans
+        )
     }
 
     private func mostCommonTagName(in cans: [Can], keyPath: KeyPath<Can, [Tag]>) -> String? {

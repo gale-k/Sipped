@@ -8,6 +8,39 @@ import UIKit
 import AppKit
 #endif
 
+// Can Detail consumes a can-only path, while every owning screen stores durable AppRoute values.
+// This shared adapter publishes the complete typed path in one write so NavigationStack never
+// observes the temporary pop that previously occurred between removing and appending a drink.
+@MainActor
+enum CanNavigationPathBindingAdapter {
+    static func binding(
+        appRoutes: Binding<[AppRoute]>,
+        resolveCan: @escaping (BrandID, UUID) -> Can?,
+        didSetCanPath: @escaping ([Can]) -> Void = { _ in }
+    ) -> Binding<[Can]> {
+        Binding(
+            get: {
+                appRoutes.wrappedValue.compactMap { route in
+                    guard case .drink(let brandID, let backupID) = route else { return nil }
+                    return resolveCan(brandID, backupID)
+                }
+            },
+            set: { newPath in
+                didSetCanPath(newPath)
+
+                // Build the replacement as a local value before assigning it. This guarantees the
+                // typed owner receives one complete path instead of an ancestor-only intermediate.
+                var completePath = appRoutes.wrappedValue
+                completePath.removeAll(where: \.isDrink)
+                completePath.append(contentsOf: newPath.map {
+                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
+                })
+                appRoutes.wrappedValue = completePath
+            }
+        )
+    }
+}
+
 struct CanDetailView: View {
     let can: Can
     let cans: [Can]
@@ -426,10 +459,16 @@ struct CanDetailView: View {
 
     private func navigate(to destination: Can?) {
         guard let destination else { return }
-        if !navigationPath.isEmpty {
-            navigationPath.removeLast()
+
+        // Replace the visible detail in one binding write. Splitting this into remove/append lets
+        // an adapted AppRoute owner process the empty path and destroy this destination first.
+        var completePath = navigationPath
+        if completePath.isEmpty {
+            completePath.append(destination)
+        } else {
+            completePath[completePath.index(before: completePath.endIndex)] = destination
         }
-        navigationPath.append(destination)
+        navigationPath = completePath
     }
 
     private var headerSection: some View {

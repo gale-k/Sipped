@@ -392,6 +392,10 @@ struct RootView: View {
                 manageBrands: openBrandManagementFromFeatureSheet,
                 dismiss: dismissFridgeFeature
             )
+            // Feature sheets are presented outside the TabView subtree that normally provides the
+            // logging coordinator. Drink Detail reads it while building its header, so inject the
+            // same shared instance here instead of crashing after a Timeline selection.
+            .environmentObject(sipLogAnimator)
             .sippedThemeScope(themeContext(for: logRouter))
         case .random:
             RandomDrinkView(
@@ -401,6 +405,9 @@ struct RootView: View {
                 manageBrands: openBrandManagementFromFeatureSheet,
                 dismiss: dismissFridgeFeature
             )
+            // Random can push the same Drink Detail destination and therefore needs the identical
+            // app-owned coordinator even though the sheet is not a descendant of the main tabs.
+            .environmentObject(sipLogAnimator)
             .sippedThemeScope(themeContext(for: randomRouter))
         }
     }

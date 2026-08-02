@@ -142,25 +142,20 @@ struct FridgeHomeView: View {
   }
 
   private var canNavigationPath: Binding<[Can]> {
-    Binding(
-      get: {
-        navigationPath.compactMap { route in
-          guard case .drink(let brandID, let backupID) = route else { return nil }
-          return uniqueTrackingRecord(
-            brandID: brandID,
-            backupID: backupID,
-            selectionHint: trackingSelectionHint,
-            in: cans
-          )
-        }
+    CanNavigationPathBindingAdapter.binding(
+      appRoutes: $navigationPath,
+      resolveCan: { brandID, backupID in
+        uniqueTrackingRecord(
+          brandID: brandID,
+          backupID: backupID,
+          selectionHint: trackingSelectionHint,
+          in: cans
+        )
       },
-      set: { newPath in
+      didSetCanPath: { newPath in
+        // Duplicate-record identity remains local to the live stack while the durable route is
+        // replaced atomically by the shared adapter.
         trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
-        navigationPath.removeAll(where: \.isDrink)
-        navigationPath.append(
-          contentsOf: newPath.map {
-            .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-          })
       }
     )
   }

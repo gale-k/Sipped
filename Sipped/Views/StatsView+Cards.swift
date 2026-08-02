@@ -533,12 +533,7 @@ extension StatsView {
                                                                 cans: liveCansByDate[dayStart] ?? [],
                                                                 onSelectCan: { can in
                                                                     calendarSelectedDay = nil
-                                                                    navigationPath.append(
-                                                                        .drink(
-                                                                            brandID: can.resolvedBrandID,
-                                                                            backupID: can.backupID
-                                                                        )
-                                                                    )
+                                                                    openTrackedDrink(can)
                                                                 }
                                                             )
                                                         }
