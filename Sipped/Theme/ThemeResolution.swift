@@ -150,14 +150,19 @@ nonisolated enum ThemePresentationContext: Hashable, Sendable {
   case brand(BrandID)
 
   static func loading(preferences: BrandPreferencesDocument) -> Self {
-    // The last recorded brand is the only durable active-brand signal available before RootView
-    // restores navigation. Invalid, removed, and disabled entries deliberately fall back global.
-    guard
-      let rawBrandID = preferences.lastOpenedBrandIDRaw,
-      let preference = preferences.preference(for: BrandID(rawValue: rawBrandID)),
-      preference.isEnabled
-    else { return .global }
-    return .brand(BrandID(rawValue: rawBrandID))
+    // Resolve through the same validator RootView uses instead of trusting the raw last-brand or
+    // snapshot fields. Empty inventories conservatively turn entity routes into their validated
+    // collection fallback, which retains the correct palette without opening the SwiftData store.
+    let startup = AppNavigationPolicy.resolveStartup(
+      preferences: preferences,
+      drinks: [],
+      expeditionPacks: []
+    )
+    return routeAware(
+      tab: startup.selectedTab,
+      scope: startup.scope,
+      path: startup.path
+    )
   }
 
   static func routeAware(tab: AppTab, scope: BrandScope, path: [AppRoute]) -> Self {
