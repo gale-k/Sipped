@@ -3,27 +3,179 @@ import SwiftData
 
 @MainActor
 enum ExpeditionStore {
+    private struct StoredBrandMapping {
+        let sourceBrandID: BrandID
+        let ownerBrandID: BrandID
+    }
+
+    private struct BrandAssignmentIndex {
+        var sourceToOwner: [BrandID: BrandID] = [:]
+        var ownerToSource: [BrandID: BrandID] = [:]
+    }
+
+    private struct AssociationKey: Hashable {
+        let ownerBrandIDRaw: String
+        let globalDrinkKey: String
+    }
+
+    private struct AssociationTargetIdentity: Equatable {
+        let targetCanSyncID: UUID?
+        let targetDrinkBackupID: UUID?
+        let targetCanRelationshipSyncID: UUID?
+        let targetCanRelationshipBackupID: UUID?
+        let requiresResolution: Bool
+        let source: GlobalDrinkAssociationSource
+        let lastKnownDrinkName: String
+    }
+
+    // Resolution is deliberately read-only: preview code can validate a proposed source/owner
+    // pairing without changing persistence or trusting an editable display name.
+    static func resolveBrandAssignment(
+        for analysis: ExpeditionImportAnalysis,
+        ownerBrandID: BrandID,
+        packs: [ExpeditionPack],
+        associations: [GlobalDrinkAssociation]
+    ) throws -> ExpeditionBrandAssignment {
+        guard let sourceBrandID = analysis.sourceBrandID else {
+            throw ExpeditionStoreError.unresolvedPackSource
+        }
+        let index = try brandAssignmentIndex(
+            packs: packs,
+            associations: associations,
+            allowsLegacyMonsterOwnerCompatibility: true
+        )
+
+        if let existingOwner = index.sourceToOwner[sourceBrandID], existingOwner != ownerBrandID {
+            throw ExpeditionStoreError.sourceAlreadyAssigned(
+                source: sourceBrandID,
+                owner: existingOwner
+            )
+        }
+        if let existingSource = index.ownerToSource[ownerBrandID], existingSource != sourceBrandID {
+            throw ExpeditionStoreError.ownerAlreadyAssigned(
+                owner: ownerBrandID,
+                source: existingSource
+            )
+        }
+
+        let alreadyAssigned = index.sourceToOwner[sourceBrandID] == ownerBrandID
+        return ExpeditionBrandAssignment(
+            sourceBrandID: sourceBrandID,
+            ownerBrandID: ownerBrandID,
+            isNewAssignment: !alreadyAssigned
+        )
+    }
+
+    // Brand moves are preflighted using the same identity ledger as imports. A destination may be
+    // unbound or already carry the same source, but two different portable sources cannot be
+    // collapsed into one local owner.
+    static func validateBrandMove(
+        from sourceOwnerBrandID: BrandID,
+        to destinationOwnerBrandID: BrandID,
+        packs: [ExpeditionPack],
+        associations: [GlobalDrinkAssociation]
+    ) throws {
+        let index = try brandAssignmentIndex(
+            packs: packs,
+            associations: associations,
+            allowedSharedSourceOwners: [sourceOwnerBrandID, destinationOwnerBrandID]
+        )
+        guard sourceOwnerBrandID != destinationOwnerBrandID else { return }
+
+        if let sourceIdentity = index.ownerToSource[sourceOwnerBrandID],
+           let destinationIdentity = index.ownerToSource[destinationOwnerBrandID],
+           sourceIdentity != destinationIdentity {
+            throw ExpeditionStoreError.ownerAlreadyAssigned(
+                owner: destinationOwnerBrandID,
+                source: destinationIdentity
+            )
+        }
+
+        // After owner IDs are rewritten, duplicate owner/key rows can only be merged when their
+        // complete link and target identity state is identical. Any other result needs user repair.
+        var projectedTargets: [AssociationKey: AssociationTargetIdentity] = [:]
+        for association in associations {
+            guard let currentOwner = association.resolvedBrandID,
+                  currentOwner == sourceOwnerBrandID || currentOwner == destinationOwnerBrandID
+            else { continue }
+            let projectedOwner = currentOwner == sourceOwnerBrandID
+                ? destinationOwnerBrandID
+                : currentOwner
+            let key = AssociationKey(
+                ownerBrandIDRaw: projectedOwner.rawValue,
+                globalDrinkKey: association.globalDrinkKey
+            )
+            let relationshipTarget = association.targetCan
+            if let scalarSyncID = association.targetCanSyncID,
+               let relationshipSyncID = relationshipTarget?.syncID,
+               scalarSyncID != relationshipSyncID {
+                throw ExpeditionStoreError.conflictingBrandMoveAssociations
+            }
+            if let scalarBackupID = association.targetDrinkBackupID,
+               let relationshipBackupID = relationshipTarget?.backupID,
+               scalarBackupID != relationshipBackupID {
+                throw ExpeditionStoreError.conflictingBrandMoveAssociations
+            }
+            if let relationshipTarget {
+                let targetOwner = relationshipTarget.resolvedBrandID
+                let projectedTargetOwner = targetOwner == sourceOwnerBrandID
+                    ? destinationOwnerBrandID
+                    : targetOwner
+                guard projectedTargetOwner == projectedOwner else {
+                    throw ExpeditionStoreError.conflictingBrandMoveAssociations
+                }
+            }
+            let target = AssociationTargetIdentity(
+                targetCanSyncID: association.targetCanSyncID,
+                targetDrinkBackupID: association.targetDrinkBackupID,
+                targetCanRelationshipSyncID: relationshipTarget?.syncID,
+                targetCanRelationshipBackupID: relationshipTarget?.backupID,
+                requiresResolution: association.requiresResolution,
+                source: association.source,
+                lastKnownDrinkName: association.lastKnownDrinkName
+            )
+            if let existingTarget = projectedTargets[key], existingTarget != target {
+                throw ExpeditionStoreError.conflictingBrandMoveAssociations
+            }
+            projectedTargets[key] = target
+        }
+    }
+
     static func importPack(
         _ analysis: ExpeditionImportAnalysis,
         replacing existing: ExpeditionPack?,
-        expectedBrandID: BrandID? = nil,
+        assignment: ExpeditionBrandAssignment,
         context: ModelContext
     ) throws -> ExpeditionPack {
         let document = analysis.document
-        let importedBrandID = analysis.resolvedBrandID
-        if let expectedBrandID, importedBrandID != expectedBrandID {
+        guard let importedSourceBrandID = analysis.sourceBrandID else {
+            throw ExpeditionStoreError.unresolvedPackSource
+        }
+        guard importedSourceBrandID == assignment.sourceBrandID else {
             throw ExpeditionStoreError.packBrandMismatch(
-                expected: expectedBrandID,
-                actual: importedBrandID
+                expected: assignment.sourceBrandID,
+                actual: importedSourceBrandID
             )
         }
-        if let existing, existing.resolvedBrandID != importedBrandID {
-            // Replacement cannot move an app-owned instance between brands or erase proven
-            // identity with an unresolved v1 document.
-            throw ExpeditionStoreError.packBrandMismatch(
-                expected: existing.resolvedBrandID,
-                actual: importedBrandID
-            )
+        if let existing {
+            // Validate both identity domains before deleting any existing item. Replacement may
+            // update pack content, but it cannot move the app-owned instance or change provenance.
+            guard existing.resolvedBrandID == assignment.ownerBrandID else {
+                throw ExpeditionStoreError.packBrandMismatch(
+                    expected: existing.resolvedBrandID,
+                    actual: assignment.ownerBrandID
+                )
+            }
+            guard existing.items.allSatisfy({ $0.resolvedBrandID == assignment.ownerBrandID }) else {
+                throw ExpeditionStoreError.invalidStoredBrandAssignment
+            }
+            let existingSourceBrandID = try sourceBrandID(for: existing)
+            guard existingSourceBrandID == assignment.sourceBrandID else {
+                throw ExpeditionStoreError.packBrandMismatch(
+                    expected: existingSourceBrandID,
+                    actual: assignment.sourceBrandID
+                )
+            }
         }
         let pack: ExpeditionPack
         if let existing {
@@ -53,15 +205,10 @@ enum ExpeditionStore {
         }
 
         pack.items = document.items.enumerated().map { index, item in
-            let brandIDRaw = document.schemaVersion == ExpeditionPackParser.currentSchemaVersion
-                ? importedBrandID?.rawValue
-                : LegacyBrandCompatibility.provenBrandID(
-                    fromGlobalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                )?.rawValue
             let stored = ExpeditionItem(
                 itemID: item.itemID.trimmingCharacters(in: .whitespacesAndNewlines),
                 globalDrinkKey: item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                brandIDRaw: brandIDRaw,
+                brandIDRaw: assignment.ownerBrandID.rawValue,
                 canonicalName: item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines),
                 brand: item.brand.trimmingCharacters(in: .whitespacesAndNewlines),
                 aliases: item.aliases.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
@@ -75,9 +222,10 @@ enum ExpeditionStore {
             context.insert(stored)
             return stored
         }
-        // V2 uses explicit identity. V1 derives Monster only when every structured key proves it;
-        // display brand remains compatibility text and never participates.
-        pack.brandIDRaw = importedBrandID?.rawValue
+        // The local owner scopes navigation and matching, while item keys retain the source brand
+        // bytes from the imported document for portable provenance and future replacement checks.
+        pack.brandIDRaw = assignment.ownerBrandID.rawValue
+        if existing != nil { pack.recordMutation() }
         try context.saveWithRollback()
         return pack
     }
@@ -153,7 +301,9 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation]
     ) -> Can? {
         if let association = associations.first(where: {
-            $0.globalDrinkKey == item.globalDrinkKey && !$0.requiresResolution
+            $0.globalDrinkKey == item.globalDrinkKey &&
+                $0.brandIDRaw == item.brandIDRaw &&
+                !$0.requiresResolution
         }), let targetSyncID = association.targetCanSyncID,
            let target = cans.first(where: { $0.syncID == targetSyncID }),
            association.hasMatchingBrand(with: target),
@@ -162,7 +312,9 @@ enum ExpeditionStore {
         }
         guard let targetID = match(item: item, cans: cans, associations: associations).drinkBackupID else { return nil }
         let associatedBrandIDRaw = associations.first {
-            $0.globalDrinkKey == item.globalDrinkKey && $0.targetDrinkBackupID == targetID
+            $0.globalDrinkKey == item.globalDrinkKey &&
+                $0.brandIDRaw == item.brandIDRaw &&
+                $0.targetDrinkBackupID == targetID
         }?.brandIDRaw
         let requiredBrandIDRaw = item.brandIDRaw ?? associatedBrandIDRaw
         let candidates = cans.filter { can in
@@ -191,20 +343,26 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation],
         context: ModelContext
     ) throws {
-        var known = Dictionary(uniqueKeysWithValues: associations.map { ($0.globalDrinkKey, $0) })
+        // A valid assignment gives each source one owner. Including that owner in the lookup is a
+        // defensive boundary so contradictory restored rows can never leak across local scopes.
+        var known = Set(associations.compactMap { association in
+            association.brandIDRaw.map {
+                AssociationKey(ownerBrandIDRaw: $0, globalDrinkKey: association.globalDrinkKey)
+            }
+        })
         var linkedTargets = Set(associations.compactMap { association in
             association.requiresResolution ? nil : association.targetCanSyncID
         })
-        for item in items where known[item.globalDrinkKey] == nil {
+        for item in items {
             guard let itemBrandIDRaw = item.brandIDRaw else {
                 // Automatic matching cannot turn an unproven imported display brand into identity.
                 continue
             }
-            guard LegacyBrandCompatibility.structurallyEncodedBrandID(
-                fromGlobalDrinkKey: item.globalDrinkKey
-            ).map({ $0.rawValue == itemBrandIDRaw }) ?? true else {
-                continue
-            }
+            let associationKey = AssociationKey(
+                ownerBrandIDRaw: itemBrandIDRaw,
+                globalDrinkKey: item.globalDrinkKey
+            )
+            guard !known.contains(associationKey) else { continue }
             let result = ExpeditionMatchingEngine.match(
                 item: snapshot(item),
                 drinks: cans.filter { $0.brandIDRaw == itemBrandIDRaw }.map(drinkSnapshot),
@@ -231,7 +389,7 @@ enum ExpeditionStore {
                 targetCan: can
             )
             context.insert(association)
-            known[item.globalDrinkKey] = association
+            known.insert(associationKey)
             linkedTargets.insert(can.syncID)
         }
         try context.saveWithRollback()
@@ -239,23 +397,22 @@ enum ExpeditionStore {
 
     static func link(
         globalDrinkKey: String,
+        ownerBrandID: BrandID,
         to can: Can,
         source: GlobalDrinkAssociationSource,
         associations: [GlobalDrinkAssociation],
         context: ModelContext
     ) throws {
-        if let provenKeyBrand = LegacyBrandCompatibility.structurallyEncodedBrandID(
-            fromGlobalDrinkKey: globalDrinkKey
-        ), provenKeyBrand.rawValue != can.brandIDRaw {
+        guard can.resolvedBrandID == ownerBrandID else {
             throw ExpeditionStoreError.crossBrandAssociation
         }
-        // A manual selection is explicit user evidence for an otherwise unstructured key. Exact
-        // structured keys still win and are checked above before any existing link is modified.
-        let associationBrandIDRaw = LegacyBrandCompatibility.structurallyEncodedBrandID(
-            fromGlobalDrinkKey: globalDrinkKey
-        )?.rawValue ?? can.brandIDRaw
-        // A collection drink represents one global identity. Moving it to a new key keeps older keys visible for repair.
+        // The key prefix describes the portable source, not the selected Can's local owner. The
+        // explicit owner argument prevents either display text or provenance from choosing scope.
+        let associationBrandIDRaw = ownerBrandID.rawValue
+        // A collection drink represents one identity within its owner. Moving it to a new key
+        // keeps older keys visible for repair without disturbing another owner's associations.
         for association in associations where
+            association.brandIDRaw == associationBrandIDRaw &&
             association.globalDrinkKey != globalDrinkKey &&
             (association.targetCanSyncID == can.syncID ||
                 (association.targetCanSyncID == nil && association.targetDrinkBackupID == can.backupID)) &&
@@ -266,7 +423,9 @@ enum ExpeditionStore {
             association.requiresResolution = true
             association.updatedAt = .now
         }
-        if let existing = associations.first(where: { $0.globalDrinkKey == globalDrinkKey }) {
+        if let existing = associations.first(where: {
+            $0.globalDrinkKey == globalDrinkKey && $0.brandIDRaw == associationBrandIDRaw
+        }) {
             existing.brandIDRaw = associationBrandIDRaw
             existing.targetDrinkBackupID = can.backupID
             existing.targetCan = can
@@ -290,10 +449,27 @@ enum ExpeditionStore {
 
     static func remove(
         globalDrinkKey: String,
+        ownerBrandID: BrandID,
         associations: [GlobalDrinkAssociation],
         context: ModelContext
     ) throws {
-        associations.filter { $0.globalDrinkKey == globalDrinkKey }.forEach(context.delete)
+        try remove(
+            globalDrinkKey: globalDrinkKey,
+            ownerBrandIDRaw: ownerBrandID.rawValue,
+            associations: associations,
+            context: context
+        )
+    }
+
+    private static func remove(
+        globalDrinkKey: String,
+        ownerBrandIDRaw: String?,
+        associations: [GlobalDrinkAssociation],
+        context: ModelContext
+    ) throws {
+        associations.filter {
+            $0.globalDrinkKey == globalDrinkKey && $0.brandIDRaw == ownerBrandIDRaw
+        }.forEach(context.delete)
         try context.saveWithRollback()
     }
 
@@ -318,18 +494,14 @@ enum ExpeditionStore {
         associations: [GlobalDrinkAssociation],
         context: ModelContext
     ) throws -> ExpeditionMatchResult {
-        try remove(globalDrinkKey: item.globalDrinkKey, associations: associations, context: context)
+        try remove(
+            globalDrinkKey: item.globalDrinkKey,
+            ownerBrandIDRaw: item.brandIDRaw,
+            associations: associations,
+            context: context
+        )
         guard let itemBrandIDRaw = item.brandIDRaw else {
             // Fuzzy names cannot assign identity to an unproven imported expedition item.
-            return ExpeditionMatchingEngine.match(
-                item: snapshot(item),
-                drinks: [],
-                associations: []
-            )
-        }
-        guard LegacyBrandCompatibility.structurallyEncodedBrandID(
-            fromGlobalDrinkKey: item.globalDrinkKey
-        ).map({ $0.rawValue == itemBrandIDRaw }) ?? true else {
             return ExpeditionMatchingEngine.match(
                 item: snapshot(item),
                 drinks: [],
@@ -346,6 +518,7 @@ enum ExpeditionStore {
                 $0.backupID == targetID && $0.brandIDRaw == itemBrandIDRaw
             }
             let targetAlreadyLinked = associations.contains {
+                $0.brandIDRaw == itemBrandIDRaw &&
                 $0.globalDrinkKey != item.globalDrinkKey &&
                     $0.targetCanSyncID.map { targetSyncID in
                         cans.contains {
@@ -355,7 +528,14 @@ enum ExpeditionStore {
                     !$0.requiresResolution
             }
             if !targetAlreadyLinked, candidates.count == 1, let can = candidates.first {
-                try link(globalDrinkKey: item.globalDrinkKey, to: can, source: .automatic, associations: [], context: context)
+                try link(
+                    globalDrinkKey: item.globalDrinkKey,
+                    ownerBrandID: BrandID(rawValue: itemBrandIDRaw),
+                    to: can,
+                    source: .automatic,
+                    associations: [],
+                    context: context
+                )
             }
         }
         return result
@@ -551,7 +731,12 @@ enum ExpeditionStore {
                     }
                 } ?? []
             }
-            let resolvedTarget = targetCandidates.count == 1 ? targetCandidates[0] : nil
+            // A stable target ID is necessary but not sufficient: the local Can must also belong
+            // to the association's confirmed owner before restore may publish a resolved link.
+            let resolvedTarget = targetCandidates.count == 1
+                && targetCandidates[0].brandIDRaw == backup.brandIDRaw
+                ? targetCandidates[0]
+                : nil
             let targetIsResolved = resolvedTarget != nil && !backup.requiresResolution
             if let existing = byKey[backup.globalDrinkKey] {
                 let existingTargetExists = existing.targetCanSyncID.map { targetID in
@@ -658,6 +843,127 @@ enum ExpeditionStore {
         )
     }
 
+    private static func brandAssignmentIndex(
+        packs: [ExpeditionPack],
+        associations: [GlobalDrinkAssociation],
+        allowedSharedSourceOwners: Set<BrandID> = [],
+        allowsLegacyMonsterOwnerCompatibility: Bool = false
+    ) throws -> BrandAssignmentIndex {
+        let mappings = try storedBrandMappings(
+            packs: packs,
+            associations: associations,
+            allowsLegacyMonsterOwnerCompatibility: allowsLegacyMonsterOwnerCompatibility
+        )
+        var index = BrandAssignmentIndex()
+        for mapping in mappings {
+            if let existingOwner = index.sourceToOwner[mapping.sourceBrandID],
+               existingOwner != mapping.ownerBrandID,
+               !(allowedSharedSourceOwners.contains(existingOwner) &&
+                    allowedSharedSourceOwners.contains(mapping.ownerBrandID)) {
+                throw ExpeditionStoreError.sourceAlreadyAssigned(
+                    source: mapping.sourceBrandID,
+                    owner: existingOwner
+                )
+            }
+            if let existingSource = index.ownerToSource[mapping.ownerBrandID],
+               existingSource != mapping.sourceBrandID {
+                throw ExpeditionStoreError.ownerAlreadyAssigned(
+                    owner: mapping.ownerBrandID,
+                    source: existingSource
+                )
+            }
+            index.sourceToOwner[mapping.sourceBrandID] = mapping.ownerBrandID
+            index.ownerToSource[mapping.ownerBrandID] = mapping.sourceBrandID
+        }
+        return index
+    }
+
+    private static func storedBrandMappings(
+        packs: [ExpeditionPack],
+        associations: [GlobalDrinkAssociation],
+        allowsLegacyMonsterOwnerCompatibility: Bool
+    ) throws -> [StoredBrandMapping] {
+        var mappings: [StoredBrandMapping] = []
+        for pack in packs {
+            let sourceBrandID = try sourceBrandID(for: pack)
+            guard let ownerBrandID = compatibleStoredOwnerBrandID(
+                explicitOwnerBrandID: pack.resolvedBrandID,
+                sourceBrandID: sourceBrandID,
+                isEnabled: allowsLegacyMonsterOwnerCompatibility
+            ) else {
+                throw ExpeditionStoreError.invalidStoredBrandAssignment
+            }
+            guard pack.items.allSatisfy({ item in
+                compatibleStoredOwnerBrandID(
+                    explicitOwnerBrandID: item.resolvedBrandID,
+                    sourceBrandID: sourceBrandID,
+                    isEnabled: allowsLegacyMonsterOwnerCompatibility
+                ) == ownerBrandID
+            }) else {
+                throw ExpeditionStoreError.invalidStoredBrandAssignment
+            }
+            mappings.append(StoredBrandMapping(
+                sourceBrandID: sourceBrandID,
+                ownerBrandID: ownerBrandID
+            ))
+        }
+
+        for association in associations {
+            // Free-form legacy repair keys cannot prove portable identity, so they remain locally
+            // scoped without creating or blocking a source assignment.
+            guard let sourceBrandID = sourceBrandID(fromGlobalDrinkKey: association.globalDrinkKey)
+            else { continue }
+            guard let ownerBrandID = compatibleStoredOwnerBrandID(
+                explicitOwnerBrandID: association.resolvedBrandID,
+                sourceBrandID: sourceBrandID,
+                isEnabled: allowsLegacyMonsterOwnerCompatibility
+            ) else {
+                throw ExpeditionStoreError.invalidStoredBrandAssignment
+            }
+            mappings.append(StoredBrandMapping(
+                sourceBrandID: sourceBrandID,
+                ownerBrandID: ownerBrandID
+            ))
+        }
+        return mappings
+    }
+
+    private static func compatibleStoredOwnerBrandID(
+        explicitOwnerBrandID: BrandID?,
+        sourceBrandID: BrandID,
+        isEnabled: Bool
+    ) -> BrandID? {
+        if let explicitOwnerBrandID { return explicitOwnerBrandID }
+        // V1 Sipped supported only Monster and persisted no owner field. Its two app-owned key
+        // namespaces therefore prove the built-in Monster owner without consulting display text.
+        // Every other source remains fail-closed because its local owner cannot be reconstructed.
+        guard isEnabled, sourceBrandID == .monsterEnergy else { return nil }
+        return .monsterEnergy
+    }
+
+    private static func sourceBrandID(for pack: ExpeditionPack) throws -> BrandID {
+        let sources = pack.items.compactMap {
+            sourceBrandID(fromGlobalDrinkKey: $0.globalDrinkKey)
+        }
+        guard !pack.items.isEmpty,
+              sources.count == pack.items.count,
+              Set(sources).count == 1,
+              let sourceBrandID = sources.first
+        else {
+            throw ExpeditionStoreError.invalidStoredBrandAssignment
+        }
+        return sourceBrandID
+    }
+
+    private static func sourceBrandID(fromGlobalDrinkKey globalDrinkKey: String) -> BrandID? {
+        guard let encoded = LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: globalDrinkKey
+        ) else { return nil }
+        // `monster:` was the original v1 namespace. It is the sole source alias because its
+        // compatibility is structurally proven by app history rather than display-name matching.
+        return encoded.rawValue == "monster" ? .monsterEnergy : encoded
+    }
+
     private static func normalizedOptional(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
@@ -667,6 +973,11 @@ enum ExpeditionStore {
 nonisolated enum ExpeditionStoreError: LocalizedError, Equatable {
     case crossBrandAssociation
     case packBrandMismatch(expected: BrandID?, actual: BrandID?)
+    case unresolvedPackSource
+    case invalidStoredBrandAssignment
+    case sourceAlreadyAssigned(source: BrandID, owner: BrandID)
+    case ownerAlreadyAssigned(owner: BrandID, source: BrandID)
+    case conflictingBrandMoveAssociations
     case invalidBundledPackIdentity
     case bundledPackConflict(String)
 
@@ -678,6 +989,16 @@ nonisolated enum ExpeditionStoreError: LocalizedError, Equatable {
             let expectedName = expected?.rawValue ?? "an unresolved brand"
             let actualName = actual?.rawValue ?? "an unresolved brand"
             return "This expedition belongs to \(actualName), not \(expectedName)."
+        case .unresolvedPackSource:
+            return "This expedition does not contain a proven source brand identity."
+        case .invalidStoredBrandAssignment:
+            return "Stored expedition data contains an incomplete or mixed brand assignment."
+        case .sourceAlreadyAssigned(let source, _):
+            return "The expedition source '\(source.rawValue)' is already assigned to another local brand."
+        case .ownerAlreadyAssigned(_, let source):
+            return "This local brand is already assigned to expedition source '\(source.rawValue)'."
+        case .conflictingBrandMoveAssociations:
+            return "The destination brand contains a different saved link for the same expedition drink."
         case .invalidBundledPackIdentity:
             return "The bundled expedition identity does not match its expected brand."
         case .bundledPackConflict(let packID):

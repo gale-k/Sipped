@@ -1345,7 +1345,7 @@ struct SettingsView: View {
             } label: {
                 SettingsActionLabel(
                     title: "Restore Backup",
-                    subtitle: "Select a Sipped v13 or v14 ZIP backup from Files.",
+                    subtitle: "Select a Sipped v13, v14 or v15 ZIP backup from Files.",
                     systemImage: "square.and.arrow.down"
                 )
             }
@@ -1891,7 +1891,8 @@ struct SettingsView: View {
                 let analysis = try BackupRestorer.analyze(
                     at: url,
                     existingCans: cans,
-                    existingExpeditionPacks: expeditionPacks
+                    existingExpeditionPacks: expeditionPacks,
+                    existingExpeditionAssociations: expeditionAssociations
                 )
                 // Every archive receives a complete preview, including conflict-free restores.
                 // Nothing mutates until the user confirms this sheet.
@@ -1913,7 +1914,7 @@ struct SettingsView: View {
         hasPreparedUITestBackupRestorePreview = true
 
         do {
-            // The one-shot fixture uses the real v13 ZIP envelope and explicit scope, while an
+            // The one-shot fixture uses the current ZIP envelope and explicit scope, while an
             // empty payload guarantees that UI automation cannot add or replace a user record.
             let fixture = CollectionExport(
                 version: CollectionExporter.currentVersion,
@@ -1932,7 +1933,8 @@ struct SettingsView: View {
             pendingBackupRestore = try BackupRestorer.analyze(
                 at: fixtureURL,
                 existingCans: cans,
-                existingExpeditionPacks: expeditionPacks
+                existingExpeditionPacks: expeditionPacks,
+                existingExpeditionAssociations: expeditionAssociations
             )
         } catch {
             backupRestoreMessage = .failure(error.localizedDescription)

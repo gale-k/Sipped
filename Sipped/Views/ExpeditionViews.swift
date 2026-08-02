@@ -127,7 +127,7 @@ struct ExpeditionPacksView: View {
 
     @State private var showingFileImporter = false
     @State private var showingPasteImporter = false
-    @State private var pendingAnalysis: ExpeditionImportAnalysis?
+    @State private var pendingImport: PendingExpeditionImport?
     @State private var forcedReplacement: ExpeditionPack?
     @State private var iconEditingPack: ExpeditionPack?
     @State private var packPendingDeletion: ExpeditionPack?
@@ -190,13 +190,16 @@ struct ExpeditionPacksView: View {
                         forcedReplacement = nil
                         showingFileImporter = true
                     }
+                    .accessibilityIdentifier("expedition.import.file")
                     Button("Paste Raw JSON", systemImage: "doc.on.clipboard") {
                         forcedReplacement = nil
                         showingPasteImporter = true
                     }
+                    .accessibilityIdentifier("expedition.import.paste")
                 } label: {
                     Label("Import Pack", systemImage: "plus")
                 }
+                .accessibilityIdentifier("expedition.import.menu")
             }
         }
         .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.json]) { result in
@@ -207,13 +210,16 @@ struct ExpeditionPacksView: View {
                 acceptAnalysis(analysis)
             }
         }
-        .sheet(item: $pendingAnalysis) { analysis in
+        .sheet(item: $pendingImport) { pendingImport in
             ExpeditionImportPreviewView(
-                analysis: analysis,
-                matchingPacks: brandPacks.filter { $0.packID == analysis.document.packID },
+                analysis: pendingImport.analysis,
+                assignment: pendingImport.assignment,
+                matchingPacks: brandPacks.filter {
+                    $0.packID == pendingImport.analysis.document.packID
+                },
                 forcedReplacement: forcedReplacement,
                 onImport: { replacement in
-                    importPack(analysis, replacing: replacement)
+                    importPack(pendingImport, replacing: replacement)
                 }
             )
         }
@@ -403,20 +409,27 @@ struct ExpeditionPacksView: View {
     }
 
     private func acceptAnalysis(_ analysis: ExpeditionImportAnalysis) {
-        guard analysis.resolvedBrandID == brandID else {
-            let actual = analysis.resolvedBrandID?.rawValue ?? "unresolved legacy data"
-            message = "This pack belongs to \(actual), not \(brandName)."
-            return
+        do {
+            // Resolve portable pack provenance against every installed owner before previewing it.
+            // Display names never participate, so renaming either side cannot silently remap data.
+            let assignment = try ExpeditionStore.resolveBrandAssignment(
+                for: analysis,
+                ownerBrandID: brandID,
+                packs: packs,
+                associations: associations
+            )
+            pendingImport = PendingExpeditionImport(analysis: analysis, assignment: assignment)
+        } catch {
+            message = error.localizedDescription
         }
-        pendingAnalysis = analysis
     }
 
-    private func importPack(_ analysis: ExpeditionImportAnalysis, replacing pack: ExpeditionPack?) {
+    private func importPack(_ pendingImport: PendingExpeditionImport, replacing pack: ExpeditionPack?) {
         do {
             let imported = try ExpeditionStore.importPack(
-                analysis,
+                pendingImport.analysis,
                 replacing: pack,
-                expectedBrandID: brandID,
+                assignment: pendingImport.assignment,
                 context: modelContext
             )
             try ExpeditionStore.saveAutomaticMatches(
@@ -425,7 +438,7 @@ struct ExpeditionPacksView: View {
                 associations: associations,
                 context: modelContext
             )
-            pendingAnalysis = nil
+            self.pendingImport = nil
             forcedReplacement = nil
             message = pack == nil ? "Expedition pack imported." : "Expedition pack replaced."
         } catch {
@@ -458,18 +471,36 @@ struct ExpeditionPacksView: View {
     }
 }
 
+// The preview must carry the exact assignment that passed preflight so its confirmation cannot
+// accidentally recompute identity from an editable display name or from a later UI selection.
+private struct PendingExpeditionImport: Identifiable {
+    let analysis: ExpeditionImportAnalysis
+    let assignment: ExpeditionBrandAssignment
+    var id: UUID { analysis.id }
+}
+
 private struct ExpeditionImportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let analysis: ExpeditionImportAnalysis
+    let assignment: ExpeditionBrandAssignment
     let matchingPacks: [ExpeditionPack]
     let forcedReplacement: ExpeditionPack?
     let onImport: (ExpeditionPack?) -> Void
     @State private var selectedReplacementID: UUID?
 
-    private var brandName: String {
-        guard let brandID = analysis.resolvedBrandID else { return "Unresolved brand" }
-        return brandPreferencesController.document.displayName(for: brandID)
+    private var ownerBrandName: String {
+        brandPreferencesController.document.displayName(for: assignment.ownerBrandID)
+    }
+
+    private var sourceIdentityLabel: String {
+        // Compatibility metadata adds a friendly label only; the raw source ID remains visible and
+        // neither the label nor an alias can select or approve the destination brand.
+        let rawID = assignment.sourceBrandID.rawValue
+        guard let definition = BrandRegistry.legacyCompatibility.definition(
+            for: assignment.sourceBrandID
+        ) else { return rawID }
+        return "\(definition.displayName) (\(rawID))"
     }
 
     var body: some View {
@@ -478,7 +509,7 @@ private struct ExpeditionImportPreviewView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(analysis.document.title).font(.title2.weight(.bold))
-                        Text("\(brandName) • \(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
+                        Text("\(analysis.document.packType.displayName) • \(analysis.document.items.count) drinks")
                             .foregroundStyle(SippedThemeColor.secondaryText)
                         Text("Updated \(analysis.document.lastUpdated)")
                             .font(.caption.weight(.semibold))
@@ -487,6 +518,29 @@ private struct ExpeditionImportPreviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .sippedGlassCardStyle(cornerRadius: 16)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Pack identity: \(sourceIdentityLabel)")
+                            .accessibilityIdentifier("expedition.import.preview.source")
+                        Text("Import into: \(ownerBrandName)")
+                            .accessibilityIdentifier("expedition.import.preview.destination")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .sippedCardStyle(cornerRadius: 16)
+
+                    if assignment.isNewAssignment {
+                        validationCard(
+                            title: "New Brand Assignment",
+                            messages: [
+                                "This first import establishes \(assignment.sourceBrandID.rawValue) as the Expedition Pack identity for \(ownerBrandName). Future packs must use the same identity while related packs or links remain saved."
+                            ],
+                            colour: .warning
+                        )
+                        .accessibilityIdentifier("expedition.import.preview.assignment-warning")
+                    }
 
                     if !analysis.warnings.isEmpty {
                         validationCard(title: "Warnings", messages: analysis.warnings, colour: .warning)
@@ -518,7 +572,8 @@ private struct ExpeditionImportPreviewView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItemGroup(placement: .confirmationAction) {
                     if matchingPacks.isEmpty {
-                        Button("Import") { onImport(nil); dismiss() }
+                        Button("Import into \(ownerBrandName)") { onImport(nil); dismiss() }
+                            .accessibilityIdentifier("expedition.import.preview.confirm")
                     } else {
                         Menu {
                             Button("Replace Existing") {
@@ -527,8 +582,9 @@ private struct ExpeditionImportPreviewView: View {
                             }
                             Button("Keep Both") { onImport(nil); dismiss() }
                         } label: {
-                            Text("Save")
+                            Text("Import into \(ownerBrandName)")
                         }
+                        .accessibilityIdentifier("expedition.import.preview.confirm")
                     }
                 }
             }
@@ -578,6 +634,7 @@ private struct PasteExpeditionJSONView: View {
                     .padding(10)
                     .scrollContentBackground(.hidden)
                     .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityIdentifier("expedition.import.paste.editor")
                 if let errorMessage {
                     Text(errorMessage).font(.footnote).foregroundStyle(SippedThemeColor.dangerText)
                 }
@@ -589,7 +646,9 @@ private struct PasteExpeditionJSONView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Preview") { preview() }.disabled(json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Preview") { preview() }
+                        .disabled(json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("expedition.import.paste.preview")
                 }
             }
         }
@@ -878,8 +937,20 @@ struct ExpeditionPackDetailView: View {
     }
 
     private func setLink(_ item: ExpeditionItem, _ can: Can) {
+        guard let ownerBrandID = item.resolvedBrandID ?? pack.resolvedBrandID else {
+            message = "This legacy expedition item has no proven local owner."
+            return
+        }
         do {
-            try ExpeditionStore.link(globalDrinkKey: item.globalDrinkKey, to: can, source: .manual, associations: associations, context: modelContext)
+            // The global key proves portable source identity; the stored owner scopes the target Can.
+            try ExpeditionStore.link(
+                globalDrinkKey: item.globalDrinkKey,
+                ownerBrandID: ownerBrandID,
+                to: can,
+                source: .manual,
+                associations: associations,
+                context: modelContext
+            )
         } catch { message = error.localizedDescription }
     }
 
@@ -910,14 +981,25 @@ struct ExpeditionPackDetailView: View {
 
     private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {
         ExpeditionLinkRequest(
-            brandID: item.resolvedBrandID ?? pack.resolvedBrandID,
+            ownerBrandID: item.resolvedBrandID ?? pack.resolvedBrandID,
             globalDrinkKey: item.globalDrinkKey,
             currentDrinkBackupID: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations)?.backupID
         )
     }
 
     private func removeLink(_ item: ExpeditionItem) {
-        do { try ExpeditionStore.remove(globalDrinkKey: item.globalDrinkKey, associations: associations, context: modelContext) }
+        guard let ownerBrandID = item.resolvedBrandID ?? pack.resolvedBrandID else {
+            message = "This legacy expedition item has no proven local owner."
+            return
+        }
+        do {
+            try ExpeditionStore.remove(
+                globalDrinkKey: item.globalDrinkKey,
+                ownerBrandID: ownerBrandID,
+                associations: associations,
+                context: modelContext
+            )
+        }
         catch { message = error.localizedDescription }
     }
 
@@ -930,7 +1012,11 @@ struct ExpeditionPackDetailView: View {
             message = "No similar collection drink was found."
             return
         }
-        presentedSheet = .fuzzyReview(.init(item: item, candidate: candidate, brandID: brandID))
+        presentedSheet = .fuzzyReview(.init(
+            item: item,
+            candidate: candidate,
+            ownerBrandID: brandID
+        ))
     }
 
     private func resetPresentedSheet() {
@@ -973,7 +1059,7 @@ private struct ExpeditionAddRequest: Identifiable {
 
 private struct ExpeditionLinkRequest: Identifiable {
     let id = UUID()
-    let brandID: BrandID?
+    let ownerBrandID: BrandID?
     let globalDrinkKey: String
     let currentDrinkBackupID: UUID?
 }
@@ -985,9 +1071,9 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
     let candidateDrinkBackupID: UUID
     let candidateDrinkName: String
     let similarityScore: Double
-    let brandID: BrandID
+    let ownerBrandID: BrandID
 
-    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate, brandID: BrandID) {
+    init(item: ExpeditionItem, candidate: ExpeditionFuzzyMatchCandidate, ownerBrandID: BrandID) {
         globalDrinkKey = item.globalDrinkKey
         let canonical = item.canonicalName.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -997,16 +1083,16 @@ private struct ExpeditionFuzzyReviewRequest: Identifiable {
         candidateDrinkBackupID = candidate.drinkBackupID
         candidateDrinkName = candidate.drinkName
         similarityScore = candidate.score
-        self.brandID = brandID
+        self.ownerBrandID = ownerBrandID
     }
 
     init(
-        brandID: BrandID,
+        ownerBrandID: BrandID,
         globalDrinkKey: String,
         expeditionDrinkName: String,
         candidate: ExpeditionFuzzyMatchCandidate
     ) {
-        self.brandID = brandID
+        self.ownerBrandID = ownerBrandID
         self.globalDrinkKey = globalDrinkKey
         self.expeditionDrinkName = expeditionDrinkName
         candidateDrinkBackupID = candidate.drinkBackupID
@@ -1053,8 +1139,8 @@ private struct DrinkLinkPicker: View {
     }
 
     private var visibleCans: [Can] {
-        guard let brandID = request.brandID else { return [] }
-        let brandCans = cans.filter { $0.resolvedBrandID == brandID }
+        guard let ownerBrandID = request.ownerBrandID else { return [] }
+        let brandCans = cans.filter { $0.resolvedBrandID == ownerBrandID }
         guard !searchText.isEmpty else { return brandCans }
         return brandCans.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
     }
@@ -1125,10 +1211,15 @@ private struct DrinkLinkPicker: View {
 
     private func confirmSelection() {
         guard let can = selectedCan else { return }
+        guard let ownerBrandID = request.ownerBrandID else {
+            saveError = "This legacy expedition item has no proven local owner."
+            return
+        }
         do {
             // The picker owns the transaction and only dismisses after SwiftData confirms the link was saved.
             try ExpeditionStore.link(
                 globalDrinkKey: request.globalDrinkKey,
+                ownerBrandID: ownerBrandID,
                 to: can,
                 source: .manual,
                 associations: associations,
@@ -1238,7 +1329,7 @@ private struct FuzzyMatchConfirmationView: View {
     private func confirm() {
         guard let can = cans.first(where: {
             $0.backupID == request.candidateDrinkBackupID
-                && $0.resolvedBrandID == request.brandID
+                && $0.resolvedBrandID == request.ownerBrandID
         }) else {
             saveError = "That collection drink is no longer available."
             return
@@ -1246,6 +1337,7 @@ private struct FuzzyMatchConfirmationView: View {
         do {
             try ExpeditionStore.link(
                 globalDrinkKey: request.globalDrinkKey,
+                ownerBrandID: request.ownerBrandID,
                 to: can,
                 source: .automatic,
                 associations: associations,
@@ -1354,7 +1446,7 @@ struct GlobalDrinkLinksView: View {
             Menu("Manage") {
                 Button("Change Linked Drink", systemImage: "link.badge.plus") {
                     presentedSheet = .link(.init(
-                        brandID: brandID,
+                        ownerBrandID: brandID,
                         globalDrinkKey: association.globalDrinkKey,
                         currentDrinkBackupID: can?.backupID
                     ))
@@ -1378,7 +1470,14 @@ struct GlobalDrinkLinksView: View {
     }
 
     private func remove(_ association: GlobalDrinkAssociation) {
-        do { try ExpeditionStore.remove(globalDrinkKey: association.globalDrinkKey, associations: associations, context: modelContext) }
+        do {
+            try ExpeditionStore.remove(
+                globalDrinkKey: association.globalDrinkKey,
+                ownerBrandID: brandID,
+                associations: associations,
+                context: modelContext
+            )
+        }
         catch { message = error.localizedDescription }
     }
 
@@ -1394,7 +1493,7 @@ struct GlobalDrinkLinksView: View {
             return
         }
         presentedSheet = .fuzzyReview(.init(
-            brandID: brandID,
+            ownerBrandID: brandID,
             globalDrinkKey: association.globalDrinkKey,
             expeditionDrinkName: "\(item.brand) \(item.canonicalName)",
             candidate: candidate

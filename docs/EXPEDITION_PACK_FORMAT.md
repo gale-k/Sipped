@@ -30,7 +30,8 @@ begin with the exact pack `brandID` followed by `:`. Availability and rarity are
 text, not closed enums.
 
 Sipped normalises no identity from display text. A title or item `brand` label cannot establish
-ownership. An explicit unknown `brandID` is retained, subject to the same structural validation.
+source identity or local ownership. An explicit unknown `brandID` is retained, subject to the same
+structural validation.
 
 ## Version 1 compatibility
 
@@ -42,10 +43,12 @@ non-Monster identity fails closed. New files must use version 2.
 
 ## Import behaviour
 
-The preview compares the stable pack instance and complete item body before mutation. Exact packs
-skip; changed packs require an explicit replace decision; cross-brand or ambiguous identities fail.
-One active pack is stored independently per brand. Associations link `globalDrinkKey` values to
-existing collection backup IDs and never manufacture a drink.
+Import Preview treats the document `brandID` as portable source provenance and names the selected
+local destination separately. The first source-to-owner assignment requires explicit confirmation;
+an established source/owner conflict fails before mutation. The stable `packID`, complete item body,
+local owner and canonical source must all agree before replacement. One active pack is stored
+independently per local owner. Associations retain canonical `globalDrinkKey` values, link them only
+to collection records with the same local owner, and never manufacture a drink.
 
 The invalid [mixed-brand example](examples/invalid/expedition-v2-mixed-brand.json) demonstrates a
 document rejected by the production semantic validator even though JSON Schema cannot express every
@@ -53,7 +56,9 @@ brand-prefix relationship.
 
 ## Backup representation
 
-Backup v13 embeds installed expeditions in `collection.json`. That representation additionally has
-an `instanceID`, `importedAt`, `originalOrder`, active-pack mapping, and association records; it is
-not itself an importable public expedition-pack file. See
+Backup v15 embeds installed expeditions in `collection.json`. That representation additionally has
+an `instanceID`, `importedAt`, `originalOrder`, local-owner `brandIDRaw`, active-pack mapping, and
+association records; canonical source provenance remains in `globalDrinkKey`. It is not itself an
+importable public expedition-pack file. Backups v13 and v14 remain readable with their original
+identity rules. See
 [Multi-brand backups](MULTI_BRAND_BACKUPS.md#expeditions-in-backups).

@@ -317,6 +317,135 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Aurora Energy"].exists)
     }
 
+    func testExpeditionPasteImportMapsCanonicalRedBullToUUIDBackedBrand() {
+        let sessionID = UUID().uuidString
+        let app = launchApp(sessionID: sessionID)
+        openTab("Settings", in: app)
+
+        // Creating Red Bull through the public editor guarantees this owner receives an ordinary
+        // UUID instead of the retained compatibility ID used by historical installations.
+        let brandAndFridge = app.buttons["settings.brand-fridge.open"]
+        scrollToElement(brandAndFridge, in: app)
+        brandAndFridge.tap()
+        app.buttons["brand-fridge.manage"].tap()
+        app.buttons["brand-fridge.add"].tap()
+        let newNameField = app.textFields["Brand name"]
+        XCTAssertTrue(newNameField.waitForExistence(timeout: 8))
+        newNameField.tap()
+        newNameField.typeText("Red Bull")
+        app.buttons["Save"].tap()
+        let saveBrandChanges = app.buttons["brand-settings.save"]
+        scrollToElement(saveBrandChanges, in: app)
+        saveBrandChanges.tap()
+
+        let settingsBack = app.navigationBars["Brand & Fridge"].buttons["Settings"]
+        XCTAssertTrue(settingsBack.waitForExistence(timeout: 5))
+        settingsBack.tap()
+        let expeditionsDestination = app.buttons["settings.expeditions.open"]
+        scrollToElement(expeditionsDestination, in: app)
+        expeditionsDestination.tap()
+        // The owner UUID is intentionally opaque, so query the sole staged brand destination by
+        // its stable identifier prefix instead of deriving identity from the visible name.
+        let redBullExpeditions = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "settings.expeditions.brand.")
+        ).firstMatch
+        XCTAssertTrue(redBullExpeditions.waitForExistence(timeout: 8))
+        redBullExpeditions.tap()
+
+        // Both file and paste routes share acceptAnalysis; paste avoids automating the system Files
+        // picker while still proving the complete decode, validation, assignment and import flow.
+        app.buttons["expedition.import.menu"].tap()
+        let pasteAction = app.buttons["expedition.import.paste"]
+        XCTAssertTrue(pasteAction.waitForExistence(timeout: 5))
+        pasteAction.tap()
+        let editor = app.textViews["expedition.import.paste.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText(
+            """
+            {
+              "schemaVersion": 2,
+              "brandID": "red-bull",
+              "packID": "red-bull:issue-183-ui",
+              "packType": "custom",
+              "title": "Issue 183 Red Bull Pack",
+              "lastUpdated": "2026-08-01",
+              "sourceNotes": "Deterministic UI-test fixture.",
+              "items": [
+                {
+                  "itemID": "issue-183-drink",
+                  "globalDrinkKey": "red-bull:issue-183-drink",
+                  "canonicalName": "Issue 183 Drink",
+                  "brand": "Red Bull",
+                  "aliases": [],
+                  "availability": "current",
+                  "rarity": "common",
+                  "priority": 1,
+                  "bestStores": [],
+                  "notes": ""
+                }
+              ]
+            }
+            """
+        )
+        app.buttons["expedition.import.paste.preview"].tap()
+
+        let sourceIdentity = app.staticTexts["expedition.import.preview.source"]
+        let destinationIdentity = app.staticTexts["expedition.import.preview.destination"]
+        XCTAssertTrue(sourceIdentity.waitForExistence(timeout: 8))
+        XCTAssertEqual(sourceIdentity.label, "Pack identity: Red Bull (red-bull)")
+        XCTAssertEqual(destinationIdentity.label, "Import into: Red Bull")
+        XCTAssertTrue(app.descendants(matching: .any)[
+            "expedition.import.preview.assignment-warning"
+        ].exists)
+        let confirmImport = app.buttons["expedition.import.preview.confirm"]
+        XCTAssertEqual(confirmImport.label, "Import into Red Bull")
+        confirmImport.tap()
+        XCTAssertTrue(app.alerts["Expedition Packs"].waitForExistence(timeout: 8))
+        app.alerts["Expedition Packs"].buttons["OK"].tap()
+        XCTAssertTrue(app.staticTexts["Issue 183 Red Bull Pack"].waitForExistence(timeout: 8))
+
+        app.terminate()
+        let relaunched = launchApp(sessionID: sessionID)
+        openTab("Settings", in: relaunched)
+        let reopenedBrandAndFridge = relaunched.buttons["settings.brand-fridge.open"]
+        scrollToElement(reopenedBrandAndFridge, in: relaunched)
+        reopenedBrandAndFridge.tap()
+        relaunched.buttons["brand-fridge.manage"].tap()
+        let editBrand = relaunched.buttons["Edit Red Bull"]
+        XCTAssertTrue(editBrand.waitForExistence(timeout: 8))
+        editBrand.tap()
+        let existingNameField = relaunched.textFields["Brand name"]
+        XCTAssertTrue(existingNameField.waitForExistence(timeout: 5))
+        existingNameField.tap()
+        // Delete the current value through the keyboard so this remains independent of the
+        // locale- and OS-specific edit-menu presentation used by long-press selection.
+        let currentName = existingNameField.value as? String ?? ""
+        existingNameField.typeText(
+            String(repeating: XCUIKeyboardKey.delete.rawValue, count: currentName.count)
+        )
+        existingNameField.typeText("Red Bull Renamed")
+        relaunched.buttons["Save"].tap()
+        let saveRenamedBrand = relaunched.buttons["brand-settings.save"]
+        scrollToElement(saveRenamedBrand, in: relaunched)
+        saveRenamedBrand.tap()
+
+        // A presentation-only rename must not alter either side of the confirmed source/owner pair.
+        let renamedSettingsBack = relaunched.navigationBars["Brand & Fridge"].buttons["Settings"]
+        XCTAssertTrue(renamedSettingsBack.waitForExistence(timeout: 5))
+        renamedSettingsBack.tap()
+        let reopenedExpeditionsDestination = relaunched.buttons["settings.expeditions.open"]
+        scrollToElement(reopenedExpeditionsDestination, in: relaunched)
+        reopenedExpeditionsDestination.tap()
+        let renamedBrandExpeditions = relaunched.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "settings.expeditions.brand.")
+        ).firstMatch
+        XCTAssertTrue(renamedBrandExpeditions.waitForExistence(timeout: 8))
+        XCTAssertTrue(renamedBrandExpeditions.label.hasPrefix("Red Bull Renamed"))
+        renamedBrandExpeditions.tap()
+        XCTAssertTrue(relaunched.staticTexts["Issue 183 Red Bull Pack"].waitForExistence(timeout: 8))
+    }
+
     func testDefaultsRequireABrandAndScopeOverallAndEditionControls() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Settings", in: app)

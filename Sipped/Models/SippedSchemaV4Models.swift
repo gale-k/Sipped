@@ -888,8 +888,9 @@ extension SippedSchemaV4 {
 
     var resolvedBrandID: BrandID? { brandIDRaw.map(BrandID.init(rawValue:)) }
 
-    // Both the backup identity and explicit brand provenance must match before feature code treats
-    // an association as a usable link. A partial CloudKit relationship remains unresolved.
+    // Both the immutable target and explicit local owner must match before feature code treats an
+    // association as usable. The global key prefix is source provenance and may intentionally
+    // differ from a UUID-backed local owner after an Expedition Pack assignment.
     func hasMatchingBrand(with can: SippedSchemaV4.Can) -> Bool {
       guard !requiresResolution,
         targetCanSyncID == can.syncID,
@@ -897,10 +898,7 @@ extension SippedSchemaV4 {
         targetDrinkBackupID == can.backupID,
         let resolvedBrandID
       else { return false }
-      guard resolvedBrandID == can.resolvedBrandID else { return false }
-      return LegacyBrandCompatibility.structurallyEncodedBrandID(
-        fromGlobalDrinkKey: globalDrinkKey
-      ).map { $0 == resolvedBrandID } ?? true
+      return resolvedBrandID == can.resolvedBrandID
     }
 
     func recordMutation(at date: Date = .now) {

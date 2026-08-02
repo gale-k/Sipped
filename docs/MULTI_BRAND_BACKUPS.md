@@ -1,8 +1,9 @@
 # Multi-brand backups
 
-Sipped backup version 13 remains the readable legacy, merge-only ZIP contract. New exports use
-version 14 as documented in [iCloud-aware backup and restore](ICLOUD_SYNC_BACKUP_RESTORE.md).
-The exact legacy JSON structure is
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and version 14 remains
+readable with its original identity rules. New exports use version 15. V15 retains the v14 wire
+shape and mutation metadata while separating an Expedition's portable source from its local owner.
+The exact v13 legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
 
@@ -39,12 +40,12 @@ device-local and excluded.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `version` | integer | yes | `13` for current backups. |
+| `version` | integer | yes | `15` for new backups; `13` and `14` remain readable. |
 | `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
 | `expeditions` | object/null | no | Installed pack state and associations. |
-| `backupScope` | object | yes | Explicit validated v13 scope. |
+| `backupScope` | object | yes | Explicit validated backup scope. |
 | `personalisation` | object/null | no | Portable preferences. |
 | `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
 
@@ -75,16 +76,24 @@ Tag definitions contain required `name` and `kind` (`flavour`, `edition`, or
 ## Expeditions in backups
 
 `expeditions.packs` stores each stable UUID `instanceID`, `packID`, `packType`, title/location,
-timestamps, notes/icon, optional `brandIDRaw`, and complete items. Each item stores item/global keys,
+timestamps, notes/icon, `brandIDRaw`, and complete items. Each item stores item/global keys,
 canonical/display brand text, aliases, availability, rarity, priority 1…5, stores, notes, order, and
-optional brand raw ID. `activePackInstanceIDsByBrand` maps raw brand IDs to instance UUIDs; legacy
+`brandIDRaw`. `activePackInstanceIDsByBrand` maps local owner IDs to instance UUIDs; legacy
 `activePackInstanceID` remains readable. Associations contain global key, optional target backup UUID,
-last known name, `source` (`automatic`, `manual`, `restored`), resolution flag, timestamp, and brand.
+last known name, `source` (`automatic`, `manual`, `restored`), resolution flag, timestamp, and owner.
+
+In v15, pack, item, and association `brandIDRaw` is the local owner ID, which may be a user-created
+UUID. The exact prefix of each `globalDrinkKey` is the portable source ID, such as `red-bull`.
+Every pack must contain one proven source, every item must share its pack's local owner, and source ↔
+owner assignments are one-to-one across packs and associations. `monster:` is accepted only as the
+historical equivalent of the `monster-energy` source. Display names and aliases never establish
+either identity. A resolved association must belong to the same local owner as its target Can.
 
 This embedded representation is distinct from the public
 [expedition pack import format](EXPEDITION_PACK_FORMAT.md).
 
-Current v13 backups may contain expedition rows preserved from the original single-brand store.
+V13 and v14 backups retain their original rule that `brandIDRaw` must match the structured-key source.
+V13 backups may contain expedition rows preserved from the original single-brand store.
 When their brand fields are absent, Sipped recognises only the exact historical `monster:<slug>` or
 current `monster-energy:<slug>` structural key prefixes as Monster evidence. Mixed or unproven rows
 still fail closed; titles and display-brand strings are never used.
@@ -121,9 +130,11 @@ Every valid archive is analysed before changes:
 3. A changed unique same-brand ID is a conflict; Skip is default and Replace is explicit complete-
    record replacement. The preview exposes changed field categories and before/after values.
 4. A stable ID owned by another brand fails closed. Local-only records are never deleted.
-5. Equivalent expedition packs skip; changed packs conflict independently; cross-brand or ambiguous
-   pack identity fails. Active selection applies only to a same-brand restored pack.
-6. Personalisation is opt-in for data-bearing backups and necessary for preferences-only. Unknown or
+5. Equivalent expedition packs skip; changed packs conflict independently; cross-owner, mixed-source,
+   or ambiguous identity fails. Active selection applies only to a pack owned by that map key.
+6. V15 rejects any source assigned to multiple local owners, any owner assigned to multiple sources,
+   and any known association target owned by another local brand.
+7. Personalisation is opt-in for data-bearing backups and necessary for preferences-only. Unknown or
    disabled brands remain stored and are never silently enabled.
 
 All model changes save together. Preference stores use verified compare-and-swap writes; failure
@@ -133,10 +144,11 @@ restore never replays old achievements.
 
 ## Unsupported historical formats
 
-Normal restore accepts only ZIP files whose `collection.json` is version 13 and contains an explicit
-valid scope. Raw JSON, versions 1–12, and scope-less early v13 archives fail safely before model or
-preference mutation. The automatic pre-migration safety archive remains a private recovery artefact;
-it is not a normal user backup and is handled only by the migration recovery system.
+Normal restore accepts only ZIP files whose `collection.json` is version 13, 14, or 15 and contains
+an explicit valid scope. Raw JSON, versions 1–12, future versions, and scope-less early v13 archives
+fail safely before model or preference mutation. The automatic pre-migration safety archive remains
+a private recovery artefact; it is not a normal user backup and is handled only by the migration
+recovery system.
 
 ## Examples and verification
 

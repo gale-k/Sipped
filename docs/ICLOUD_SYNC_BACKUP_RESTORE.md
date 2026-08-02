@@ -1,20 +1,24 @@
 # iCloud-aware backup, import and restore
 
-Sipped backup version 14 is a manual, point-in-time ZIP snapshot of **data currently available on
+Sipped backup version 15 is a manual, point-in-time ZIP snapshot of **data currently available on
 this device**. It is available whether iCloud Sync is off, being set up, active, paused or
 unavailable. CloudKit synchronisation is not a backup and Sipped does not delay an export until
 CloudKit appears idle.
 
-The adoption workflow's verified v13 safety backup remains local and frozen. Normal v14 backups do
-not modify, replace or prune the preserved V3 store or that safety archive.
+The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14 backups
+remain readable, and normal v15 backups do not modify, replace or prune the preserved V3 store or
+that safety archive.
 
-## What version 14 includes
+## What version 15 includes
 
 - Every can's immutable V4 `syncID`, legacy `backupID`, creation/update times, revision and photo
   revision. `backupID` is never the sole cross-device identity.
 - Every tag, expedition pack, expedition item and drink association's stable V4 identity and
   mutation clock. Associations target `targetCanSyncID`; the legacy backup-ID target remains only
   for v13 compatibility.
+- Expedition pack, item and association `brandIDRaw` values identify the local owner, while exact
+  `globalDrinkKey` prefixes retain portable source provenance. The v15 archive adds no JSON fields;
+  older builds reject its version instead of applying the v13/v14 owner-equals-source rule.
 - Photos currently hydrated on this device as ZIP attachments. Thumbnails and other regenerable
   caches are excluded.
 - Portable brand preferences, fridge layout and the allow-listed portable app-preference records,
@@ -31,18 +35,19 @@ uploads and deletions can propagate to other devices.
 
 ### Merge
 
-Merge is the default. V14 matches cans by immutable `syncID`, keeps local-only records and adds
+Merge is the default. V15 matches cans by immutable `syncID`, keeps local-only records and adds
 records absent from this device. Changed matching records remain explicit preview conflicts and are
 skipped or replaced according to the person's choice. Re-importing the same archive is idempotent.
-V13 remains readable through its legacy, merge-only path; a duplicate `backupID` is never guessed
-when it could identify more than one local record.
+V14 remains readable through its original stable-ID path. V13 remains readable through its legacy,
+merge-only path; a duplicate `backupID` is never guessed when it could identify more than one local
+record.
 
 ### Replace backup scope
 
-Replace is available only for v14 and requires a second destructive confirmation. Before any
-preference or SwiftData mutation, Sipped writes and read-back verifies a complete local v14 recovery
-ZIP under Application Support. If checkpoint creation fails, the restore stops without changing
-data.
+Replace is available for v14 and newer backups and requires a second destructive confirmation.
+Before any preference or SwiftData mutation, Sipped writes and read-back verifies a complete local
+v15 recovery ZIP under Application Support. If checkpoint creation fails, the restore stops without
+changing data.
 
 Replace reuses incoming sync IDs and deletes local records in the selected archive scope that are
 absent from the ZIP. A complete-app replacement covers all synchronised collection records; a

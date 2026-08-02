@@ -295,8 +295,10 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 14
-    nonisolated static let readableVersions: Set<Int> = [13, currentVersion]
+    nonisolated static let currentVersion = 15
+    // V13 remains the merge-only legacy contract, while v14 carries the first complete V4
+    // mutation clocks. V15 changes only Expedition identity semantics and adds no JSON fields.
+    nonisolated static let readableVersions: Set<Int> = [13, 14, currentVersion]
 
     struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -930,13 +932,14 @@ enum BackupRestorer {
     static func analyze(
         at url: URL,
         existingCans: [Can],
-        existingExpeditionPacks: [ExpeditionPack] = []
+        existingExpeditionPacks: [ExpeditionPack] = [],
+        existingExpeditionAssociations: [GlobalDrinkAssociation] = []
     ) throws -> BackupRestoreAnalysis {
         let parsed = try parseBackupArchive(at: url)
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13 or v14 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13, v14, or v15 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
@@ -997,13 +1000,21 @@ enum BackupRestorer {
                 )
             }
         }
-        // Some v13 backups can contain preserved v1 expedition rows. Their structured global key
-        // remains valid identity evidence, but collection records themselves receive no fallback.
-        applyCurrentBackupBrandIdentity(to: &export)
+        // V13 and v14 stored one brand identity in both the owner field and structured key. Preserve
+        // their narrow Monster inference, but never copy source provenance into a v15 owner UUID.
+        if export.version <= 14 {
+            applyCurrentBackupBrandIdentity(to: &export)
+        }
         try validateExpeditionBrandIDs(
             export.expeditions,
             requiresExplicitBrandIDs: true,
-            backupVersion: export.version
+            backupVersion: export.version,
+            cans: export.cans
+        )
+        try validateExpeditionAssignmentsAgainstExistingStore(
+            export.expeditions,
+            existingPacks: existingExpeditionPacks,
+            existingAssociations: existingExpeditionAssociations
         )
 
         var existingByID: [UUID: [Can]] = [:]
@@ -1134,7 +1145,7 @@ enum BackupRestorer {
         if mode == .replace {
             guard analysis.export.version >= 14 else {
                 throw BackupRestoreError.unsupportedBackup(
-                    "Whole-scope replacement requires a version 14 backup with stable sync identities."
+                    "Whole-scope replacement requires a version 14 or newer backup with stable sync identities."
                 )
             }
             try deleteRecordsAbsentFromReplacement(analysis, context: context)
@@ -1310,7 +1321,7 @@ enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13 or v14 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13, v14, or v15 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -1349,7 +1360,7 @@ enum BackupRestorer {
 
         guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped restores version 13 and 14 ZIP backups."
+                "Version \(export.version) cannot be restored. Sipped restores version 13, 14, and 15 ZIP backups."
             )
         }
         return (export, entries)
@@ -1765,72 +1776,138 @@ enum BackupRestorer {
     private static func validateExpeditionBrandIDs(
         _ payload: ExpeditionBackupPayload?,
         requiresExplicitBrandIDs: Bool,
-        backupVersion: Int
+        backupVersion: Int,
+        cans: [CanExport]
     ) throws {
         guard let payload else { return }
+
+        // V15 keeps the local owner in brandIDRaw while the structured key carries portable source
+        // provenance. These inverse maps enforce the durable one-to-one assignment without adding
+        // another field to the backup document.
+        var ownerBySourceBrandIDRaw: [String: String] = [:]
+        var sourceByOwnerBrandIDRaw: [String: String] = [:]
+
         for pack in payload.packs {
             if backupVersion >= 14,
                pack.createdAt == nil || pack.updatedAt == nil || pack.revision == nil {
                 throw BackupRestoreError.invalidFormat(
-                    "A version 14 expedition pack is missing mutation metadata."
+                    "A version \(backupVersion) expedition pack is missing mutation metadata."
                 )
             }
             try validateOptionalBrandID(pack.brandIDRaw, field: "pack")
             if requiresExplicitBrandIDs, pack.brandIDRaw == nil {
                 throw BackupRestoreError.invalidFormat(
-                    "A scoped version 13 expedition pack is missing its brand ID."
+                    "A scoped expedition pack is missing its brand ID."
                 )
             }
+
+            var packSourceBrandIDs: Set<String> = []
             for item in pack.items {
                 if backupVersion >= 14,
                    item.syncID == nil || item.createdAt == nil
                     || item.updatedAt == nil || item.revision == nil {
                     throw BackupRestoreError.invalidFormat(
-                        "A version 14 expedition item is missing its stable sync identity."
+                        "A version \(backupVersion) expedition item is missing its stable sync identity."
                     )
                 }
                 try validateOptionalBrandID(item.brandIDRaw, field: "expedition item")
                 if requiresExplicitBrandIDs, item.brandIDRaw == nil {
                     throw BackupRestoreError.invalidFormat(
-                        "A scoped version 13 expedition item is missing its brand ID."
+                        "A scoped expedition item is missing its brand ID."
                     )
                 }
                 if let packBrandIDRaw = pack.brandIDRaw,
                    let itemBrandIDRaw = item.brandIDRaw,
                    packBrandIDRaw != itemBrandIDRaw {
-                    // A scoped pack cannot contain an explicitly different brand. Partially
-                    // unresolved legacy packs may keep nil until the dedicated V2 pack upgrade.
+                    // Every backup version scopes the item to its enclosing local pack owner.
                     throw BackupRestoreError.invalidFormat(
                         "An expedition pack brand does not match one of its item brands."
                     )
                 }
-                try validateStructuredKeyBrand(
-                    globalDrinkKey: item.globalDrinkKey,
-                    explicitBrandIDRaw: item.brandIDRaw,
-                    field: "expedition item"
+
+                if backupVersion >= 15 {
+                    guard let sourceBrandIDRaw = expeditionSourceBrandIDRaw(
+                        from: item.globalDrinkKey
+                    ) else {
+                        throw BackupRestoreError.invalidFormat(
+                            "A version 15 expedition item has no valid source brand in its global drink key."
+                        )
+                    }
+                    packSourceBrandIDs.insert(sourceBrandIDRaw)
+                } else {
+                    // V13/v14 used brandIDRaw for both ownership and structured-key provenance.
+                    try validateStructuredKeyBrand(
+                        globalDrinkKey: item.globalDrinkKey,
+                        explicitBrandIDRaw: item.brandIDRaw,
+                        field: "expedition item"
+                    )
+                }
+            }
+
+            if backupVersion >= 15 {
+                guard let ownerBrandIDRaw = pack.brandIDRaw else { continue }
+                guard let sourceBrandIDRaw = packSourceBrandIDs.first,
+                      packSourceBrandIDs.count == 1 else {
+                    let detail = packSourceBrandIDs.isEmpty
+                        ? "has no items from which to prove its source brand"
+                        : "contains more than one source brand"
+                    throw BackupRestoreError.invalidFormat(
+                        "A version 15 expedition pack \(detail)."
+                    )
+                }
+                try registerExpeditionBrandPairing(
+                    sourceBrandIDRaw: sourceBrandIDRaw,
+                    ownerBrandIDRaw: ownerBrandIDRaw,
+                    ownerBySourceBrandIDRaw: &ownerBySourceBrandIDRaw,
+                    sourceByOwnerBrandIDRaw: &sourceByOwnerBrandIDRaw
                 )
             }
         }
+
         for association in payload.associations {
             if backupVersion >= 14,
                association.syncID == nil || association.createdAt == nil
                 || association.revision == nil {
                 throw BackupRestoreError.invalidFormat(
-                    "A version 14 drink association is missing its stable sync identity."
+                    "A version \(backupVersion) drink association is missing its stable sync identity."
                 )
             }
             try validateOptionalBrandID(association.brandIDRaw, field: "drink association")
             if requiresExplicitBrandIDs, association.brandIDRaw == nil {
                 throw BackupRestoreError.invalidFormat(
-                    "A scoped version 13 drink association is missing its brand ID."
+                    "A scoped drink association is missing its brand ID."
                 )
             }
-            try validateStructuredKeyBrand(
-                globalDrinkKey: association.globalDrinkKey,
-                explicitBrandIDRaw: association.brandIDRaw,
-                field: "drink association"
-            )
+
+            if backupVersion >= 15 {
+                guard let ownerBrandIDRaw = association.brandIDRaw,
+                      let sourceBrandIDRaw = expeditionSourceBrandIDRaw(
+                        from: association.globalDrinkKey
+                      ) else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A version 15 drink association has no valid source brand in its global drink key."
+                    )
+                }
+                try registerExpeditionBrandPairing(
+                    sourceBrandIDRaw: sourceBrandIDRaw,
+                    ownerBrandIDRaw: ownerBrandIDRaw,
+                    ownerBySourceBrandIDRaw: &ownerBySourceBrandIDRaw,
+                    sourceByOwnerBrandIDRaw: &sourceByOwnerBrandIDRaw
+                )
+                try validateAssociationTargetOwner(
+                    association,
+                    ownerBrandIDRaw: ownerBrandIDRaw,
+                    cans: cans
+                )
+            } else {
+                try validateStructuredKeyBrand(
+                    globalDrinkKey: association.globalDrinkKey,
+                    explicitBrandIDRaw: association.brandIDRaw,
+                    field: "drink association"
+                )
+            }
         }
+
         if let activeByBrand = payload.activePackInstanceIDsByBrand {
             for (brandIDRaw, instanceID) in activeByBrand {
                 try validateOptionalBrandID(brandIDRaw, field: "active expedition selection")
@@ -1842,6 +1919,152 @@ enum BackupRestorer {
                     )
                 }
             }
+        }
+    }
+
+    private static func expeditionSourceBrandIDRaw(from globalDrinkKey: String) -> String? {
+        guard let encodedBrandID = LegacyBrandCompatibility.structurallyEncodedBrandID(
+            fromGlobalDrinkKey: globalDrinkKey
+        ) else {
+            return nil
+        }
+        // The original `monster:` keys and current `monster-energy:` keys are the only intentional
+        // source alias. All other raw identifiers remain byte-exact and case-sensitive.
+        return encodedBrandID.rawValue == "monster"
+            ? BrandID.monsterEnergy.rawValue
+            : encodedBrandID.rawValue
+    }
+
+    private static func validateExpeditionAssignmentsAgainstExistingStore(
+        _ incoming: ExpeditionBackupPayload?,
+        existingPacks: [ExpeditionPack],
+        existingAssociations: [GlobalDrinkAssociation]
+    ) throws {
+        guard let incoming, !incoming.packs.isEmpty || !incoming.associations.isEmpty else { return }
+
+        // Backup merge must respect an assignment already proven by either a local pack or a saved
+        // link. Validate the combined ledger before preview so restore cannot create a conflict that
+        // the ordinary importer would reject before mutation.
+        var ownerBySourceBrandIDRaw: [String: String] = [:]
+        var sourceByOwnerBrandIDRaw: [String: String] = [:]
+        func register(sourceBrandIDRaw: String, ownerBrandIDRaw: String) throws {
+            try registerExpeditionBrandPairing(
+                sourceBrandIDRaw: sourceBrandIDRaw,
+                ownerBrandIDRaw: ownerBrandIDRaw,
+                ownerBySourceBrandIDRaw: &ownerBySourceBrandIDRaw,
+                sourceByOwnerBrandIDRaw: &sourceByOwnerBrandIDRaw
+            )
+        }
+
+        for pack in existingPacks {
+            guard let ownerBrandIDRaw = pack.brandIDRaw,
+                  !ownerBrandIDRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !pack.items.isEmpty,
+                  pack.items.allSatisfy({ $0.brandIDRaw == ownerBrandIDRaw }) else {
+                throw BackupRestoreError.invalidFormat(
+                    "Stored expedition data contains an incomplete local owner assignment."
+                )
+            }
+            let sourceBrandIDs = Set(pack.items.compactMap {
+                expeditionSourceBrandIDRaw(from: $0.globalDrinkKey)
+            })
+            guard sourceBrandIDs.count == 1,
+                  pack.items.allSatisfy({
+                      expeditionSourceBrandIDRaw(from: $0.globalDrinkKey) != nil
+                  }),
+                  let sourceBrandIDRaw = sourceBrandIDs.first else {
+                throw BackupRestoreError.invalidFormat(
+                    "Stored expedition data contains an empty, mixed, or unproven source assignment."
+                )
+            }
+            try register(
+                sourceBrandIDRaw: sourceBrandIDRaw,
+                ownerBrandIDRaw: ownerBrandIDRaw
+            )
+        }
+
+        for association in existingAssociations {
+            // Free-form repair links remain locally scoped but cannot prove portable source identity.
+            guard let sourceBrandIDRaw = expeditionSourceBrandIDRaw(
+                from: association.globalDrinkKey
+            ) else { continue }
+            guard let ownerBrandIDRaw = association.brandIDRaw,
+                  !ownerBrandIDRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw BackupRestoreError.invalidFormat(
+                    "Stored expedition links contain an incomplete local owner assignment."
+                )
+            }
+            try register(
+                sourceBrandIDRaw: sourceBrandIDRaw,
+                ownerBrandIDRaw: ownerBrandIDRaw
+            )
+        }
+
+        for pack in incoming.packs {
+            guard let ownerBrandIDRaw = pack.brandIDRaw,
+                  let sourceBrandIDRaw = pack.items.first.flatMap({
+                      expeditionSourceBrandIDRaw(from: $0.globalDrinkKey)
+                  }) else { continue }
+            try register(
+                sourceBrandIDRaw: sourceBrandIDRaw,
+                ownerBrandIDRaw: ownerBrandIDRaw
+            )
+        }
+        for association in incoming.associations {
+            guard let ownerBrandIDRaw = association.brandIDRaw,
+                  let sourceBrandIDRaw = expeditionSourceBrandIDRaw(
+                      from: association.globalDrinkKey
+                  ) else { continue }
+            try register(
+                sourceBrandIDRaw: sourceBrandIDRaw,
+                ownerBrandIDRaw: ownerBrandIDRaw
+            )
+        }
+    }
+
+    private static func registerExpeditionBrandPairing(
+        sourceBrandIDRaw: String,
+        ownerBrandIDRaw: String,
+        ownerBySourceBrandIDRaw: inout [String: String],
+        sourceByOwnerBrandIDRaw: inout [String: String]
+    ) throws {
+        if let existingOwner = ownerBySourceBrandIDRaw[sourceBrandIDRaw],
+           existingOwner != ownerBrandIDRaw {
+            throw BackupRestoreError.invalidFormat(
+                "An expedition source brand is assigned to more than one local owner."
+            )
+        }
+        if let existingSource = sourceByOwnerBrandIDRaw[ownerBrandIDRaw],
+           existingSource != sourceBrandIDRaw {
+            throw BackupRestoreError.invalidFormat(
+                "A local expedition owner is assigned to more than one source brand."
+            )
+        }
+        ownerBySourceBrandIDRaw[sourceBrandIDRaw] = ownerBrandIDRaw
+        sourceByOwnerBrandIDRaw[ownerBrandIDRaw] = sourceBrandIDRaw
+    }
+
+    private static func validateAssociationTargetOwner(
+        _ association: ExpeditionAssociationBackup,
+        ownerBrandIDRaw: String,
+        cans: [CanExport]
+    ) throws {
+        let targetCandidates: [CanExport]
+        if let targetCanSyncID = association.targetCanSyncID {
+            // V14+ sync identity is authoritative even if the legacy backup ID is duplicated.
+            targetCandidates = cans.filter { $0.syncID == targetCanSyncID }
+        } else if let targetDrinkBackupID = association.targetDrinkBackupID {
+            targetCandidates = cans.filter { $0.id == targetDrinkBackupID }
+        } else {
+            targetCandidates = []
+        }
+
+        guard targetCandidates.isEmpty || targetCandidates.contains(where: {
+            $0.brandIDRaw == ownerBrandIDRaw
+        }) else {
+            throw BackupRestoreError.invalidFormat(
+                "A drink association owner does not match its target can owner."
+            )
         }
     }
 

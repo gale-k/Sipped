@@ -44,9 +44,10 @@ remain the compatibility contract for older ZIPs.
 ## Compatibility policy
 
 Readers reject unsupported envelope versions rather than guessing. Backup restore accepts only an
-explicitly scoped v13 or v14 ZIP containing `collection.json`; v13 is merge-only, while v14 adds
-stable V4 sync identity and reviewed scope replacement. Raw JSON, scope-less archives and versions
-1–12 are unsupported. Expedition v2 still reads legacy v1 only when its Monster identity can be
-proven, and catalogue v1 has no older version. Changing an existing meaning requires a version
-increment; adding an optional key may be compatible because unknown keys are ignored, but it will
-not round-trip through an older writer.
+explicitly scoped v13, v14 or v15 ZIP containing `collection.json`; v13 is merge-only, v14 adds
+stable V4 sync identity and reviewed scope replacement, and v15 separates an expedition's local
+owner from the canonical source encoded in its global drink keys. Raw JSON, scope-less archives and
+versions 1–12 are unsupported. Expedition v2 still reads legacy v1 only when its Monster identity
+can be proven, and catalogue v1 has no older version. Changing an existing meaning requires a
+version increment; adding an optional key may be compatible because unknown keys are ignored, but
+it will not round-trip through an older writer.

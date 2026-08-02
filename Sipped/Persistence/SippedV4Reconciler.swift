@@ -211,6 +211,30 @@ enum SippedV4Reconciler {
   ) -> [SippedSchemaV4.ExpeditionPack] {
     var remaining = packs
     for group in Dictionary(grouping: remaining, by: \.syncID).values where group.count > 1 {
+      let ownerStates = Set(group.map(\.brandIDRaw))
+      var provenSourceStates: Set<String> = []
+      var hasInvalidIdentityEvidence = false
+      for pack in group {
+        let relatedItems = items.filter { $0.packRecord === pack }
+        let sources = relatedItems.compactMap {
+          expeditionSourceBrandIDRaw(from: $0.globalDrinkKey)
+        }
+        let sourceSet = Set(sources)
+        if relatedItems.contains(where: { $0.brandIDRaw != pack.brandIDRaw })
+          || sources.count != relatedItems.count
+          || sourceSet.count > 1
+        {
+          hasInvalidIdentityEvidence = true
+        }
+        provenSourceStates.formUnion(sourceSet)
+      }
+      // Stable pack IDs cannot authorise an owner or provenance change. Preserve every candidate
+      // when CloudKit delivers contradictory identity evidence instead of ranking one claim away or
+      // rewiring its items into a mixed-source pack.
+      guard ownerStates.count <= 1,
+        provenSourceStates.count <= 1,
+        !hasInvalidIdentityEvidence
+      else { continue }
       guard
         let winner = rankedWinner(
           group,
@@ -273,6 +297,10 @@ enum SippedV4Reconciler {
     }
     for group in Dictionary(grouping: relatedItems, by: \.reconciliationKey).values
     where group.count > 1 {
+      let parentRecords = Set(group.compactMap { $0.packRecord?.persistentModelID })
+      // Two preserved parent candidates can intentionally share one sync ID after an owner/source
+      // conflict. Their children must remain attached to each candidate for explicit repair.
+      guard parentRecords.count <= 1 else { continue }
       let globalDrinkKeys = Set(
         group.map { SippedV4IdentityCanonicalizer.trimmed($0.globalDrinkKey) }
       )
@@ -359,14 +387,16 @@ enum SippedV4Reconciler {
       }
       let distinctTargetStates = Set(targetStates)
       let backupIDStates = Set(group.map(\.targetDrinkBackupID))
+      let ownerStates = Set(group.map(\.brandIDRaw))
 
-      if distinctTargetStates.count > 1
+      if ownerStates.count > 1
+        || distinctTargetStates.count > 1
         || targetStates.contains(where: { $0.count > 1 })
         || backupIDStates.count > 1
       {
-        // Competing targets cannot be collapsed into one row without losing the candidate that
-        // explicit repair must show. Absence is also a state because it may be a newer clear.
-        // Keep every row and all target evidence, marking each unresolved.
+        // Competing owners or targets cannot be collapsed into one row without losing the
+        // candidate that explicit repair must show. Absence is also a state because it may be a
+        // newer clear. Keep every row and all identity evidence, marking each unresolved.
         for association in group where !association.requiresResolution {
           association.requiresResolution = true
           report.unresolvedAssociations += 1
@@ -397,7 +427,11 @@ enum SippedV4Reconciler {
           winner.targetCanRecord = resolvedCan
           didRepair = true
         }
+        // A hydrated target is not usable evidence when its local owner disagrees with the saved
+        // link owner. Keep the relationship for repair, but never publish it as a resolved link.
         let shouldRequireResolution = resolvedCan == nil
+          || winner.brandIDRaw == nil
+          || winner.brandIDRaw != resolvedCan?.brandIDRaw
         if winner.requiresResolution != shouldRequireResolution {
           winner.requiresResolution = shouldRequireResolution
           if shouldRequireResolution { report.unresolvedAssociations += 1 }
@@ -805,6 +839,14 @@ enum SippedV4Reconciler {
       String(item.originalOrder),
       stableOptionalUUID(item.packRecord?.syncID),
     ])
+  }
+
+  private static func expeditionSourceBrandIDRaw(from globalDrinkKey: String) -> String? {
+    guard let source = LegacyBrandCompatibility.structurallyEncodedBrandID(
+      fromGlobalDrinkKey: SippedV4IdentityCanonicalizer.trimmed(globalDrinkKey)
+    ) else { return nil }
+    // The original Monster namespace is the sole structural source alias retained by V4.
+    return source.rawValue == "monster" ? BrandID.monsterEnergy.rawValue : source.rawValue
   }
 
   private static func associationPayloadKey(

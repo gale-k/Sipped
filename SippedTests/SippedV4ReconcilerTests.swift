@@ -175,6 +175,91 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
   }
 
+  func testAssociationOwnerConflictKeepsBothCandidatesForExplicitRepair() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    let correctOwner = BrandID(rawValue: "4bcbe66e-1938-4d9a-9dfc-64d68bac32c1")
+    let conflictingOwner = BrandID(rawValue: "230565e4-4006-48f8-b6d4-72345d226cab")
+    let target = SippedSchemaV4.Can(
+      name: "Locally owned Red Bull",
+      brandIDRaw: correctOwner.rawValue
+    )
+    let correctAssociation = SippedSchemaV4.GlobalDrinkAssociation(
+      revision: 1,
+      globalDrinkKey: "red-bull:original",
+      brandIDRaw: correctOwner.rawValue,
+      targetCanSyncID: target.syncID,
+      lastKnownDrinkName: target.name,
+      source: .manual,
+      requiresResolution: false,
+      targetCanRecord: target
+    )
+    let conflictingAssociation = SippedSchemaV4.GlobalDrinkAssociation(
+      revision: 2,
+      globalDrinkKey: "red-bull:original",
+      brandIDRaw: conflictingOwner.rawValue,
+      targetCanSyncID: target.syncID,
+      lastKnownDrinkName: target.name,
+      source: .manual,
+      requiresResolution: false,
+      targetCanRecord: target
+    )
+    context.insert(target)
+    context.insert(correctAssociation)
+    context.insert(conflictingAssociation)
+    try context.save()
+
+    let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+
+    XCTAssertEqual(report.mergedAssociations, 0)
+    XCTAssertEqual(report.unresolvedAssociations, 2)
+    let verification = ModelContext(container)
+    let remaining = try verification.fetch(
+      FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()
+    )
+    XCTAssertEqual(remaining.count, 2)
+    XCTAssertEqual(Set(remaining.compactMap(\.brandIDRaw)), [
+      correctOwner.rawValue,
+      conflictingOwner.rawValue,
+    ])
+    XCTAssertTrue(remaining.allSatisfy(\.requiresResolution))
+  }
+
+  func testAssociationWithWrongOwnerTargetBecomesUnresolved() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    let associationOwner = BrandID(rawValue: "e769f56f-bc4b-43f8-8474-feb89b9975fb")
+    let targetOwner = BrandID(rawValue: "bb893ce3-c829-4e48-9fc7-00be26fa6fc8")
+    let target = SippedSchemaV4.Can(
+      name: "Wrong-owner target",
+      brandIDRaw: targetOwner.rawValue
+    )
+    let association = SippedSchemaV4.GlobalDrinkAssociation(
+      globalDrinkKey: "red-bull:wrong-owner",
+      brandIDRaw: associationOwner.rawValue,
+      targetCanSyncID: target.syncID,
+      lastKnownDrinkName: target.name,
+      source: .manual,
+      requiresResolution: false,
+      targetCanRecord: target
+    )
+    context.insert(target)
+    context.insert(association)
+    try context.save()
+
+    let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+
+    XCTAssertEqual(report.unresolvedAssociations, 1)
+    let preserved = try XCTUnwrap(
+      ModelContext(container).fetch(
+        FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()
+      ).first
+    )
+    XCTAssertEqual(preserved.brandIDRaw, associationOwner.rawValue)
+    XCTAssertEqual(preserved.targetCanSyncID, target.syncID)
+    XCTAssertTrue(preserved.requiresResolution)
+  }
+
   func testCanDuplicatesMergeWhenOnlyOneCopyHasHydratedTheSharedPhotoRevision() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
@@ -435,6 +520,8 @@ final class SippedV4ReconcilerTests: XCTestCase {
     )
     let reparentedItem = SippedSchemaV4.ExpeditionItem(
       itemID: "reparent",
+      globalDrinkKey: "duplicate-brand:reparent",
+      brandIDRaw: "duplicate-brand",
       canonicalName: "Reparent me",
       packRecord: losingDuplicatePack
     )
@@ -583,6 +670,68 @@ final class SippedV4ReconcilerTests: XCTestCase {
       try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph).totalChanges,
       0
     )
+  }
+
+  func testPackOwnerConflictIsNotCollapsedByStableIdentityReconciliation() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let context = container.mainContext
+    let sharedSyncID = UUID()
+    let firstOwner = BrandID(rawValue: "728912c1-5b38-48ac-89df-42c4911fc44d")
+    let secondOwner = BrandID(rawValue: "3a91ed38-1912-44e9-a179-d68fae0fd012")
+    let firstPack = SippedSchemaV4.ExpeditionPack(
+      syncID: sharedSyncID,
+      revision: 1,
+      packID: "red-bull:cloud-conflict",
+      brandIDRaw: firstOwner.rawValue,
+      title: "First local owner"
+    )
+    let secondPack = SippedSchemaV4.ExpeditionPack(
+      syncID: sharedSyncID,
+      revision: 2,
+      packID: "red-bull:cloud-conflict",
+      brandIDRaw: secondOwner.rawValue,
+      title: "Second local owner"
+    )
+    let firstItem = SippedSchemaV4.ExpeditionItem(
+      itemID: "original",
+      globalDrinkKey: "red-bull:original",
+      brandIDRaw: firstOwner.rawValue,
+      canonicalName: "Original",
+      packRecord: firstPack
+    )
+    let secondItem = SippedSchemaV4.ExpeditionItem(
+      itemID: "original",
+      globalDrinkKey: "red-bull:original",
+      brandIDRaw: secondOwner.rawValue,
+      canonicalName: "Original",
+      packRecord: secondPack
+    )
+    context.insert(firstPack)
+    context.insert(secondPack)
+    context.insert(firstItem)
+    context.insert(secondItem)
+    try context.save()
+
+    let report = try SippedV4Reconciler.reconcile(in: container, scope: .completeGraph)
+
+    XCTAssertEqual(report.mergedExpeditionPacks, 0)
+    let verification = ModelContext(container)
+    let remainingPacks = try verification.fetch(
+      FetchDescriptor<SippedSchemaV4.ExpeditionPack>()
+    )
+    XCTAssertEqual(remainingPacks.count, 2)
+    XCTAssertEqual(Set(remainingPacks.compactMap(\.brandIDRaw)), [
+      firstOwner.rawValue,
+      secondOwner.rawValue,
+    ])
+    let remainingItems = try verification.fetch(
+      FetchDescriptor<SippedSchemaV4.ExpeditionItem>()
+    )
+    XCTAssertEqual(remainingItems.count, 2)
+    XCTAssertEqual(Set(remainingItems.compactMap { $0.pack?.brandIDRaw }), [
+      firstOwner.rawValue,
+      secondOwner.rawValue,
+    ])
   }
 
   func testPortablePreferenceAndLayoutLogicalKeysReconcileIndependently() throws {

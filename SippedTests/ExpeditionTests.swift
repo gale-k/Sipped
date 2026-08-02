@@ -56,13 +56,45 @@ final class ExpeditionParserTests: XCTestCase {
         XCTAssertTrue(analysis.warnings.contains { $0.contains("futureField") })
     }
 
+    func testFileAndPastedDataUseTheSameAnalysisPath() throws {
+        let json = Self.validJSONString(type: "custom", geography: "")
+            .replacingOccurrences(
+                of: #""schemaVersion": 1"#,
+                with: #""schemaVersion": 2, "brandID": "red-bull""#
+            )
+            .replacingOccurrences(
+                of: #""packID": "fixture-pack""#,
+                with: #""packID": "red-bull:fixture-pack""#
+            )
+            .replacingOccurrences(of: "monster-energy:", with: "red-bull:")
+        let data = Data(json.utf8)
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("expedition-analysis-\(UUID().uuidString).json")
+        try data.write(to: fileURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        // The system Files picker contributes only a URL; decoding and semantic validation must
+        // produce the same source identity and preview content as the pasted-data route.
+        let pastedAnalysis = try ExpeditionPackParser.analyze(data: data)
+        let fileAnalysis = try ExpeditionPackParser.analyze(at: fileURL)
+
+        XCTAssertEqual(fileAnalysis.sourceBrandID, pastedAnalysis.sourceBrandID)
+        XCTAssertEqual(fileAnalysis.document.packID, pastedAnalysis.document.packID)
+        XCTAssertEqual(fileAnalysis.document.items.map(\.globalDrinkKey), ["red-bull:ultra-white"])
+        XCTAssertEqual(fileAnalysis.document.items.map(\.globalDrinkKey), pastedAnalysis.document.items.map(\.globalDrinkKey))
+        XCTAssertEqual(fileAnalysis.lastUpdated, pastedAnalysis.lastUpdated)
+        XCTAssertEqual(fileAnalysis.warnings, pastedAnalysis.warnings)
+    }
+
     func testVersionTwoRequiresExplicitBrandAndMatchingStructuredKeys() throws {
         let redBullJSON = Self.validJSONString(type: "custom", geography: "")
             .replacingOccurrences(of: #""schemaVersion": 1"#, with: #""schemaVersion": 2, "brandID": "red-bull""#)
+            .replacingOccurrences(of: #""packID": "fixture-pack""#, with: #""packID": "red-bull:fixture-pack""#)
             .replacingOccurrences(of: "monster-energy:", with: "red-bull:")
         let analysis = try ExpeditionPackParser.analyze(data: Data(redBullJSON.utf8))
 
         XCTAssertEqual(analysis.document.brandID, .redBull)
+        XCTAssertEqual(analysis.sourceBrandID, .redBull)
         XCTAssertEqual(analysis.resolvedBrandID, .redBull)
 
         let futureBrandJSON = redBullJSON
@@ -79,6 +111,24 @@ final class ExpeditionParserTests: XCTestCase {
 
         let mismatchedKey = redBullJSON.replacingOccurrences(of: "red-bull:", with: "monster-energy:")
         XCTAssertThrowsError(try ExpeditionPackParser.analyze(data: Data(mismatchedKey.utf8))) {
+            XCTAssertTrue($0.localizedDescription.contains("belongs to a different brand"))
+        }
+
+        let mismatchedPackID = redBullJSON.replacingOccurrences(
+            of: #""packID": "red-bull:fixture-pack""#,
+            with: #""packID": "fixture-pack""#
+        )
+        XCTAssertThrowsError(try ExpeditionPackParser.analyze(data: Data(mismatchedPackID.utf8))) {
+            XCTAssertTrue($0.localizedDescription.contains("packID must begin with brandID"))
+        }
+
+        // Portable IDs remain byte-exact. Display-name case folding is never applied to JSON IDs.
+        let differentlyCasedBrandID = redBullJSON.replacingOccurrences(
+            of: #""brandID": "red-bull""#,
+            with: #""brandID": "Red-Bull""#
+        )
+        XCTAssertThrowsError(try ExpeditionPackParser.analyze(data: Data(differentlyCasedBrandID.utf8))) {
+            XCTAssertTrue($0.localizedDescription.contains("packID must begin with brandID"))
             XCTAssertTrue($0.localizedDescription.contains("belongs to a different brand"))
         }
     }
@@ -297,6 +347,324 @@ final class ExpeditionHomeBaseTests: XCTestCase {
 
 @MainActor
 final class ExpeditionPersistenceTests: XCTestCase {
+    func testCanonicalSourceImportsIntoUUIDOwnerAndReusesAssignment() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let analysis = makeAnalysis(sourceBrandID: .redBull)
+
+        let firstAssignment = try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: ownerBrandID,
+            packs: [],
+            associations: []
+        )
+        XCTAssertEqual(firstAssignment.sourceBrandID, .redBull)
+        XCTAssertEqual(firstAssignment.ownerBrandID, ownerBrandID)
+        XCTAssertTrue(firstAssignment.isNewAssignment)
+
+        let imported = try ExpeditionStore.importPack(
+            analysis,
+            replacing: nil,
+            assignment: firstAssignment,
+            context: context
+        )
+        XCTAssertEqual(imported.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(imported.items.first?.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(imported.items.first?.globalDrinkKey, "red-bull:original")
+
+        let reusedAssignment = try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: ownerBrandID,
+            packs: [imported],
+            associations: []
+        )
+        XCTAssertFalse(reusedAssignment.isNewAssignment)
+    }
+
+    func testCanonicalRedBullOwnerRemainsCompatibleWithCanonicalSource() throws {
+        let container = try makeContainer()
+        let analysis = makeAnalysis(sourceBrandID: .redBull)
+        let assignment = try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: .redBull,
+            packs: [],
+            associations: []
+        )
+
+        let imported = try ExpeditionStore.importPack(
+            analysis,
+            replacing: nil,
+            assignment: assignment,
+            context: container.mainContext
+        )
+
+        XCTAssertEqual(imported.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertEqual(imported.items.first?.brandIDRaw, BrandID.redBull.rawValue)
+        XCTAssertEqual(imported.items.first?.globalDrinkKey, "red-bull:original")
+    }
+
+    func testResolverRejectsBothOneToOneAssignmentConflictDirections() throws {
+        let firstOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let secondOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let existing = makePack(
+            brandID: firstOwner,
+            sourceBrandID: .redBull,
+            packID: "red-bull:existing"
+        )
+
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: secondOwner,
+            packs: [existing],
+            associations: []
+        )) {
+            XCTAssertEqual(
+                $0 as? ExpeditionStoreError,
+                .sourceAlreadyAssigned(source: .redBull, owner: firstOwner)
+            )
+        }
+
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .monsterEnergy),
+            ownerBrandID: firstOwner,
+            packs: [existing],
+            associations: []
+        )) {
+            XCTAssertEqual(
+                $0 as? ExpeditionStoreError,
+                .ownerAlreadyAssigned(owner: firstOwner, source: .redBull)
+            )
+        }
+    }
+
+    func testResolverReusesAssociationOnlyAssignmentAndRejectsMixedPackSources() throws {
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let savedAssociation = GlobalDrinkAssociation(
+            globalDrinkKey: "red-bull:original",
+            brandIDRaw: ownerBrandID.rawValue,
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Original",
+            source: .manual,
+            requiresResolution: true
+        )
+        let reused = try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: ownerBrandID,
+            packs: [],
+            associations: [savedAssociation]
+        )
+        XCTAssertFalse(reused.isNewAssignment)
+
+        let mixedPack = makePack(brandID: ownerBrandID, sourceBrandID: .redBull)
+        mixedPack.items.append(ExpeditionItem(
+            itemID: "mixed",
+            globalDrinkKey: "monster-energy:mixed",
+            brandIDRaw: ownerBrandID.rawValue,
+            canonicalName: "Mixed",
+            brand: "Display text",
+            aliases: [],
+            availability: "Current",
+            rarity: "Standard",
+            priority: 1,
+            bestStores: [],
+            itemNotes: "",
+            originalOrder: 1
+        ))
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: ownerBrandID,
+            packs: [mixedPack],
+            associations: []
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+    }
+
+    func testResolverAllowsRedBullAssignmentAlongsideProvenLegacyMonsterRowsWithoutOwners() throws {
+        let redBullOwnerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let legacyMonsterPack = makePack(
+            brandID: .monsterEnergy,
+            sourceBrandID: .monsterEnergy,
+            packID: "monster-energy-united-kingdom-2026"
+        )
+        // V1 Monster rows can reach the current store without explicit owner fields. Their exact
+        // historical key namespace is the only evidence that may recover the built-in owner.
+        legacyMonsterPack.brandIDRaw = nil
+        legacyMonsterPack.items[0].brandIDRaw = nil
+        legacyMonsterPack.items[0].globalDrinkKey = "monster:ultra-white"
+        let legacyMonsterAssociation = GlobalDrinkAssociation(
+            globalDrinkKey: "monster:ultra-white",
+            brandIDRaw: nil,
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Ultra White",
+            source: .manual,
+            requiresResolution: true
+        )
+
+        let assignment = try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [legacyMonsterPack],
+            associations: [legacyMonsterAssociation]
+        )
+
+        XCTAssertEqual(assignment.sourceBrandID, .redBull)
+        XCTAssertEqual(assignment.ownerBrandID, redBullOwnerBrandID)
+        XCTAssertTrue(assignment.isNewAssignment)
+    }
+
+    func testResolverDoesNotInferMissingOwnersForNonMonsterRows() throws {
+        let redBullOwnerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let unownedRedBullPack = makePack(
+            brandID: redBullOwnerBrandID,
+            sourceBrandID: .redBull,
+            packID: "red-bull:legacy"
+        )
+        // Arbitrary source provenance cannot choose a local owner, even when every key agrees.
+        unownedRedBullPack.brandIDRaw = nil
+        unownedRedBullPack.items[0].brandIDRaw = nil
+
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [unownedRedBullPack],
+            associations: []
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+
+        let unownedRedBullAssociation = GlobalDrinkAssociation(
+            globalDrinkKey: "red-bull:original",
+            brandIDRaw: nil,
+            targetDrinkBackupID: nil,
+            lastKnownDrinkName: "Original",
+            source: .manual,
+            requiresResolution: true
+        )
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .redBull),
+            ownerBrandID: redBullOwnerBrandID,
+            packs: [],
+            associations: [unownedRedBullAssociation]
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+    }
+
+    func testResolverRejectsEmptyAndUnprovenStoredPackSources() throws {
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let analysis = makeAnalysis(sourceBrandID: .redBull)
+        let emptyPack = makePack(brandID: ownerBrandID, sourceBrandID: .redBull)
+        emptyPack.items.removeAll()
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: ownerBrandID,
+            packs: [emptyPack],
+            associations: []
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+
+        let unprovenPack = makePack(brandID: ownerBrandID, sourceBrandID: .redBull)
+        unprovenPack.items[0].globalDrinkKey = "unstructured-key"
+        XCTAssertThrowsError(try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: ownerBrandID,
+            packs: [unprovenPack],
+            associations: []
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .invalidStoredBrandAssignment)
+        }
+    }
+
+    func testResolverNormalizesOnlyHistoricalMonsterSourcePrefix() throws {
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let existing = makePack(
+            brandID: ownerBrandID,
+            sourceBrandID: .monsterEnergy,
+            packID: "legacy-monster"
+        )
+        existing.items[0].globalDrinkKey = "monster:ultra-white"
+
+        let assignment = try ExpeditionStore.resolveBrandAssignment(
+            for: makeAnalysis(sourceBrandID: .monsterEnergy, schemaVersion: 1),
+            ownerBrandID: ownerBrandID,
+            packs: [existing],
+            associations: []
+        )
+
+        XCTAssertFalse(assignment.isNewAssignment)
+        XCTAssertEqual(assignment.sourceBrandID, .monsterEnergy)
+    }
+
+    func testBrandMoveAllowsSameSourceButRejectsContradictorySavedTargets() throws {
+        let sourceOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let destinationOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let sourcePack = makePack(brandID: sourceOwner, sourceBrandID: .redBull)
+        let destinationPack = makePack(brandID: destinationOwner, sourceBrandID: .redBull)
+        let sharedTarget = UUID()
+        let matchingLinks = [
+            GlobalDrinkAssociation(
+                globalDrinkKey: "red-bull:original",
+                brandIDRaw: sourceOwner.rawValue,
+                targetDrinkBackupID: sharedTarget,
+                lastKnownDrinkName: "Original",
+                source: .manual,
+                requiresResolution: false
+            ),
+            GlobalDrinkAssociation(
+                globalDrinkKey: "red-bull:original",
+                brandIDRaw: destinationOwner.rawValue,
+                targetDrinkBackupID: sharedTarget,
+                lastKnownDrinkName: "Original",
+                source: .manual,
+                requiresResolution: false
+            )
+        ]
+
+        XCTAssertNoThrow(try ExpeditionStore.validateBrandMove(
+            from: sourceOwner,
+            to: destinationOwner,
+            packs: [sourcePack, destinationPack],
+            associations: matchingLinks
+        ))
+
+        matchingLinks[1].targetDrinkBackupID = UUID()
+        XCTAssertThrowsError(try ExpeditionStore.validateBrandMove(
+            from: sourceOwner,
+            to: destinationOwner,
+            packs: [sourcePack, destinationPack],
+            associations: matchingLinks
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .conflictingBrandMoveAssociations)
+        }
+
+        let foreignOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let foreignCan = Can(
+            name: "Foreign target",
+            brandIDRaw: foreignOwner.rawValue,
+            status: .drank
+        )
+        let wrongOwnerLink = GlobalDrinkAssociation(
+            globalDrinkKey: "red-bull:original",
+            brandIDRaw: sourceOwner.rawValue,
+            targetDrinkBackupID: foreignCan.backupID,
+            lastKnownDrinkName: foreignCan.name,
+            source: .manual,
+            requiresResolution: false,
+            targetCan: foreignCan
+        )
+        XCTAssertThrowsError(try ExpeditionStore.validateBrandMove(
+            from: sourceOwner,
+            to: destinationOwner,
+            packs: [sourcePack],
+            associations: [wrongOwnerLink]
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .conflictingBrandMoveAssociations)
+        }
+    }
+
     func testActivePackSelectionIsIndependentForEachBrand() throws {
         let container = try makeContainer()
         let context = container.mainContext
@@ -375,7 +743,12 @@ final class ExpeditionPersistenceTests: XCTestCase {
     func testCrossBrandReplacementFailsBeforeExistingPackIsMutated() throws {
         let container = try makeContainer()
         let context = container.mainContext
-        let existing = makePack(brandID: .monsterEnergy, packID: "shared-pack-id")
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let existing = makePack(
+            brandID: ownerBrandID,
+            sourceBrandID: .monsterEnergy,
+            packID: "monster-energy:shared-pack-id"
+        )
         context.insert(existing)
         try context.save()
         let originalItemIDs = existing.items.map(\.itemID)
@@ -383,7 +756,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
             document: ExpeditionPackDocument(
                 schemaVersion: 2,
                 brandID: .redBull,
-                packID: "shared-pack-id",
+                packID: "red-bull:shared-pack-id",
                 packType: .custom,
                 title: "Red Bull replacement",
                 countryOrRegion: nil,
@@ -409,12 +782,51 @@ final class ExpeditionPersistenceTests: XCTestCase {
         XCTAssertThrowsError(try ExpeditionStore.importPack(
             incoming,
             replacing: existing,
-            expectedBrandID: .monsterEnergy,
+            assignment: ExpeditionBrandAssignment(
+                sourceBrandID: .redBull,
+                ownerBrandID: ownerBrandID,
+                isNewAssignment: false
+            ),
             context: context
         ))
         XCTAssertEqual(existing.title, "Fixture")
         XCTAssertEqual(existing.items.map(\.itemID), originalItemIDs)
-        XCTAssertEqual(existing.brandIDRaw, BrandID.monsterEnergy.rawValue)
+        XCTAssertEqual(existing.brandIDRaw, ownerBrandID.rawValue)
+    }
+
+    func testSameSourceReplacementPreservesOwnerInstanceAndActiveState() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let existing = makePack(
+            brandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            packID: "red-bull:fixture-pack"
+        )
+        existing.isActive = true
+        context.insert(existing)
+        try context.save()
+        let originalInstanceID = existing.instanceID
+        let analysis = makeAnalysis(sourceBrandID: .redBull)
+        let assignment = try ExpeditionStore.resolveBrandAssignment(
+            for: analysis,
+            ownerBrandID: ownerBrandID,
+            packs: [existing],
+            associations: []
+        )
+
+        let replaced = try ExpeditionStore.importPack(
+            analysis,
+            replacing: existing,
+            assignment: assignment,
+            context: context
+        )
+
+        XCTAssertTrue(replaced === existing)
+        XCTAssertEqual(replaced.instanceID, originalInstanceID)
+        XCTAssertTrue(replaced.isActive)
+        XCTAssertEqual(replaced.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(replaced.items.first?.globalDrinkKey, "red-bull:original")
     }
 
     func testBackupRoundTripPreservesOneActivePackPerBrand() throws {
@@ -509,6 +921,44 @@ final class ExpeditionPersistenceTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Can>()), 0)
     }
 
+    func testRestoreDoesNotResolveAssociationToCanOwnedByAnotherBrand() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let associationOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let wrongOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let wrongCan = Can(
+            name: "Wrong-owner restored target",
+            brandIDRaw: wrongOwner.rawValue,
+            status: .bought
+        )
+        context.insert(wrongCan)
+        try context.save()
+        let payload = ExpeditionBackupPayload(
+            packs: [],
+            activePackInstanceID: nil,
+            associations: [.init(
+                globalDrinkKey: "red-bull:wrong-owner",
+                targetDrinkBackupID: wrongCan.backupID,
+                lastKnownDrinkName: wrongCan.name,
+                source: .manual,
+                requiresResolution: false,
+                updatedAt: .now,
+                brandIDRaw: associationOwner.rawValue,
+                targetCanSyncID: wrongCan.syncID
+            )]
+        )
+
+        try ExpeditionStore.restore(payload, context: context)
+
+        let association = try XCTUnwrap(
+            context.fetch(FetchDescriptor<GlobalDrinkAssociation>()).first
+        )
+        XCTAssertEqual(association.brandIDRaw, associationOwner.rawValue)
+        XCTAssertEqual(association.targetCanSyncID, wrongCan.syncID)
+        XCTAssertNil(association.targetCan)
+        XCTAssertTrue(association.requiresResolution)
+    }
+
     func testRestoreWithoutIncomingActivePackPreservesExistingSelection() throws {
         let container = try makeContainer()
         let context = container.mainContext
@@ -576,6 +1026,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
         let can = Can(name: "Monster Ultra White", brandIDRaw: BrandID.monsterEnergy.rawValue, status: .drank)
         let old = GlobalDrinkAssociation(
             globalDrinkKey: "monster-energy:old-key",
+            brandIDRaw: BrandID.monsterEnergy.rawValue,
             targetDrinkBackupID: can.backupID,
             lastKnownDrinkName: can.name,
             source: .automatic
@@ -585,6 +1036,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
         try context.save()
         try ExpeditionStore.link(
             globalDrinkKey: "monster-energy:ultra-white",
+            ownerBrandID: .monsterEnergy,
             to: can,
             source: .manual,
             associations: [old],
@@ -593,6 +1045,145 @@ final class ExpeditionPersistenceTests: XCTestCase {
         let links = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
         XCTAssertEqual(links.filter { !$0.requiresResolution && $0.targetDrinkBackupID == can.backupID }.count, 1)
         XCTAssertTrue(try XCTUnwrap(links.first { $0.globalDrinkKey == "monster-energy:old-key" }).requiresResolution)
+    }
+
+    func testCanonicalKeyLinksAndRemovalsAreScopedByUUIDOwner() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let firstOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let secondOwner = BrandID(rawValue: UUID().uuidString.lowercased())
+        let firstCan = Can(name: "First local Red Bull", brandIDRaw: firstOwner.rawValue, status: .drank)
+        let secondCan = Can(name: "Second local Red Bull", brandIDRaw: secondOwner.rawValue, status: .bought)
+        [firstCan, secondCan].forEach(context.insert)
+
+        try ExpeditionStore.link(
+            globalDrinkKey: "red-bull:original",
+            ownerBrandID: firstOwner,
+            to: firstCan,
+            source: .manual,
+            associations: [],
+            context: context
+        )
+        let firstAssociation = try XCTUnwrap(
+            context.fetch(FetchDescriptor<GlobalDrinkAssociation>()).first
+        )
+        XCTAssertEqual(firstAssociation.brandIDRaw, firstOwner.rawValue)
+        XCTAssertTrue(firstAssociation.hasMatchingBrand(with: firstCan))
+
+        try ExpeditionStore.link(
+            globalDrinkKey: "red-bull:original",
+            ownerBrandID: secondOwner,
+            to: secondCan,
+            source: .manual,
+            associations: [firstAssociation],
+            context: context
+        )
+        var associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        XCTAssertEqual(associations.count, 2)
+
+        try ExpeditionStore.remove(
+            globalDrinkKey: "red-bull:original",
+            ownerBrandID: firstOwner,
+            associations: associations,
+            context: context
+        )
+        associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        XCTAssertEqual(associations.count, 1)
+        XCTAssertEqual(associations.first?.brandIDRaw, secondOwner.rawValue)
+        XCTAssertTrue(try XCTUnwrap(associations.first).hasMatchingBrand(with: secondCan))
+    }
+
+    func testAutomaticAndRerunMatchingStayWithinTheAssignedOwner() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let otherBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let item = makePack(
+            brandID: ownerBrandID,
+            sourceBrandID: .redBull,
+            packID: "red-bull:owner-scoping"
+        ).items[0]
+        let ownedCan = Can(
+            name: "Monster Energy Ultra White",
+            brandIDRaw: ownerBrandID.rawValue,
+            status: .bought
+        )
+        let sameNamedOtherCan = Can(
+            name: ownedCan.name,
+            brandIDRaw: otherBrandID.rawValue,
+            status: .drank
+        )
+        context.insert(item)
+        context.insert(ownedCan)
+        context.insert(sameNamedOtherCan)
+        try context.save()
+
+        // Exact-name matching sees only the confirmed local owner even when another brand has an
+        // indistinguishable display name and drink name.
+        let initial = ExpeditionStore.match(
+            item: item,
+            cans: [sameNamedOtherCan, ownedCan],
+            associations: []
+        )
+        XCTAssertEqual(initial.drinkBackupID, ownedCan.backupID)
+        try ExpeditionStore.saveAutomaticMatches(
+            for: [item],
+            cans: [sameNamedOtherCan, ownedCan],
+            associations: [],
+            context: context
+        )
+        var associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        let firstLink = try XCTUnwrap(associations.first)
+        XCTAssertEqual(firstLink.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(firstLink.targetCanSyncID, ownedCan.syncID)
+
+        _ = try ExpeditionStore.rerunAutomaticMatch(
+            for: item,
+            cans: [sameNamedOtherCan, ownedCan],
+            associations: associations,
+            context: context
+        )
+        associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        XCTAssertEqual(associations.count, 1)
+        XCTAssertEqual(associations.first?.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(associations.first?.targetCanSyncID, ownedCan.syncID)
+    }
+
+    func testWrongOwnerLinkFailureDoesNotAlterExistingAssociation() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let ownerBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let otherBrandID = BrandID(rawValue: UUID().uuidString.lowercased())
+        let ownedCan = Can(name: "Owned target", brandIDRaw: ownerBrandID.rawValue, status: .bought)
+        let wrongOwnerCan = Can(name: "Wrong target", brandIDRaw: otherBrandID.rawValue, status: .drank)
+        let existing = GlobalDrinkAssociation(
+            globalDrinkKey: "red-bull:original",
+            brandIDRaw: ownerBrandID.rawValue,
+            targetDrinkBackupID: ownedCan.backupID,
+            lastKnownDrinkName: ownedCan.name,
+            source: .manual,
+            requiresResolution: false,
+            targetCan: ownedCan
+        )
+        context.insert(ownedCan)
+        context.insert(wrongOwnerCan)
+        context.insert(existing)
+        try context.save()
+
+        XCTAssertThrowsError(try ExpeditionStore.link(
+            globalDrinkKey: existing.globalDrinkKey,
+            ownerBrandID: ownerBrandID,
+            to: wrongOwnerCan,
+            source: .manual,
+            associations: [existing],
+            context: context
+        )) {
+            XCTAssertEqual($0 as? ExpeditionStoreError, .crossBrandAssociation)
+        }
+        XCTAssertEqual(existing.brandIDRaw, ownerBrandID.rawValue)
+        XCTAssertEqual(existing.targetCanSyncID, ownedCan.syncID)
+        XCTAssertEqual(existing.targetDrinkBackupID, ownedCan.backupID)
+        XCTAssertFalse(existing.requiresResolution)
     }
 
     func testCollectionZipRoundTripIncludesExpeditionState() throws {
@@ -655,9 +1246,11 @@ final class ExpeditionPersistenceTests: XCTestCase {
 
     private func makePack(
         brandID: BrandID = .monsterEnergy,
+        sourceBrandID: BrandID? = nil,
         packID: String = "fixture-pack"
     ) -> ExpeditionPack {
-        ExpeditionPack(
+        let sourceBrandID = sourceBrandID ?? brandID
+        return ExpeditionPack(
             packID: packID,
             brandIDRaw: brandID.rawValue,
             packType: .custom,
@@ -667,7 +1260,7 @@ final class ExpeditionPersistenceTests: XCTestCase {
             sourceNotes: "",
             items: [ExpeditionItem(
                 itemID: "white",
-                globalDrinkKey: "\(brandID.rawValue):ultra-white",
+                globalDrinkKey: "\(sourceBrandID.rawValue):ultra-white",
                 brandIDRaw: brandID.rawValue,
                 canonicalName: "Ultra White",
                 brand: "Monster Energy",
@@ -679,6 +1272,38 @@ final class ExpeditionPersistenceTests: XCTestCase {
                 itemNotes: "",
                 originalOrder: 0
             )]
+        )
+    }
+
+    private func makeAnalysis(
+        sourceBrandID: BrandID,
+        schemaVersion: Int = ExpeditionPackParser.currentSchemaVersion
+    ) -> ExpeditionImportAnalysis {
+        ExpeditionImportAnalysis(
+            document: ExpeditionPackDocument(
+                schemaVersion: schemaVersion,
+                brandID: schemaVersion == ExpeditionPackParser.currentSchemaVersion ? sourceBrandID : nil,
+                packID: "\(sourceBrandID.rawValue):fixture-pack",
+                packType: .custom,
+                title: "Fixture",
+                countryOrRegion: nil,
+                lastUpdated: "2026-07-15",
+                sourceNotes: "Test",
+                items: [ExpeditionItemDocument(
+                    itemID: "original",
+                    globalDrinkKey: "\(sourceBrandID.rawValue):original",
+                    canonicalName: "Original",
+                    brand: "Display text",
+                    aliases: [],
+                    availability: "Current",
+                    rarity: "Standard",
+                    priority: 3,
+                    bestStores: [],
+                    notes: ""
+                )]
+            ),
+            lastUpdated: .now,
+            warnings: []
         )
     }
 }
