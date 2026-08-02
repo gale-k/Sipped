@@ -26,6 +26,7 @@ struct StatsView: View {
     @State var comparisonCanBID: PersistentIdentifier?
     @State var calendarSelectedDay: Date? = nil
     @State var calendarYear: Int = Calendar.current.component(.year, from: .now)
+    @State var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var selectedRatingValue: Double?
     @State var selectedSillyRatingLabel: String?
     @State var selectedSillyHighlightID: String?
@@ -106,20 +107,31 @@ struct StatsView: View {
     }
 
     private var canNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                navigationPath.compactMap { route in
-                    guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: allCans)
-                }
+        CanNavigationPathBindingAdapter.binding(
+            appRoutes: $navigationPath,
+            resolveCan: { brandID, backupID in
+                // Resolving through the complete Stats query keeps typed routes model-object free.
+                uniqueTrackingRecord(
+                    brandID: brandID,
+                    backupID: backupID,
+                    selectionHint: trackingSelectionHint,
+                    in: allCans
+                )
             },
-            set: { newPath in
-                // Preserve a scoped Stats feature ancestor and replace only drink-detail routes.
-                navigationPath.removeAll(where: \.isDrink)
-                navigationPath.append(contentsOf: newPath.map {
-                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                })
+            didSetCanPath: { newPath in
+                // Keep store-local duplicate identity aligned when the detail arrows replace the
+                // typed route; saved navigation remains brand + UUID only.
+                trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
             }
+        )
+    }
+
+    func openTrackedDrink(_ can: Can) {
+        // Stats popovers contain live SwiftData records, so capture the exact tapped row before the
+        // value-only AppRoute is appended and potentially encounters a duplicate durable UUID.
+        trackingSelectionHint = TrackingRouteSelectionHint(can: can)
+        navigationPath.append(
+            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
         )
     }
 
@@ -255,6 +267,7 @@ struct StatsView: View {
                     if let can = uniqueTrackingRecord(
                         brandID: brandID,
                         backupID: backupID,
+                        selectionHint: trackingSelectionHint,
                         in: allCans
                     ) {
                         CanDetailView(

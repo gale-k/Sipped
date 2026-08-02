@@ -14,6 +14,7 @@ struct RandomDrinkView: View {
     @State private var recommendationEvidence: OccasionRecommendationEvidence?
     @State private var isShuffling = false
     @State private var shuffleTask: Task<Void, Never>?
+    @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @Binding var navigationPath: [AppRoute]
     let brandScope: BrandScope
     let selectScope: (BrandScope) -> Void
@@ -47,19 +48,30 @@ struct RandomDrinkView: View {
     }
 
     private var canNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                navigationPath.compactMap { route in
-                    guard case .drink(let brandID, let backupID) = route else { return nil }
-                    return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
-                }
+        CanNavigationPathBindingAdapter.binding(
+            appRoutes: $navigationPath,
+            resolveCan: { brandID, backupID in
+                // Random remains scoped to its eligible cans while route publication stays atomic.
+                uniqueTrackingRecord(
+                    brandID: brandID,
+                    backupID: backupID,
+                    selectionHint: trackingSelectionHint,
+                    in: cans
+                )
             },
-            set: { newPath in
-                navigationPath.removeAll(where: \.isDrink)
-                navigationPath.append(contentsOf: newPath.map {
-                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                })
+            didSetCanPath: { newPath in
+                // Previous/Next changes the live selected row before publishing its durable route.
+                trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
             }
+        )
+    }
+
+    private func openTrackedDrink(_ can: Can) {
+        // Possible Picks and the final shuffle result both hold an exact SwiftData object. Retain
+        // that store-local identity so duplicate legacy UUIDs remain individually navigable.
+        trackingSelectionHint = TrackingRouteSelectionHint(can: can)
+        navigationPath.append(
+            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
         )
     }
 
@@ -149,6 +161,7 @@ struct RandomDrinkView: View {
                          let can = uniqueTrackingRecord(
                              brandID: brandID,
                              backupID: backupID,
+                             selectionHint: trackingSelectionHint,
                              in: cans
                          ) {
                           CanDetailView(
@@ -340,9 +353,7 @@ struct RandomDrinkView: View {
                 HStack(spacing: 10) {
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(
-                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-                        )
+                        openTrackedDrink(can)
                     } label: {
                         Label("Open", systemImage: "arrow.up.right.circle.fill")
                             .frame(maxWidth: .infinity)
@@ -522,9 +533,7 @@ struct RandomDrinkView: View {
                 ForEach(previewCans) { can in
                     Button {
                         SippedHaptics.selection()
-                        navigationPath.append(
-                            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-                        )
+                        openTrackedDrink(can)
                     } label: {
                         HStack(spacing: 12) {
                             if WishlistFeatureVisibility.presents(

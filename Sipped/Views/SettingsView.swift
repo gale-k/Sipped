@@ -228,25 +228,20 @@ struct SettingsView: View {
     }
 
     private var settingsCanNavigationPath: Binding<[Can]> {
-        Binding(
-            get: {
-                // CanDetailView expects a can-only path; the settings stack also contains maintenance routes.
-                navigationPath.compactMap { destination in
-                    guard case .drink(let brandID, let backupID) = destination else { return nil }
-                    return uniqueTrackingRecord(
-                        brandID: brandID,
-                        backupID: backupID,
-                        selectionHint: trackingSelectionHint,
-                        in: cans
-                    )
-                }
+        CanNavigationPathBindingAdapter.binding(
+            appRoutes: $navigationPath,
+            resolveCan: { brandID, backupID in
+                // Settings can contain maintenance ancestors, so only drink routes are projected.
+                uniqueTrackingRecord(
+                    brandID: brandID,
+                    backupID: backupID,
+                    selectionHint: trackingSelectionHint,
+                    in: cans
+                )
             },
-            set: { newPath in
+            didSetCanPath: { newPath in
+                // Preserve duplicate-record selection while the adapter performs one typed write.
                 trackingSelectionHint = newPath.last.map(TrackingRouteSelectionHint.init(can:))
-                navigationPath.removeAll(where: \AppRoute.isDrink)
-                navigationPath.append(contentsOf: newPath.map {
-                    .drink(brandID: $0.resolvedBrandID, backupID: $0.backupID)
-                })
             }
         )
     }
