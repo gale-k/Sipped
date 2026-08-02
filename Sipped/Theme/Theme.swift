@@ -838,10 +838,12 @@ struct SippedThemeBackground: View {
     @Environment(\.sippedThemeResolution) private var themeResolution
     @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
+    let animatesThemeChanges: Bool
     @State private var isAnimatingBlobs = false
 
-    init(theme: SippedAppTheme? = nil) {
+    init(theme: SippedAppTheme? = nil, animatesThemeChanges: Bool = true) {
         self.theme = theme
+        self.animatesThemeChanges = animatesThemeChanges
     }
 
     private var activeTheme: SippedAppTheme {
@@ -929,7 +931,10 @@ struct SippedThemeBackground: View {
             backgroundBlobs
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.45), value: activeTheme.rawValue)
+        .animation(
+            animatesThemeChanges ? .easeInOut(duration: 0.45) : nil,
+            value: activeTheme.rawValue
+        )
         .onAppear(perform: syncBlobAnimationState)
         .onChange(of: shouldAnimateBlobs) {
             syncBlobAnimationState()

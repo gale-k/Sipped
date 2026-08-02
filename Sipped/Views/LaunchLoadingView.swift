@@ -4,6 +4,9 @@ import Observation
 import Combine
 
 struct LaunchLoadingView: View {
+    // The app shell resolves this before the first SwiftUI frame so loading never begins with a
+    // temporary Classic palette before switching to the saved constant or brand theme.
+    let initialThemeResolution: ThemeResolution
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
@@ -36,11 +39,20 @@ struct LaunchLoadingView: View {
     // received them, while process notifications select the most recently active consumer.
     @State private var routeConsumerID = UUID()
 
+    init(initialThemeResolution: ThemeResolution = .classicGlobal) {
+        self.initialThemeResolution = initialThemeResolution
+    }
+
     var body: some View {
         Group {
             switch launchState {
             case .loading(let progress):
-                LaunchProgressScreen(progress: progress, display: progressDisplay, fact: fact)
+                LaunchProgressScreen(
+                    progress: progress,
+                    display: progressDisplay,
+                    fact: fact,
+                    themeResolution: initialThemeResolution
+                )
             case .running(let container):
                 // RootView mounts only after the loading phases finish. This prevents an
                 // accessibility hierarchy read from overlapping cosmetic overlay mutations.
@@ -56,7 +68,8 @@ struct LaunchLoadingView: View {
             case .failed(let message, let safetyBackupURL):
                 SippedLaunchFailureView(
                     message: message,
-                    safetyBackupURL: safetyBackupURL
+                    safetyBackupURL: safetyBackupURL,
+                    themeResolution: initialThemeResolution
                 ) {
                     // A transient disk or protection error should not permanently lock this app
                     // process. Resetting the guard starts the complete verified launch path again.
@@ -72,9 +85,9 @@ struct LaunchLoadingView: View {
         }
         // Apply the saved appearance before RootView exists so loading colours match the chosen theme immediately.
         .preferredColorScheme(appearanceMode.colorScheme)
-        // Scope the first loading frame to the saved active brand, so its fridge colour is already
-        // correct before navigation restoration mounts the brand-specific destination.
-        .sippedThemeScope(launchThemeContext)
+        // Install the resolved palette directly at the launch boundary. This prevents the loading
+        // tree from observing the shared Classic fallback while a nested theme scope is created.
+        .environment(\.sippedThemeResolution, initialThemeResolution)
         .background {
             SippedSceneFocusReporter {
                 AppRouteInbox.shared.markConsumerFocused(routeConsumerID)
@@ -131,10 +144,6 @@ struct LaunchLoadingView: View {
 
     private var appearanceMode: SippedAppearanceMode {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
-    }
-
-    private var launchThemeContext: ThemePresentationContext {
-        ThemePresentationContext.loading(preferences: brandPreferencesController.document)
     }
 
     private func prepareApp() async {
@@ -366,12 +375,14 @@ private struct LaunchProgressScreen: View {
     let progress: LaunchProgress
     let display: LaunchProgressDisplay
     let fact: MonsterEnergyFact
+    let themeResolution: ThemeResolution
 
     var body: some View {
         SippedLoadingScreen(
             progress: progress,
             displayedFraction: display.fraction,
-            fact: fact
+            fact: fact,
+            themeResolution: themeResolution
         )
     }
 }
@@ -492,10 +503,11 @@ private struct SippedLoadingScreen: View {
     let progress: LaunchProgress
     let displayedFraction: Double
     let fact: MonsterEnergyFact
+    let themeResolution: ThemeResolution
 
     var body: some View {
         ZStack {
-            SippedLaunchBackground()
+            SippedLaunchBackground(theme: themeResolution.theme)
 
             VStack(spacing: 28) {
                 VStack(spacing: 10) {
@@ -550,11 +562,12 @@ private struct SippedLoadingScreen: View {
 private struct SippedLaunchFailureView: View {
     let message: String
     let safetyBackupURL: URL?
+    let themeResolution: ThemeResolution
     let retry: () -> Void
 
     var body: some View {
         ZStack {
-            SippedLaunchBackground()
+            SippedLaunchBackground(theme: themeResolution.theme)
 
             VStack(spacing: 12) {
                 Text("Could not load Sipped")
@@ -608,6 +621,8 @@ private struct SippedLaunchFailureView: View {
 }
 
 private struct SippedLaunchBackground: View {
+    let theme: SippedAppTheme
+
     var body: some View {
         ZStack {
             // The shared theme background includes translucent accent layers, so this solid base keeps
@@ -615,8 +630,9 @@ private struct SippedLaunchBackground: View {
             SippedThemeColor.background
                 .ignoresSafeArea()
 
-            // Reusing the shared background keeps launch visuals in sync with the rest of the themed app.
-            SippedThemeBackground()
+            // The launch background is already resolved before it appears, so a theme transition
+            // animation here would only make any late environment update look like a colour flash.
+            SippedThemeBackground(theme: theme, animatesThemeChanges: false)
         }
     }
 }
@@ -645,6 +661,7 @@ private struct MonsterEnergyFact {
     SippedLoadingScreen(
         progress: .openingStore,
         displayedFraction: 0.45,
-        fact: MonsterEnergyFact.random()
+        fact: MonsterEnergyFact.random(),
+        themeResolution: .classicGlobal
     )
 }

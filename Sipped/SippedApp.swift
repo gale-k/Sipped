@@ -152,7 +152,7 @@ struct SippedApp: App {
     }
 
     private var launchRoot: some View {
-        LaunchLoadingView()
+        LaunchLoadingView(initialThemeResolution: initialLaunchThemeResolution)
             .environmentObject(brandPreferencesController)
             .environmentObject(fridgeLayoutController)
             .environmentObject(appIconController)
@@ -181,6 +181,30 @@ struct SippedApp: App {
                 await applyAppIconUITestOverrideIfRequested()
                 #endif
             }
+    }
+
+    private var initialLaunchThemeResolution: ThemeResolution {
+        let preferences = brandPreferencesController.document
+        let defaults = SippedProcessDefaults.current
+        let dailyAppearance = dailyAppearanceController.environmentValue
+        let storedModeRaw = defaults.string(forKey: SippedThemeMode.storageKey)
+            ?? SippedThemeMode.constant.rawValue
+        let storedGlobalThemeRaw = defaults.string(forKey: SippedAppTheme.storageKey)
+            ?? SippedAppTheme.classic.rawValue
+        // Resolve the same mode, global theme and saved active brand used by the live app before
+        // SwiftUI can render its default Classic environment value for the first loading frame.
+        let mode: SippedThemeMode = dailyAppearance.isEnabled
+            ? .constant
+            : (SippedThemeMode(rawValue: storedModeRaw) ?? .constant)
+        let effectiveGlobalThemeRaw = dailyAppearance.effectiveThemeRaw(
+            manual: storedGlobalThemeRaw
+        )
+        return SippedThemeResolver.resolve(
+            mode: mode,
+            globalThemeID: ThemeID(rawValue: effectiveGlobalThemeRaw),
+            context: ThemePresentationContext.loading(preferences: preferences),
+            preferences: preferences
+        )
     }
 
     #if os(iOS)
