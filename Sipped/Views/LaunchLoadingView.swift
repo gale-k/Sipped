@@ -28,8 +28,8 @@ struct LaunchLoadingView: View {
     // Overlay phase is reference-owned so post-mount progress changes invalidate only the loading
     // leaf, never RootView's already-live NavigationStack hierarchy.
     @State private var launchOverlayState = LaunchOverlayState()
-    // The final checkpoint waits for the real app tree to mount instead of guessing when it is ready.
-    @State private var interfaceDidAppear = false
+    // The final checkpoint waits for RootView to apply its restored startup route, not merely mount.
+    @State private var interfaceDidRestoreStartup = false
     // These values own the prediction loop for exactly one launch and are cancelled once loading finishes.
     @State private var loadingStartedAt = Date()
     @State private var predictionPhaseStartedAt = Date()
@@ -53,17 +53,32 @@ struct LaunchLoadingView: View {
                     fact: fact,
                     themeResolution: initialThemeResolution
                 )
-            case .running(let container):
-                // RootView mounts only after the loading phases finish. This prevents an
-                // accessibility hierarchy read from overlapping cosmetic overlay mutations.
-                LaunchMountedRootView(
-                    container: container,
-                    routeConsumerID: routeConsumerID
-                )
-                .equatable()
-                .onAppear {
-                    // This is the first concrete signal that SwiftUI has mounted the usable app tree.
-                    interfaceDidAppear = true
+            case .running(let container, let overlayProgress):
+                ZStack {
+                    // Keep one RootView alive while startup restoration happens behind the opaque
+                    // loading screen. Hiding it from input and accessibility prevents the overlap
+                    // that originally caused the covered-root architecture to be removed.
+                    LaunchMountedRootView(
+                        container: container,
+                        routeConsumerID: routeConsumerID,
+                        isStartupCovered: overlayProgress != nil,
+                        startupDidRestore: {
+                            interfaceDidRestoreStartup = true
+                        }
+                    )
+                    .equatable()
+                    .allowsHitTesting(overlayProgress == nil)
+                    .accessibilityHidden(overlayProgress != nil)
+
+                    if let overlayProgress {
+                        LaunchProgressScreen(
+                            progress: overlayProgress,
+                            display: progressDisplay,
+                            fact: fact,
+                            themeResolution: initialThemeResolution
+                        )
+                        .zIndex(1)
+                    }
                 }
             case .failed(let message, let safetyBackupURL):
                 SippedLaunchFailureView(
@@ -191,24 +206,28 @@ struct LaunchLoadingView: View {
             #endif
             try Task.checkCancellation()
 
-            interfaceDidAppear = false
-            showLoading(progress: .buildingInterface)
+            interfaceDidRestoreStartup = false
+            showRunning(container: container, overlayProgress: .buildingInterface)
+
+            // RootView may first construct its global Home state before applying Last Brand or
+            // Last Destination. Keep that intermediate palette completely covered until the
+            // validated startup request and any queued inbound route have both been applied.
+            try await waitForInterfaceToBecomeReady()
+            try Task.checkCancellation()
 
             // Let the visible value catch up through the final preparation phase instead of jumping
             // from the store checkpoint straight to completion.
             await waitForDisplayedProgress(toReach: 0.97, maximumFrames: 24)
 
-            showLoading(progress: .complete)
+            showRunning(container: container, overlayProgress: .complete)
             await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 8)
             progressDisplay.fraction = 1
             await waitForLoadingScreenToPaint()
 
-            // Install the real hierarchy once, then publish readiness from an isolated leaf only
-            // after RootView's explicit mount acknowledgement has arrived.
+            // Remove the opaque layer without rebuilding RootView only after its destination is
+            // ready, so the first uncovered frame already carries the final resolved theme.
             launchOverlayState.progress = nil
-            launchState = .running(container: container)
-            try await waitForInterfaceToAppear()
-            try Task.checkCancellation()
+            launchState = .running(container: container, overlayProgress: nil)
             launchOverlayState.isReady = true
             finishProgressPrediction()
         } catch is CancellationError {
@@ -240,7 +259,7 @@ struct LaunchLoadingView: View {
         // Reset the loading bar so the first visible frame always starts from the true beginning.
         progressPredictionTask?.cancel()
         progressDisplay.fraction = 0
-        interfaceDidAppear = false
+        interfaceDidRestoreStartup = false
         loadingStartedAt = Date()
         predictionPhaseStartedAt = loadingStartedAt
         predictionPhaseStartFraction = 0
@@ -251,6 +270,15 @@ struct LaunchLoadingView: View {
         launchOverlayState.isReady = false
         launchState = .loading(progress: progress)
         beginPredictionPhase()
+    }
+
+    private func showRunning(container: ModelContainer, overlayProgress: LaunchProgress?) {
+        launchOverlayState.progress = overlayProgress
+        launchOverlayState.isReady = false
+        launchState = .running(container: container, overlayProgress: overlayProgress)
+        if overlayProgress != nil {
+            beginPredictionPhase()
+        }
     }
 
     private func beginPredictionPhase() {
@@ -302,15 +330,17 @@ struct LaunchLoadingView: View {
         estimatedLaunchDuration = (estimatedLaunchDuration * 0.65) + (clampedDuration * 0.35)
     }
 
-    private func waitForInterfaceToAppear() async throws {
-        // A bounded wait prevents a missed lifecycle callback from turning into an infinite loading screen.
-        for _ in 0..<300 {
+    private func waitForInterfaceToBecomeReady() async throws {
+        // A bounded wait prevents a missed restoration callback from turning into an infinite loading screen.
+        // Twelve seconds matches the app's maximum measured-launch budget and leaves catalogue
+        // validation and larger local stores enough time to finish on slower supported devices.
+        for _ in 0..<750 {
             try Task.checkCancellation()
-            if interfaceDidAppear { return }
+            if interfaceDidRestoreStartup { return }
             try await Task.sleep(for: .milliseconds(16))
         }
 
-        throw LaunchPreparationError.interfaceMountTimedOut
+        throw LaunchPreparationError.interfaceReadinessTimedOut
     }
 
     private func waitForDisplayedProgress(toReach target: Double, maximumFrames: Int) async {
@@ -328,21 +358,35 @@ struct LaunchLoadingView: View {
 private struct LaunchMountedRootView: View, Equatable {
     let container: ModelContainer
     let routeConsumerID: UUID
+    let isStartupCovered: Bool
+    let startupDidRestore: () -> Void
     private let containerIdentity: ObjectIdentifier
 
-    init(container: ModelContainer, routeConsumerID: UUID) {
+    init(
+        container: ModelContainer,
+        routeConsumerID: UUID,
+        isStartupCovered: Bool,
+        startupDidRestore: @escaping () -> Void
+    ) {
         self.container = container
         self.routeConsumerID = routeConsumerID
+        self.isStartupCovered = isStartupCovered
+        self.startupDidRestore = startupDidRestore
         containerIdentity = ObjectIdentifier(container)
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.containerIdentity == rhs.containerIdentity
             && lhs.routeConsumerID == rhs.routeConsumerID
+            && lhs.isStartupCovered == rhs.isStartupCovered
     }
 
     var body: some View {
-        RootView(routeConsumerID: routeConsumerID)
+        RootView(
+            routeConsumerID: routeConsumerID,
+            isStartupCovered: isStartupCovered,
+            startupDidRestore: startupDidRestore
+        )
             .modelContainer(container)
     }
 }
@@ -389,17 +433,17 @@ private struct LaunchProgressScreen: View {
 
 private enum LaunchState {
     case loading(progress: LaunchProgress)
-    // Overlay progress is reference-owned separately so this value never changes after mounting.
-    case running(container: ModelContainer)
+    // The optional overlay lets one RootView retain its navigation state while restoration finishes.
+    case running(container: ModelContainer, overlayProgress: LaunchProgress?)
     case failed(message: String, safetyBackupURL: URL?)
 }
 
 private enum LaunchPreparationError: LocalizedError {
-    case interfaceMountTimedOut
+    case interfaceReadinessTimedOut
 
     var errorDescription: String? {
         switch self {
-        case .interfaceMountTimedOut:
+        case .interfaceReadinessTimedOut:
             "The app interface took too long to become ready. Please try opening Sipped again."
         }
     }

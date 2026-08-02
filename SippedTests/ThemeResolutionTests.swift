@@ -147,10 +147,11 @@ final class ThemeResolutionTests: XCTestCase {
     )
   }
 
-  func testLoadingContextUsesOnlyAnEnabledSavedActiveBrand() {
+  func testLastBrandLoadingContextUsesOnlyAnEnabledSavedActiveBrand() {
     var preferences = BrandPreferencesDocument.legacySeedDocument()
     preferences.setEnabled(true, for: .redBull)
     preferences.lastOpenedBrandIDRaw = BrandID.redBull.rawValue
+    preferences.setStartupMode(.lastBrand)
 
     XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .brand(.redBull))
 
@@ -158,6 +159,70 @@ final class ThemeResolutionTests: XCTestCase {
 
     // A disabled former brand cannot tint a new launch; the global theme is the safe fallback.
     XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .global)
+  }
+
+  func testAlwaysFridgeLoadingContextIgnoresStaleLastBrand() {
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.lastOpenedBrandIDRaw = BrandID.redBull.rawValue
+    preferences.setStartupMode(.alwaysFridge)
+
+    // Home is a global product surface, so its loader must match the global first frame.
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .global)
+  }
+
+  func testLastDestinationLoadingContextMatchesSavedRoute() {
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setStartupMode(.lastDestination)
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .home,
+      scope: .brand(.redBull),
+      path: [.brandCollection(.redBull)]
+    )
+
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .brand(.redBull))
+
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .home,
+      scope: .brand(.redBull),
+      path: []
+    )
+
+    // A bare Home route remains global even if its retained feature scope is brand-specific.
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .global)
+  }
+
+  func testLoadingContextRejectsLegacyRemovedStartupTabs() {
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setStartupMode(.lastDestination)
+
+    for removedTab in [AppTab.log, .random] {
+      preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+        selectedTab: removedTab,
+        scope: .brand(.redBull),
+        path: []
+      )
+
+      // Startup migrates these former tabs to global Home, so the loader must do the same.
+      XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .global)
+    }
+  }
+
+  func testLoadingContextRejectsAnInconsistentCrossBrandRoute() {
+    var preferences = BrandPreferencesDocument.legacySeedDocument()
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setStartupMode(.lastDestination)
+    preferences.lastNavigationSnapshot = AppNavigationSnapshot(
+      selectedTab: .stats,
+      scope: .brand(.redBull),
+      path: [.drink(brandID: .monsterEnergy, backupID: UUID())]
+    )
+
+    // The shared startup validator falls back to the selected Red Bull collection rather than
+    // allowing the unrelated route brand to tint loading.
+    XCTAssertEqual(ThemePresentationContext.loading(preferences: preferences), .brand(.redBull))
   }
 
   func testUnknownThemeModeFallsBackToConstantWithoutChangingRawValue() {

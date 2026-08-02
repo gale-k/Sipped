@@ -3,6 +3,12 @@ import SwiftData
 
 struct RootView: View {
     let routeConsumerID: UUID
+    // Modal routes stay queued in RootView while the opaque launch layer is visible. A SwiftUI
+    // sheet is hosted above sibling content and would otherwise escape that layer during restore.
+    let isStartupCovered: Bool
+    // LaunchLoadingView uses this one-shot signal to keep the themed loader covering RootView until
+    // startup navigation and any queued inbound route have reached their real first destination.
+    let startupDidRestore: () -> Void
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -43,8 +49,14 @@ struct RootView: View {
         SippedAppearanceMode(rawValue: appearanceModeRaw) ?? .system
     }
 
-    init(routeConsumerID: UUID = UUID()) {
+    init(
+        routeConsumerID: UUID = UUID(),
+        isStartupCovered: Bool = false,
+        startupDidRestore: @escaping () -> Void = {}
+    ) {
         self.routeConsumerID = routeConsumerID
+        self.isStartupCovered = isStartupCovered
+        self.startupDidRestore = startupDidRestore
     }
 
     private var selectedTabBinding: Binding<AppTab> {
@@ -197,11 +209,18 @@ struct RootView: View {
         // Isolating the recovery presentation keeps RootView's already-large lifecycle modifier
         // type within the compiler's physical-device metadata limits.
         content.sheet(
-            item: $routeRecovery,
+            item: presentedRouteRecoveryBinding,
             onDismiss: handleRouteRecoveryDismissal
         ) { recovery in
             routeRecoveryView(for: recovery)
         }
+    }
+
+    private var presentedRouteRecoveryBinding: Binding<AppRouteRecovery?> {
+        Binding(
+            get: { isStartupCovered ? nil : routeRecovery },
+            set: { routeRecovery = $0 }
+        )
     }
 
     private func routeRecoveryView(for recovery: AppRouteRecovery) -> some View {
@@ -324,9 +343,16 @@ struct RootView: View {
             )
             .equatable()
         }
-        .sheet(item: $presentedFridgeFeature) { feature in
+        .sheet(item: presentedFridgeFeatureBinding) { feature in
             fridgeFeatureSheet(feature)
         }
+    }
+
+    private var presentedFridgeFeatureBinding: Binding<FridgeFeaturePresentation?> {
+        Binding(
+            get: { isStartupCovered ? nil : presentedFridgeFeature },
+            set: { presentedFridgeFeature = $0 }
+        )
     }
 
     private var homeTab: some View {
@@ -600,6 +626,8 @@ struct RootView: View {
         // This prevents change handlers from overwriting the saved destination midway through I/O.
         hasRestoredStartup = true
         await consumePendingInboundRoutesIfReady()
+        // The loading layer can now reveal the same route and theme the user will actually see.
+        startupDidRestore()
     }
 
     @MainActor
