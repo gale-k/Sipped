@@ -335,6 +335,7 @@ enum SippedUITestConfiguration {
         do {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
+            let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
             if [
                 "user-created-brands",
                 "user-created-populated",
@@ -342,13 +343,14 @@ enum SippedUITestConfiguration {
                 "route-owner-navigation",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
-            ].contains(
-                ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
-            ) {
+            ].contains(fixture) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
                 // fixture exercises production user-brand behaviour without exposing legacy IDs.
                 return BrandPreferencesController(
-                    document: userCreatedBrandFixture(),
+                    document: userCreatedBrandFixture(
+                        hidesSummitInFridge: fixture == "silly-stats-multi-brand",
+                        includesDisabledStatsBrand: fixture == "silly-stats-multi-brand"
+                    ),
                     store: store
                 )
             }
@@ -362,8 +364,11 @@ enum SippedUITestConfiguration {
         }
     }
 
-    private static func userCreatedBrandFixture() -> BrandPreferencesDocument {
-        BrandPreferencesDocument(brands: [
+    private static func userCreatedBrandFixture(
+        hidesSummitInFridge: Bool = false,
+        includesDisabledStatsBrand: Bool = false
+    ) -> BrandPreferencesDocument {
+        var brands = [
             BrandPreference(
                 brandIDRaw: "11111111-1111-4111-8111-111111111111",
                 isEnabled: true,
@@ -379,7 +384,7 @@ enum SippedUITestConfiguration {
             BrandPreference(
                 brandIDRaw: "22222222-2222-4222-8222-222222222222",
                 isEnabled: true,
-                isVisibleInFridge: true,
+                isVisibleInFridge: !hidesSummitInFridge,
                 logicalOrder: 1,
                 showsCanTexture: false,
                 // The second brand intentionally disables Stories so UI journeys can prove that
@@ -390,7 +395,24 @@ enum SippedUITestConfiguration {
                 createdAt: Date(timeIntervalSince1970: 1_700_000_001),
                 updatedAt: Date(timeIntervalSince1970: 1_700_000_001)
             ),
-        ])
+        ]
+        if includesDisabledStatsBrand {
+            // Stats' explicit historical scope must still route a disabled brand by durable
+            // identity, while ordinary fixtures retain their original two enabled brands.
+            brands.append(BrandPreference(
+                brandIDRaw: "99999999-9999-4999-8999-999999999999",
+                isEnabled: false,
+                isVisibleInFridge: false,
+                logicalOrder: 2,
+                showsCanTexture: false,
+                showsStories: false,
+                displayName: "Dormant Charge",
+                colourHex: "#607D8B",
+                createdAt: Date(timeIntervalSince1970: 1_700_000_002),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_002)
+            ))
+        }
+        return BrandPreferencesDocument(brands: brands)
     }
 
     static func makeFridgeLayoutController(
@@ -536,11 +558,14 @@ enum SippedUITestConfiguration {
         context.insert(can)
         if fixture == "silly-stats-multi-brand" {
             let summitID = "22222222-2222-4222-8222-222222222222"
-            // Three separated plot positions and all Buy Again choices prove the scatter graph
-            // cannot make Yes/No records masquerade as the Unsure colour again.
+            let dormantID = "99999999-9999-4999-8999-999999999999"
+            // The enabled records keep separated plot positions and all Buy Again choices so the
+            // scatter graph cannot make Yes/No records masquerade as the Unsure colour again.
             context.insert(Can(
                 backupID: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!,
-                name: "Summit Berry",
+                // Matching Aurora's display name proves combined Stats controls disambiguate
+                // records with configured brand identity instead of user-facing drink text.
+                name: "Aurora Citrus",
                 brandIDRaw: summitID,
                 status: .drank,
                 rating: 3,
@@ -565,6 +590,20 @@ enum SippedUITestConfiguration {
                 dateAdded: Date(timeIntervalSince1970: 1_700_000_300),
                 dateDrank: Date(timeIntervalSince1970: 1_700_000_300),
                 buyAgain: .unsure
+            ))
+            context.insert(Can(
+                backupID: UUID(uuidString: "99900000-0000-4000-8000-000000000001")!,
+                name: "Aurora Citrus",
+                brandIDRaw: dormantID,
+                status: .drank,
+                rating: 1.5,
+                tasteRating: 1,
+                canDesignRating: 2.5,
+                chaosRating: 4,
+                emotionalAttachmentRating: 1.5,
+                dateAdded: Date(timeIntervalSince1970: 1_700_000_400),
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_400),
+                buyAgain: .yes
             ))
         }
         if fixture == "wishlist-hidden" {

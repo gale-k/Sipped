@@ -1,6 +1,88 @@
 import SwiftUI
 import SwiftData
 import Charts
+#if os(iOS)
+import UIKit
+#endif
+
+enum StatsChartTapSelectionDimension {
+    case x
+    case y
+    case angle
+}
+
+private struct PhoneChartTapSelectionModifier: ViewModifier {
+    let dimension: StatsChartTapSelectionDimension
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content.chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        // A spatial tap preserves the native hold-and-drag chart selection while
+                        // adding the ordinary, location-aware tap expected on an iPhone.
+                        .simultaneousGesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    selectChartValue(
+                                        at: value.location,
+                                        proxy: proxy,
+                                        geometry: geometry
+                                    )
+                                }
+                        )
+                }
+            }
+        } else {
+            // iPad and macOS keep Swift Charts' native interaction exactly as it was.
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private func selectChartValue(
+        at location: CGPoint,
+        proxy: ChartProxy,
+        geometry: GeometryProxy
+    ) {
+        guard let plotFrameAnchor = proxy.plotFrame else { return }
+        let plotFrame = geometry[plotFrameAnchor]
+        guard plotFrame.contains(location) else { return }
+
+        // ChartProxy expects positions relative to the plot itself, while SpatialTapGesture
+        // reports its location in the complete chart overlay (including axes and legends).
+        let plotLocation = CGPoint(
+            x: location.x - plotFrame.minX,
+            y: location.y - plotFrame.minY
+        )
+        switch dimension {
+        case .x:
+            proxy.selectXValue(at: plotLocation.x)
+        case .y:
+            proxy.selectYValue(at: plotLocation.y)
+        case .angle:
+            proxy.selectAngleValue(at: proxy.angle(at: plotLocation))
+        }
+    }
+    #endif
+}
+
+extension View {
+    func sippedPhoneChartTapSelection(
+        _ dimension: StatsChartTapSelectionDimension
+    ) -> some View {
+        // Centralising the adapter keeps every selectable Stats chart consistent and limits the
+        // extra gesture to phones without changing any chart's existing selection binding.
+        modifier(PhoneChartTapSelectionModifier(dimension: dimension))
+    }
+}
 
 struct TimelineSelectionSummary: View {
     let selection: TimelineSelection?
@@ -33,6 +115,7 @@ struct TimelineSelectionSummary: View {
 struct StatusDrilldownPopover: View {
     let bucket: StatusBucket
     let cans: [Can]
+    let openDrink: (Can) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -55,7 +138,11 @@ struct StatusDrilldownPopover: View {
                 if !cans.isEmpty {
                     Divider().opacity(0.4)
                     ForEach(Array(cans.prefix(5))) { can in
-                        NavigationLink(value: can) {
+                        Button {
+                            // The parent Stats view owns the typed AppRoute path and captures this
+                            // exact live record before encoding its stable brand-and-backup identity.
+                            openDrink(can)
+                        } label: {
                             Text(can.name)
                                 .lineLimit(1)
                                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -77,12 +164,14 @@ struct StatusDrilldownPopover: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(bucket.status.tint.opacity(0.25), lineWidth: 1)
         )
+        .accessibilityIdentifier("stats.status-drilldown-popover")
     }
 }
 
 struct CategoryDrinksPopover: View {
     let title: String
     let cans: [Can]
+    let openDrink: (Can) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -91,7 +180,11 @@ struct CategoryDrinksPopover: View {
                 .foregroundStyle(SippedThemeColor.primaryText)
 
             ForEach(Array(cans.prefix(6))) { can in
-                NavigationLink(value: can) {
+                Button {
+                    // Delegate navigation to Stats so this reusable popover never publishes a
+                    // SwiftData model value into the AppRoute-only NavigationStack.
+                    openDrink(can)
+                } label: {
                     Text(can.name)
                         .lineLimit(1)
                         .foregroundStyle(SippedThemeColor.primaryText)
@@ -112,11 +205,13 @@ struct CategoryDrinksPopover: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(SippedThemeColor.primaryText.opacity(0.12), lineWidth: 1)
         )
+        .accessibilityIdentifier("stats.category-drinks-popover")
     }
 }
 
 struct SillyRatingBreakdownPopover: View {
     let details: SillyRatingBreakdownDetails
+    let openDrink: (Can) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -152,7 +247,11 @@ struct SillyRatingBreakdownPopover: View {
                     .foregroundStyle(color)
 
                 ForEach(Array(values.prefix(6))) { value in
-                    NavigationLink(value: value.can) {
+                    Button {
+                        // Rating rows carry the live Can selected by the chart; the Stats owner
+                        // converts it to the one supported typed route without losing duplicates.
+                        openDrink(value.can)
+                    } label: {
                         HStack(spacing: 8) {
                             Text(value.displayName)
                                 .lineLimit(1)

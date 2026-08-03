@@ -627,6 +627,8 @@ extension StatsView {
             .chartXScale(domain: 0.0...5.5)
             .chartYScale(domain: 0.0...maxHistogramCount)
             .chartXSelection(value: $selectedRatingValue)
+            .sippedPhoneChartTapSelection(.x)
+            .accessibilityIdentifier("stats.rating-histogram-chart")
             .frame(height: 160)
             }
 
@@ -639,7 +641,8 @@ extension StatsView {
             } else if let snapped = snappedRatingSelection {
                 CategoryDrinksPopover(
                     title: String(format: "%.1f★", snapped),
-                    cans: cans(ratedAt: snapped)
+                    cans: cans(ratedAt: snapped),
+                    openDrink: openTrackedDrink
                 )
             }
         }

@@ -209,6 +209,44 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
     }
 
+    func testStatsStatusPopoverOpensTheTappedDuplicateAndPreservesItsSelection() {
+        let app = launchRouteOwnerFixture()
+        app.tabBars.buttons["Stats"].tap()
+
+        let statusCard = app.buttons["Status Breakdown"]
+        scrollToElement(statusCard, in: app)
+        statusCard.tap()
+
+        let chart = app.descendants(matching: .any)["stats.status-chart"].firstMatch
+        scrollToElement(chart, in: app)
+        // This is an ordinary zero-duration tap inside the donut's plot area. It proves the
+        // iPhone path no longer depends on XCTest's long-press-and-drag chart gesture.
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4)).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["stats.status-drilldown-popover"]
+                .firstMatch
+                .waitForExistence(timeout: 5)
+        )
+
+        let duplicate = app.buttons.matching(
+            NSPredicate(format: "label == %@", "Route Duplicate Two")
+        ).firstMatch
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5))
+        duplicate.tap()
+
+        // The popover routes through the same exact-record hint as the calendar. A bare durable
+        // UUID would be ambiguous because both fixture rows intentionally share it.
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Stats"].tap()
+
+        // The card expansion and selected Drank bucket are local Stats state, so returning from
+        // detail must reveal the same popover rather than rebuilding an unselected screen.
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+        scrollToElement(duplicate, in: app)
+        XCTAssertTrue(duplicate.isHittable)
+    }
+
     func testRandomPossiblePickOpensTheTappedDuplicateRecord() {
         let app = launchRouteOwnerFixture()
         let random = app.buttons["Choose a random drink"]

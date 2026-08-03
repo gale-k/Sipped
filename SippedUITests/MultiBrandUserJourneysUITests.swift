@@ -710,6 +710,101 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Silly Stats - Taste vs Chaos series", from: app)
     }
 
+    func testStatsBarRowsAndColumnsOpenPopoversWithSingleTaps() {
+        let app = launchApp(
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "silly-stats-multi-brand"
+            ]
+        )
+        openTab("Stats", in: app)
+
+        let flavourCard = app.buttons["Cans per Flavour"]
+        scrollToElement(flavourCard, in: app)
+        flavourCard.tap()
+
+        let flavourChart = app.descendants(matching: .any)[
+            "stats.flavour-count-chart"
+        ].firstMatch
+        scrollToElement(flavourChart, in: app)
+        // One ordinary tap through the centre of the single Citrus row must publish the chart's
+        // y selection immediately; press(forDuration:) would accidentally re-test the old hold.
+        flavourChart.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["stats.category-drinks-popover"]
+                .firstMatch
+                .waitForExistence(timeout: 5)
+        )
+
+        let ratingChart = app.descendants(matching: .any)[
+            "stats.rating-histogram-chart"
+        ].firstMatch
+        scrollToElement(ratingChart, in: app)
+        // The 4-star column lies near 4 / 5.5 of the plot's x domain. A zero-duration tap there
+        // verifies the shared x adapter as well as the bar-row y adapter above.
+        ratingChart.coordinate(withNormalizedOffset: CGVector(dx: 0.73, dy: 0.45)).tap()
+        XCTAssertTrue(app.staticTexts["4.0★"].waitForExistence(timeout: 5))
+    }
+
+    func testStatsHeadToHeadOpensBothStableBrandRoutesAndPreservesComparison() {
+        let app = launchApp(
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "silly-stats-multi-brand"
+            ]
+        )
+        openTab("Stats", in: app)
+
+        let scopeSwitcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(scopeSwitcher.waitForExistence(timeout: 5))
+        scopeSwitcher.tap()
+        let historicalScope = app.buttons["All Brands Including Disabled"]
+        XCTAssertTrue(historicalScope.waitForExistence(timeout: 5))
+        historicalScope.tap()
+
+        let firstPicker = app.descendants(matching: .any)["stats.head-to-head.picker-a"]
+        scrollToElement(firstPicker, in: app)
+        firstPicker.tap()
+        let hiddenAuroraCitrus = app.buttons["Aurora Citrus · Summit Charge"]
+        XCTAssertTrue(hiddenAuroraCitrus.waitForExistence(timeout: 5))
+        hiddenAuroraCitrus.tap()
+
+        let secondPicker = app.descendants(matching: .any)["stats.head-to-head.picker-b"]
+        XCTAssertTrue(secondPicker.waitForExistence(timeout: 5))
+        secondPicker.tap()
+        let disabledAuroraCitrus = app.buttons["Aurora Citrus · Dormant Charge"]
+        XCTAssertTrue(disabledAuroraCitrus.waitForExistence(timeout: 5))
+        disabledAuroraCitrus.tap()
+
+        let firstCard = app.buttons["stats.head-to-head.drink-a"]
+        let secondCard = app.buttons["stats.head-to-head.drink-b"]
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 5))
+        firstCard.tap()
+
+        // The comparison label is presentation only. Navigation must reach the hidden-but-enabled
+        // Summit record through its brand ID and backup UUID instead of resolving duplicate text.
+        XCTAssertTrue(app.staticTexts["Aurora Citrus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["SUMMIT CHARGE"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Stats"].tap()
+
+        // The second same-named card belongs to a disabled brand visible only in this historical
+        // scope, proving the route does not fall back to the enabled record with matching text.
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+        scrollToElement(secondCard, in: app)
+        secondCard.tap()
+        XCTAssertTrue(app.staticTexts["Aurora Citrus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["DORMANT CHARGE"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Stats"].tap()
+
+        // Both picker selections and the resulting cards belong to the retained Stats instance.
+        // Their presence after two Back operations proves the comparison state remains mounted.
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+        scrollToElement(firstCard, in: app)
+        XCTAssertTrue(firstCard.isHittable)
+        XCTAssertTrue(secondCard.exists)
+    }
+
     func testAchievementCardsUseEqualFullWidthRows() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Stats", in: app)
