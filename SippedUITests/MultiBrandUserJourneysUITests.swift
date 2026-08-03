@@ -710,6 +710,41 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Silly Stats - Taste vs Chaos series", from: app)
     }
 
+    func testStatsBarRowsAndColumnsOpenPopoversWithSingleTaps() {
+        let app = launchApp(
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "silly-stats-multi-brand"
+            ]
+        )
+        openTab("Stats", in: app)
+
+        let flavourCard = app.buttons["Cans per Flavour"]
+        scrollToElement(flavourCard, in: app)
+        flavourCard.tap()
+
+        let flavourChart = app.descendants(matching: .any)[
+            "stats.flavour-count-chart"
+        ].firstMatch
+        scrollToElement(flavourChart, in: app)
+        // One ordinary tap through the centre of the single Citrus row must publish the chart's
+        // y selection immediately; press(forDuration:) would accidentally re-test the old hold.
+        flavourChart.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["stats.category-drinks-popover"]
+                .firstMatch
+                .waitForExistence(timeout: 5)
+        )
+
+        let ratingChart = app.descendants(matching: .any)[
+            "stats.rating-histogram-chart"
+        ].firstMatch
+        scrollToElement(ratingChart, in: app)
+        // The 4-star column lies near 4 / 5.5 of the plot's x domain. A zero-duration tap there
+        // verifies the shared x adapter as well as the bar-row y adapter above.
+        ratingChart.coordinate(withNormalizedOffset: CGVector(dx: 0.73, dy: 0.45)).tap()
+        XCTAssertTrue(app.staticTexts["4.0★"].waitForExistence(timeout: 5))
+    }
+
     func testStatsHeadToHeadOpensBothStableBrandRoutesAndPreservesComparison() {
         let app = launchApp(
             additionalLaunchEnvironment: [

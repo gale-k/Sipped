@@ -210,12 +210,23 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
     }
 
     func testStatsStatusPopoverOpensTheTappedDuplicateAndPreservesItsSelection() {
-        let app = launchRouteOwnerFixture(preselectsDrankStatus: true)
+        let app = launchRouteOwnerFixture()
         app.tabBars.buttons["Stats"].tap()
 
         let statusCard = app.buttons["Status Breakdown"]
         scrollToElement(statusCard, in: app)
         statusCard.tap()
+
+        let chart = app.descendants(matching: .any)["stats.status-chart"].firstMatch
+        scrollToElement(chart, in: app)
+        // This is an ordinary zero-duration tap inside the donut's plot area. It proves the
+        // iPhone path no longer depends on XCTest's long-press-and-drag chart gesture.
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4)).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["stats.status-drilldown-popover"]
+                .firstMatch
+                .waitForExistence(timeout: 5)
+        )
 
         let duplicate = app.buttons.matching(
             NSPredicate(format: "label == %@", "Route Duplicate Two")
@@ -275,18 +286,11 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         return app
     }
 
-    private func launchRouteOwnerFixture(
-        preselectsDrankStatus: Bool = false
-    ) -> XCUIApplication {
+    private func launchRouteOwnerFixture() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-186-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "route-owner-navigation"
-        if preselectsDrankStatus {
-            // The debug-only app hook reveals the real popover; the test remains focused on the
-            // unsupported navigation value that issue #187 fixes rather than Charts automation.
-            app.launchEnvironment["SIPPED_TEST_STATS_STATUS_SELECTION"] = "drank"
-        }
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app

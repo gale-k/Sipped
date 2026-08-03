@@ -678,6 +678,8 @@ extension StatsView {
         }
         .chartLegend(position: .bottom, alignment: .center, spacing: 12)
         .chartAngleSelection(value: $selectedStatusAngle)
+        .sippedPhoneChartTapSelection(.angle)
+        .accessibilityIdentifier("stats.status-chart")
         .frame(height: 260)
     }
 
@@ -712,6 +714,8 @@ extension StatsView {
             .chartXScale(domain: 0.0...maxFlavourCount)
             .chartPlotStyle { $0.padding(.trailing, 24) }
             .chartYSelection(value: $selectedFlavourCategory)
+            .sippedPhoneChartTapSelection(.y)
+            .accessibilityIdentifier("stats.flavour-count-chart")
             .frame(height: chartHeight(for: flavourBreakdown.count))
             }
 
@@ -761,6 +765,8 @@ extension StatsView {
                 .chartXScale(domain: 0...5)
                 .chartPlotStyle { $0.padding(.trailing, 24) }
                 .chartYSelection(value: $selectedRatingFlavourCategory)
+                .sippedPhoneChartTapSelection(.y)
+                .accessibilityIdentifier("stats.flavour-rating-chart")
                 .frame(height: chartHeight(for: flavourRatingBreakdown.count))
                 }
 
@@ -857,6 +863,8 @@ extension StatsView {
             )
             .chartYScale(domain: 0.0...maxTimelineCount)
             .chartXSelection(value: $selectedGrowthDate)
+            .sippedPhoneChartTapSelection(.x)
+            .accessibilityIdentifier("stats.collection-growth-chart")
             .frame(height: 220)
             }
             // Recreate the reveal state each time the Stats tab reopens so the line draws from left

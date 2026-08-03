@@ -1,6 +1,88 @@
 import SwiftUI
 import SwiftData
 import Charts
+#if os(iOS)
+import UIKit
+#endif
+
+enum StatsChartTapSelectionDimension {
+    case x
+    case y
+    case angle
+}
+
+private struct PhoneChartTapSelectionModifier: ViewModifier {
+    let dimension: StatsChartTapSelectionDimension
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content.chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        // A spatial tap preserves the native hold-and-drag chart selection while
+                        // adding the ordinary, location-aware tap expected on an iPhone.
+                        .simultaneousGesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    selectChartValue(
+                                        at: value.location,
+                                        proxy: proxy,
+                                        geometry: geometry
+                                    )
+                                }
+                        )
+                }
+            }
+        } else {
+            // iPad and macOS keep Swift Charts' native interaction exactly as it was.
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private func selectChartValue(
+        at location: CGPoint,
+        proxy: ChartProxy,
+        geometry: GeometryProxy
+    ) {
+        guard let plotFrameAnchor = proxy.plotFrame else { return }
+        let plotFrame = geometry[plotFrameAnchor]
+        guard plotFrame.contains(location) else { return }
+
+        // ChartProxy expects positions relative to the plot itself, while SpatialTapGesture
+        // reports its location in the complete chart overlay (including axes and legends).
+        let plotLocation = CGPoint(
+            x: location.x - plotFrame.minX,
+            y: location.y - plotFrame.minY
+        )
+        switch dimension {
+        case .x:
+            proxy.selectXValue(at: plotLocation.x)
+        case .y:
+            proxy.selectYValue(at: plotLocation.y)
+        case .angle:
+            proxy.selectAngleValue(at: proxy.angle(at: plotLocation))
+        }
+    }
+    #endif
+}
+
+extension View {
+    func sippedPhoneChartTapSelection(
+        _ dimension: StatsChartTapSelectionDimension
+    ) -> some View {
+        // Centralising the adapter keeps every selectable Stats chart consistent and limits the
+        // extra gesture to phones without changing any chart's existing selection binding.
+        modifier(PhoneChartTapSelectionModifier(dimension: dimension))
+    }
+}
 
 struct TimelineSelectionSummary: View {
     let selection: TimelineSelection?
@@ -82,6 +164,7 @@ struct StatusDrilldownPopover: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(bucket.status.tint.opacity(0.25), lineWidth: 1)
         )
+        .accessibilityIdentifier("stats.status-drilldown-popover")
     }
 }
 
@@ -122,6 +205,7 @@ struct CategoryDrinksPopover: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(SippedThemeColor.primaryText.opacity(0.12), lineWidth: 1)
         )
+        .accessibilityIdentifier("stats.category-drinks-popover")
     }
 }
 

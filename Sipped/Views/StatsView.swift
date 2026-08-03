@@ -77,16 +77,6 @@ struct StatsView: View {
         self.showsNavigationChrome = showsNavigationChrome
         self.timelineReplayID = timelineReplayID
         self.achievementRoutePresentationID = achievementRoutePresentationID
-        #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if environment["SIPPED_UI_TESTING"] == "1",
-           environment["SIPPED_TEST_STATS_STATUS_SELECTION"] == "drank" {
-            // Chart gestures are owned by Swift Charts and are not reliably synthesised by
-            // XCTest. This isolated debug fixture exposes the real Drank popover so navigation
-            // coverage can exercise its button without changing any production launch state.
-            self._selectedStatusAngle = State(initialValue: 1)
-        }
-        #endif
     }
 
     // Stats cards continue to consume one shared array, but the array is now derived from the
