@@ -209,6 +209,33 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
     }
 
+    func testStatsStatusPopoverOpensTheTappedDuplicateAndPreservesItsSelection() {
+        let app = launchRouteOwnerFixture(preselectsDrankStatus: true)
+        app.tabBars.buttons["Stats"].tap()
+
+        let statusCard = app.buttons["Status Breakdown"]
+        scrollToElement(statusCard, in: app)
+        statusCard.tap()
+
+        let duplicate = app.buttons.matching(
+            NSPredicate(format: "label == %@", "Route Duplicate Two")
+        ).firstMatch
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5))
+        duplicate.tap()
+
+        // The popover routes through the same exact-record hint as the calendar. A bare durable
+        // UUID would be ambiguous because both fixture rows intentionally share it.
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Stats"].tap()
+
+        // The card expansion and selected Drank bucket are local Stats state, so returning from
+        // detail must reveal the same popover rather than rebuilding an unselected screen.
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+        scrollToElement(duplicate, in: app)
+        XCTAssertTrue(duplicate.isHittable)
+    }
+
     func testRandomPossiblePickOpensTheTappedDuplicateRecord() {
         let app = launchRouteOwnerFixture()
         let random = app.buttons["Choose a random drink"]
@@ -248,11 +275,18 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         return app
     }
 
-    private func launchRouteOwnerFixture() -> XCUIApplication {
+    private func launchRouteOwnerFixture(
+        preselectsDrankStatus: Bool = false
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-186-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "route-owner-navigation"
+        if preselectsDrankStatus {
+            // The debug-only app hook reveals the real popover; the test remains focused on the
+            // unsupported navigation value that issue #187 fixes rather than Charts automation.
+            app.launchEnvironment["SIPPED_TEST_STATS_STATUS_SELECTION"] = "drank"
+        }
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app

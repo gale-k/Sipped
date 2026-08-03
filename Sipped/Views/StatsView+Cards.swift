@@ -639,7 +639,8 @@ extension StatsView {
             } else if let snapped = snappedRatingSelection {
                 CategoryDrinksPopover(
                     title: String(format: "%.1f★", snapped),
-                    cans: cans(ratedAt: snapped)
+                    cans: cans(ratedAt: snapped),
+                    openDrink: openTrackedDrink
                 )
             }
         }

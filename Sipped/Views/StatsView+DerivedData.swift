@@ -654,6 +654,11 @@ extension StatsView {
             }
         }
         .pickerStyle(.menu)
+        // Stable identifiers let UI coverage pick both comparison sides without depending on the
+        // currently selected drink name that SwiftUI presents as the menu button's visible value.
+        .accessibilityIdentifier(
+            title == "Drink A" ? "stats.head-to-head.picker-a" : "stats.head-to-head.picker-b"
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

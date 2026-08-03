@@ -33,6 +33,7 @@ struct TimelineSelectionSummary: View {
 struct StatusDrilldownPopover: View {
     let bucket: StatusBucket
     let cans: [Can]
+    let openDrink: (Can) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -55,7 +56,11 @@ struct StatusDrilldownPopover: View {
                 if !cans.isEmpty {
                     Divider().opacity(0.4)
                     ForEach(Array(cans.prefix(5))) { can in
-                        NavigationLink(value: can) {
+                        Button {
+                            // The parent Stats view owns the typed AppRoute path and captures this
+                            // exact live record before encoding its stable brand-and-backup identity.
+                            openDrink(can)
+                        } label: {
                             Text(can.name)
                                 .lineLimit(1)
                                 .foregroundStyle(SippedThemeColor.primaryText)
@@ -83,6 +88,7 @@ struct StatusDrilldownPopover: View {
 struct CategoryDrinksPopover: View {
     let title: String
     let cans: [Can]
+    let openDrink: (Can) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -91,7 +97,11 @@ struct CategoryDrinksPopover: View {
                 .foregroundStyle(SippedThemeColor.primaryText)
 
             ForEach(Array(cans.prefix(6))) { can in
-                NavigationLink(value: can) {
+                Button {
+                    // Delegate navigation to Stats so this reusable popover never publishes a
+                    // SwiftData model value into the AppRoute-only NavigationStack.
+                    openDrink(can)
+                } label: {
                     Text(can.name)
                         .lineLimit(1)
                         .foregroundStyle(SippedThemeColor.primaryText)
@@ -117,6 +127,7 @@ struct CategoryDrinksPopover: View {
 
 struct SillyRatingBreakdownPopover: View {
     let details: SillyRatingBreakdownDetails
+    let openDrink: (Can) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -152,7 +163,11 @@ struct SillyRatingBreakdownPopover: View {
                     .foregroundStyle(color)
 
                 ForEach(Array(values.prefix(6))) { value in
-                    NavigationLink(value: value.can) {
+                    Button {
+                        // Rating rows carry the live Can selected by the chart; the Stats owner
+                        // converts it to the one supported typed route without losing duplicates.
+                        openDrink(value.can)
+                    } label: {
                         HStack(spacing: 8) {
                             Text(value.displayName)
                                 .lineLimit(1)

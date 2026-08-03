@@ -55,7 +55,10 @@ extension StatsView {
             .frame(maxWidth: .infinity)
 
             if let selectedSillyRatingBreakdown {
-                SillyRatingBreakdownPopover(details: selectedSillyRatingBreakdown)
+                SillyRatingBreakdownPopover(
+                    details: selectedSillyRatingBreakdown,
+                    openDrink: openTrackedDrink
+                )
             }
         }
     }
@@ -588,14 +591,24 @@ extension StatsView {
                 if let first = comparisonCan(for: comparisonCanAID),
                    let second = comparisonCan(for: comparisonCanBID) {
                     HStack(alignment: .top, spacing: 12) {
-                        NavigationLink(value: first) {
+                        Button {
+                            // The comparison retains the exact live record while Stats persists
+                            // only the stable brand-and-backup AppRoute on its navigation path.
+                            openTrackedDrink(first)
+                        } label: {
                             ComparisonDrinkCard(can: first)
                         }
                         .buttonStyle(.plain)
-                        NavigationLink(value: second) {
+                        .accessibilityIdentifier("stats.head-to-head.drink-a")
+                        Button {
+                            // Route the second card through the same owner so duplicate names and
+                            // durable IDs receive identical disambiguation behaviour.
+                            openTrackedDrink(second)
+                        } label: {
                             ComparisonDrinkCard(can: second)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("stats.head-to-head.drink-b")
                     }
                 } else {
                     Text("Pick two drinks to compare rating, dates, tags, size, and price.")
@@ -631,7 +644,8 @@ extension StatsView {
             if let bucket = selectedStatusBucket {
                 StatusDrilldownPopover(
                     bucket: bucket,
-                    cans: filteredCans.filter { $0.status == bucket.status }
+                    cans: filteredCans.filter { $0.status == bucket.status },
+                    openDrink: openTrackedDrink
                 )
                 .transition(.opacity)
             }
@@ -704,7 +718,8 @@ extension StatsView {
             if let selectedFlavourCategory {
                 CategoryDrinksPopover(
                     title: selectedFlavourCategory,
-                    cans: drinks(in: selectedFlavourCategory, by: \.flavourTags)
+                    cans: drinks(in: selectedFlavourCategory, by: \.flavourTags),
+                    openDrink: openTrackedDrink
                 )
             }
         }
@@ -752,7 +767,8 @@ extension StatsView {
                 if let selectedRatingFlavourCategory {
                     CategoryDrinksPopover(
                         title: selectedRatingFlavourCategory,
-                        cans: ratedDrinks(in: selectedRatingFlavourCategory, by: \.flavourTags)
+                        cans: ratedDrinks(in: selectedRatingFlavourCategory, by: \.flavourTags),
+                        openDrink: openTrackedDrink
                     )
                 }
             }
