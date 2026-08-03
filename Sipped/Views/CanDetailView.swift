@@ -293,6 +293,11 @@ struct CanDetailView: View {
             .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
         }
         .coordinateSpace(name: detailScrollCoordinateSpace)
+        // A stable route identifier lets runtime tests distinguish the selected saved record from
+        // same-named Similar cards without changing how VoiceOver groups the detail contents.
+        .accessibilityIdentifier(
+            "drink-detail.\(can.resolvedBrandID.rawValue).\(can.backupID.uuidString)"
+        )
         // Use the shared tab-bar inset so the final section can clear the floating bar without
         // leaving the old oversized gap below the last card.
         .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
@@ -1059,6 +1064,11 @@ struct CanDetailView: View {
                                 SimilarDrinkCard(can: similarCan)
                             }
                             .buttonStyle(.plain)
+                            // Brand plus backup identity keeps automated navigation proof exact
+                            // when separate saved records intentionally use the same drink name.
+                            .accessibilityIdentifier(
+                                "drink-detail.similar.\(similarCan.resolvedBrandID.rawValue).\(similarCan.backupID.uuidString)"
+                            )
                         }
                     }
                     .padding(.horizontal, 1)

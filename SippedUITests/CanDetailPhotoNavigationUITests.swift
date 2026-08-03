@@ -3,6 +3,8 @@ import XCTest
 
 final class CanDetailPhotoNavigationUITests: XCTestCase {
     private let fixtureBrandID = "11111111-1111-4111-8111-111111111111"
+    // Stable fixture IDs let the test select records by route identity instead of ambiguous text.
+    private let contextMiddleID = "63000000-0000-4000-8000-000000000002"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -262,6 +264,115 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
     }
 
+    func testContextInsightsKeepsAdjacentAndSimilarNavigationInsideItsSheet() {
+        let app = launchContextInsightsFixture()
+        app.tabBars.buttons["Stats"].tap()
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+
+        let contextCard = app.buttons["Context Insights"]
+        scrollToElement(contextCard, in: app)
+        contextCard.tap()
+
+        let focusedMetric = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Focused, 3 logs")
+        ).firstMatch
+        scrollToElement(focusedMetric, in: app)
+        focusedMetric.tap()
+        XCTAssertTrue(app.navigationBars["Focused"].waitForExistence(timeout: 5))
+
+        // The unique middle row opens by brand plus backup identity even though both neighbours
+        // deliberately share the same visible name in this combined-brand Stats fixture.
+        let middleRouteID = "context-insights.drink.\(fixtureBrandID).\(contextMiddleID)"
+        let middleRow = app.buttons[middleRouteID]
+        XCTAssertTrue(middleRow.waitForExistence(timeout: 5))
+        middleRow.tap()
+
+        let middleDetailID = "drink-detail.\(fixtureBrandID).\(contextMiddleID)"
+        let middleDetail = app.descendants(matching: .any)[middleDetailID].firstMatch
+        XCTAssertTrue(middleDetail.waitForExistence(timeout: 5))
+
+        let positionPattern = "Drink [1-3] of 3"
+        let initialPositionElement = app.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", positionPattern)
+        ).firstMatch
+        XCTAssertTrue(initialPositionElement.waitForExistence(timeout: 5))
+        let initialPosition = initialPositionElement.label
+
+        let previous = app.buttons["Previous drink"]
+        let next = app.buttons["Next drink"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(previous.isEnabled || next.isEnabled)
+        (next.isEnabled ? next : previous).tap()
+
+        // A changed position proves the adjacent action replaced the visible detail instead of
+        // writing into the old constant binding and leaving the screen unchanged.
+        let changedPosition = app.staticTexts.matching(
+            NSPredicate(
+                format: "label MATCHES %@ AND label != %@",
+                positionPattern,
+                initialPosition
+            )
+        ).firstMatch
+        XCTAssertTrue(changedPosition.waitForExistence(timeout: 5))
+        XCTAssertFalse(middleDetail.exists)
+
+        let auroraTwinID =
+            "drink-detail.\(fixtureBrandID).63000000-0000-4000-8000-000000000001"
+        let summitBrandID = "22222222-2222-4222-8222-222222222222"
+        let summitTwinID =
+            "drink-detail.\(summitBrandID).63000000-0000-4000-8000-000000000003"
+        let auroraTwin = app.descendants(matching: .any)[auroraTwinID].firstMatch
+        let summitTwin = app.descendants(matching: .any)[summitTwinID].firstMatch
+
+        // The unsorted query may place either same-named twin beside Middle. Detect the exact
+        // durable route reached, then ask Similar Drinks to open the opposite brand's twin.
+        let adjacentTwin: XCUIElement
+        let oppositeTwin: XCUIElement
+        let oppositeSimilar: XCUIElement
+        if auroraTwin.waitForExistence(timeout: 2) {
+            adjacentTwin = auroraTwin
+            oppositeTwin = summitTwin
+            oppositeSimilar = app.buttons[
+                "drink-detail.similar.\(summitBrandID).63000000-0000-4000-8000-000000000003"
+            ]
+        } else {
+            XCTAssertTrue(summitTwin.waitForExistence(timeout: 5))
+            adjacentTwin = summitTwin
+            oppositeTwin = auroraTwin
+            oppositeSimilar = app.buttons[
+                "drink-detail.similar.\(fixtureBrandID).63000000-0000-4000-8000-000000000001"
+            ]
+        }
+
+        scrollToElement(oppositeSimilar, in: app)
+        oppositeSimilar.tap()
+        XCTAssertTrue(oppositeTwin.waitForExistence(timeout: 5))
+        XCTAssertFalse(adjacentTwin.exists)
+
+        // One Back operation must reveal the exact prior twin, proving Similar appended to this
+        // sheet's path instead of replacing or mutating the root Stats route.
+        let detailBack = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(detailBack.waitForExistence(timeout: 5))
+        detailBack.tap()
+        XCTAssertTrue(adjacentTwin.waitForExistence(timeout: 5))
+        XCTAssertFalse(oppositeTwin.exists)
+
+        let listBack = app.navigationBars.buttons["Focused"]
+        XCTAssertTrue(listBack.waitForExistence(timeout: 5))
+        listBack.tap()
+        XCTAssertTrue(app.navigationBars["Focused"].waitForExistence(timeout: 5))
+
+        // Done retains its established list-root behaviour and dismisses to the unchanged Stats
+        // route after all local detail history has been popped.
+        let done = app.buttons["context-insights.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 5))
+        XCTAssertFalse(middleDetail.exists)
+        XCTAssertTrue(app.buttons["Context Insights"].waitForExistence(timeout: 5))
+    }
+
     private func launchPhotoFixture(
         headerLayout: String? = nil,
         routeCanID: String? = nil
@@ -291,6 +402,18 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-186-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "route-owner-navigation"
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    private func launchContextInsightsFixture() -> XCUIApplication {
+        let app = XCUIApplication()
+        // A unique store prevents this context-tagged fixture from reusing data from another UI
+        // journey while still exercising the production Stats and sheet navigation hierarchy.
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-188-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "context-insights-navigation"
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
         return app

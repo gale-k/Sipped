@@ -341,6 +341,7 @@ enum SippedUITestConfiguration {
                 "user-created-populated",
                 "photo-navigation",
                 "route-owner-navigation",
+                "context-insights-navigation",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
             ].contains(fixture) {
@@ -482,6 +483,7 @@ enum SippedUITestConfiguration {
             "user-created-populated",
             "photo-navigation",
             "route-owner-navigation",
+            "context-insights-navigation",
             "silly-stats-multi-brand",
             "wishlist-hidden",
         ].contains(fixture)
@@ -499,6 +501,11 @@ enum SippedUITestConfiguration {
         }
         if fixture == "route-owner-navigation" {
             installRouteOwnerNavigationFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        if fixture == "context-insights-navigation" {
+            installContextInsightsNavigationFixture(in: context, auroraIDRaw: auroraID)
             try context.saveWithRollback()
             return
         }
@@ -715,6 +722,53 @@ enum SippedUITestConfiguration {
                 dateDrank: today.addingTimeInterval(fixture.offset)
             ))
         }
+    }
+
+    private static func installContextInsightsNavigationFixture(
+        in context: ModelContext,
+        auroraIDRaw: String
+    ) {
+        let summitIDRaw = "22222222-2222-4222-8222-222222222222"
+        let sharedTag = Tag(name: "Shared Spark", kind: .special, brandIDRaw: nil)
+        let fixtures: [(name: String, backupID: UUID, brandIDRaw: String, offset: TimeInterval)] = [
+            (
+                "Context Twin",
+                UUID(uuidString: "63000000-0000-4000-8000-000000000001")!,
+                auroraIDRaw,
+                0
+            ),
+            (
+                "Context Middle",
+                UUID(uuidString: "63000000-0000-4000-8000-000000000002")!,
+                auroraIDRaw,
+                60
+            ),
+            (
+                "Context Twin",
+                UUID(uuidString: "63000000-0000-4000-8000-000000000003")!,
+                summitIDRaw,
+                120
+            ),
+        ]
+
+        for fixture in fixtures {
+            let can = Can(
+                backupID: fixture.backupID,
+                name: fixture.name,
+                brandIDRaw: fixture.brandIDRaw,
+                status: .drank,
+                rating: 4,
+                dateAdded: Date(timeIntervalSince1970: 1_700_003_000 + fixture.offset),
+                dateDrank: Date(timeIntervalSince1970: 1_700_003_000 + fixture.offset),
+                occasionTags: ["testing"],
+                moodTags: ["focused"]
+            )
+            // One shared special tag guarantees every fixture detail exposes a deterministic
+            // Similar Drinks action, while duplicate names across brands prove identity routing.
+            can.specialTags = [sharedTag]
+            context.insert(can)
+        }
+        context.insert(sharedTag)
     }
 
     private static func photoFixtureData(
