@@ -56,6 +56,46 @@ final class ContextInsightsTests: XCTestCase {
         XCTAssertEqual(summary.logsWithoutContext, 1)
     }
 
+    @MainActor
+    func testContextDrinkRouteKeepsDuplicateNamesSeparatedByDurableIdentity() {
+        let first = Can(
+            backupID: UUID(uuidString: "63000000-0000-4000-8000-000000000001")!,
+            name: "Shared Name",
+            brandIDRaw: "context-brand-one"
+        )
+        let second = Can(
+            backupID: UUID(uuidString: "63000000-0000-4000-8000-000000000002")!,
+            name: "Shared Name",
+            brandIDRaw: "context-brand-two"
+        )
+
+        // Matching display text must never participate in route resolution; the durable brand and
+        // backup pair selects the intended saved record across a combined Stats scope.
+        let route = ContextDrinkRoute(can: second)
+        XCTAssertEqual(route.brandID, second.resolvedBrandID)
+        XCTAssertEqual(route.backupID, second.backupID)
+        XCTAssertTrue(route.resolve(in: [first, second]) === second)
+    }
+
+    @MainActor
+    func testContextDrinkRouteUsesStoreIdentityForMalformedDurableDuplicates() {
+        let duplicateID = UUID(uuidString: "63000000-0000-4000-8000-000000000003")!
+        let first = Can(
+            backupID: duplicateID,
+            name: "Duplicate One",
+            brandIDRaw: "context-duplicate-brand"
+        )
+        let second = Can(
+            backupID: duplicateID,
+            name: "Duplicate Two",
+            brandIDRaw: "context-duplicate-brand"
+        )
+
+        // The sheet-only route carries an in-session hint so a malformed legacy duplicate cannot
+        // silently resolve to the first row while the sheet remains presented.
+        XCTAssertTrue(ContextDrinkRoute(can: second).resolve(in: [first, second]) === second)
+    }
+
     func testVersionElevenSingularContextDecodesIntoArrays() throws {
         let json = """
         {

@@ -180,6 +180,39 @@ struct ContextDrinkSelection: Identifiable {
     var id: String { title }
 }
 
+// Context Insights owns a private typed route so navigation inside its sheet never leaks into the
+// Stats stack. Brand and backup identity remain the durable route contract, while the store-local
+// identifier disambiguates malformed legacy rows that happen to share the same durable UUID.
+struct ContextDrinkRoute: Hashable {
+    let brandID: BrandID
+    let backupID: UUID
+    let persistentModelID: PersistentIdentifier
+
+    init(can: Can) {
+        brandID = can.resolvedBrandID
+        backupID = can.backupID
+        persistentModelID = can.persistentModelID
+    }
+
+    @MainActor
+    func resolve(in cans: [Can]) -> Can? {
+        if let exactRecord = cans.first(where: {
+            $0.resolvedBrandID == brandID
+                && $0.backupID == backupID
+                && $0.persistentModelID == persistentModelID
+        }) {
+            return exactRecord
+        }
+
+        // The durable pair remains a safe fallback if SwiftData refreshes the in-session object.
+        return uniqueTrackingRecord(brandID: brandID, backupID: backupID, in: cans)
+    }
+
+    var accessibilityIdentifier: String {
+        "context-insights.drink.\(brandID.rawValue).\(backupID.uuidString)"
+    }
+}
+
 extension StatsView {
     var contextInsightsCard: some View {
         StatsCard(title: "Context Insights", initiallyCollapsed: true) {
@@ -425,20 +458,77 @@ private struct ContextDrinkList: View {
     let title: String
     let cans: [Can]
     @Environment(\.dismiss) private var dismiss
+    // This path belongs only to the presented Context Insights sheet. Previous, Next, Similar and
+    // Back therefore mutate one real owner without changing the root Stats navigation history.
+    @State private var navigationPath: [ContextDrinkRoute] = []
+
+    private var canNavigationPath: Binding<[Can]> {
+        Binding(
+            get: {
+                navigationPath.compactMap { $0.resolve(in: cans) }
+            },
+            set: { newPath in
+                // Can Detail works with live model objects; publish their stable typed identities
+                // back to NavigationStack in one write so route replacement never exposes a gap.
+                navigationPath = newPath.map { ContextDrinkRoute(can: $0) }
+            }
+        )
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             List(cans) { can in
-                NavigationLink {
-                    CanDetailView(can: can, cans: cans, allCans: cans, navigationPath: .constant([]))
-                } label: {
+                NavigationLink(value: ContextDrinkRoute(can: can)) {
                     VStack(alignment: .leading) {
                         Text(can.name)
-                        if let date = can.dateDrank { Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption) }
+                            .foregroundStyle(SippedThemeColor.primaryText)
+                        if let date = can.dateDrank {
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.caption)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
+                        }
                     }
                 }
+                // The durable identity lets UI automation select the intended row even when two
+                // different saved drinks deliberately share the same display name.
+                .accessibilityIdentifier(ContextDrinkRoute(can: can).accessibilityIdentifier)
+                // Native List rows otherwise retain an opaque platform fill, which hides the
+                // selected Sipped palette even after the surrounding scroll background is themed.
+                .listRowBackground(SippedThemeColor.elevatedCard)
             }
+            .scrollContentBackground(.hidden)
+            .sippedScreenBackground()
             .navigationTitle(title)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sippedInlineNavigationTitle()
+            .navigationDestination(for: ContextDrinkRoute.self) { route in
+                if let can = route.resolve(in: cans) {
+                    CanDetailView(
+                        can: can,
+                        cans: cans,
+                        allCans: cans,
+                        navigationPath: canNavigationPath
+                    )
+                } else {
+                    UnsupportedAppRouteView(
+                        fallbackMessage: "This context drink is no longer available."
+                    )
+                }
+            }
+            .toolbar {
+                // Done keeps its established list-level behaviour after the local detail path pops.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(SippedThemeColor.accentText)
+                        .accessibilityIdentifier("context-insights.done")
+                }
+            }
+            .sippedNavBarStyle()
         }
+        // Apply the same semantic tint and responsive theme environment as the app's other
+        // sheet-local navigation stacks, including content reached from this list.
+        .sippedScreenBackground()
+        .sippedThemeTint()
+        .sippedThemeResponsive()
+        .presentationBackground(SippedThemeColor.background.opacity(0.86))
     }
 }
