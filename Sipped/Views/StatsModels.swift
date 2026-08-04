@@ -1,19 +1,19 @@
 import SwiftUI
 import SwiftData
 
-struct StatusBucket: Identifiable {
+struct StatusBucket: Identifiable, Equatable, Sendable {
     let status: CanStatus
     let count: Int
     var id: String { status.rawValue }
 }
 
-struct CategoryBucket: Identifiable {
+struct CategoryBucket: Identifiable, Equatable, Sendable {
     let category: String
     let count: Int
     var id: String { category }
 }
 
-struct AverageRatingBucket: Identifiable {
+struct AverageRatingBucket: Identifiable, Equatable, Sendable {
     let category: String
     let average: Double
     let count: Int
@@ -21,7 +21,7 @@ struct AverageRatingBucket: Identifiable {
     var id: String { category }
 }
 
-struct EditionCompletionRow: Identifiable {
+struct EditionCompletionRow: Identifiable, Equatable, Sendable {
     let name: String
     let tried: Int
     let total: Int
@@ -162,7 +162,7 @@ struct YearReviewSummary {
     let isRecordEstimatedSpend: Bool
 }
 
-struct GrowthPoint: Identifiable {
+struct GrowthPoint: Identifiable, Equatable, Sendable {
     let id: String
     let date: Date
     let count: Int
@@ -180,7 +180,7 @@ struct TimelineSelection {
     let drankCount: Int
 }
 
-struct RatingBucket: Identifiable {
+struct RatingBucket: Identifiable, Equatable, Sendable {
     let rating: Double
     let count: Int
     var id: Double { rating }

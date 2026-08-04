@@ -344,6 +344,9 @@ enum SippedUITestConfiguration {
                 "context-insights-navigation",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
+                "stats-performance-small",
+                "stats-performance-medium",
+                "stats-performance-large",
             ].contains(fixture) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
                 // fixture exercises production user-brand behaviour without exposing legacy IDs.
@@ -351,6 +354,7 @@ enum SippedUITestConfiguration {
                     document: userCreatedBrandFixture(
                         hidesSummitInFridge: fixture == "silly-stats-multi-brand",
                         includesDisabledStatsBrand: fixture == "silly-stats-multi-brand"
+                            || fixture?.hasPrefix("stats-performance-") == true
                     ),
                     store: store
                 )
@@ -486,12 +490,23 @@ enum SippedUITestConfiguration {
             "context-insights-navigation",
             "silly-stats-multi-brand",
             "wishlist-hidden",
+            "stats-performance-small",
+            "stats-performance-medium",
+            "stats-performance-large",
         ].contains(fixture)
         else { return }
 
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
         let auroraID = "11111111-1111-4111-8111-111111111111"
+
+        if let recordCount = statsPerformanceRecordCount(fixture: fixture) {
+            // Performance fixtures are pre-created before any measured transition. Fixed values and
+            // the absence of photos isolate Stats queries, relationships, calendars and analytics.
+            installStatsPerformanceFixture(in: context, recordCount: recordCount)
+            try context.saveWithRollback()
+            return
+        }
 
         #if os(iOS)
         if fixture == "photo-navigation" {
@@ -631,7 +646,142 @@ enum SippedUITestConfiguration {
         try context.saveWithRollback()
     }
 
+    private static func statsPerformanceRecordCount(fixture: String?) -> Int? {
+        switch fixture {
+        case "stats-performance-small": 30
+        case "stats-performance-medium": 300
+        case "stats-performance-large": 1_000
+        default: nil
+        }
+    }
+
+    private static func installStatsPerformanceFixture(
+        in context: ModelContext,
+        recordCount: Int
+    ) {
+        let auroraID = "11111111-1111-4111-8111-111111111111"
+        let summitID = "22222222-2222-4222-8222-222222222222"
+        let dormantID = "99999999-9999-4999-8999-999999999999"
+        let enabledBoundary = recordCount * 4 / 5
+        let auroraBoundary = recordCount * 2 / 5
+        let calendar: Calendar = {
+            var value = Calendar(identifier: .gregorian)
+            value.timeZone = TimeZone(secondsFromGMT: 0)!
+            return value
+        }()
+        let startDate = calendar.date(
+            from: DateComponents(year: 2023, month: 1, day: 1, hour: 12)
+        )!
+
+        var flavourTagsByBrand: [String: [Tag]] = [:]
+        var editionTagsByBrand: [String: [Tag]] = [:]
+        for (brandOffset, brandID) in [auroraID, summitID, dormantID].enumerated() {
+            let flavours = (0..<8).map { index in
+                Tag(
+                    syncID: statsPerformanceUUID(namespace: 0x1891 + brandOffset, index: index),
+                    name: "Flavour \(index + 1)",
+                    kind: .flavour,
+                    brandIDRaw: brandID
+                )
+            }
+            let editions = (0..<4).map { index in
+                Tag(
+                    syncID: statsPerformanceUUID(namespace: 0x1894 + brandOffset, index: index),
+                    name: "Edition \(index + 1)",
+                    kind: .edition,
+                    brandIDRaw: brandID,
+                    caffeineMilligrams: 80 + (index * 40),
+                    taurineMilligrams: 500 + (index * 250),
+                    sugarGrams: 10 + (index * 7),
+                    completionTotal: max(recordCount / 10, 1)
+                )
+            }
+            flavourTagsByBrand[brandID] = flavours
+            editionTagsByBrand[brandID] = editions
+            (flavours + editions).forEach(context.insert)
+        }
+        let specialTags = (0..<4).map { index in
+            Tag(
+                syncID: statsPerformanceUUID(namespace: 0x1897, index: index),
+                name: "Special \(index + 1)",
+                kind: .special,
+                brandIDRaw: nil
+            )
+        }
+        specialTags.forEach(context.insert)
+
+        for index in 0..<recordCount {
+            let brandID: String
+            if index < auroraBoundary {
+                brandID = auroraID
+            } else if index < enabledBoundary {
+                brandID = summitID
+            } else {
+                brandID = dormantID
+            }
+            let status = CanStatus.allCases[index % CanStatus.allCases.count]
+            let loggedDate = calendar.date(
+                byAdding: .day,
+                value: (index * 17) % 1_095,
+                to: startDate
+            )!
+            let flavours = flavourTagsByBrand[brandID]!
+            let editions = editionTagsByBrand[brandID]!
+            let can = Can(
+                syncID: statsPerformanceUUID(namespace: 0x1898, index: index),
+                backupID: statsPerformanceUUID(namespace: 0x1899, index: index),
+                revision: 1,
+                name: "Performance Drink \(String(format: "%04d", index + 1))",
+                brandIDRaw: brandID,
+                catalogueDrinkIDRaw: "performance-\(index + 1)",
+                status: status,
+                rating: status == .drank ? Double((index % 10) + 1) / 2 : 0,
+                tasteRating: Double((index % 9) + 1) / 2,
+                canDesignRating: Double(((index + 2) % 9) + 1) / 2,
+                chaosRating: Double(((index + 4) % 9) + 1) / 2,
+                emotionalAttachmentRating: Double(((index + 6) % 9) + 1) / 2,
+                dateAdded: loggedDate.addingTimeInterval(-86_400),
+                dateBought: status == .wishlist ? nil : loggedDate.addingTimeInterval(-3_600),
+                dateDrank: status == .drank ? loggedDate : nil,
+                customPrice: index.isMultiple(of: 3) ? nil : Double((index % 12) + 8) / 10,
+                customCaffeineMilligrams: index.isMultiple(of: 5) ? 120 + (index % 80) : nil,
+                customTaurineMilligrams: index.isMultiple(of: 7) ? 800 + (index % 400) : nil,
+                customSugarGrams: index.isMultiple(of: 11) ? 18 + (index % 30) : nil,
+                customSizeMilliliters: index.isMultiple(of: 13) ? 330 : nil,
+                isFavourite: index.isMultiple(of: 9),
+                occasionTags: index.isMultiple(of: 4) ? ["study", "gaming"] : ["work"],
+                moodTags: index.isMultiple(of: 6) ? ["focused", "calm"] : ["energised"],
+                size: index.isMultiple(of: 2) ? .ml500 : .ml250,
+                buyAgain: BuyAgain.allCases[index % BuyAgain.allCases.count]
+            )
+            // Deterministic multi-tag relationships exercise the same filtering and bucket work as
+            // a realistic collection while keeping fixture generation independent from catalogues.
+            can.flavourTags = [
+                flavours[index % flavours.count],
+                flavours[(index + 3) % flavours.count],
+            ]
+            can.editionTags = [editions[index % editions.count]]
+            can.specialTags = [specialTags[index % specialTags.count]]
+            context.insert(can)
+        }
+    }
+
+    private static func statsPerformanceUUID(namespace: Int, index: Int) -> UUID {
+        // The namespace/index pair is rendered into a valid UUID rather than using randomness, so
+        // source membership and duplicate-identity behaviour are identical on every clean fixture.
+        UUID(uuidString: String(
+            format: "%08X-1890-4000-8000-%012X",
+            namespace,
+            index
+        ))!
+    }
+
     static func applyWishlistFeatureOverrideIfRequested() {
+        if ProcessInfo.processInfo.environment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] == "1" {
+            // Performance tests isolate tab/content work from the independently audited ambient
+            // background animation while using the same default consumed by the production view.
+            userDefaults.set(true, forKey: SippedBackgroundMotionPreference.storageKey)
+        }
         guard let rawValue = ProcessInfo.processInfo.environment[
             "SIPPED_TEST_WISHLIST_FEATURES"
         ] else { return }

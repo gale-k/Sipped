@@ -24,6 +24,36 @@ extension StatsView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("stats.filters")
+        .overlay(alignment: .topLeading) {
+            // The display-link callback marks the first frame whose real filter controls are in the
+            // committed hierarchy, which is the audit's interactive boundary.
+            StatsRenderedFrameProbe {
+                guard !hasPresentedInteractiveFrame else { return }
+                // Store the duration before exposing the accessibility marker so an XCUI read
+                // cannot observe the marker in the narrow gap between two state publications.
+                interactiveFrameMilliseconds = StatsPerformanceTrace.interactiveFrame(
+                    transitionID: transitionID
+                )
+                hasPresentedInteractiveFrame = true
+            }
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            #if DEBUG
+            if exposesStatsPerformanceMarkers,
+               interactiveFrameMilliseconds != nil {
+                Text("Stats interactive")
+                    .font(.system(size: 1))
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+                    .accessibilityIdentifier("stats.interactive-frame")
+                    .accessibilityValue(performanceAccessibilityValue(
+                        interactiveFrameMilliseconds
+                    ))
+            }
+            #endif
+        }
     }
 
     private var statsTagFilterLayout: AnyLayout {
@@ -407,6 +437,13 @@ extension StatsView {
         // We treat the final week as the "latest month" anchor because the strip is ordered
         // chronologically, so scrolling to the trailing edge reveals the newest data first.
         let latestWeekID = weeks.last?.first
+        let calendarCellSize: CGFloat = 12
+        let calendarRowSpacing: CGFloat = 4
+        let calendarMonthHeaderHeight: CGFloat = 14
+        let calendarGridHeight = (calendarCellSize * 7) + (calendarRowSpacing * 6)
+        let calendarContentHeight = calendarMonthHeaderHeight
+            + calendarRowSpacing
+            + calendarGridHeight
 
         let liveCansByDate = drankCansForStats.reduce(into: [Date: [Can]]()) { dict, can in
             guard let date = can.dateDrank else { return }
@@ -457,34 +494,49 @@ extension StatsView {
                         }
 
                         HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .trailing, spacing: 4) {
+                            VStack(alignment: .trailing, spacing: calendarRowSpacing) {
                                 Text("")
                                     .font(.caption2)
-                                    .frame(height: 14)
+                                    .frame(
+                                        width: calendarCellSize,
+                                        height: calendarMonthHeaderHeight
+                                    )
                                 let weekdayLabels = ["M", "T", "W", "T", "F", "S", "S"]
                                 ForEach(weekdayLabels.indices, id: \.self) { index in
                                     Text(weekdayLabels[index])
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(SippedThemeColor.secondaryText)
-                                        .frame(width: 12, height: 12)
+                                        .frame(width: calendarCellSize, height: calendarCellSize)
                                 }
                             }
 
                             ScrollView(.horizontal, showsIndicators: false) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 4) {
+                                VStack(alignment: .leading, spacing: calendarRowSpacing) {
+                                    // Horizontal lazy stacks construct only the visible weeks. The
+                                    // previous eager HStacks built roughly 53 columns and 371 day
+                                    // buttons during the Stats transition even when they were offscreen.
+                                    LazyHStack(spacing: calendarRowSpacing) {
                                         ForEach(weeks.indices, id: \.self) { index in
                                             let week = weeks[index]
                                             Text(monthAxisLabel(for: week.first, previous: index > 0 ? weeks[index - 1].first : nil))
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(SippedThemeColor.secondaryText)
-                                                .frame(width: 12, height: 14, alignment: .leading)
+                                                .frame(
+                                                    width: calendarCellSize,
+                                                    height: calendarMonthHeaderHeight,
+                                                    alignment: .leading
+                                                )
                                         }
                                     }
+                                    // A lazy stack accepts the horizontal ScrollView's flexible
+                                    // cross-axis proposal unless constrained. Giving the month row
+                                    // its real height prevents it from pushing the day grid down by
+                                    // three weekday rows on iPhone.
+                                    .frame(height: calendarMonthHeaderHeight, alignment: .top)
 
-                                    HStack(alignment: .top, spacing: 4) {
+                                    LazyHStack(alignment: .top, spacing: calendarRowSpacing) {
                                         ForEach(weeks.indices, id: \.self) { index in
-                                            VStack(spacing: 4) {
+                                            VStack(spacing: calendarRowSpacing) {
                                                 ForEach(Array(weeks[index].enumerated()), id: \.element) { dayIndex, day in
                                                     let dayStart = calendar.startOfDay(for: day)
                                                     let count = counts[dayStart, default: 0]
@@ -517,7 +569,10 @@ extension StatsView {
                                                                     )
                                                             )
                                                             .opacity(isOutOfRange ? 1.0 : cellOpacity)
-                                                            .frame(width: 12, height: 12)
+                                                            .frame(
+                                                                width: calendarCellSize,
+                                                                height: calendarCellSize
+                                                            )
                                                     }
                                                         .buttonStyle(.plain)
                                                         .disabled(isOutOfRange || count == 0)
@@ -542,9 +597,12 @@ extension StatsView {
                                             .id(weeks[index].first)
                                         }
                                     }
+                                    .frame(height: calendarGridHeight, alignment: .top)
                                 }
-                                .padding(.vertical, 4)
                             }
+                            // The weekday key and scrollable calendar now share exactly the same
+                            // 14 + 4 + 108 point geometry, keeping all seven rows aligned and visible.
+                            .frame(height: calendarContentHeight, alignment: .top)
                         }
                     }
                     .onAppear {

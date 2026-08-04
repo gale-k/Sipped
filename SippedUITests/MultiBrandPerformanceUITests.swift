@@ -4,6 +4,21 @@ import XCTest
 // These existing performance journeys remain iOS-only. The issue #127 macOS harness overrides
 // the UI-test target platform without compiling simulator-specific test behaviour on the Mac.
 final class MultiBrandPerformanceUITests: XCTestCase {
+    private struct StatsTransitionSample: Codable {
+        let tapToFirstFrameMilliseconds: Double
+        let firstFrameToInteractiveMilliseconds: Double
+        let tapToAnalyticsMilliseconds: Double
+    }
+
+    // Fixed per-size ceilings preserve the accepted improvement while leaving modest simulator
+    // variance. The directly comparable transition is selection through interactive content.
+    private struct StatsTransitionBudget {
+        let tapToFirstFrameP95Milliseconds: Double
+        let firstFrameToInteractiveP95Milliseconds: Double
+        let tapToInteractiveP95Milliseconds: Double
+        let tapToAnalyticsP95Milliseconds: Double
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -32,6 +47,231 @@ final class MultiBrandPerformanceUITests: XCTestCase {
             // cannot inflate the app's launch-to-ready measurement.
             app.terminate()
         }
+    }
+
+    func testSmallStatsTransitionTiming() throws {
+        try measureStatsTransitions(fixture: "stats-performance-small")
+    }
+
+    func testMediumStatsTransitionTiming() throws {
+        try measureStatsTransitions(fixture: "stats-performance-medium")
+    }
+
+    func testLargeStatsTransitionTiming() throws {
+        try measureStatsTransitions(fixture: "stats-performance-large")
+    }
+
+    func testLargeStatsTransitionHitches() throws {
+        #if targetEnvironment(simulator)
+        // Xcode 26.6 exports no XCTHitchMetric measurements on the iOS 26.5 Simulator,
+        // and Instruments reports that Animation Hitches is unsupported there. Skipping
+        // explicitly prevents an empty metric result from being mistaken for a clean trace.
+        throw XCTSkip("Stats hitch measurement requires a connected physical iPhone.")
+        #endif
+        guard #available(iOS 26.0, *) else {
+            throw XCTSkip("XCTHitchMetric requires iOS 26 or later.")
+        }
+        let app = statsPerformanceApplication(fixture: "stats-performance-large")
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
+        let statsButton = app.tabBars.buttons["Stats"]
+        let fridgeButton = app.tabBars.buttons["Fridge"]
+        XCTAssertTrue(statsButton.waitForExistence(timeout: 5))
+
+        // Prime the deterministic 1,000-record cache before measuring five equivalent warm
+        // transitions. XCTest reports hitch count, total hitch time, and hitch time ratio.
+        _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 1
+        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+            // One automatic hardware measurement owns the complete five-transition loop.
+            // Returning to Fridge is included, making the result conservative: it covers every
+            // Stats mount plus the reset required before the next equivalent mount.
+            for _ in 0..<5 {
+                _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+                leaveStats(app: app, fridgeButton: fridgeButton)
+            }
+        }
+    }
+
+    private func measureStatsTransitions(fixture: String) throws {
+        let app = statsPerformanceApplication(fixture: fixture)
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
+
+        let statsButton = app.tabBars.buttons["Stats"]
+        let fridgeButton = app.tabBars.buttons["Fridge"]
+        XCTAssertTrue(statsButton.waitForExistence(timeout: 5))
+
+        // Fixture creation and the first cold calculation are recorded separately and completed
+        // before the two warm-ups, so re-entry samples measure cache reuse rather than setup work.
+        let cold = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+        for _ in 0..<2 {
+            _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+            leaveStats(app: app, fridgeButton: fridgeButton)
+        }
+
+        var samples: [StatsTransitionSample] = []
+        samples.reserveCapacity(20)
+        for _ in 0..<20 {
+            samples.append(measureOneStatsTransition(app: app, statsButton: statsButton))
+            leaveStats(app: app, fridgeButton: fridgeButton)
+        }
+
+        let firstFrameP95 = percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.95)
+        let interactiveP95 = percentile(samples.map(\.firstFrameToInteractiveMilliseconds), 0.95)
+        let selectionToInteractive = samples.map {
+            $0.tapToFirstFrameMilliseconds + $0.firstFrameToInteractiveMilliseconds
+        }
+        let selectionToInteractiveP95 = percentile(selectionToInteractive, 0.95)
+        let analyticsP95 = percentile(samples.map(\.tapToAnalyticsMilliseconds), 0.95)
+        let summary = [
+            "fixture": fixture,
+            "cold": try jsonString(cold),
+            "first_frame_p50_ms": formatted(percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.50)),
+            "first_frame_p95_ms": formatted(firstFrameP95),
+            "interactive_p50_ms": formatted(percentile(samples.map(\.firstFrameToInteractiveMilliseconds), 0.50)),
+            "interactive_p95_ms": formatted(interactiveP95),
+            "selection_to_interactive_p50_ms": formatted(percentile(selectionToInteractive, 0.50)),
+            "selection_to_interactive_p95_ms": formatted(selectionToInteractiveP95),
+            "analytics_p50_ms": formatted(percentile(samples.map(\.tapToAnalyticsMilliseconds), 0.50)),
+            "analytics_p95_ms": formatted(analyticsP95),
+            "analytics_max_ms": formatted(samples.map(\.tapToAnalyticsMilliseconds).max() ?? 0),
+        ]
+        print("SIPPED_STATS_UI_TIMING \(summary)")
+
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(samples),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "\(fixture)-20-warm-reentry-samples.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        let budget = transitionBudget(for: fixture)
+        XCTAssertLessThan(firstFrameP95, budget.tapToFirstFrameP95Milliseconds)
+        XCTAssertLessThan(
+            interactiveP95,
+            budget.firstFrameToInteractiveP95Milliseconds
+        )
+        XCTAssertLessThan(selectionToInteractiveP95, budget.tapToInteractiveP95Milliseconds)
+        XCTAssertLessThan(analyticsP95, budget.tapToAnalyticsP95Milliseconds)
+    }
+
+    private func statsPerformanceApplication(fixture: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        // A fresh directory prevents a prior simulator app container's absolute adoption-ledger
+        // paths from contaminating a later invocation. Fixture contents remain deterministic.
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-189-\(fixture)-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+        return app
+    }
+
+    private func transitionBudget(for fixture: String) -> StatsTransitionBudget {
+        switch fixture {
+        case "stats-performance-small":
+            return StatsTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 240,
+                firstFrameToInteractiveP95Milliseconds: 5,
+                tapToInteractiveP95Milliseconds: 240,
+                tapToAnalyticsP95Milliseconds: 225
+            )
+        case "stats-performance-medium":
+            return StatsTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 300,
+                firstFrameToInteractiveP95Milliseconds: 5,
+                tapToInteractiveP95Milliseconds: 300,
+                tapToAnalyticsP95Milliseconds: 275
+            )
+        case "stats-performance-large":
+            return StatsTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 400,
+                firstFrameToInteractiveP95Milliseconds: 5,
+                tapToInteractiveP95Milliseconds: 400,
+                tapToAnalyticsP95Milliseconds: 350
+            )
+        default:
+            XCTFail("Missing Stats transition budget for \(fixture).")
+            return StatsTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 0,
+                firstFrameToInteractiveP95Milliseconds: 0,
+                tapToInteractiveP95Milliseconds: 0,
+                tapToAnalyticsP95Milliseconds: 0
+            )
+        }
+    }
+
+    private func measureOneStatsTransition(
+        app: XCUIApplication,
+        statsButton: XCUIElement
+    ) -> StatsTransitionSample {
+        let firstFrame = app.descendants(matching: .any)["stats.first-material-frame"]
+        let interactive = app.descendants(matching: .any)["stats.interactive-frame"]
+        let analytics = app.descendants(matching: .any)["stats.analytics-ready"]
+        statsButton.tap()
+        let tapToFirstFrame = waitForPerformanceValue(firstFrame)
+        let firstFrameToInteractive = waitForPerformanceValue(interactive)
+        let tapToAnalytics = waitForPerformanceValue(analytics)
+        return StatsTransitionSample(
+            tapToFirstFrameMilliseconds: tapToFirstFrame,
+            firstFrameToInteractiveMilliseconds: firstFrameToInteractive,
+            tapToAnalyticsMilliseconds: tapToAnalytics
+        )
+    }
+
+    private func performanceValue(_ element: XCUIElement) -> Double {
+        let rawValue = element.value as? String ?? ""
+        let milliseconds = Double(rawValue) ?? .infinity
+        XCTAssertTrue(milliseconds.isFinite, "Invalid in-app Stats duration: \(rawValue)")
+        return milliseconds
+    }
+
+    private func waitForPerformanceValue(
+        _ element: XCUIElement,
+        timeout: TimeInterval = 10
+    ) -> Double {
+        // Existence and value propagation are separate accessibility updates. Waiting for the
+        // numeric value makes the sample boundary deterministic without adding time to the app's
+        // own display-link duration, which was captured before XCUI began polling this marker.
+        let predicate = NSPredicate(
+            format: "exists == true AND value != %@ AND value != nil",
+            "pending"
+        )
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: timeout),
+            .completed,
+            "Stats performance marker did not publish a numeric duration."
+        )
+        return performanceValue(element)
+    }
+
+    private func leaveStats(app: XCUIApplication, fridgeButton: XCUIElement) {
+        fridgeButton.tap()
+        let statsMarker = app.descendants(matching: .any)["stats.first-material-frame"]
+        let predicate = NSPredicate(format: "exists == false")
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: statsMarker)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
+    }
+
+    private func percentile(_ values: [Double], _ percentile: Double) -> Double {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return 0 }
+        let index = min(max(Int(ceil(Double(sorted.count) * percentile)) - 1, 0), sorted.count - 1)
+        return sorted[index]
+    }
+
+    private func formatted(_ value: Double) -> String {
+        String(format: "%.3f", value)
+    }
+
+    private func jsonString(_ sample: StatsTransitionSample) throws -> String {
+        String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
     }
 }
 #endif
