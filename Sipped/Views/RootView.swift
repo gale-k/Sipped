@@ -30,11 +30,16 @@ struct RootView: View {
     @StateObject private var statsRouter = AppRouter(tab: .stats)
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
     @StateObject private var navigationTransitionCoordinator = RootNavigationTransitionCoordinator()
+    // The analysis cache and its bounded field-observation chunks survive tab switches. The
+    // inactive NavigationStack and chart tree remain unmounted, preserving route isolation while
+    // retained model references let an off-tab edit invalidate only its owning brand's cache key.
+    @StateObject private var statsDerivedResults = StatsDerivedResults()
     @State private var selectedTab: AppTab = .home
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
     @State private var hasRestoredStartup = false
     @State private var isRestoringStartup = false
     @State private var statsTimelineReplayID = UUID()
+    @State private var statsTransitionID = UUID()
     @State private var routeRecovery: AppRouteRecovery?
     @State private var routeRecoveryError: String?
     @State private var opensBrandManagementAfterRouteRecovery = false
@@ -446,12 +451,17 @@ struct RootView: View {
             if selectedTab == .stats {
                 StatsView(
                     navigationPath: $statsRouter.path,
+                    derivedStats: statsDerivedResults,
                     brandScope: statsRouter.scope,
                     selectScope: { selectScope($0, in: .stats) },
                     manageBrands: openBrandManagement,
                     timelineReplayID: statsTimelineReplayID,
-                    achievementRoutePresentationID: achievementRoutePresentationID
+                    achievementRoutePresentationID: achievementRoutePresentationID,
+                    transitionID: statsTransitionID
                 )
+                // A fresh presentation identity resets frame-marker state while the Root-owned
+                // analytics store continues to preserve immutable cache entries across tab exits.
+                .id(statsTransitionID)
                 .onAppear { navigationTransitionCoordinator.acknowledgeMounted(.stats) }
             } else {
                 Color.clear.accessibilityHidden(true)
@@ -525,17 +535,31 @@ struct RootView: View {
         // TabView is built exclusively from root destinations; this also prevents a programmatic
         // binding from reviving either compatibility-only feature as a hidden tab.
         guard newTab.isRootTab else {
-            if selectedTab != .home { selectedTab = .home }
+            if selectedTab != .home {
+                prepareStatsLifecycleChange(from: selectedTab, to: .home)
+                selectedTab = .home
+            }
             return
         }
         // SwiftUI can write the already-selected value while TabView installs its initial
         // NavigationStack. Treating that callback as a reselect used to reset scope and path in
         // the same frame as the stack's own mount request, producing QA-016's warning.
         guard newTab != selectedTab else { return }
-        if newTab == .stats {
-            statsTimelineReplayID = UUID()
-        }
+        prepareStatsLifecycleChange(from: selectedTab, to: newTab)
         selectedTab = newTab
+    }
+
+    private func prepareStatsLifecycleChange(from oldTab: AppTab, to newTab: AppTab) {
+        if oldTab == .stats, newTab != .stats {
+            // An interrupted transition still closes its signpost interval, and the inactive tab
+            // drops live presentation arrays while retaining value caches and field observers.
+            StatsPerformanceTrace.cancelTransition(transitionID: statsTransitionID)
+            statsDerivedResults.deactivatePresentation()
+        } else if oldTab != .stats, newTab == .stats {
+            statsTimelineReplayID = UUID()
+            statsTransitionID = UUID()
+            StatsPerformanceTrace.beginTransition(transitionID: statsTransitionID)
+        }
     }
 
     private func openBrandManagement() {
@@ -826,6 +850,7 @@ struct RootView: View {
         }
         let previousTab = selectedTab
         if targetRootTab != selectedTab {
+            prepareStatsLifecycleChange(from: selectedTab, to: targetRootTab)
             selectedTab = targetRootTab
             await navigationTransitionCoordinator.waitForMount(of: targetRootTab)
         } else {
@@ -854,7 +879,10 @@ struct RootView: View {
         presentedFridgeFeature = result.presentedFridgeFeature
         // Direct assignment avoids treating a deep link to the current tab as a user reselect,
         // which would otherwise erase the path that was just validated.
-        if selectedTab != result.selectedTab { selectedTab = result.selectedTab }
+        if selectedTab != result.selectedTab {
+            prepareStatsLifecycleChange(from: selectedTab, to: result.selectedTab)
+            selectedTab = result.selectedTab
+        }
         scheduleNavigationSnapshot()
     }
 

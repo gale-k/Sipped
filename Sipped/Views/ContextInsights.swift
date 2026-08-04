@@ -12,7 +12,7 @@ enum ContextInsightsMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-struct ContextMetric: Identifiable, Equatable {
+struct ContextMetric: Identifiable, Equatable, Sendable {
     let name: String
     let count: Int
     let percentage: Double
@@ -23,7 +23,7 @@ struct ContextMetric: Identifiable, Equatable {
     var id: String { name }
 }
 
-struct ContextPairingMetric: Identifiable, Equatable {
+struct ContextPairingMetric: Identifiable, Equatable, Sendable {
     let mood: String
     let occasion: String
     let count: Int
@@ -36,7 +36,7 @@ struct ContextPairingMetric: Identifiable, Equatable {
     var id: String { "\(mood.localizedLowercase)|\(occasion.localizedLowercase)" }
 }
 
-struct ContextInsightsSummary: Equatable {
+struct ContextInsightsSummary: Equatable, Sendable {
     let totalDrankLogs: Int
     let logsWithContext: Int
     let logsWithoutContext: Int
@@ -64,16 +64,59 @@ struct ContextInsightsSummary: Equatable {
     }
 }
 
+// The calculator consumes this immutable projection so Stats can aggregate context away from the
+// main actor without sending SwiftData model objects across an isolation boundary.
+struct ContextInsightsLog: Equatable, Sendable {
+    let persistentModelID: PersistentIdentifier
+    let name: String
+    let status: CanStatus
+    let rating: Double
+    let moodNames: [String]
+    let occasionNames: [String]
+
+    nonisolated init(
+        persistentModelID: PersistentIdentifier,
+        name: String,
+        status: CanStatus,
+        rating: Double,
+        moodNames: [String],
+        occasionNames: [String]
+    ) {
+        self.persistentModelID = persistentModelID
+        self.name = name
+        self.status = status
+        self.rating = rating
+        self.moodNames = moodNames
+        self.occasionNames = occasionNames
+    }
+
+    @MainActor
+    init(can: Can) {
+        persistentModelID = can.persistentModelID
+        name = can.name
+        status = can.status
+        rating = can.rating
+        moodNames = can.displayMoodTags
+        occasionNames = can.displayOccasionTags
+    }
+}
+
 enum ContextInsightsBuilder {
     static let minimumRatedSample = 3
 
     // One drank Can is one log in Sipped's current architecture. Values are normalised per log
     // before aggregation so duplicated imported tags never inflate counts or pairings.
     static func build(from cans: [Can]) -> ContextInsightsSummary {
-        let logs = cans.filter { $0.status == .drank }
-        let moodEligible = logs.filter { !$0.displayMoodTags.isEmpty }.count
-        let occasionEligible = logs.filter { !$0.displayOccasionTags.isEmpty }.count
-        let withContext = logs.filter { !$0.displayMoodTags.isEmpty || !$0.displayOccasionTags.isEmpty }.count
+        build(from: cans.map(ContextInsightsLog.init(can:)))
+    }
+
+    // Both the live-model adapter above and Stats' background pipeline use this canonical value
+    // implementation, preventing cached results from drifting from uncached Context Insights.
+    nonisolated static func build(from source: [ContextInsightsLog]) -> ContextInsightsSummary {
+        let logs = source.filter { $0.status == .drank }
+        let moodEligible = logs.filter { !$0.moodNames.isEmpty }.count
+        let occasionEligible = logs.filter { !$0.occasionNames.isEmpty }.count
+        let withContext = logs.filter { !$0.moodNames.isEmpty || !$0.occasionNames.isEmpty }.count
 
         return ContextInsightsSummary(
             totalDrankLogs: logs.count,
@@ -81,8 +124,8 @@ enum ContextInsightsBuilder {
             logsWithoutContext: logs.count - withContext,
             moodEligibleLogs: moodEligible,
             occasionEligibleLogs: occasionEligible,
-            moods: metrics(in: logs, values: { $0.displayMoodTags }, denominator: moodEligible),
-            occasions: metrics(in: logs, values: { $0.displayOccasionTags }, denominator: occasionEligible),
+            moods: metrics(in: logs, values: { $0.moodNames }, denominator: moodEligible),
+            occasions: metrics(in: logs, values: { $0.occasionNames }, denominator: occasionEligible),
             pairings: pairingMetrics(in: logs)
         )
     }
@@ -91,12 +134,12 @@ enum ContextInsightsBuilder {
         rawValue.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    private static func metrics(
-        in logs: [Can],
-        values: (Can) -> [String],
+    nonisolated private static func metrics(
+        in logs: [ContextInsightsLog],
+        values: (ContextInsightsLog) -> [String],
         denominator: Int
     ) -> [ContextMetric] {
-        var buckets: [String: (display: String, logs: [Can])] = [:]
+        var buckets: [String: (display: String, logs: [ContextInsightsLog])] = [:]
         for log in logs {
             for value in unique(values(log)) {
                 let key = value.localizedLowercase
@@ -117,11 +160,13 @@ enum ContextInsightsBuilder {
         }.sorted(by: usagePrecedes)
     }
 
-    private static func pairingMetrics(in logs: [Can]) -> [ContextPairingMetric] {
-        var buckets: [String: (mood: String, occasion: String, logs: [Can])] = [:]
+    nonisolated private static func pairingMetrics(
+        in logs: [ContextInsightsLog]
+    ) -> [ContextPairingMetric] {
+        var buckets: [String: (mood: String, occasion: String, logs: [ContextInsightsLog])] = [:]
         for log in logs {
-            for mood in unique(log.displayMoodTags) {
-                for occasion in unique(log.displayOccasionTags) {
+            for mood in unique(log.moodNames) {
+                for occasion in unique(log.occasionNames) {
                     let key = "\(mood.localizedLowercase)|\(occasion.localizedLowercase)"
                     var bucket = buckets[key] ?? (mood, occasion, [])
                     bucket.logs.append(log)
@@ -150,7 +195,7 @@ enum ContextInsightsBuilder {
         }.sorted(by: usagePrecedes)
     }
 
-    private static func unique(_ values: [String]) -> [String] {
+    nonisolated private static func unique(_ values: [String]) -> [String] {
         var seen: Set<String> = []
         return values.filter { seen.insert($0.localizedLowercase).inserted }
     }
@@ -216,7 +261,9 @@ struct ContextDrinkRoute: Hashable {
 extension StatsView {
     var contextInsightsCard: some View {
         StatsCard(title: "Context Insights", initiallyCollapsed: true) {
-            let summary = currentStatsSnapshot?.contextInsights ?? ContextInsightsBuilder.build(from: filteredCans)
+            // A cold Stats mount renders its explicit loading shell, so this card never needs to
+            // repeat context aggregation synchronously as a render-time fallback.
+            let summary = currentStatsSnapshot?.contextInsights ?? .empty
             contextInsightsContent(summary)
         }
     }

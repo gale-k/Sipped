@@ -69,13 +69,21 @@ extension StatsView {
   }
 
   var brandStatisticsRequestIdentity: BrandStatisticsRequestIdentity {
-    BrandStatisticsRequestIdentity(
+    let recordsRevision = currentStatsSnapshot?.signature ?? 0
+    return BrandStatisticsRequestIdentity(
       scope: brandScope,
       timeRange: brandStatisticsTimeRange,
       filter: brandStatisticsFilter,
-      recordsRevision: statsDataSignature,
+      recordsRevision: recordsRevision,
       preferencesRevision: brandStatisticsPreferencesRevision
     )
+  }
+
+  var readyBrandStatisticsRequestIdentity: BrandStatisticsRequestIdentity? {
+    // Scoped Overview must not repeat the source relationship copy while the core Stats snapshot is
+    // still pending. Its actor request begins only when that shared value input is available.
+    guard currentStatsSnapshot != nil else { return nil }
+    return brandStatisticsRequestIdentity
   }
 
   var brandStatisticsTimeRange: BrandStatisticsTimeRange {
@@ -101,20 +109,25 @@ extension StatsView {
       // Avoid calculating presentation-only comparison data for individual-brand pages.
       brandStatisticsResult = nil
       isLoadingBrandStatistics = false
+      isBrandAnalyticsReady = true
+      analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
+        transitionID: transitionID
+      )
+      return
+    }
+    guard let snapshot = currentStatsSnapshot,
+          let request = readyBrandStatisticsRequestIdentity else {
+      isBrandAnalyticsReady = false
       return
     }
     isLoadingBrandStatistics = true
     brandStatisticsResult = nil
-    let request = brandStatisticsRequestIdentity
-    // Snapshot every record before crossing the actor boundary. The repository applies scope so an
-    // all-enabled result can also include enabled brands that currently have zero records.
-    let records = allCans.filter {
-      WishlistFeatureVisibility.presents(
-        status: $0.status,
-        isEnabled: wishlistFeaturesEnabled
-      )
-    }.map { BrandStatisticsRecordSnapshot(can: $0) }
+    isBrandAnalyticsReady = false
+    // Core Stats already copied every scoped relationship into immutable values. Reusing those
+    // records removes the previous second global SwiftData traversal on every Stats entry.
+    let records = snapshot.brandStatisticsRecords
     let brandRevisions = brandStatisticsBrandRevisions(records: records)
+    let performanceInterval = StatsPerformanceTrace.beginBrandStatistics()
     let result = await BrandStatisticsRepository.shared.statistics(
       scope: request.scope,
       preferences: brandPreferencesController.document,
@@ -127,9 +140,14 @@ extension StatsView {
         preferences: request.preferencesRevision
       )
     )
-    guard request == brandStatisticsRequestIdentity, !Task.isCancelled else { return }
+    StatsPerformanceTrace.endBrandStatistics(performanceInterval)
+    guard request == readyBrandStatisticsRequestIdentity, !Task.isCancelled else { return }
     brandStatisticsResult = result
     isLoadingBrandStatistics = false
+    isBrandAnalyticsReady = true
+    analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
+      transitionID: transitionID
+    )
   }
 
   private func brandStatisticsBrandRevisions(

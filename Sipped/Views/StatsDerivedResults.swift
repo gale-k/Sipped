@@ -1,10 +1,246 @@
 import Foundation
 import Combine
+import Observation
 import SwiftData
 import SwiftUI
 
+// A request names every input that can change a Stats result. Theme and navigation state are
+// intentionally absent, so appearance-only redraws can reactivate the same cached analysis.
+nonisolated struct StatsAnalysisRequest: Hashable, Sendable {
+    let scope: BrandScope
+    let sourceRevision: StatsSourceRevision
+    let preferencesRevision: Int
+    let defaultsRevision: Int
+    let wishlistFeaturesEnabled: Bool
+    let selectedStatus: CanStatus?
+    let selectedEditionName: String
+    let selectedSpecialName: String
+    let selectedFlavourName: String
+}
+
+// Membership uses order-independent fingerprints because SwiftData does not promise fetch order.
+// Separate sync and persistent-identity folds catch both logical membership changes and a recovered
+// row replacement that reuses its sync UUID, without sorting or touching any relationship.
+nonisolated struct StatsMembershipFingerprint: Hashable, Sendable {
+    private(set) var count = 0
+    private(set) var syncExclusiveOr = 0
+    private(set) var syncWrappingSum = 0
+    private(set) var persistentExclusiveOr = 0
+    private(set) var persistentWrappingSum = 0
+
+    mutating func include(syncID: UUID, persistentID: PersistentIdentifier) {
+        let syncValue = syncID.hashValue
+        let persistentValue = persistentID.hashValue
+        count += 1
+        syncExclusiveOr ^= syncValue
+        syncWrappingSum &+= syncValue
+        persistentExclusiveOr ^= persistentValue
+        persistentWrappingSum &+= persistentValue
+    }
+}
+
+nonisolated struct StatsBrandSourceRevision: Hashable, Sendable {
+    let brandID: BrandID
+    let canMembership: StatsMembershipFingerprint
+    let tagMembership: StatsMembershipFingerprint
+    let observedMutation: UInt64
+}
+
+// Per-brand components let a Summit edit invalidate combined Stats without discarding an Aurora-only
+// result. Global special tags remain one explicit shared component by product contract.
+nonisolated struct StatsSourceRevision: Hashable, Sendable {
+    let brands: [StatsBrandSourceRevision]
+    let globalSpecialMembership: StatsMembershipFingerprint
+    let globalSpecialMutation: UInt64
+}
+
+// Relationship values are copied once on the main actor, after the first material frame. The pure
+// calculator can then aggregate and sort them without retaining or crossing actors with SwiftData.
+nonisolated struct StatsAnalysisTagReference: Hashable, Sendable {
+    let persistentModelID: PersistentIdentifier
+    let syncID: UUID
+    let name: String
+    let brandID: BrandID?
+    let caffeineMilligrams: Int?
+    let taurineMilligrams: Int?
+    let sugarGrams: Int?
+}
+
+nonisolated struct StatsAnalysisTag: Hashable, Sendable {
+    let syncID: UUID
+    let name: String
+    let kindRaw: String
+    let brandID: BrandID?
+    let completionTotal: Int?
+}
+
+nonisolated struct StatsAnalysisRecord: Hashable, Sendable {
+    let persistentModelID: PersistentIdentifier
+    let brandID: BrandID
+    let backupID: UUID
+    let catalogueDrinkID: String?
+    let name: String
+    let status: CanStatus
+    let rating: Double
+    let isFavourite: Bool
+    let dateAdded: Date
+    let dateBought: Date?
+    let dateDrank: Date?
+    let price: Double?
+    let caffeineMilligrams: Int?
+    let taurineMilligrams: Int?
+    let sugarGrams: Int?
+    let sizeMillilitres: Int?
+    let editionTags: [StatsAnalysisTagReference]
+    let flavourTags: [StatsAnalysisTagReference]
+    let specialTags: [StatsAnalysisTagReference]
+    let moodNames: [String]
+    let occasionNames: [String]
+
+    @MainActor
+    init(can: Can) {
+        let brandID = can.resolvedBrandID
+        let editionTags = can.editionTags.map(StatsAnalysisTagReference.init(tag:))
+        let nutritionTag = editionTags
+            .filter { $0.brandID == brandID }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .first
+        let usesLegacyMonsterDefaults = brandID == .monsterEnergy
+
+        persistentModelID = can.persistentModelID
+        self.brandID = brandID
+        backupID = can.backupID
+        catalogueDrinkID = can.catalogueDrinkIDRaw
+        name = can.name
+        status = can.status
+        rating = can.rating
+        isFavourite = can.isFavourite
+        dateAdded = can.dateAdded
+        dateBought = can.dateBought
+        dateDrank = can.dateDrank
+        price = can.estimatedPrice
+        caffeineMilligrams = can.customCaffeineMilligrams
+            ?? nutritionTag?.caffeineMilligrams
+            ?? (usesLegacyMonsterDefaults ? Tag.defaultCaffeineMilligrams : nil)
+        taurineMilligrams = can.customTaurineMilligrams
+            ?? nutritionTag?.taurineMilligrams
+            ?? (usesLegacyMonsterDefaults ? Tag.defaultTaurineMilligrams : nil)
+        sugarGrams = can.customSugarGrams
+            ?? nutritionTag?.sugarGrams
+            ?? (usesLegacyMonsterDefaults ? Tag.defaultSugarGrams : nil)
+        sizeMillilitres = can.customSizeMilliliters
+            ?? can.size?.volumeMilliliters
+            ?? (usesLegacyMonsterDefaults ? Can.defaultSize.volumeMilliliters : nil)
+        self.editionTags = editionTags
+        flavourTags = can.flavourTags.map(StatsAnalysisTagReference.init(tag:))
+        specialTags = can.specialTags.map(StatsAnalysisTagReference.init(tag:))
+        moodNames = can.displayMoodTags.sorted()
+        occasionNames = can.displayOccasionTags.sorted()
+    }
+
+    var brandStatisticsRecord: BrandStatisticsRecordSnapshot {
+        BrandStatisticsRecordSnapshot(
+            persistentModelID: persistentModelID,
+            brandID: brandID,
+            backupID: backupID,
+            catalogueDrinkID: catalogueDrinkID,
+            name: name,
+            status: status,
+            rating: rating,
+            isFavourite: isFavourite,
+            dateAdded: dateAdded,
+            dateBought: dateBought,
+            dateDrank: dateDrank,
+            price: price,
+            caffeineMilligrams: caffeineMilligrams,
+            taurineMilligrams: taurineMilligrams,
+            sugarGrams: sugarGrams,
+            sizeMillilitres: sizeMillilitres,
+            editionNames: editionTags.map(\.name).sorted(),
+            flavourNames: flavourTags.map(\.name).sorted(),
+            specialNames: specialTags.map(\.name).sorted(),
+            moodNames: moodNames,
+            occasionNames: occasionNames
+        )
+    }
+
+    var contextLog: ContextInsightsLog {
+        ContextInsightsLog(
+            persistentModelID: persistentModelID,
+            name: name,
+            status: status,
+            rating: rating,
+            moodNames: moodNames,
+            occasionNames: occasionNames
+        )
+    }
+}
+
+extension StatsAnalysisTagReference {
+    @MainActor
+    init(tag: Tag) {
+        persistentModelID = tag.persistentModelID
+        syncID = tag.syncID
+        name = tag.name
+        brandID = tag.resolvedBrandID
+        caffeineMilligrams = tag.caffeineMilligrams
+        taurineMilligrams = tag.taurineMilligrams
+        sugarGrams = tag.sugarGrams
+    }
+}
+
+extension StatsAnalysisTag {
+    @MainActor
+    init(tag: Tag) {
+        syncID = tag.syncID
+        name = tag.name
+        kindRaw = tag.kind.rawValue
+        brandID = tag.resolvedBrandID
+        completionTotal = tag.completionTotal
+    }
+}
+
+nonisolated struct StatsAnalysisInput: Sendable {
+    let request: StatsAnalysisRequest
+    let records: [StatsAnalysisRecord]
+    let tags: [StatsAnalysisTag]
+    let brandNames: [BrandID: String]
+    let allTagSelection: String
+}
+
+// This value-only result is what the bounded cache retains. Live model objects are rebound by
+// persistent identity only when a selected StatsView needs navigation or a popover.
+nonisolated struct StatsAnalysisOutput: Sendable {
+    let request: StatsAnalysisRequest
+    let filteredCanIDs: [PersistentIdentifier]
+    let drankCanIDs: [PersistentIdentifier]
+    let brandStatisticsRecords: [BrandStatisticsRecordSnapshot]
+    let flavourNames: [String]
+    let editionNames: [String]
+    let specialNames: [String]
+    let drankCount: Int
+    let boughtCount: Int
+    let wishlistCount: Int
+    let flavourTagCount: Int
+    let editionTagCount: Int
+    let specialTagCount: Int
+    let totalCaffeineMilligrams: Int
+    let totalTaurineMilligrams: Int
+    let totalSugarGrams: Int
+    let totalEstimatedSpend: Double
+    let statusBreakdown: [StatusBucket]
+    let flavourBreakdown: [CategoryBucket]
+    let editionRatingBreakdown: [AverageRatingBucket]
+    let flavourRatingBreakdown: [AverageRatingBucket]
+    let growthTimeline: [GrowthPoint]
+    let drankGrowthTimeline: [GrowthPoint]
+    let ratingHistogram: [RatingBucket]
+    let editionCompletionRows: [EditionCompletionRow]
+    let contextInsights: ContextInsightsSummary
+}
+
 struct StatsSnapshot {
-    let signature: Int
+    let request: StatsAnalysisRequest
     let scope: BrandScope
     let filteredCans: [Can]
     let flavourNames: [String]
@@ -30,197 +266,205 @@ struct StatsSnapshot {
     let ratingHistogram: [RatingBucket]
     let editionCompletionRows: [EditionCompletionRow]
     let contextInsights: ContextInsightsSummary
+    let brandStatisticsRecords: [BrandStatisticsRecordSnapshot]
+    let sourceCaptureMilliseconds: Double
+    let analysisMilliseconds: Double
+    let wasCacheHit: Bool
+
+    var signature: Int { request.hashValue }
 }
 
-@MainActor
-final class StatsDerivedResults: ObservableObject {
-    @Published private(set) var snapshot: StatsSnapshot?
+// The canonical calculator has no SwiftUI, SwiftData or actor dependency. Unit tests can compare a
+// cold calculation with cached activation using the exact production algorithm.
+nonisolated enum StatsAnalysisCalculator {
+    static let ratingBreakdownValues = Array(stride(from: 0.5, through: 5.0, by: 0.5))
 
-    func update(
-        cans: [Can],
-        tags: [Tag],
-        scope: BrandScope,
-        preferences: BrandPreferencesDocument,
-        selectedStatus: CanStatus?,
-        selectedEditionName: String,
-        selectedSpecialName: String,
-        selectedFlavourName: String,
-        allTagSelection: String,
-        signature: Int
-    ) {
-        guard snapshot?.signature != signature else { return }
+    static func calculate(_ input: StatsAnalysisInput) -> StatsAnalysisOutput {
+        // Canonical tests and synchronous callers always complete; runtime work uses the
+        // cancellation-aware sibling so obsolete filter requests can stop between phases.
+        guard let output = calculate(input, honoursCancellation: false) else {
+            preconditionFailure("A non-cancellable Stats calculation unexpectedly stopped.")
+        }
+        return output
+    }
 
-        let startedAt = CFAbsoluteTimeGetCurrent()
-        let filteredCans = cans.filter { can in
-            if let selectedStatus, can.status != selectedStatus { return false }
-            if selectedFlavourName != allTagSelection,
-               !can.flavourTags.contains(where: {
-                 Self.categoryLabel(
-                   $0.name,
-                   can: can,
-                   labelsBrands: scope.brandID == nil,
-                   preferences: preferences
-                 ) == selectedFlavourName
+    static func calculateCancellable(_ input: StatsAnalysisInput) -> StatsAnalysisOutput? {
+        calculate(input, honoursCancellation: true)
+    }
+
+    private static func calculate(
+        _ input: StatsAnalysisInput,
+        honoursCancellation: Bool
+    ) -> StatsAnalysisOutput? {
+        func isCancelled() -> Bool { honoursCancellation && Task.isCancelled }
+        guard !isCancelled() else { return nil }
+        let request = input.request
+        let labelsBrands = request.scope.brandID == nil
+        let filteredRecords = input.records.filter { record in
+            if isCancelled() { return false }
+            if let selectedStatus = request.selectedStatus, record.status != selectedStatus {
+                return false
+            }
+            if request.selectedFlavourName != input.allTagSelection,
+               !record.flavourTags.contains(where: {
+                   categoryLabel($0.name, record: record, labelsBrands: labelsBrands, brandNames: input.brandNames)
+                       == request.selectedFlavourName
                }) {
                 return false
             }
-            if selectedEditionName != allTagSelection,
-               !can.editionTags.contains(where: {
-                 Self.categoryLabel(
-                   $0.name,
-                   can: can,
-                   labelsBrands: scope.brandID == nil,
-                   preferences: preferences
-                 ) == selectedEditionName
+            if request.selectedEditionName != input.allTagSelection,
+               !record.editionTags.contains(where: {
+                   categoryLabel($0.name, record: record, labelsBrands: labelsBrands, brandNames: input.brandNames)
+                       == request.selectedEditionName
                }) {
                 return false
             }
-            if selectedSpecialName != allTagSelection,
-               !can.specialTags.contains(where: { $0.name == selectedSpecialName }) {
+            if request.selectedSpecialName != input.allTagSelection,
+               !record.specialTags.contains(where: { $0.name == request.selectedSpecialName }) {
                 return false
             }
             return true
         }
+        guard !isCancelled() else { return nil }
 
-        let drankCans = filteredCans.filter { $0.status == .drank }
-        let trackingSnapshots = filteredCans.map { BrandStatisticsRecordSnapshot(can: $0) }
-        let consumedSnapshots = trackingSnapshots.filter { $0.status == .drank }
-        let baselineDate = Self.timelineBaselineDate(in: filteredCans)
-        let growth = Self.growthTimeline(in: filteredCans, baselineDate: baselineDate)
-        let drankGrowth = Self.drankGrowthTimeline(in: filteredCans, baselineDate: baselineDate)
+        let drankRecords = filteredRecords.filter { $0.status == .drank }
+        let trackingSnapshots = input.records.map(\.brandStatisticsRecord)
+        let consumedSnapshots = filteredRecords.map(\.brandStatisticsRecord).filter { $0.status == .drank }
+        let baselineDate = timelineBaselineDate(in: filteredRecords)
+        let flavourNames = tagNames(
+            for: TagKind.flavour.rawValue,
+            tags: input.tags,
+            labelsBrands: labelsBrands,
+            brandNames: input.brandNames
+        )
+        let editionNames = tagNames(
+            for: TagKind.edition.rawValue,
+            tags: input.tags,
+            labelsBrands: labelsBrands,
+            brandNames: input.brandNames
+        )
+        let specialNames = tagNames(
+            for: TagKind.special.rawValue,
+            tags: input.tags,
+            labelsBrands: false,
+            brandNames: input.brandNames
+        )
+        guard !isCancelled() else { return nil }
 
-        snapshot = StatsSnapshot(
-            signature: signature,
-            scope: scope,
-            filteredCans: filteredCans,
-            flavourNames: Self.tagNames(
-              for: .flavour,
-              tags: tags,
-              scope: scope,
-              preferences: preferences
-            ),
-            editionNames: Self.tagNames(
-              for: .edition,
-              tags: tags,
-              scope: scope,
-              preferences: preferences
-            ),
-            specialNames: Self.tagNames(
-              for: .special,
-              tags: tags,
-              scope: scope,
-              preferences: preferences
-            ),
-            drankCount: drankCans.count,
-            boughtCount: filteredCans.filter { $0.status == .bought }.count,
-            wishlistCount: filteredCans.filter { $0.status == .wishlist }.count,
-            flavourTagCount: Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count,
-            editionTagCount: Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count,
-            specialTagCount: Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count,
-            // Nutrition represents consumption, matching achievement progress and excluding
-            // unconsumed Bought/Wishlist records from historical totals.
+        let statusBreakdown = CanStatus.allCases.map { status in
+            StatusBucket(status: status, count: filteredRecords.filter { $0.status == status }.count)
+        }
+        let flavourBreakdown = Array(bucket(
+            records: filteredRecords,
+            tags: \StatsAnalysisRecord.flavourTags,
+            labelsBrands: labelsBrands,
+            brandNames: input.brandNames
+        ).prefix(5))
+        guard !isCancelled() else { return nil }
+        let editionRatingBreakdown = averageRatingBuckets(
+            records: filteredRecords,
+            tags: \StatsAnalysisRecord.editionTags,
+            color: .editionTag,
+            labelsBrands: labelsBrands,
+            brandNames: input.brandNames
+        )
+        let flavourRatingBreakdown = Array(averageRatingBuckets(
+            records: filteredRecords,
+            tags: \StatsAnalysisRecord.flavourTags,
+            color: .flavourTag,
+            labelsBrands: labelsBrands,
+            brandNames: input.brandNames
+        ).prefix(5))
+        guard !isCancelled() else { return nil }
+        let growthTimeline = growthTimeline(in: filteredRecords, baselineDate: baselineDate)
+        let drankGrowthTimeline = drankGrowthTimeline(in: filteredRecords, baselineDate: baselineDate)
+        let ratingHistogram = ratingHistogram(records: drankRecords)
+        let completionRows = editionCompletionRows(
+            records: input.records,
+            tags: input.tags,
+            editionNames: editionNames,
+            selectedStatus: request.selectedStatus
+        )
+        guard !isCancelled() else { return nil }
+        let contextInsights = ContextInsightsBuilder.build(from: drankRecords.map(\.contextLog))
+        guard !isCancelled() else { return nil }
+
+        return StatsAnalysisOutput(
+            request: request,
+            filteredCanIDs: filteredRecords.map(\.persistentModelID),
+            drankCanIDs: drankRecords.map(\.persistentModelID),
+            brandStatisticsRecords: trackingSnapshots,
+            flavourNames: flavourNames,
+            editionNames: editionNames,
+            specialNames: specialNames,
+            drankCount: drankRecords.count,
+            boughtCount: filteredRecords.filter { $0.status == .bought }.count,
+            wishlistCount: filteredRecords.filter { $0.status == .wishlist }.count,
+            // Persistent identifiers preserve the pre-#189 definition of a distinct saved tag,
+            // including a recoverable legacy store that happens to contain duplicate sync UUIDs.
+            flavourTagCount: Set(filteredRecords.flatMap {
+                $0.flavourTags.map(\.persistentModelID)
+            }).count,
+            editionTagCount: Set(filteredRecords.flatMap {
+                $0.editionTags.map(\.persistentModelID)
+            }).count,
+            specialTagCount: Set(filteredRecords.flatMap {
+                $0.specialTags.map(\.persistentModelID)
+            }).count,
             totalCaffeineMilligrams: consumedSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +),
             totalTaurineMilligrams: consumedSnapshots.compactMap(\.taurineMilligrams).reduce(0, +),
             totalSugarGrams: consumedSnapshots.compactMap(\.sugarGrams).reduce(0, +),
-            totalEstimatedSpend: trackingSnapshots.filter { $0.status != .wishlist }
+            totalEstimatedSpend: filteredRecords.filter { $0.status != .wishlist }
                 .compactMap(\.price).reduce(0, +),
-            statusBreakdown: CanStatus.allCases.map { status in
-                StatusBucket(status: status, count: filteredCans.filter { can in can.status == status }.count)
-            },
-            flavourBreakdown: Array(Self.bucket(
-              cans: filteredCans,
-              by: \.flavourTags,
-              labelsBrands: scope.brandID == nil,
-              preferences: preferences
-            ).prefix(5)),
-            editionRatingBreakdown: Self.averageRatingBuckets(
-              cans: filteredCans,
-              by: \.editionTags,
-              color: .editionTag,
-              labelsBrands: scope.brandID == nil,
-              preferences: preferences
-            ),
-            flavourRatingBreakdown: Array(Self.averageRatingBuckets(
-              cans: filteredCans,
-              by: \.flavourTags,
-              color: .flavourTag,
-              labelsBrands: scope.brandID == nil,
-              preferences: preferences
-            ).prefix(5)),
-            drankCansForStats: drankCans,
-            growthTimeline: growth,
-            drankGrowthTimeline: drankGrowth,
-            ratingHistogram: Self.ratingHistogram(cans: drankCans),
-            editionCompletionRows: Self.editionCompletionRows(
-              cans: cans,
-              tags: tags,
-              editionNames: Self.tagNames(
-                for: .edition,
-                tags: tags,
-                scope: scope,
-                preferences: preferences
-              ),
-              selectedStatus: selectedStatus
-            ),
-            contextInsights: ContextInsightsBuilder.build(from: drankCans)
+            statusBreakdown: statusBreakdown,
+            flavourBreakdown: flavourBreakdown,
+            editionRatingBreakdown: editionRatingBreakdown,
+            flavourRatingBreakdown: flavourRatingBreakdown,
+            growthTimeline: growthTimeline,
+            drankGrowthTimeline: drankGrowthTimeline,
+            ratingHistogram: ratingHistogram,
+            editionCompletionRows: completionRows,
+            contextInsights: contextInsights
         )
-
-        #if DEBUG
-        let duration = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
-        if duration > 5 {
-            print("StatsSnapshot recomputed \(filteredCans.count)/\(cans.count) cans in \(String(format: "%.1f", duration))ms")
-        }
-        #endif
     }
 
     private static func tagNames(
-      for kind: TagKind,
-      tags: [Tag],
-      scope: BrandScope,
-      preferences: BrandPreferencesDocument
+        for kindRaw: String,
+        tags: [StatsAnalysisTag],
+        labelsBrands: Bool,
+        brandNames: [BrandID: String]
     ) -> [String] {
-        Set(tags.filter { $0.kind == kind }.map { tag in
-          guard kind != .special, scope.brandID == nil, let brandID = tag.resolvedBrandID else {
-            return tag.name
-          }
-          // Saved names are authoritative for user-created and renamed brands; the document keeps
-          // the registry fallback for genuinely unresolved legacy identifiers.
-          let brandName = preferences.displayName(for: brandID)
-          return "\(brandName) · \(tag.name)"
+        Set(tags.filter { $0.kindRaw == kindRaw }.map { tag in
+            guard labelsBrands, let brandID = tag.brandID else { return tag.name }
+            return "\(brandNames[brandID] ?? "Unknown brand") · \(tag.name)"
         })
         .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private static func bucket(
-      cans: [Can],
-      by keyPath: KeyPath<Can, [Tag]>,
-      labelsBrands: Bool,
-      preferences: BrandPreferencesDocument
+        records: [StatsAnalysisRecord],
+        tags keyPath: KeyPath<StatsAnalysisRecord, [StatsAnalysisTagReference]>,
+        labelsBrands: Bool,
+        brandNames: [BrandID: String]
     ) -> [CategoryBucket] {
         var counts: [String: Int] = [:]
-        for can in cans {
-            let tags = can[keyPath: keyPath]
+        for record in records {
+            let tags = record[keyPath: keyPath]
             if tags.isEmpty {
-                counts[
-                  categoryLabel(
+                counts[categoryLabel(
                     "Unspecified",
-                    can: can,
+                    record: record,
                     labelsBrands: labelsBrands,
-                    preferences: preferences
-                  ),
-                  default: 0
-                ] += 1
+                    brandNames: brandNames
+                ), default: 0] += 1
             } else {
                 for tag in tags {
-                    counts[
-                      categoryLabel(
+                    counts[categoryLabel(
                         tag.name,
-                        can: can,
+                        record: record,
                         labelsBrands: labelsBrands,
-                        preferences: preferences
-                      ),
-                      default: 0
-                    ] += 1
+                        brandNames: brandNames
+                    ), default: 0] += 1
                 }
             }
         }
@@ -234,30 +478,31 @@ final class StatsDerivedResults: ObservableObject {
     }
 
     private static func averageRatingBuckets(
-      cans: [Can],
-      by keyPath: KeyPath<Can, [Tag]>,
-      color: SippedThemeColor.Role,
-      labelsBrands: Bool,
-      preferences: BrandPreferencesDocument
+        records: [StatsAnalysisRecord],
+        tags keyPath: KeyPath<StatsAnalysisRecord, [StatsAnalysisTagReference]>,
+        color: SippedThemeColor.Role,
+        labelsBrands: Bool,
+        brandNames: [BrandID: String]
     ) -> [AverageRatingBucket] {
         var ratingsByTag: [String: [Double]] = [:]
-        for can in cans where can.status == .drank && can.rating > 0 {
-            for tag in can[keyPath: keyPath] {
-                ratingsByTag[
-                  categoryLabel(
+        for record in records where record.status == .drank && record.rating > 0 {
+            for tag in record[keyPath: keyPath] {
+                ratingsByTag[categoryLabel(
                     tag.name,
-                    can: can,
+                    record: record,
                     labelsBrands: labelsBrands,
-                    preferences: preferences
-                  ),
-                  default: []
-                ]
-                  .append(can.rating)
+                    brandNames: brandNames
+                ), default: []].append(record.rating)
             }
         }
         return ratingsByTag.compactMap { name, ratings in
             guard !ratings.isEmpty else { return nil }
-            return AverageRatingBucket(category: name, average: ratings.reduce(0, +) / Double(ratings.count), count: ratings.count, color: color)
+            return AverageRatingBucket(
+                category: name,
+                average: ratings.reduce(0, +) / Double(ratings.count),
+                count: ratings.count,
+                color: color
+            )
         }
         .sorted {
             if $0.average == $1.average {
@@ -271,24 +516,27 @@ final class StatsDerivedResults: ObservableObject {
     }
 
     private static func categoryLabel(
-      _ name: String,
-      can: Can,
-      labelsBrands: Bool,
-      preferences: BrandPreferencesDocument
+        _ name: String,
+        record: StatsAnalysisRecord,
+        labelsBrands: Bool,
+        brandNames: [BrandID: String]
     ) -> String {
-      guard labelsBrands else { return name }
-      let brandName = preferences.displayName(for: can.resolvedBrandID)
-      return "\(brandName) · \(name)"
+        guard labelsBrands else { return name }
+        return "\(brandNames[record.brandID] ?? "Unknown brand") · \(name)"
     }
 
-    private static func timelineBaselineDate(in cans: [Can]) -> Date? {
-        let boughtFirst = cans.filter { $0.status == .bought || $0.status == .drank }.map(\.dateAdded).min()
-        let drankFirst = cans.filter { $0.status == .drank }.compactMap(\.dateDrank).min()
+    private static func timelineBaselineDate(in records: [StatsAnalysisRecord]) -> Date? {
+        let boughtFirst = records.filter { $0.status == .bought || $0.status == .drank }
+            .map(\.dateAdded).min()
+        let drankFirst = records.filter { $0.status == .drank }.compactMap(\.dateDrank).min()
         return [boughtFirst, drankFirst].compactMap { $0 }.min()
     }
 
-    private static func growthTimeline(in cans: [Can], baselineDate: Date?) -> [GrowthPoint] {
-        let points = cans
+    private static func growthTimeline(
+        in records: [StatsAnalysisRecord],
+        baselineDate: Date?
+    ) -> [GrowthPoint] {
+        let points = records
             .filter { $0.status == .bought || $0.status == .drank }
             .sorted { $0.dateAdded < $1.dateAdded }
             .enumerated()
@@ -296,35 +544,544 @@ final class StatsDerivedResults: ObservableObject {
         return withBaseline(points, prefix: "bought", baselineDate: baselineDate)
     }
 
-    private static func drankGrowthTimeline(in cans: [Can], baselineDate: Date?) -> [GrowthPoint] {
-        let points = cans
-            .filter { $0.status == .drank }
-            .compactMap { can -> Date? in can.dateDrank }
+    private static func drankGrowthTimeline(
+        in records: [StatsAnalysisRecord],
+        baselineDate: Date?
+    ) -> [GrowthPoint] {
+        let points = records.filter { $0.status == .drank }
+            .compactMap(\.dateDrank)
             .sorted()
             .enumerated()
             .map { GrowthPoint(id: "drank-\($0.offset)", date: $0.element, count: $0.offset + 1) }
         return withBaseline(points, prefix: "drank", baselineDate: baselineDate)
     }
 
-    private static func withBaseline(_ points: [GrowthPoint], prefix: String, baselineDate: Date?) -> [GrowthPoint] {
+    private static func withBaseline(
+        _ points: [GrowthPoint],
+        prefix: String,
+        baselineDate: Date?
+    ) -> [GrowthPoint] {
         guard let baselineDate else { return points }
         return [GrowthPoint(id: "\(prefix)-baseline", date: baselineDate, count: 0)] + points
     }
 
-    private static func ratingHistogram(cans: [Can]) -> [RatingBucket] {
-        let counts = Dictionary(grouping: cans.filter { $0.rating > 0 }, by: \.rating).mapValues(\.count)
-        return StatsView.ratingBreakdownValues.map { RatingBucket(rating: $0, count: counts[$0, default: 0]) }
+    private static func ratingHistogram(records: [StatsAnalysisRecord]) -> [RatingBucket] {
+        let counts = Dictionary(grouping: records.filter { $0.rating > 0 }, by: \.rating)
+            .mapValues(\.count)
+        return ratingBreakdownValues.map { RatingBucket(rating: $0, count: counts[$0, default: 0]) }
     }
 
-    private static func editionCompletionRows(cans: [Can], tags: [Tag], editionNames: [String], selectedStatus: CanStatus?) -> [EditionCompletionRow] {
+    private static func editionCompletionRows(
+        records: [StatsAnalysisRecord],
+        tags: [StatsAnalysisTag],
+        editionNames: [String],
+        selectedStatus: CanStatus?
+    ) -> [EditionCompletionRow] {
         editionNames.map { editionName in
-            let tag = tags.first { $0.name == editionName && $0.kind == .edition }
-            let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
-            let tried = cansInEdition.filter { $0.status == (selectedStatus ?? .drank) }.count
-            let total = tag?.completionTotal.map { max($0, tried) } ?? max(cansInEdition.count, tried, 1)
+            let tag = tags.first { $0.name == editionName && $0.kindRaw == TagKind.edition.rawValue }
+            let recordsInEdition = records.filter {
+                $0.editionTags.contains { $0.name == editionName }
+            }
+            let tried = recordsInEdition.filter { $0.status == (selectedStatus ?? .drank) }.count
+            let total = tag?.completionTotal.map { max($0, tried) }
+                ?? max(recordsInEdition.count, tried, 1)
             return EditionCompletionRow(name: editionName, tried: tried, total: total)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+}
 
+// Each Observation registration is one-shot. A retained chunk rearms only itself after a change,
+// which avoids accumulating stale callbacks when one record changes repeatedly. The callback keeps
+// the chunk weakly, breaking the model registrar -> callback -> store lifetime cycle.
+@MainActor
+private final class StatsObservationChunk {
+    enum Target {
+        case brand(BrandID)
+        case globalSpecial
+    }
+
+    weak var owner: StatsDerivedResults?
+    let target: Target
+    let generation: UUID
+    let cans: [Can]
+    let tags: [Tag]
+
+    init(
+        owner: StatsDerivedResults,
+        target: Target,
+        generation: UUID,
+        cans: [Can],
+        tags: [Tag]
+    ) {
+        self.owner = owner
+        self.target = target
+        self.generation = generation
+        self.cans = cans
+        self.tags = tags
+    }
+
+    func arm() {
+        guard let owner, owner.isObservationGenerationActive(generation) else { return }
+        withObservationTracking {
+            StatsDerivedResults.readObservedValues(cans: cans, tags: tags)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.recordChangeAndRearm()
+            }
+        }
+    }
+
+    private func recordChangeAndRearm() {
+        guard let owner, owner.isObservationGenerationActive(generation) else { return }
+        // The onChange callback already reached a later main-actor turn after the mutation. Arm the
+        // settled values before publishing a revision, so a recalculation can never begin while
+        // this chunk has an observation gap.
+        arm()
+        switch target {
+        case .brand(let brandID):
+            owner.recordObservedBrandChange(brandID, generation: generation)
+        case .globalSpecial:
+            owner.recordObservedSpecialTagChange(generation: generation)
+        }
+    }
+}
+
+@MainActor
+final class StatsDerivedResults: ObservableObject {
+    @Published private(set) var snapshot: StatsSnapshot?
+    @Published private(set) var brandObservedRevisions: [BrandID: UInt64] = [:]
+    @Published private(set) var globalSpecialObservedRevision: UInt64 = 0
+
+    private static let maximumCacheEntries = 16
+    private static let captureChunkSize = 50
+    private var cache: [StatsAnalysisRequest: StatsAnalysisOutput] = [:]
+    private var cacheOrder: [StatsAnalysisRequest] = []
+    private var updateGeneration = UUID()
+    private var observationInstallationTask: Task<Void, Never>?
+    private var observationChunks: [StatsObservationChunk] = []
+    private var activeObservationGenerations: Set<UUID> = []
+    private var buildingObservationGeneration: UUID?
+    private var installedObservationMembership: StatsSourceRevision?
+    private(set) var calculationCount = 0
+    private(set) var cacheHitCount = 0
+    private(set) var sourceCaptureCount = 0
+    private(set) var observationInstallationCount = 0
+
+    func deactivatePresentation() {
+        // Root calls this only when leaving the Stats tab. Immutable cached outputs and field
+        // observers survive, while live navigation arrays and an in-flight publication do not.
+        updateGeneration = UUID()
+        snapshot = nil
+    }
+
+    func sourceRevision(cans: [Can], tags: [Tag]) -> StatsSourceRevision {
+        makeSourceRevision(cans: cans, tags: tags, includesObservedMutations: true)
+    }
+
+    fileprivate func isObservationGenerationActive(_ generation: UUID) -> Bool {
+        activeObservationGenerations.contains(generation)
+    }
+
+    private func makeSourceRevision(
+        cans: [Can],
+        tags: [Tag],
+        includesObservedMutations: Bool
+    ) -> StatsSourceRevision {
+        var canMembership: [BrandID: StatsMembershipFingerprint] = [:]
+        var tagMembership: [BrandID: StatsMembershipFingerprint] = [:]
+        var specialMembership = StatsMembershipFingerprint()
+
+        // This is the only per-render source scan. It reads stable scalar identity and ownership,
+        // never a relationship or a large editable field.
+        for can in cans {
+            canMembership[can.resolvedBrandID, default: StatsMembershipFingerprint()]
+                .include(syncID: can.syncID, persistentID: can.persistentModelID)
+        }
+        for tag in tags {
+            if tag.kind == .special {
+                specialMembership.include(syncID: tag.syncID, persistentID: tag.persistentModelID)
+            } else if let brandID = tag.resolvedBrandID {
+                tagMembership[brandID, default: StatsMembershipFingerprint()]
+                    .include(syncID: tag.syncID, persistentID: tag.persistentModelID)
+            }
+        }
+
+        let brandIDs = Set(canMembership.keys).union(tagMembership.keys)
+        let brands = brandIDs.map { brandID in
+            StatsBrandSourceRevision(
+                brandID: brandID,
+                canMembership: canMembership[brandID] ?? StatsMembershipFingerprint(),
+                tagMembership: tagMembership[brandID] ?? StatsMembershipFingerprint(),
+                observedMutation: includesObservedMutations
+                    ? brandObservedRevisions[brandID, default: 0]
+                    : 0
+            )
+        }
+        .sorted { $0.brandID.rawValue < $1.brandID.rawValue }
+
+        return StatsSourceRevision(
+            brands: brands,
+            globalSpecialMembership: specialMembership,
+            globalSpecialMutation: includesObservedMutations ? globalSpecialObservedRevision : 0
+        )
+    }
+
+    // A cache hit performs only an O(n) live-ID rebind. No relationship, tag-name or analytical
+    // scan is repeated when Stats is selected again unchanged.
+    @discardableResult
+    func activateCached(
+        request: StatsAnalysisRequest,
+        liveCans: [Can],
+        liveTags: [Tag],
+        allCans: [Can],
+        allTags: [Tag],
+        sourceCaptureMilliseconds: Double = 0
+    ) async -> Bool {
+        guard let output = cache[request] else { return false }
+        // Reconcile observer ownership from scalar membership before publishing a hit. Normally
+        // this is a no-op; an off-tab insert, delete or brand move rebuilds chunks without reading
+        // relationships and cannot leave later edits attributed to the model's former brand.
+        scheduleObservationInstallation(cans: allCans, tags: allTags)
+        await observationInstallationTask?.value
+        guard !Task.isCancelled,
+              sourceRevision(cans: liveCans, tags: liveTags) == request.sourceRevision else {
+            return false
+        }
+        cacheHitCount += 1
+        touchCacheKey(request)
+        snapshot = makeSnapshot(
+            output: output,
+            liveCans: liveCans,
+            sourceCaptureMilliseconds: sourceCaptureMilliseconds,
+            analysisMilliseconds: 0,
+            wasCacheHit: true
+        )
+        return true
+    }
+
+    func update(
+        request: StatsAnalysisRequest,
+        scopedCans: [Can],
+        scopedTags: [Tag],
+        allCans: [Can],
+        allTags: [Tag],
+        brandNames: [BrandID: String],
+        allTagSelection: String
+    ) async {
+        if await activateCached(
+            request: request,
+            liveCans: scopedCans,
+            liveTags: scopedTags,
+            allCans: allCans,
+            allTags: allTags
+        ) {
+            return
+        }
+
+        let generation = UUID()
+        updateGeneration = generation
+        // Install one-shot field observers before copying values. Any edit that overlaps capture or
+        // structured background analysis changes the request revision and prevents a mixed snapshot from
+        // being published under the old cache key.
+        scheduleObservationInstallation(cans: allCans, tags: allTags)
+        await observationInstallationTask?.value
+        guard updateGeneration == generation, !Task.isCancelled else { return }
+        let sourceTrace = StatsPerformanceTrace.beginSourceCapture()
+        let captureStarted = CFAbsoluteTimeGetCurrent()
+        sourceCaptureCount += 1
+        guard let input = await captureInput(
+            request: request,
+            cans: scopedCans,
+            tags: scopedTags,
+            brandNames: brandNames,
+            allTagSelection: allTagSelection
+        ) else {
+            StatsPerformanceTrace.endSourceCapture(sourceTrace)
+            return
+        }
+        let captureMilliseconds = (CFAbsoluteTimeGetCurrent() - captureStarted) * 1_000
+        StatsPerformanceTrace.endSourceCapture(sourceTrace)
+        guard updateGeneration == generation, !Task.isCancelled else { return }
+
+        let analysisTrace = StatsPerformanceTrace.beginAnalysis()
+        let analysisStarted = CFAbsoluteTimeGetCurrent()
+        let output = await withTaskGroup(of: StatsAnalysisOutput?.self) { group in
+            // A structured child runs the Sendable value-only calculator away from MainActor. If
+            // the view task is cancelled, the child sees cancellation between analytical phases
+            // instead of continuing as an orphaned detached calculation.
+            group.addTask(priority: .userInitiated) {
+                StatsAnalysisCalculator.calculateCancellable(input)
+            }
+            return await group.next() ?? nil
+        }
+        let analysisMilliseconds = (CFAbsoluteTimeGetCurrent() - analysisStarted) * 1_000
+        StatsPerformanceTrace.endAnalysis(analysisTrace)
+        guard let output,
+              updateGeneration == generation,
+              !Task.isCancelled,
+              sourceRevision(cans: scopedCans, tags: scopedTags) == request.sourceRevision else {
+            return
+        }
+
+        calculationCount += 1
+        insert(output, for: request)
+        snapshot = makeSnapshot(
+            output: output,
+            liveCans: scopedCans,
+            sourceCaptureMilliseconds: captureMilliseconds,
+            analysisMilliseconds: analysisMilliseconds,
+            wasCacheHit: false
+        )
+
+        #if DEBUG
+        if captureMilliseconds + analysisMilliseconds > 5 {
+            print(
+                "StatsSnapshot request=\(request.hashValue) records=\(scopedCans.count) "
+                    + "capture=\(String(format: "%.1f", captureMilliseconds))ms "
+                    + "analysis=\(String(format: "%.1f", analysisMilliseconds))ms"
+            )
+        }
+        #endif
+    }
+
+    private func captureInput(
+        request: StatsAnalysisRequest,
+        cans: [Can],
+        tags: [Tag],
+        brandNames: [BrandID: String],
+        allTagSelection: String
+    ) async -> StatsAnalysisInput? {
+        var records: [StatsAnalysisRecord] = []
+        records.reserveCapacity(cans.count)
+        for start in stride(from: 0, to: cans.count, by: Self.captureChunkSize) {
+            guard !Task.isCancelled else { return nil }
+            let end = min(start + Self.captureChunkSize, cans.count)
+            records.append(contentsOf: cans[start..<end].map(StatsAnalysisRecord.init(can:)))
+            // Bounded chunks prevent relationship faulting from occupying one complete display frame.
+            await Task.yield()
+        }
+
+        var tagSnapshots: [StatsAnalysisTag] = []
+        tagSnapshots.reserveCapacity(tags.count)
+        for start in stride(from: 0, to: tags.count, by: Self.captureChunkSize) {
+            guard !Task.isCancelled else { return nil }
+            let end = min(start + Self.captureChunkSize, tags.count)
+            tagSnapshots.append(contentsOf: tags[start..<end].map(StatsAnalysisTag.init(tag:)))
+            await Task.yield()
+        }
+        return StatsAnalysisInput(
+            request: request,
+            records: records,
+            tags: tagSnapshots,
+            brandNames: brandNames,
+            allTagSelection: allTagSelection
+        )
+    }
+
+    private func makeSnapshot(
+        output: StatsAnalysisOutput,
+        liveCans: [Can],
+        sourceCaptureMilliseconds: Double,
+        analysisMilliseconds: Double,
+        wasCacheHit: Bool
+    ) -> StatsSnapshot {
+        let cansByID = Dictionary(uniqueKeysWithValues: liveCans.map { ($0.persistentModelID, $0) })
+        return StatsSnapshot(
+            request: output.request,
+            scope: output.request.scope,
+            filteredCans: output.filteredCanIDs.compactMap { cansByID[$0] },
+            flavourNames: output.flavourNames,
+            editionNames: output.editionNames,
+            specialNames: output.specialNames,
+            drankCount: output.drankCount,
+            boughtCount: output.boughtCount,
+            wishlistCount: output.wishlistCount,
+            flavourTagCount: output.flavourTagCount,
+            editionTagCount: output.editionTagCount,
+            specialTagCount: output.specialTagCount,
+            totalCaffeineMilligrams: output.totalCaffeineMilligrams,
+            totalTaurineMilligrams: output.totalTaurineMilligrams,
+            totalSugarGrams: output.totalSugarGrams,
+            totalEstimatedSpend: output.totalEstimatedSpend,
+            statusBreakdown: output.statusBreakdown,
+            flavourBreakdown: output.flavourBreakdown,
+            editionRatingBreakdown: output.editionRatingBreakdown,
+            flavourRatingBreakdown: output.flavourRatingBreakdown,
+            drankCansForStats: output.drankCanIDs.compactMap { cansByID[$0] },
+            growthTimeline: output.growthTimeline,
+            drankGrowthTimeline: output.drankGrowthTimeline,
+            ratingHistogram: output.ratingHistogram,
+            editionCompletionRows: output.editionCompletionRows,
+            contextInsights: output.contextInsights,
+            brandStatisticsRecords: output.brandStatisticsRecords,
+            sourceCaptureMilliseconds: sourceCaptureMilliseconds,
+            analysisMilliseconds: analysisMilliseconds,
+            wasCacheHit: wasCacheHit
+        )
+    }
+
+    private func insert(_ output: StatsAnalysisOutput, for key: StatsAnalysisRequest) {
+        if cache[key] == nil, cache.count >= Self.maximumCacheEntries, let oldest = cacheOrder.first {
+            cache.removeValue(forKey: oldest)
+            cacheOrder.removeFirst()
+        }
+        cache[key] = output
+        touchCacheKey(key)
+    }
+
+    private func touchCacheKey(_ key: StatsAnalysisRequest) {
+        cacheOrder.removeAll { $0 == key }
+        cacheOrder.append(key)
+    }
+
+    private func scheduleObservationInstallation(cans: [Can], tags: [Tag]) {
+        let membership = makeSourceRevision(
+            cans: cans,
+            tags: tags,
+            includesObservedMutations: false
+        )
+        // Filter, theme and value-only request changes reuse the already-armed field observers.
+        // Only insertion, deletion or ownership changes rebuild the bounded chunks.
+        guard installedObservationMembership != membership else { return }
+        installedObservationMembership = membership
+        observationInstallationCount += 1
+        let generation = UUID()
+        if let buildingObservationGeneration {
+            // A newer membership supersedes only the partial replacement. The last complete
+            // generation remains active until the new replacement is fully armed.
+            activeObservationGenerations.remove(buildingObservationGeneration)
+        }
+        buildingObservationGeneration = generation
+        activeObservationGenerations.insert(generation)
+        observationInstallationTask?.cancel()
+        observationInstallationTask = Task { @MainActor [weak self, cans, tags] in
+            let performanceInterval = StatsPerformanceTrace.beginObservationInstallation()
+            let replacement = await self?.makeObservationChunks(
+                generation: generation,
+                cans: cans,
+                tags: tags
+            )
+            StatsPerformanceTrace.endObservationInstallation(performanceInterval)
+            guard let self,
+                  self.buildingObservationGeneration == generation,
+                  !Task.isCancelled,
+                  let replacement else {
+                self?.activeObservationGenerations.remove(generation)
+                return
+            }
+            // The old complete set observed every existing model throughout construction. Swap
+            // only after every replacement chunk is armed, then invalidate all older callbacks.
+            self.observationChunks = replacement
+            self.buildingObservationGeneration = nil
+            self.activeObservationGenerations = [generation]
+        }
+    }
+
+    private func makeObservationChunks(
+        generation: UUID,
+        cans: [Can],
+        tags: [Tag]
+    ) async -> [StatsObservationChunk]? {
+        var replacement: [StatsObservationChunk] = []
+        let cansByBrand = Dictionary(grouping: cans, by: \.resolvedBrandID)
+        let ownedTagsByBrand = Dictionary(grouping: tags.filter { $0.kind != .special }) {
+            $0.resolvedBrandID ?? BrandID(rawValue: "stats-unresolved-tag")
+        }
+        let brandIDs = Set(cansByBrand.keys).union(ownedTagsByBrand.keys)
+
+        for brandID in brandIDs.sorted(by: { $0.rawValue < $1.rawValue }) {
+            let cans = cansByBrand[brandID, default: []]
+            let tags = ownedTagsByBrand[brandID, default: []]
+            for start in stride(from: 0, to: max(cans.count, tags.count), by: Self.captureChunkSize) {
+                guard activeObservationGenerations.contains(generation),
+                      !Task.isCancelled else { return nil }
+                let canEnd = min(start + Self.captureChunkSize, cans.count)
+                let tagEnd = min(start + Self.captureChunkSize, tags.count)
+                let canChunk = start < canEnd ? Array(cans[start..<canEnd]) : []
+                let tagChunk = start < tagEnd ? Array(tags[start..<tagEnd]) : []
+                let chunk = StatsObservationChunk(
+                    owner: self,
+                    target: .brand(brandID),
+                    generation: generation,
+                    cans: canChunk,
+                    tags: tagChunk
+                )
+                replacement.append(chunk)
+                chunk.arm()
+                await Task.yield()
+            }
+        }
+
+        let specialTags = tags.filter { $0.kind == .special }
+        for start in stride(from: 0, to: specialTags.count, by: Self.captureChunkSize) {
+            guard activeObservationGenerations.contains(generation),
+                  !Task.isCancelled else { return nil }
+            let end = min(start + Self.captureChunkSize, specialTags.count)
+            let chunk = Array(specialTags[start..<end])
+            let observation = StatsObservationChunk(
+                owner: self,
+                target: .globalSpecial,
+                generation: generation,
+                cans: [],
+                tags: chunk
+            )
+            replacement.append(observation)
+            observation.arm()
+            await Task.yield()
+        }
+        return replacement
+    }
+
+    fileprivate static func readObservedValues(cans: [Can], tags: [Tag]) {
+        for can in cans {
+            _ = can.brandIDRaw
+            _ = can.backupID
+            _ = can.catalogueDrinkIDRaw
+            _ = can.name
+            _ = can.statusRaw
+            _ = can.rating
+            _ = can.isFavourite
+            _ = can.dateAdded
+            _ = can.dateBought
+            _ = can.dateDrank
+            _ = can.customPrice
+            _ = can.customCaffeineMilligrams
+            _ = can.customTaurineMilligrams
+            _ = can.customSugarGrams
+            _ = can.customSizeMilliliters
+            _ = can.sizeRaw
+            _ = can.moodTagRaw
+            _ = can.occasionTagRaw
+            _ = can.moodTags
+            _ = can.occasionTags
+            // Can chunks own relationship membership only. Tag-owned chunks below observe scalar
+            // fields once, preventing a popular tag rename from firing once per referencing chunk.
+            _ = can.flavourTags.map(\.persistentModelID)
+            _ = can.editionTags.map(\.persistentModelID)
+            _ = can.specialTags.map(\.persistentModelID)
+        }
+        for tag in tags {
+            _ = tag.syncID
+            _ = tag.name
+            _ = tag.kindRaw
+            _ = tag.brandIDRaw
+            _ = tag.caffeineMilligrams
+            _ = tag.taurineMilligrams
+            _ = tag.sugarGrams
+            _ = tag.completionTotal
+        }
+    }
+
+    fileprivate func recordObservedBrandChange(_ brandID: BrandID, generation: UUID) {
+        guard activeObservationGenerations.contains(generation) else { return }
+        var revisions = brandObservedRevisions
+        revisions[brandID, default: 0] &+= 1
+        brandObservedRevisions = revisions
+    }
+
+    fileprivate func recordObservedSpecialTagChange(generation: UUID) {
+        guard activeObservationGenerations.contains(generation) else { return }
+        globalSpecialObservedRevision &+= 1
+    }
 }

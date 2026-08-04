@@ -2,119 +2,155 @@ import SwiftUI
 import SwiftData
 import Charts
 
+nonisolated struct StatsAnalysisTaskIdentity: Hashable {
+    let request: StatsAnalysisRequest
+    let canCalculateColdResult: Bool
+}
+
 extension StatsView {
-    // Derived analytics are isolated from the view tree so SwiftUI body type-checking stays smaller.
-    var statsDataSignature: Int {
-        var hasher = Hasher()
-        // Scope is a first-class cache dimension even when two scopes currently resolve to the
-        // same records. This prevents a later enablement change from reusing the wrong snapshot.
-        hasher.combine(brandScope)
-        // Brand names are embedded in combined-scope labels, so a Settings rename must publish a
-        // fresh derived snapshot even when the underlying cans and tags did not change.
-        hasher.combine(brandStatisticsPreferencesRevision)
-        hasher.combine(wishlistFeaturesEnabled)
-        for can in cans {
-            hasher.combine(String(describing: can.persistentModelID))
-            hasher.combine(can.backupID)
-            hasher.combine(can.brandIDRaw)
-            hasher.combine(can.catalogueDrinkIDRaw)
-            hasher.combine(can.name)
-            hasher.combine(can.status.rawValue)
-            hasher.combine(can.rating)
-            hasher.combine(can.buyAgain?.rawValue)
-            // Silly Stats is rendered from these live fields, so editing any one of them must
-            // invalidate the shared Stats signature even when the main rating is unchanged.
-            hasher.combine(can.tasteRating)
-            hasher.combine(can.canDesignRating)
-            hasher.combine(can.chaosRating)
-            hasher.combine(can.emotionalAttachmentRating)
-            hasher.combine(can.isFavourite)
-            hasher.combine(can.dateAdded)
-            hasher.combine(can.dateBought)
-            hasher.combine(can.dateDrank)
-            hasher.combine(can.displayMoodTags)
-            hasher.combine(can.displayOccasionTags)
-            hasher.combine(can.customPrice)
-            hasher.combine(can.customCaffeineMilligrams)
-            hasher.combine(can.customTaurineMilligrams)
-            hasher.combine(can.customSugarGrams)
-            // Nutrition totals are scaled by the effective can size, so size-only edits must
-            // invalidate the cached Stats snapshot too.
-            hasher.combine(can.size?.rawValue)
-            hasher.combine(can.customSizeMilliliters)
-            // Relationship order has no analytical meaning. An order-independent fold avoids
-            // allocating and sorting three temporary arrays whenever Stats reevaluates its cache.
-            hasher.combine(unorderedTagSignature(can.flavourTags))
-            hasher.combine(unorderedTagSignature(can.editionTags))
-            hasher.combine(unorderedTagSignature(can.specialTags))
-        }
-        for tag in tags {
-            hasher.combine(String(describing: tag.persistentModelID))
-            hasher.combine(tag.name)
-            hasher.combine(tag.kind.rawValue)
-            hasher.combine(tag.brandIDRaw)
-            hasher.combine(tag.completionTotal)
-            hasher.combine(tag.caffeineMilligrams)
-            hasher.combine(tag.taurineMilligrams)
-            hasher.combine(tag.sugarGrams)
-        }
-        hasher.combine(selectedStatus?.rawValue)
-        hasher.combine(selectedEditionName)
-        hasher.combine(selectedSpecialName)
-        hasher.combine(selectedFlavourName)
-        return hasher.finalize()
-    }
-
-    private func unorderedTagSignature(_ tags: [Tag]) -> Int {
-        // XOR makes the fold independent of SwiftData relationship ordering; the count prevents
-        // an even number of identical hashes from looking the same as an empty relationship.
-        tags.reduce(tags.count) { signature, tag in
-            signature ^ tag.persistentModelID.hashValue
-        }
-    }
-
-    func updateDerivedStats(signature: Int) {
-        // Store the already-computed signature before publishing the matching snapshot. Render-time
-        // getters can then validate the cache in O(1) rather than rebuilding this hash repeatedly.
-        activeStatsSignature = signature
-        derivedStats.update(
-            cans: cans,
-            tags: tags,
+    // The request performs one scalar membership pass and incorporates the store's per-brand
+    // Observation counters. It never walks a Can relationship during SwiftUI view evaluation.
+    var statsAnalysisRequest: StatsAnalysisRequest {
+        let scopedCans = cans
+        let scopedTags = tags
+        let sourceRevision = derivedStats.sourceRevision(cans: scopedCans, tags: scopedTags)
+        let brandIDs = Set(sourceRevision.brands.map(\.brandID))
+        return StatsAnalysisRequest(
             scope: brandScope,
-            preferences: brandPreferencesController.document,
+            sourceRevision: sourceRevision,
+            preferencesRevision: statsPreferencesRevision(brandIDs: brandIDs),
+            defaultsRevision: statsDefaultsRevision(brandIDs: brandIDs),
+            wishlistFeaturesEnabled: wishlistFeaturesEnabled,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
             selectedSpecialName: selectedSpecialName,
-            selectedFlavourName: selectedFlavourName,
-            allTagSelection: Self.allTagSelection,
-            signature: signature
+            selectedFlavourName: selectedFlavourName
+        )
+    }
+
+    var statsAnalysisTaskIdentity: StatsAnalysisTaskIdentity {
+        StatsAnalysisTaskIdentity(
+            request: statsAnalysisRequest,
+            canCalculateColdResult: hasPresentedFirstMaterialFrame
+        )
+    }
+
+    // Legacy Brand Statistics cache APIs accept an integer revision. Hashing the already-bounded
+    // request is O(1) with respect to relationships and remains stable for this process lifetime.
+    var statsDataSignature: Int {
+        (activeStatsRequest ?? currentStatsSnapshot?.request)?.hashValue
+            ?? statsAnalysisRequest.hashValue
+    }
+
+    private func statsPreferencesRevision(brandIDs: Set<BrandID>) -> Int {
+        var hasher = Hasher()
+        hasher.combine(brandScope)
+        for brandID in brandIDs.sorted(by: { $0.rawValue < $1.rawValue }) {
+            hasher.combine(brandID)
+            // Only configured copy used by this scope participates; a theme or unrelated brand
+            // preference therefore cannot rebuild an individual brand's analytics.
+            hasher.combine(brandPreferencesController.document.displayName(for: brandID))
+        }
+        return hasher.finalize()
+    }
+
+    private func statsDefaultsRevision(brandIDs: Set<BrandID>) -> Int {
+        var hasher = Hasher()
+        for brandID in brandIDs.sorted(by: { $0.rawValue < $1.rawValue }) {
+            let values = BrandDefaultsStore.values(for: brandID)
+            hasher.combine(brandID)
+            hasher.combine(values.estimatedPrice)
+            hasher.combine(values.sizeRaw)
+        }
+        // Reading the complete document wakes this view when any default changes, but only the
+        // effective values above enter the request. An unrelated brand's edit therefore does not
+        // invalidate this scope. Legacy Monster defaults participate only when Monster is scoped.
+        _ = brandDefaultsData.count
+        if brandIDs.contains(.monsterEnergy) {
+            hasher.combine(legacyDefaultEstimatedPrice)
+            hasher.combine(legacyDefaultSizeRaw)
+        }
+        return hasher.finalize()
+    }
+
+    var statsBrandNames: [BrandID: String] {
+        let brandIDs = Set(cans.map(\.resolvedBrandID)).union(tags.compactMap(\.resolvedBrandID))
+        return Dictionary(uniqueKeysWithValues: brandIDs.map { brandID in
+            (brandID, brandPreferencesController.document.displayName(for: brandID))
+        })
+    }
+
+    func updateDerivedStats(request: StatsAnalysisRequest) async {
+        let scopedCans = cans
+        let scopedTags = tags
+        if activeStatsRequest == request,
+           let snapshot = derivedStats.snapshot,
+           snapshot.request == request {
+            // The first-frame gate deliberately restarts a cold task. A warm cache hit may have
+            // completed before that frame, so reuse its published snapshot without rebinding or
+            // resetting the independently owned Scoped Overview readiness state.
+            presentedStatsSnapshot = snapshot
+            if !isCoreAnalyticsReady {
+                isCoreAnalyticsReady = true
+                analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
+                    transitionID: transitionID,
+                    snapshot: derivedStats.snapshot
+                )
+            }
+            return
+        }
+        activeStatsRequest = request
+        isCoreAnalyticsReady = false
+
+        let didActivateCache = await derivedStats.activateCached(
+            request: request,
+            liveCans: scopedCans,
+            liveTags: scopedTags,
+            allCans: allCans,
+            allTags: allTags
+        )
+        // A frame, filter, or source revision can cancel this task while observer reconciliation
+        // is suspended. Only the task that still owns the visible request may publish readiness or
+        // rotate the store's calculation generation.
+        guard !Task.isCancelled, activeStatsRequest == request else { return }
+        if didActivateCache {
+            guard let snapshot = derivedStats.snapshot,
+                  snapshot.request == request else { return }
+            presentedStatsSnapshot = snapshot
+            isCoreAnalyticsReady = true
+            analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
+                transitionID: transitionID,
+                snapshot: derivedStats.snapshot
+            )
+            return
+        }
+        // A cold request never executes fallback analytics during the mount frame. The frame probe
+        // flips this gate, after which bounded source chunks and the structured calculator may start.
+        guard hasPresentedFirstMaterialFrame else { return }
+
+        await derivedStats.update(
+            request: request,
+            scopedCans: scopedCans,
+            scopedTags: scopedTags,
+            allCans: allCans,
+            allTags: allTags,
+            brandNames: statsBrandNames,
+            allTagSelection: Self.allTagSelection
+        )
+        guard !Task.isCancelled,
+              let snapshot = derivedStats.snapshot,
+              snapshot.request == request,
+              activeStatsRequest == request else { return }
+        presentedStatsSnapshot = snapshot
+        isCoreAnalyticsReady = true
+        analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
+            transitionID: transitionID,
+            snapshot: derivedStats.snapshot
         )
     }
 
     var filteredCans: [Can] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature {
-            return snapshot.filteredCans
-        }
-        return cans.filter { can in
-            if let selectedStatus, can.status != selectedStatus { return false }
-            if selectedFlavourName != Self.allTagSelection,
-               !can.flavourTags.contains(where: {
-                   statsCategoryLabel($0.name, can: can) == selectedFlavourName
-               }) {
-                return false
-            }
-            if selectedEditionName != Self.allTagSelection,
-               !can.editionTags.contains(where: {
-                   statsCategoryLabel($0.name, can: can) == selectedEditionName
-               }) {
-                return false
-            }
-            if selectedSpecialName != Self.allTagSelection,
-               !can.specialTags.contains(where: { $0.name == selectedSpecialName }) {
-                return false
-            }
-            return true
-        }
+        currentStatsSnapshot?.filteredCans ?? []
     }
 
     var isShowingAllStats: Bool {
@@ -127,49 +163,55 @@ extension StatsView {
     }
 
     var flavourNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.flavourNames }
-        return tagNames(for: .flavour)
+        currentStatsSnapshot?.flavourNames ?? []
     }
 
     var editionNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.editionNames }
-        return tagNames(for: .edition)
+        currentStatsSnapshot?.editionNames ?? []
     }
 
     var specialNames: [String] {
-        if let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature { return snapshot.specialNames }
-        return tagNames(for: .special)
+        currentStatsSnapshot?.specialNames ?? []
     }
 
     var currentStatsSnapshot: StatsSnapshot? {
-        guard let snapshot = derivedStats.snapshot, snapshot.signature == activeStatsSignature else { return nil }
-        return snapshot
+        Self.resolvedPresentationSnapshot(
+            activeRequest: activeStatsRequest,
+            publishedSnapshot: derivedStats.snapshot,
+            retainedSnapshot: presentedStatsSnapshot
+        )
     }
 
-    var drankCount: Int { currentStatsSnapshot?.drankCount ?? filteredCans.filter { $0.status == .drank }.count }
-    var boughtCount: Int { currentStatsSnapshot?.boughtCount ?? filteredCans.filter { $0.status == .bought }.count }
-    var wishlistCount: Int { currentStatsSnapshot?.wishlistCount ?? filteredCans.filter { $0.status == .wishlist }.count }
-    var flavourTagCount: Int { currentStatsSnapshot?.flavourTagCount ?? Set(filteredCans.flatMap { $0.flavourTags.map(\.persistentModelID) }).count }
-    var editionTagCount: Int { currentStatsSnapshot?.editionTagCount ?? Set(filteredCans.flatMap { $0.editionTags.map(\.persistentModelID) }).count }
-    var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? Set(filteredCans.flatMap { $0.specialTags.map(\.persistentModelID) }).count }
+    static func resolvedPresentationSnapshot(
+        activeRequest: StatsAnalysisRequest?,
+        publishedSnapshot: StatsSnapshot?,
+        retainedSnapshot: StatsSnapshot?
+    ) -> StatsSnapshot? {
+        if let activeRequest,
+           let snapshot = publishedSnapshot,
+           snapshot.request == activeRequest {
+            return snapshot
+        }
+        // A retained snapshot belongs only to this mounted StatsView identity. It therefore bridges
+        // an outgoing tab frame or an in-place refresh, but cannot leak into the next Stats entry.
+        return retainedSnapshot
+    }
+
+    var drankCount: Int { currentStatsSnapshot?.drankCount ?? 0 }
+    var boughtCount: Int { currentStatsSnapshot?.boughtCount ?? 0 }
+    var wishlistCount: Int { currentStatsSnapshot?.wishlistCount ?? 0 }
+    var flavourTagCount: Int { currentStatsSnapshot?.flavourTagCount ?? 0 }
+    var editionTagCount: Int { currentStatsSnapshot?.editionTagCount ?? 0 }
+    var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? 0 }
     var totalCaffeineMilligrams: Int {
-        if let value = currentStatsSnapshot?.totalCaffeineMilligrams { return value }
-        return filteredCans.filter { $0.status == .drank }
-            .map { BrandStatisticsRecordSnapshot(can: $0) }
-            .compactMap(\.caffeineMilligrams).reduce(0, +)
+        currentStatsSnapshot?.totalCaffeineMilligrams ?? 0
     }
 
     var totalTaurineMilligrams: Int {
-        if let value = currentStatsSnapshot?.totalTaurineMilligrams { return value }
-        return filteredCans.filter { $0.status == .drank }
-            .map { BrandStatisticsRecordSnapshot(can: $0) }
-            .compactMap(\.taurineMilligrams).reduce(0, +)
+        currentStatsSnapshot?.totalTaurineMilligrams ?? 0
     }
     var totalSugarGrams: Int {
-        if let value = currentStatsSnapshot?.totalSugarGrams { return value }
-        return filteredCans.filter { $0.status == .drank }
-            .map { BrandStatisticsRecordSnapshot(can: $0) }
-            .compactMap(\.sugarGrams).reduce(0, +)
+        currentStatsSnapshot?.totalSugarGrams ?? 0
     }
     var nutritionAndSpendStats: [MeasurementStatItem] {
         [
@@ -208,14 +250,12 @@ extension StatsView {
                 )
             }
         }
-        return WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled).map { status in
-            StatusBucket(status: status, count: filteredCans.filter { $0.status == status }.count)
-        }
+        return []
     }
 
     var flavourBreakdown: [CategoryBucket] {
         if let value = currentStatsSnapshot?.flavourBreakdown { return value }
-        return Array(bucket(by: \.flavourTags).prefix(5))
+        return []
     }
 
     var flavourTagCloudSourceCans: [Can] {
@@ -269,12 +309,12 @@ extension StatsView {
 
     var editionRatingBreakdown: [AverageRatingBucket] {
         if let value = currentStatsSnapshot?.editionRatingBreakdown { return value }
-        return averageRatingBuckets(by: \.editionTags, color: .editionTag)
+        return []
     }
 
     var flavourRatingBreakdown: [AverageRatingBucket] {
         if let value = currentStatsSnapshot?.flavourRatingBreakdown { return value }
-        return Array(averageRatingBuckets(by: \.flavourTags, color: .flavourTag).prefix(5))
+        return []
     }
 
     var topEditionRating: AverageRatingBucket? {
@@ -287,42 +327,22 @@ extension StatsView {
 
     var drankCansForStats: [Can] {
         if let value = currentStatsSnapshot?.drankCansForStats { return value }
-        return filteredCans.filter { $0.status == .drank }
+        return []
     }
 
     var totalEstimatedSpend: Double {
         if let value = currentStatsSnapshot?.totalEstimatedSpend { return value }
-        return filteredCans
-            .filter { $0.status != .wishlist }
-            .map { BrandStatisticsRecordSnapshot(can: $0) }
-            .compactMap(\.price)
-            .reduce(0, +)
+        return 0
     }
 
     var growthTimeline: [GrowthPoint] {
         if let value = currentStatsSnapshot?.growthTimeline { return value }
-        let sorted = filteredCans
-            .filter { $0.status == .bought || $0.status == .drank }
-            .sorted { $0.dateAdded < $1.dateAdded }
-        let points = sorted.enumerated().map { idx, can in
-            GrowthPoint(id: "bought-\(idx)", date: can.dateAdded, count: idx + 1)
-        }
-        return timelineWithBaseline(points, prefix: "bought")
+        return []
     }
 
     var drankGrowthTimeline: [GrowthPoint] {
         if let value = currentStatsSnapshot?.drankGrowthTimeline { return value }
-        let sorted = filteredCans
-            .filter { $0.status == .drank }
-            .compactMap { can -> (Can, Date)? in
-                guard let date = can.dateDrank else { return nil }
-                return (can, date)
-            }
-            .sorted { $0.1 < $1.1 }
-        let points = sorted.enumerated().map { idx, pair in
-            GrowthPoint(id: "drank-\(idx)", date: pair.1, count: idx + 1)
-        }
-        return timelineWithBaseline(points, prefix: "drank")
+        return []
     }
 
     var showDrankLine: Bool { !drankGrowthTimeline.isEmpty }
@@ -331,10 +351,7 @@ extension StatsView {
     var ratingHistogram: [RatingBucket] {
         if let value = currentStatsSnapshot?.ratingHistogram { return value }
 
-        let rated = drankCansForStats.filter { $0.rating > 0 }
-        return stride(from: 0.5, through: 5.0, by: 0.5).map { r in
-            RatingBucket(rating: r, count: rated.filter { $0.rating == r }.count)
-        }
+        return []
     }
 
     var sillyRatingComparison: [DualRatingBucket] {
@@ -609,20 +626,7 @@ extension StatsView {
     }
 
     var editionCompletionRows: [EditionCompletionRow] {
-        if let value = currentStatsSnapshot?.editionCompletionRows { return value }
-        return editionNames.map { editionName in
-            let tag = tags.first { $0.name == editionName && $0.kind == .edition }
-            let cansInEdition = cans.filter { $0.editionTags.contains { $0.name == editionName } }
-            let tried = cansInEdition.filter { $0.status == (selectedStatus ?? .drank) }.count
-            let total: Int
-            if let custom = tag?.completionTotal {
-                total = max(custom, tried)
-            } else {
-                total = max(cansInEdition.count, tried, 1)
-            }
-            return EditionCompletionRow(name: editionName, tried: tried, total: total)
-        }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        currentStatsSnapshot?.editionCompletionRows ?? []
     }
 
     func heatmapColor(for count: Int) -> SippedThemeColor {
