@@ -44,11 +44,20 @@ private struct StatsPlatformFrameProbe: UIViewRepresentable {
         context.coordinator.schedule()
     }
 
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        // A display link retains its target while scheduled. Explicit teardown prevents a removed
+        // SwiftUI probe from surviving until a later run-loop callback breaks that relationship.
+        coordinator.cancel()
+    }
+
     @MainActor
     final class Coordinator: NSObject {
         let onFrame: @MainActor @Sendable () -> Void
         private var displayLink: CADisplayLink?
         private var didReport = false
+        // The first callback precedes Core Animation's pending commit. Reporting on the following
+        // callback ensures one complete submission opportunity occurred while the probe was live.
+        private var remainingDisplayLinks = 2
 
         init(onFrame: @escaping @MainActor @Sendable () -> Void) {
             self.onFrame = onFrame
@@ -62,11 +71,19 @@ private struct StatsPlatformFrameProbe: UIViewRepresentable {
         }
 
         @objc private func displayLinkFired() {
+            remainingDisplayLinks -= 1
+            guard remainingDisplayLinks == 0 else { return }
             displayLink?.invalidate()
             displayLink = nil
             guard !didReport else { return }
             didReport = true
             onFrame()
+        }
+
+        func cancel() {
+            didReport = true
+            displayLink?.invalidate()
+            displayLink = nil
         }
 
         deinit {

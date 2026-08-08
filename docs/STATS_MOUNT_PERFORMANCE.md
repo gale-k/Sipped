@@ -12,15 +12,22 @@ separately, two re-entry warm-ups are discarded, and the retained dataset contai
 
 The app records three independent boundaries with `CFAbsoluteTime` and `OSSignposter`:
 
-1. Stats selection to the first display-link-confirmed material frame.
-2. That first frame to the display-link-confirmed Filters card, which is the first interactive Stats
+1. Stats selection to the second display-link callback after the material probe enters the window.
+   The first callback precedes Core Animation's pending commit; waiting for the next callback gives
+   that hierarchy one complete submission opportunity before it is reported.
+2. That boundary to the equivalent Filters-card callback, which is the first interactive Stats
    content.
 3. Stats selection to publication of both core analysis and Scoped Overview analysis.
 
 XCTest waits for accessibility markers that contain the app-clock duration as their value. Its tap,
-polling, and assertion overhead is therefore outside the recorded interval. The pre-change worktree
-uses the same selection and display-link boundaries for its directly comparable
-selection-to-interactive result.
+polling, and assertion overhead is therefore outside the recorded interval. The historical tables
+retain the original one-callback boundary; the final-resolution table uses the stricter two-callback
+boundary and still applies the same fixed ceilings.
+
+The display-link value is an app scheduling boundary rather than a direct measurement of illuminated
+pixels. A Core Animation diagnostic showed the former one-callback probe firing about 80 ms before
+the next transaction, so the production probe now waits for the following callback. The stricter
+boundary still passes every fixed warm budget below.
 
 ## Deterministic fixtures
 
@@ -117,6 +124,38 @@ results were 155.198/161.697 ms and 154.715/159.396 ms. The first-frame p95 valu
 definitive run by only 0.307 ms and 0.322 ms, and all three runs passed the same fixed budgets. This
 confirms the recorded improvement is repeatable rather than a single favourable sample.
 
+After replacing the fully visible sentinel with the 15%-visible look-ahead probe, another complete
+small-fixture run retained 20 fresh re-entries. Selection-to-first-frame p50/p95 was
+182.187/182.404 ms, first-frame-to-interactive p50/p95 was 0.092/0.166 ms, and analytics p50/p95 was
+65.655/67.984 ms with a 67.993 ms maximum. The directly comparable selection-to-interactive p95 was
+182.522 ms, so all four fixed small-fixture ceilings still passed after the jitter correction.
+
+### Scroll ETTrace reproduction
+
+Manual iPhone testing still found jitter while scrolling after the viewport look-ahead change. To
+reproduce that distinct problem, a symbolicated ETTrace captured the same deterministic journey
+before and after the scroll-specific changes: iPhone 17 Pro Max Simulator on iOS 26.5, Debug build,
+the 1,000-record `stats-performance-large` fixture, entry to Stats, and 12 full-height upward swipes.
+The temporary trace driver and injected ETTrace framework were removed after capture.
+
+| Same-flow trace measurement | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Capture duration | 41.571017 s | 40.936897 s | 1.5% |
+| Main-thread active time | 10.098988 s | 5.766184 s | 42.9% |
+| Swift Charts inclusive time | 13.938260 s | 2.262866 s | 83.8% |
+| `LayoutEngineBox.sizeThatFits` inclusive time | 9.655571 s | 4.635212 s | 52.0% |
+| Live `StatsView.cans` filtering | 0.226635 s | 0.020882 s | 90.8% |
+| Lazy-layout subview application | 1.535490 s | 1.035137 s | 32.6% |
+| `ForEach` subview application | 2.385689 s | 1.587140 s | 33.5% |
+
+Inclusive stack values overlap with their descendants and must not be added together. The before
+trace showed that every progressive card admission invalidated the Stats root, rescanned 1,000 live
+records, rebuilt a deeply nested conditional row type, and repeatedly reconstructed up to 1,000
+Collection Growth marks during its reveal animation. The after trace follows the identical fixture
+and gestures, with app symbols resolving in both captures; it therefore confirms that the measured
+CPU and layout reduction is reproducible for the reported journey. ETTrace does not replace the
+physical-device hitch metric, so the hardware gate below remains explicitly pending.
+
 ### Hitch evidence boundary
 
 The hardware acceptance budget is a hitch-time ratio below 5 ms/s across five warm 1,000-record
@@ -126,16 +165,28 @@ entries and their Fridge resets, matching Apple's “good” responsiveness band
 This restriction is evidence-driven: on Xcode 26.6 with the iOS 26.5 Simulator the same test executed
 successfully but exported an empty metrics array, while an independent `Animation Hitches`
 Instruments attempt failed with `Hitches is not supported on this platform.` An empty metric is
-therefore never presented as a zero-hitch pass. The signed hardware test runner built, but Xcode's
-device preflight remained at `Unlock Kai’s iPhone to Continue`; the waiting run was stopped without a
-measurement. The physical hitch result remains a release gate rather than a claimed pass.
+therefore never presented as a zero-hitch pass.
+
+The signed hardware test later built, installed, launched, and completed after the phone was
+unlocked. It reported 76 hitches totalling 1.816834 seconds and a 31.489866 ms/s hitch-time ratio, so
+the below-5 ms/s gate failed. The trace exposed the original frame scheduler continuing to admit
+prefetched rows while their sentinel was off-screen. The first replacement rejected off-screen work,
+but manual iPhone testing then found a smaller jitter when a fully visible one-point sentinel admitted
+the next expensive card under the scrolling finger. A later symbolicated audit confirmed that even
+the 15%-visible look-ahead still changed `ForEach` membership and vertical content geometry during
+the gesture. The final correction removes custom progressive admission completely: every stable row
+ID exists from the first layout pass, while `LazyVStack` and deferred row closures retain lazy body
+construction. Simulator UI coverage proves deep content remains unmounted until scrolling approaches
+it, but Simulator cannot measure the revised hitch ratio. A fresh, explicitly authorised
+physical-device run therefore remains a release gate rather than a claimed pass.
 
 ## What changed
 
 - `StatsDerivedResults` is Root-owned, so immutable results survive while the inactive Stats
   NavigationStack and live presentation snapshot remain unmounted.
 - A bounded 16-entry value cache is keyed by scope, filters, wishlist visibility, relevant brand
-  copy/defaults, stable membership, and per-brand/global-special observation revisions.
+  copy/defaults, stable membership, live calendar/time-zone/reference-day rules, and
+  per-brand/global-special observation revisions.
 - Unchanged activation performs scalar membership validation and persistent-ID rebinding only. It
   does not recapture relationships or rerun analysis.
 - SwiftData values and relationships are copied on the main actor in yielding 50-record chunks;
@@ -146,8 +197,27 @@ measurement. The physical hitch result remains a release gate rather than a clai
   tag edit fanning out through every referencing Can.
 - Scoped Overview reuses the core immutable record projection rather than walking every SwiftData
   relationship a second time.
-- Cold entry paints a themed loading card before capture begins. The calendar uses horizontal lazy
-  stacks so roughly 53 week columns and 371 day buttons are not constructed during initial layout.
+- A second bounded 16-entry cache stores immutable Scoped Overview results under their complete
+  request identity, including live calendar/time-zone rules, avoiding an actor hop and main-actor
+  resumption on unchanged re-entry.
+- The optional Scoped Overview task captures its task ID and rejects nil or stale work before any
+  readiness mutation, preventing the initial nil task and its replacement from running together.
+- Stats gives `LazyVStack` the complete stable row-ID set from its first layout pass. Type-erased
+  deferred row closures keep distant chart and calendar bodies out of the tab mount, but scrolling no
+  longer changes `ForEach` membership or vertical content geometry. VoiceOver receives the same
+  complete hierarchy without a separate admission path.
+- Stats charts now paint their final values once instead of rebuilding marks throughout a 0.7-second
+  reveal animation while the user is scrolling. Collection Growth uses a render-only projection of
+  at most 160 evenly sampled points per series, preserving the exact first and last cumulative values;
+  its interactive selection, totals, and analysis continue to use the complete dataset. Monthly rules
+  remain visible, while only yearly boundaries receive text labels to avoid overlapping label layout.
+- Head-to-Head presents two lightweight selection buttons while scrolling. Each button opens a
+  searchable lazy List on demand, replacing two eager Picker menus that previously materialised up
+  to 1,600 UIKit choices as the card entered the viewport.
+- Cold entry paints a themed loading card before capture begins. Calendar dates and unique-day
+  membership are prepared in the value-only background analysis, while horizontal lazy stacks keep
+  roughly 53 week columns and 371 day buttons out of initial layout. A trailing default scroll anchor
+  replaces the former post-layout `scrollTo` mutation.
 - A mounted Stats presentation retains its last complete snapshot while Root releases the shared
   live arrays or a replacement request is calculated. This keeps a valid card frame visible during
   Stats → Fridge and in-place refreshes instead of reintroducing the cold-loading card.
@@ -253,16 +323,95 @@ Two fresh standard-motion small-fixture runs also completed all 20 retained tran
 | 1 | 434.540 | 451.546 | 451.975 | 0.129 | 345.901 |
 | 2, after Simulator reboot | 438.808 | 467.134 | 483.986 | 0.124 | 375.234 |
 
-The real Filters hierarchy remains effectively immediate once the first frame commits (0.142 ms
-maximum in both runs), but the fixed small-fixture gates are currently red. A diagnostic run with
+The real Filters hierarchy remained effectively immediate once the first frame committed (0.142 ms
+maximum in both runs), but the fixed small-fixture gates were red at that checkpoint. A diagnostic run with
 Simulator Reduce Motion enabled produced no usable samples because XCTest timed out while
 synthesising a Stats-tab tap; the setting was restored to its original off state. These failures are
-recorded rather than relabelled as passes, and the discrepancy with the earlier three reproducible
-runs remains an open verification gate.
+recorded rather than relabelled as passes; they became the verification gate resolved below.
 
 The follow-up signed iPhone build and CoreDevice install succeeded. Launch was denied only because
 the connected phone was locked, so launch proof remains pending until an unlocked retry; no rebuild
 is required.
+
+### Final standard-motion resolution (4 August 2026)
+
+A third clean reproduction on the merged source measured small-fixture first-frame p95 at
+468.045 ms and analytics p95 at 365.145 ms. Logging and isolated suppression runs separated two
+causes: a stale nil-ID task duplicated Scoped Overview calculation, and the eager downstream card
+tuple kept SwiftUI's mount/layout update on the main thread. Suppressing Scoped Overview alone
+reduced first-frame p95 to 368.234 ms; retaining only the real Filters hierarchy reduced it to
+150.763 ms. Reverting the later calendar/presentation changes did not restore the historical green
+result, so the fix targets the reproduced scheduling and layout causes rather than hiding the
+device-QA corrections.
+
+The final branch uses the stricter two-callback frame boundary described above. Each fixture below
+contains one cold entry, two discarded warm-ups, and 20 retained warm re-entries:
+
+| Fixture | First frame p50 | First frame p95 | First → interactive p95 | Selection → interactive p95 | Analytics p50 | Analytics p95 | Analytics max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 198.931 | 215.468 | 0.139 | 215.581 | 81.384 | 86.101 | 88.138 |
+| Medium | 233.929 | 248.949 | 0.169 | 249.055 | 118.499 | 121.715 | 131.593 |
+| Large | 333.792 | 349.047 | 0.166 | 349.213 | 208.023 | 217.146 | 220.988 |
+
+The separately reported cold entries were 314.408/166.697/451.100 ms for Small,
+331.628/216.748/511.461 ms for Medium, and 414.825/350.106/722.758 ms for Large, expressed as
+selection → first frame / first frame → interactive / selection → analytics. Cold values explain
+initial loading and are not compared with the warm re-entry budgets.
+
+Reproducibility was confirmed with another independent 20-sample small run before transfer. It
+measured 198.899 ms first-frame p50, 215.408 ms first-frame p95, 0.204 ms interactive p95, and
+86.408 ms analytics p95. The final branch run differed by only 0.060 ms at first-frame p95 and every
+fixed ceiling passed in both runs.
+
+After the failed hardware hitch run prompted the final event-driven viewport scheduler, a final
+complete 20-sample small run measured 182.201 ms first-frame p50, 214.998 ms first-frame p95,
+0.186 ms interactive p95, 215.184 ms selection-to-interactive p95, 62.682 ms analytics p50,
+72.685 ms analytics p95, and 80.909 ms analytics maximum. The fixed simulator budgets still pass.
+
+Correctness checks on the final branch also passed: nine focused Stats pipeline/cache tests, the
+calendar coloured-day → duplicate drink journey, the farther flavour/rating chart single-tap popover
+journey, and a dedicated simulator test proving deep cards stay unmounted until scrolling approaches
+them. The same-flow symbolicated ETTrace comparison above also reproduced the scroll workload and
+confirmed its main-thread, chart, and layout reductions. The signed iPhone build, CoreDevice install,
+and launch succeeded. Its pre-viewport scheduler failed the physical `XCTHitchMetric` gate at
+31.489866 ms/s; because that metric is unavailable on Simulator, the revised scheduler's hardware
+result remains pending an explicitly authorised device rerun and is not claimed as a pass.
+
+### Final scroll-jitter resolution (8 August 2026)
+
+Manual iPhone QA still perceived jitter after the 15%-visible scheduler. A fresh audit used the same
+iPhone 17 Pro Max Simulator on iOS 26.5, 1,000-record large fixture, Stats entry, and 12 fixed
+coordinate upward swipes. Separating XCTest accessibility paths from app/runtime work identified the
+remaining cause: each viewport callback appended a row ID under the scrolling finger, forcing another
+AttributeGraph transaction, lazy-stack placement, vertical sizing pass, and Core Animation commit.
+Head-to-Head additionally built two 800-choice menus synchronously, while the calendar built its date
+projection and issued a post-layout horizontal `scrollTo` during vertical scrolling.
+
+The correction keeps all row identities stable, presents Head-to-Head options through an on-demand
+searchable List, prepares calendar membership in the background calculator, and uses a default
+trailing calendar anchor. Two independent symbolicated captures of the corrected 11-second gesture
+window reproduced the result. App-owned Sipped frames resolved in both runs; ETTrace and system
+framework no-symbol buckets remain profiler/runtime limitations rather than missing app symbols.
+
+| Non-automation main-thread work | Diagnosed trace | Corrected runs | Reduction |
+| --- | ---: | ---: | ---: |
+| Active app/runtime time | 4,162.271 ms | 1,203.414–1,301.551 ms | 68.7–71.1% |
+| Graph transaction | 2,313.712 ms | 342.059–356.989 ms | 84.6–85.2% |
+| Graph flush | 2,256.852 ms | 346.867–356.953 ms | 84.2–84.6% |
+| AttributeGraph update stack | 1,837.096 ms | 382.511–439.757 ms | 76.1–79.2% |
+| Core Animation commit | 1,381.640 ms | 434.092–479.209 ms | 65.3–68.6% |
+| `ForEach` application | 811.109 ms | 36.498–41.259 ms | 94.9–95.5% |
+| Lazy subview placement | 810.236 ms | 10.352–15.214 ms | 98.1–98.7% |
+| Layout sizing | 629.647 ms | 0–5.220 ms sampled | at least 99.2% |
+| Head-to-Head UIKit menu construction | 552.899 ms | not sampled | removed from scroll |
+| Calendar getter | 34.706 ms | not sampled | moved off scroll |
+| Live `StatsView.cans` filter | 17.560 ms | not sampled | no scroll invalidation |
+
+Inclusive stack values overlap and must not be added together. The two corrected active-time results
+differed by 7.5%; graph transaction time differed by 4.3%. The targeted simulator checks also passed:
+9/9 canonical pipeline tests, lazy deep-card mounting, calendar duplicate-day navigation, and both
+Head-to-Head selections and stable drink routes. The physical-iPhone hitch metric remains the final
+hardware gate because Simulator cannot publish it.
 
 [Apple's SwiftUI performance guidance](https://developer.apple.com/documentation/xcode/understanding-and-improving-swiftui-performance)
 recommends identifying slow updates before reducing their frequency and cost, while

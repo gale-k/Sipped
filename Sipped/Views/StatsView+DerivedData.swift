@@ -15,11 +15,17 @@ extension StatsView {
         let scopedTags = tags
         let sourceRevision = derivedStats.sourceRevision(cans: scopedCans, tags: scopedTags)
         let brandIDs = Set(sourceRevision.brands.map(\.brandID))
+        var calendar = environmentCalendar
+        calendar.timeZone = environmentTimeZone
         return StatsAnalysisRequest(
             scope: brandScope,
             sourceRevision: sourceRevision,
             preferencesRevision: statsPreferencesRevision(brandIDs: brandIDs),
             defaultsRevision: statsDefaultsRevision(brandIDs: brandIDs),
+            // Calendar projections are cached with the analytical output. Day and zone therefore
+            // participate explicitly so a next-day or travel re-entry cannot reuse stale weeks.
+            calendar: calendar,
+            calendarReferenceDay: calendar.startOfDay(for: .now),
             wishlistFeaturesEnabled: wishlistFeaturesEnabled,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
@@ -650,19 +656,71 @@ extension StatsView {
         return cans.first { $0.persistentModelID == id }
     }
 
-    func comparisonPicker(title: String, selection: Binding<PersistentIdentifier?>) -> some View {
-        Picker(title, selection: selection) {
-            Text(title).tag(PersistentIdentifier?.none)
-            ForEach(cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
-                Text(statsDrinkDisplayName(for: can)).tag(Optional(can.persistentModelID))
+    var comparisonPickerOptions: [StatsComparisonPickerOption] {
+        // Building and sorting this projection is deliberately deferred until the user opens the
+        // selection sheet. Head-to-Head can now enter the scroll without materialising two complete
+        // 800-row UIKit menus on the main thread.
+        cans
+            .map { can in
+                StatsComparisonPickerOption(
+                    id: can.persistentModelID,
+                    displayName: statsDrinkDisplayName(for: can)
+                )
             }
+            .sorted {
+                $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+            }
+    }
+
+    func comparisonSelection(for side: StatsComparisonPickerSide) -> PersistentIdentifier? {
+        switch side {
+        case .drinkA: comparisonCanAID
+        case .drinkB: comparisonCanBID
         }
-        .pickerStyle(.menu)
-        // Stable identifiers let UI coverage pick both comparison sides without depending on the
-        // currently selected drink name that SwiftUI presents as the menu button's visible value.
-        .accessibilityIdentifier(
-            title == "Drink A" ? "stats.head-to-head.picker-a" : "stats.head-to-head.picker-b"
-        )
+    }
+
+    func setComparisonSelection(
+        _ selectedID: PersistentIdentifier?,
+        for side: StatsComparisonPickerSide
+    ) {
+        switch side {
+        case .drinkA: comparisonCanAID = selectedID
+        case .drinkB: comparisonCanBID = selectedID
+        }
+    }
+
+    func comparisonPicker(side: StatsComparisonPickerSide) -> some View {
+        let selectedName = comparisonCan(for: comparisonSelection(for: side))
+            .map(statsDrinkDisplayName(for:))
+
+        return Button {
+            comparisonPickerSide = side
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(side.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    Text(selectedName ?? "Choose drink")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(SippedThemeColor.elevatedCard.opacity(0.72), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        // Preserve the established UI-test and Voice Control identifier across the menu-to-sheet
+        // presentation change.
+        .accessibilityIdentifier(side.accessibilityIdentifier)
+        .accessibilityLabel(side.title)
+        .accessibilityValue(selectedName ?? "No drink selected")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -699,5 +757,79 @@ extension StatsView {
     func relevantDate(_ can: Can) -> Date {
         if can.status == .drank, let dateDrank = can.dateDrank { return dateDrank }
         return can.dateAdded
+    }
+}
+
+struct StatsComparisonPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let options: [StatsComparisonPickerOption]
+    let selectedID: PersistentIdentifier?
+    let select: (PersistentIdentifier?) -> Void
+    @State private var searchText = ""
+
+    private var visibleOptions: [StatsComparisonPickerOption] {
+        guard !searchText.isEmpty else { return options }
+        return options.filter {
+            $0.displayName.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                SippedThemeBackground()
+
+                List {
+                    Button {
+                        select(nil)
+                    } label: {
+                        selectionRow(title: "No selection", isSelected: selectedID == nil)
+                    }
+                    .buttonStyle(.plain)
+
+                    // List creates only the visible option rows. This replaces the eager Picker
+                    // menu that constructed every option twice as Head-to-Head entered the scroll.
+                    ForEach(visibleOptions) { option in
+                        Button {
+                            select(option.id)
+                        } label: {
+                            selectionRow(
+                                title: option.displayName,
+                                isSelected: selectedID == option.id
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            }
+            .navigationTitle(title)
+            .sippedInlineNavigationTitle()
+            .sippedNavBarStyle()
+            .searchable(text: $searchText, prompt: "Search drinks")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .sippedThemeTint()
+        .sippedThemeResponsive()
+    }
+
+    private func selectionRow(title: String, isSelected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Spacer(minLength: 8)
+            if isSelected {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

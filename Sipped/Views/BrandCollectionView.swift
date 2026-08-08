@@ -912,7 +912,10 @@ private struct UnifiedBrandCollectionView: View {
   }
 
   private func trackedCan(for entry: BrandCollectionEntry) -> Can? {
-    liveRecordIndex.record(for: entry)
+    guard let can = liveRecordIndex.record(for: entry), can.modelContext != nil, !can.isDeleted else {
+      return nil
+    }
+    return can
   }
 
   @ViewBuilder
@@ -1683,6 +1686,8 @@ struct TrackedBrandDrinkDetailView: View {
   @State private var showingEdit = false
   @State private var saveToast: SaveToastPayload?
   @State private var saveError: String?
+  @State private var preparedDeletion: PreparedCanDeletion?
+  @State private var isPreparingDeletion = false
   let can: Can
 
   private var brandID: BrandID { can.resolvedBrandID }
@@ -1708,7 +1713,21 @@ struct TrackedBrandDrinkDetailView: View {
     return definition?.nutrition.first { $0.sizeMillilitres == selectedSize }
   }
 
+  @ViewBuilder
   var body: some View {
+    if isPreparingDeletion {
+      // The branded detail follows the same deletion boundary as the shared detail: the model-free
+      // replacement must mount before SwiftData is allowed to invalidate the tracked drink.
+      SippedThemeBackground()
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .onAppear(perform: performPreparedDeletion)
+    } else {
+      detailBody
+    }
+  }
+
+  private var detailBody: some View {
     ZStack {
       SippedThemeBackground()
       ScrollView {
@@ -1837,7 +1856,12 @@ struct TrackedBrandDrinkDetailView: View {
       CanFormView(
         can: can,
         trackingContext: TrackingRecordContext(can: can),
-        onDelete: { dismiss() }
+        onDelete: { dismiss() },
+        onDeletePreparation: { deletion in
+          // Hold only the prepared operation while removing the live model-backed hierarchy.
+          preparedDeletion = deletion
+          isPreparingDeletion = true
+        }
       )
     }
     .alert("Could not update drink", isPresented: Binding(
@@ -1907,6 +1931,17 @@ struct TrackedBrandDrinkDetailView: View {
           .accessibilityValue(can.status == status ? "Current status" : "")
         }
       }
+    }
+  }
+
+  private func performPreparedDeletion() {
+    guard let preparedDeletion else { return }
+    self.preparedDeletion = nil
+    if let errorMessage = preparedDeletion() {
+      // The failed save rolls back the delete, so returning to the detail is safe and actionable.
+      showingEdit = false
+      isPreparingDeletion = false
+      saveError = errorMessage
     }
   }
 

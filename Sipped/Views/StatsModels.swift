@@ -58,6 +58,34 @@ struct DrinkRatingComparison: Identifiable {
     }
 }
 
+enum StatsComparisonPickerSide: String, Identifiable {
+    case drinkA
+    case drinkB
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .drinkA: "Drink A"
+        case .drinkB: "Drink B"
+        }
+    }
+
+    var accessibilityIdentifier: String {
+        switch self {
+        case .drinkA: "stats.head-to-head.picker-a"
+        case .drinkB: "stats.head-to-head.picker-b"
+        }
+    }
+}
+
+// The selection sheet consumes a scalar projection instead of retaining another live-model tree.
+// Its List can therefore create only visible rows while preserving exact SwiftData identity.
+struct StatsComparisonPickerOption: Identifiable, Hashable {
+    let id: PersistentIdentifier
+    let displayName: String
+}
+
 struct SillyScatterPoint: Identifiable {
     let can: Can
     let taste: Double
@@ -168,10 +196,133 @@ struct GrowthPoint: Identifiable, Equatable, Sendable {
     let count: Int
 }
 
-struct AnimatedGrowthPoint: Identifiable {
-    let id: String
+nonisolated struct StatsCalendarRecord: Hashable, Sendable {
+    let persistentModelID: PersistentIdentifier
     let date: Date
-    let count: Double
+}
+
+nonisolated struct StatsCalendarDay: Identifiable, Hashable, Sendable {
+    let date: Date
+    let canIDs: [PersistentIdentifier]
+
+    var id: Date { date }
+    var count: Int { canIDs.count }
+}
+
+nonisolated struct StatsCalendarWeek: Identifiable, Hashable, Sendable {
+    let days: [StatsCalendarDay]
+
+    // A generated week is never empty, and its Monday remains stable across redraws and filtering.
+    var id: Date { days[0].date }
+}
+
+nonisolated struct StatsCalendarProjection: Hashable, Sendable {
+    let year: Int
+    let yearStart: Date
+    let latestVisibleDay: Date
+    let weeks: [StatsCalendarWeek]
+}
+
+nonisolated enum StatsCalendarProjector {
+    static func makeProjections(
+        records: [StatsCalendarRecord],
+        referenceDate: Date = .now,
+        calendar inputCalendar: Calendar = .current
+    ) -> [Int: StatsCalendarProjection] {
+        var calendar = inputCalendar
+        // Reapply the caller's zone explicitly so start-of-day and year boundaries stay coherent
+        // if this pure work runs on a background executor.
+        calendar.timeZone = inputCalendar.timeZone
+        let today = calendar.startOfDay(for: referenceDate)
+        let currentYear = calendar.component(.year, from: today)
+        let earliestRecordYear = records
+            .map { calendar.component(.year, from: $0.date) }
+            .min()
+            ?? currentYear
+        let earliestYear = min(earliestRecordYear, currentYear)
+
+        var IDsByDay: [Date: [PersistentIdentifier]] = [:]
+        for record in records {
+            let day = calendar.startOfDay(for: record.date)
+            // Persistent identity is unique in normal stores; the containment check preserves the
+            // previous defensive unique-drink count for repaired or hand-built fixtures.
+            if !IDsByDay[day, default: []].contains(record.persistentModelID) {
+                IDsByDay[day, default: []].append(record.persistentModelID)
+            }
+        }
+
+        return Dictionary(uniqueKeysWithValues: (earliestYear...currentYear).map { year in
+            let yearStart = calendar.date(
+                from: DateComponents(year: year, month: 1, day: 1)
+            ) ?? today
+            let latestVisibleDay = year == currentYear
+                ? today
+                : (calendar.date(
+                    from: DateComponents(year: year, month: 12, day: 31)
+                ) ?? today)
+
+            // Pad only the leading edge back to Monday, matching the existing Mon-to-Sun grid.
+            let weekday = calendar.component(.weekday, from: yearStart)
+            let offsetToMonday = -((weekday - 2 + 7) % 7)
+            let firstGridDay = calendar.date(
+                byAdding: .day,
+                value: offsetToMonday,
+                to: yearStart
+            ) ?? yearStart
+            let totalDays = max(
+                (calendar.dateComponents(
+                    [.day],
+                    from: firstGridDay,
+                    to: latestVisibleDay
+                ).day ?? 364) + 1,
+                1
+            )
+            let days = (0..<totalDays).compactMap { offset -> StatsCalendarDay? in
+                guard let date = calendar.date(
+                    byAdding: .day,
+                    value: offset,
+                    to: firstGridDay
+                ) else { return nil }
+                return StatsCalendarDay(date: date, canIDs: IDsByDay[date, default: []])
+            }
+            let weeks = stride(from: 0, to: days.count, by: 7).map { startIndex in
+                StatsCalendarWeek(
+                    days: Array(days[startIndex..<min(startIndex + 7, days.count)])
+                )
+            }
+            return (
+                year,
+                StatsCalendarProjection(
+                    year: year,
+                    yearStart: yearStart,
+                    latestVisibleDay: latestVisibleDay,
+                    weeks: weeks
+                )
+            )
+        })
+    }
+}
+
+nonisolated enum StatsTimelineRenderer {
+    // A phone-width plot cannot distinguish hundreds of individual line vertices. This bound keeps
+    // one point per roughly two horizontal pixels while preserving enough detail on wider layouts.
+    static let maximumPointsPerSeries = 160
+
+    static func sampledPoints(
+        _ points: [GrowthPoint],
+        maximumCount: Int = maximumPointsPerSeries
+    ) -> [GrowthPoint] {
+        guard maximumCount >= 2, points.count > maximumCount else { return points }
+
+        let finalIndex = points.count - 1
+        let finalSlot = maximumCount - 1
+        // Even index sampling is appropriate for cumulative growth: values never oscillate, and
+        // retaining both endpoints preserves the exact visible range and final total. Selection and
+        // summaries continue to use the complete arrays rather than this render-only projection.
+        return (0..<maximumCount).map { slot in
+            points[(slot * finalIndex) / finalSlot]
+        }
+    }
 }
 
 struct TimelineSelection {

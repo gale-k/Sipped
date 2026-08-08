@@ -584,8 +584,8 @@ extension StatsView {
         StatsCard(title: "Head to Head") {
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
-                    comparisonPicker(title: "Drink A", selection: $comparisonCanAID)
-                    comparisonPicker(title: "Drink B", selection: $comparisonCanBID)
+                    comparisonPicker(side: .drinkA)
+                    comparisonPicker(side: .drinkB)
                 }
 
                 if let first = comparisonCan(for: comparisonCanAID),
@@ -783,6 +783,8 @@ extension StatsView {
 
     var timelineChartCard: some View {
         let allTimelinePoints = growthTimeline + drankGrowthTimeline
+        let renderedGrowthTimeline = StatsTimelineRenderer.sampledPoints(growthTimeline)
+        let renderedDrankTimeline = StatsTimelineRenderer.sampledPoints(drankGrowthTimeline)
         let timelineStart = allTimelinePoints.map(\.date).min() ?? .now
         let rawTimelineEnd = allTimelinePoints.map(\.date).max() ?? timelineStart
         let timelineEnd = rawTimelineEnd > timelineStart
@@ -805,10 +807,9 @@ extension StatsView {
                 Spacer()
             }
 
-            StatsRevealProgress { revealProgress in
             Chart {
                     if showBoughtLine {
-                        ForEach(animatedTimelinePoints(growthTimeline, progress: revealProgress)) { point in
+                        ForEach(renderedGrowthTimeline) { point in
                             LineMark(
                                 x: .value("Date", point.date),
                                 y: .value("Cans", point.count),
@@ -821,7 +822,7 @@ extension StatsView {
                     }
 
                     if showDrankLine {
-                        ForEach(animatedTimelinePoints(drankGrowthTimeline, progress: revealProgress)) { point in
+                        ForEach(renderedDrankTimeline) { point in
                             LineMark(
                                 x: .value("Date", point.date),
                                 y: .value("Cans", point.count),
@@ -838,9 +839,13 @@ extension StatsView {
                             .foregroundStyle(boundary.isYear ? SippedThemeColor.primaryText.opacity(0.35) : SippedThemeColor.primaryText.opacity(0.1))
                             .lineStyle(StrokeStyle(lineWidth: boundary.isYear ? 1.5 : 1, dash: boundary.isYear ? [] : [3, 3]))
                             .annotation(position: .top, alignment: .center, spacing: 2) {
-                                Text(boundary.label)
-                                    .font(.caption2.weight(boundary.isYear ? .bold : .regular))
-                                    .foregroundStyle(boundary.isYear ? SippedThemeColor.primaryText.opacity(0.55) : SippedThemeColor.secondaryText.opacity(0.8))
+                                if boundary.isYear {
+                                    // Monthly rules retain temporal structure, while labelling only
+                                    // years avoids dozens of overlapping Text layouts on a phone.
+                                    Text(boundary.label)
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(SippedThemeColor.primaryText.opacity(0.55))
+                                }
                             }
                     }
 
@@ -866,10 +871,6 @@ extension StatsView {
             .sippedPhoneChartTapSelection(.x)
             .accessibilityIdentifier("stats.collection-growth-chart")
             .frame(height: 220)
-            }
-            // Recreate the reveal state each time the Stats tab reopens so the line draws from left
-            // to right on every visit instead of staying at the finished state.
-            .id(timelineReplayID)
 
             TimelineSelectionSummary(selection: selectedTimelineSummary)
         }

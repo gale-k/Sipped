@@ -10,6 +10,8 @@ struct StatsView: View {
     // remain internal to the app target and are not passed further down the view hierarchy.
     @EnvironmentObject var brandPreferencesController: BrandPreferencesController
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.calendar) var environmentCalendar
+    @Environment(\.timeZone) var environmentTimeZone
     @Environment(\.wishlistFeaturesEnabled) var wishlistFeaturesEnabled
     @Query var allCans: [Can]
     @Query(sort: \Tag.name) var allTags: [Tag]
@@ -24,6 +26,7 @@ struct StatsView: View {
     @State var selectedStatusAngle: Int?
     @State var comparisonCanAID: PersistentIdentifier?
     @State var comparisonCanBID: PersistentIdentifier?
+    @State var comparisonPickerSide: StatsComparisonPickerSide?
     @State var calendarSelectedDay: Date? = nil
     @State var calendarYear: Int = Calendar.current.component(.year, from: .now)
     @State var trackingSelectionHint: TrackingRouteSelectionHint?
@@ -162,6 +165,7 @@ struct StatsView: View {
         // Capture the request once for this body evaluation. The task ID and operation therefore
         // share one scalar membership pass instead of independently rebuilding the same key.
         let analysisIdentity = statsAnalysisTaskIdentity
+        let brandStatisticsIdentity = readyBrandStatisticsRequestIdentity
         return Group {
             if showsNavigationChrome {
                 navigableStatsScreen
@@ -171,6 +175,18 @@ struct StatsView: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .sheet(item: $comparisonPickerSide) { side in
+            StatsComparisonPickerSheet(
+                title: side.title,
+                options: comparisonPickerOptions,
+                selectedID: comparisonSelection(for: side)
+            ) { selectedID in
+                // The sheet returns only stable store identity. The existing comparison cards and
+                // navigation path continue to resolve the live Can when the user makes a choice.
+                setComparisonSelection(selectedID, for: side)
+                comparisonPickerSide = nil
+            }
+        }
         .task(id: analysisIdentity) {
             await updateDerivedStats(request: analysisIdentity.request)
         }
@@ -198,8 +214,15 @@ struct StatsView: View {
             selectedEditionName = Self.allTagSelection
             selectedFlavourName = Self.allTagSelection
         }
-        .task(id: readyBrandStatisticsRequestIdentity) {
-            await updateBrandStatistics()
+        .task(id: brandStatisticsIdentity) {
+            // An optional nil ID still starts a SwiftUI task. Bind the operation to the captured
+            // value so a cancelled nil task cannot adopt a later snapshot and duplicate the work.
+            guard !Task.isCancelled,
+                  let request = BrandStatisticsTaskGate.acceptedRequest(
+                    captured: brandStatisticsIdentity,
+                    current: readyBrandStatisticsRequestIdentity
+                  ) else { return }
+            await updateBrandStatistics(request: request)
         }
     }
 
@@ -432,47 +455,54 @@ struct StatsView: View {
         #endif
     }
 
-    @ViewBuilder
     private var statsCardStack: some View {
-        // Keep the visible screen lazy so a large collection does not build every chart at once.
-        LazyVStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
-            statsCardContent
-        }
+        StatsStableLazyCardStack(
+            sections: statsCardSections,
+            card: statsCard(for:)
+        )
     }
 
-    @ViewBuilder
-    private var statsCardContent: some View {
-        statsFilters
-        if showsBrandStatisticsOverview {
-            // Range controls and cross-brand totals belong only to combined-brand statistics.
-            brandStatisticsOverviewCard
-        }
+    private var statsCardSections: [StatsCardSection] {
+        var sections: [StatsCardSection] = [.filters]
+        if showsBrandStatisticsOverview { sections.append(.brandOverview) }
         if showsLifetimeStatisticsCards {
-            // Existing deep-dive cards describe lifetime collection state. Hiding them for a
-            // combined bounded range prevents contradictory all-time totals on the same screen.
-            summaryCard
+            sections.append(.summary)
             if selectedStatus == nil || selectedStatus == .drank {
-                drinkingCalendarCard
+                sections.append(.drinkingCalendar)
             }
-            contextInsightsCard
-            collectionBreakdownCard
-            if selectedStatus == nil {
-                statusChartCard
-            }
-            if brandScope == .brand(.monsterEnergy) {
-                // This legacy card stays Monster-scoped because its saved edition taxonomy is
-                // brand-specific and does not describe the combined collection.
-                editionCompletionCard
-            }
-            flavourChartCard
+            sections.append(contentsOf: [.contextInsights, .collectionBreakdown])
+            if selectedStatus == nil { sections.append(.statusChart) }
+            if brandScope == .brand(.monsterEnergy) { sections.append(.editionCompletion) }
+            sections.append(.flavourChart)
             if selectedStatus == nil || selectedStatus == .drank {
-                flavourRatingChartCard
-                ratingHistogramCard
-                headToHeadCard
+                sections.append(contentsOf: [.flavourRatingChart, .ratingHistogram, .headToHead])
             }
-            timelineChartCard
+            sections.append(.timelineChart)
         } else if showsBrandStatisticsOverview {
-            boundedRangeExplanationCard
+            sections.append(.boundedRangeExplanation)
+        }
+        return sections
+    }
+
+    private func statsCard(for section: StatsCardSection) -> AnyView {
+        // A dynamic list needs one stable row type. Without this boundary, the switch produces a
+        // deeply nested conditional type containing every chart and calendar implementation; the
+        // AttributeGraph trace showed that metadata and layout graph being revisited on each reveal.
+        switch section {
+        case .filters: AnyView(statsFilters)
+        case .brandOverview: AnyView(brandStatisticsOverviewCard)
+        case .summary: AnyView(summaryCard)
+        case .drinkingCalendar: AnyView(drinkingCalendarCard)
+        case .contextInsights: AnyView(contextInsightsCard)
+        case .collectionBreakdown: AnyView(collectionBreakdownCard)
+        case .statusChart: AnyView(statusChartCard)
+        case .editionCompletion: AnyView(editionCompletionCard)
+        case .flavourChart: AnyView(flavourChartCard)
+        case .flavourRatingChart: AnyView(flavourRatingChartCard)
+        case .ratingHistogram: AnyView(ratingHistogramCard)
+        case .headToHead: AnyView(headToHeadCard)
+        case .timelineChart: AnyView(timelineChartCard)
+        case .boundedRangeExplanation: AnyView(boundedRangeExplanationCard)
         }
     }
 
@@ -492,6 +522,46 @@ struct StatsView: View {
         }
     }
 
+}
+
+private enum StatsCardSection: String, Identifiable, Hashable {
+    case filters, brandOverview, summary, drinkingCalendar, contextInsights
+    case collectionBreakdown, statusChart, editionCompletion, flavourChart
+    case flavourRatingChart, ratingHistogram, headToHead, timelineChart
+    case boundedRangeExplanation
+
+    var id: String { rawValue }
+}
+
+// Every row identity exists from the first layout pass, while LazyVStack and DeferredStatsCard keep
+// the expensive row bodies lazy. This stable item set prevents scrolling from changing the stack's
+// count or content height and triggering another complete AttributeGraph transaction mid-gesture.
+private struct StatsStableLazyCardStack: View {
+    let sections: [StatsCardSection]
+    let card: (StatsCardSection) -> AnyView
+
+    var body: some View {
+        LazyVStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
+            ForEach(sections) { section in
+                DeferredStatsCard { card(section) }
+            }
+        }
+    }
+}
+
+// LazyVStack can defer a child's body, but a computed card passed directly through one ViewBuilder
+// is evaluated while the parent tuple is assembled. This type-erased closure stays unevaluated until
+// the stack requests that specific row, keeping off-screen chart/calendar work out of the mount frame.
+private struct DeferredStatsCard: View {
+    private let content: () -> AnyView
+
+    init(content: @escaping () -> AnyView) {
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+    }
 }
 
 #Preview {

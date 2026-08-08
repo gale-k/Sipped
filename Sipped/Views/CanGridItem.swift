@@ -1,8 +1,69 @@
 import SwiftUI
 import SwiftData
 
+// Collection cards render from value snapshots because SwiftUI may retain a transition source for
+// one frame after SwiftData has invalidated the deleted model. Keeping this payload detached also
+// prevents ordinary card redraws from repeatedly faulting photo and relationship properties.
+struct CollectionCanCardSnapshot {
+    struct TagToken: Identifiable {
+        let id: PersistentIdentifier
+        let name: String
+        let kind: TagKind
+    }
+
+    let persistentModelID: PersistentIdentifier
+    let name: String
+    let status: CanStatus
+    let rating: Double
+    let photoData: Data?
+    let photoRevision: UUID
+    let isFavourite: Bool
+    let editionTags: [TagToken]
+    let specialTags: [TagToken]
+    let flavourTags: [TagToken]
+    let isDeleted: Bool
+
+    @MainActor
+    init(can: Can) {
+        persistentModelID = can.persistentModelID
+        // Context, deletion state, and identity remain readable after invalidation. Every persisted
+        // getter below must be skipped when a stale child is rebuilt during the removal transaction.
+        guard can.modelContext != nil, !can.isDeleted else {
+            name = ""
+            status = .drank
+            rating = 0
+            photoData = nil
+            photoRevision = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+            isFavourite = false
+            editionTags = []
+            specialTags = []
+            flavourTags = []
+            isDeleted = true
+            return
+        }
+        name = can.name
+        status = can.status
+        rating = can.rating
+        photoData = can.photoData
+        photoRevision = can.photoRevision
+        isFavourite = can.isFavourite
+        editionTags = can.editionTags.map(TagToken.init)
+        specialTags = can.specialTags.map(TagToken.init)
+        flavourTags = can.flavourTags.map(TagToken.init)
+        isDeleted = false
+    }
+}
+
+private extension CollectionCanCardSnapshot.TagToken {
+    init(tag: Tag) {
+        id = tag.persistentModelID
+        name = tag.name
+        kind = tag.kind
+    }
+}
+
 struct CanGridItem: View {
-    let can: Can
+    private let snapshot: CollectionCanCardSnapshot
     var heroNamespace: Namespace.ID?
     var hidesMetadata: Bool = false
     var isRecentlyAdded: Bool = false
@@ -10,17 +71,43 @@ struct CanGridItem: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
+    init(
+        can: Can,
+        heroNamespace: Namespace.ID? = nil,
+        hidesMetadata: Bool = false,
+        isRecentlyAdded: Bool = false
+    ) {
+        snapshot = CollectionCanCardSnapshot(can: can)
+        self.heroNamespace = heroNamespace
+        self.hidesMetadata = hidesMetadata
+        self.isRecentlyAdded = isRecentlyAdded
+    }
+
     var body: some View {
+        Group {
+            if snapshot.isDeleted {
+                // A stale collection entry can survive for one reconciliation pass after delete.
+                // Preserve its grid geometry without asking SwiftData for invalidated properties.
+                Color.clear
+                    .aspectRatio(3/4, contentMode: .fit)
+                    .accessibilityHidden(true)
+            } else {
+                cardBody
+            }
+        }
+    }
+
+    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             heroPhoto
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(can.name)
+                Text(snapshot.name)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
 
-                if can.status == .drank, can.rating > 0 {
-                    StarRatingDisplay(rating: can.rating, size: 11, spacing: 2)
+                if snapshot.status == .drank, snapshot.rating > 0 {
+                    StarRatingDisplay(rating: snapshot.rating, size: 11, spacing: 2)
                     tagSummary
                 } else {
                     tagSummary
@@ -60,22 +147,22 @@ struct CanGridItem: View {
     @ViewBuilder
     private var heroPhoto: some View {
         let thumbnailKey = ThumbnailCache.key(
-            for: can.persistentModelID,
-            photoRevision: can.photoRevision,
-            photoData: can.photoData,
+            for: snapshot.persistentModelID,
+            photoRevision: snapshot.photoRevision,
+            photoData: snapshot.photoData,
             variant: "grid"
         )
         let photo = SippedThemeColor.card
             .aspectRatio(3/4, contentMode: .fit)
             .overlay {
-                CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
+                CachedDrinkThumbnail(photoData: snapshot.photoData, cacheKey: thumbnailKey) {
                     AnyView(placeholder)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(alignment: .topTrailing) {
                 if WishlistFeatureVisibility.presents(
-                    status: can.status,
+                    status: snapshot.status,
                     isEnabled: wishlistFeaturesEnabled
                 ) {
                     statusBadge
@@ -83,7 +170,7 @@ struct CanGridItem: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if can.isFavourite {
+                if snapshot.isFavourite {
                     favouriteBadge
                         .padding(8)
                         .transition(.scale.combined(with: .opacity))
@@ -97,7 +184,7 @@ struct CanGridItem: View {
         if let heroNamespace {
             photo
                 // The grid image is the spatial anchor for the detail zoom and return transition.
-                .matchedTransitionSource(id: can.persistentModelID, in: heroNamespace)
+                .matchedTransitionSource(id: snapshot.persistentModelID, in: heroNamespace)
         } else {
             photo
         }
@@ -118,11 +205,11 @@ struct CanGridItem: View {
     }
 
     private var statusBadge: some View {
-        Image(systemName: can.status.systemImage)
+        Image(systemName: snapshot.status.systemImage)
             .font(.caption2.weight(.bold))
             .foregroundStyle(SippedThemeColor.onAccent)
             .padding(6)
-            .background(can.status.tint, in: Circle())
+            .background(snapshot.status.tint, in: Circle())
             .shadow(color: SippedThemeColor.shadow.opacity(0.4), radius: 3, y: 1)
     }
 
@@ -136,9 +223,9 @@ struct CanGridItem: View {
             .shadow(color: SippedThemeColor.shadow.opacity(0.32), radius: 3, y: 1)
     }
 
-    private var orderedTags: [Tag] {
+    private var orderedTags: [CollectionCanCardSnapshot.TagToken] {
         // The card keeps tags in the same priority order the user asked for.
-        can.editionTags + can.specialTags + can.flavourTags
+        snapshot.editionTags + snapshot.specialTags + snapshot.flavourTags
     }
 
     @ViewBuilder
@@ -149,9 +236,9 @@ struct CanGridItem: View {
                 // private status or leaving a badge-sized placeholder behind.
                 Text(
                     WishlistFeatureVisibility.presents(
-                        status: can.status,
+                        status: snapshot.status,
                         isEnabled: wishlistFeaturesEnabled
-                    ) ? can.status.rawValue : "No tags"
+                    ) ? snapshot.status.rawValue : "No tags"
                 )
                     .font(.caption)
                     .foregroundStyle(SippedThemeColor.secondaryText)
