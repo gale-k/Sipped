@@ -178,6 +178,11 @@ struct DrinkLogView: View {
                                 .accessibilityLabel("Year in Review")
                             #endif
                         }
+                        .simultaneousGesture(TapGesture().onEnded {
+                            // Keep NavigationLink's established route semantics while starting the
+                            // interval at the same user action, before destination evaluation.
+                            ShareImagePerformanceTrace.beginDestination(.yearReview)
+                        })
 
                         NavigationLink(value: AppRoute.monthlyReport(brandScope)) {
                             #if os(macOS)
@@ -230,10 +235,12 @@ struct DrinkLogView: View {
                     case .monthlyReport:
                         MonthlyReportView(cans: loggedDrinks, navigationPath: canNavigationPath)
                     case .yearInReview:
-                        YearReviewView(
-                            summary: yearReviewSummary,
-                            shareImage: yearReviewImage(yearReviewSummary)
-                        )
+                        TracedShareDestination(kind: .yearReview) {
+                            YearReviewView(
+                                summary: yearReviewSummary,
+                                scope: brandScope
+                            )
+                        }
                     default:
                         UnsupportedAppRouteView(fallbackMessage: "This destination is unavailable in Log.")
                       }

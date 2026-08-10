@@ -603,7 +603,7 @@ struct SillyHighlightCategoryChip: View {
 }
 
 struct SillyAwardsShareCard: View {
-    let highlights: [SillyHighlight]
+    let highlights: [SillyHighlightShareSnapshot]
     let selectedCategory: SillyHighlightCategory?
     let style: SippedShareCardStyle
 
@@ -663,7 +663,7 @@ struct SillyAwardsShareCard: View {
                                 Spacer(minLength: 0)
                             }
 
-                            Text(highlight.canDisplayName ?? highlight.can?.name ?? highlight.unlockPrompt)
+                            Text(highlight.displayText)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(style.primaryText)
                                 .lineLimit(2)
@@ -875,7 +875,12 @@ struct YearReviewShareCard: View {
 
 struct YearReviewView: View {
     let summary: YearReviewSummary
-    let shareImage: Image?
+    let scope: BrandScope
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(SippedShareCardStyle.themeStorageKey) private var shareCardThemeRawValue: String = ""
+    @AppStorage(SippedAppTheme.storageKey) private var globalThemeRawValue: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedShareCardAppearanceMode.storageKey) private var shareCardAppearanceRawValue: String = SippedShareCardAppearanceMode.dark.rawValue
 
     var body: some View {
         ScrollView {
@@ -919,16 +924,17 @@ struct YearReviewView: View {
                             )
                         }
 
-                        if let shareImage {
-                            ShareLink(
-                                item: shareImage,
-                                preview: SharePreview("Sipped \(summary.year) Review", image: shareImage)
-                            ) {
-                                Label("Share Year in Review", systemImage: "square.and.arrow.up")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
+                        ShareLink(
+                            item: shareExport,
+                            preview: SharePreview(
+                                "Sipped \(summary.year) Review",
+                                icon: Image(systemName: "bolt.fill")
+                            )
+                        ) {
+                            Label("Share Year in Review", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.bordered)
                     }
                 }
             }
@@ -939,6 +945,19 @@ struct YearReviewView: View {
         .sippedInlineNavigationTitle()
         .sippedScreenBackground()
         .sippedThemeResponsive()
+    }
+
+    private var shareExport: ShareImageExport {
+        ShareImageExport.yearReview(
+            summary,
+            scope: scope,
+            configuration: ShareImageRenderConfiguration.observed(
+                shareThemeRawValue: shareCardThemeRawValue,
+                globalThemeRawValue: globalThemeRawValue,
+                appearanceRawValue: shareCardAppearanceRawValue,
+                dynamicType: dynamicTypeSize
+            )
+        )
     }
 
     private func yearChip(year: Int) -> some View {
@@ -1126,18 +1145,16 @@ struct MonthlyReportView: View {
 }
 
 struct SillyScoreShareCard: View {
-    let can: Can
-    let displayName: String
-    let average: Double?
+    let snapshot: SillyScoreShareSnapshot
     let style: SippedShareCardStyle
 
     private var rows: [SillyScoreShareMetric] {
         [
-            SillyScoreShareMetric(title: "Taste", systemImage: "mouth.fill", value: can.tasteRating, color: style.palette.rating),
-            SillyScoreShareMetric(title: "Can Design", systemImage: "paintpalette.fill", value: can.canDesignRating, color: style.palette.flavourTag),
-            SillyScoreShareMetric(title: "Chaos", systemImage: "sparkles", value: can.chaosRating, color: style.palette.danger),
-            SillyScoreShareMetric(title: "Attachment", systemImage: "heart.fill", value: can.emotionalAttachmentRating, color: style.palette.warning),
-            SillyScoreShareMetric(title: "Silly Avg", systemImage: "star.circle.fill", value: average, color: style.theme.accent)
+            SillyScoreShareMetric(title: "Taste", systemImage: "mouth.fill", value: snapshot.tasteRating, color: style.palette.rating),
+            SillyScoreShareMetric(title: "Can Design", systemImage: "paintpalette.fill", value: snapshot.canDesignRating, color: style.palette.flavourTag),
+            SillyScoreShareMetric(title: "Chaos", systemImage: "sparkles", value: snapshot.chaosRating, color: style.palette.danger),
+            SillyScoreShareMetric(title: "Attachment", systemImage: "heart.fill", value: snapshot.emotionalAttachmentRating, color: style.palette.warning),
+            SillyScoreShareMetric(title: "Silly Avg", systemImage: "star.circle.fill", value: snapshot.average, color: style.theme.accent)
         ]
     }
 
@@ -1154,7 +1171,7 @@ struct SillyScoreShareCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(displayName)
+                Text(snapshot.displayName)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(style.primaryText)
                     .lineLimit(2)
@@ -1221,11 +1238,11 @@ private struct SillyScoreShareMetric: Identifiable {
 }
 
 struct RatingVsSillyAverageShareCard: View {
-    let rows: [DrinkRatingComparison]
+    let rows: [DrinkRatingComparisonShareSnapshot]
     let style: SippedShareCardStyle
 
     private var drinkCount: Int {
-        Set(rows.map { $0.can.persistentModelID }).count
+        Set(rows.map(\.drinkID)).count
     }
 
     var body: some View {

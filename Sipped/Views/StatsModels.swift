@@ -113,7 +113,7 @@ struct SillyCategoryAverage: Identifiable {
     var id: String { "\(category)-\(metric)" }
 }
 
-enum SillyHighlightCategory: String, CaseIterable, Identifiable {
+nonisolated enum SillyHighlightCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
     case taste
     case chaos
     case design
@@ -177,7 +177,7 @@ struct SillyHighlight: Identifiable {
     }
 }
 
-struct YearReviewSummary {
+nonisolated struct YearReviewSummary: Hashable, Sendable {
     let year: Int
     let totalCans: Int
     let topFlavour: String
@@ -188,6 +188,61 @@ struct YearReviewSummary {
     let isRecordTopRated: Bool
     let isRecordLongestStreak: Bool
     let isRecordEstimatedSpend: Bool
+}
+
+// Share exports capture immutable display values rather than retaining SwiftData models. That
+// makes deferred rendering safe after navigation, model deletion, or a background store refresh.
+nonisolated struct SillyHighlightShareSnapshot: Identifiable, Hashable, Sendable {
+    let title: String
+    let systemImage: String
+    let displayText: String
+    let criteria: String
+    let color: SippedThemeColor.Role
+
+    var id: String { title }
+}
+
+nonisolated struct DrinkRatingComparisonShareSnapshot: Identifiable, Hashable, Sendable {
+    let drinkID: String
+    let series: String
+    let score: Double
+    let displayName: String
+
+    var id: String { "\(drinkID)-\(series)" }
+}
+
+nonisolated struct SillyScoreShareSnapshot: Hashable, Sendable {
+    let displayName: String
+    let tasteRating: Double?
+    let canDesignRating: Double?
+    let chaosRating: Double?
+    let emotionalAttachmentRating: Double?
+    let average: Double?
+}
+
+extension SillyHighlight {
+    // Resolve the fallback copy while the live model is still on the main actor; the exported
+    // payload then contains no SwiftData references.
+    var shareSnapshot: SillyHighlightShareSnapshot {
+        SillyHighlightShareSnapshot(
+            title: title,
+            systemImage: systemImage,
+            displayText: canDisplayName ?? can?.name ?? unlockPrompt,
+            criteria: criteria,
+            color: color
+        )
+    }
+}
+
+extension DrinkRatingComparison {
+    var shareSnapshot: DrinkRatingComparisonShareSnapshot {
+        DrinkRatingComparisonShareSnapshot(
+            drinkID: String(describing: can.persistentModelID),
+            series: series,
+            score: score,
+            displayName: displayName
+        )
+    }
 }
 
 struct GrowthPoint: Identifiable, Equatable, Sendable {

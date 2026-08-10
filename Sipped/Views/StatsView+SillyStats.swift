@@ -127,17 +127,23 @@ extension StatsView {
 
                             Spacer()
 
-                            if let image = sillyAwardsImage(highlights: shareableSillyHighlights, category: selectedSillyHighlightCategory) {
-                                ShareLink(
-                                    item: image,
-                                    preview: SharePreview("Silly Awards", image: image)
-                                ) {
-                                    Label("Share this nonsense", systemImage: "square.and.arrow.up")
-                                        .labelStyle(.titleAndIcon)
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(SippedThemeColor.accentText)
+                            ShareLink(
+                                item: ShareImageExport.sillyAwards(
+                                    shareableSillyHighlights.map(\.shareSnapshot),
+                                    category: selectedSillyHighlightCategory,
+                                    scope: brandScope,
+                                    configuration: shareImageConfiguration
+                                ),
+                                preview: SharePreview(
+                                    "Silly Awards",
+                                    icon: Image(systemName: "party.popper.fill")
+                                )
+                            ) {
+                                Label("Share this nonsense", systemImage: "square.and.arrow.up")
+                                    .labelStyle(.titleAndIcon)
                             }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.accentText)
                         }
 
                         // Two flexible columns guarantee the phone layout is never reduced to a
@@ -367,15 +373,20 @@ extension StatsView {
                             .font(.caption)
                             .foregroundStyle(SippedThemeColor.secondaryText)
                         Spacer(minLength: 8)
-                        if let image = ratingVsSillyAverageImage(rows: ratingVsSillyAverageRows) {
-                            ShareLink(
-                                item: image,
-                                preview: SharePreview("Rating vs Silly Avg", image: image)
-                            ) {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .foregroundStyle(SippedThemeColor.accentText)
+                        ShareLink(
+                            item: ShareImageExport.ratingVsSillyAverage(
+                                ratingVsSillyAverageRows.map(\.shareSnapshot),
+                                scope: brandScope,
+                                configuration: shareImageConfiguration
+                            ),
+                            preview: SharePreview(
+                                "Rating vs Silly Avg",
+                                icon: Image(systemName: "chart.bar.fill")
+                            )
+                        ) {
+                            Image(systemName: "square.and.arrow.up")
                         }
+                        .foregroundStyle(SippedThemeColor.accentText)
                     }
 
                     ratingVsSillyAverageChart()
@@ -392,19 +403,27 @@ extension StatsView {
                     HStack {
                         Spacer()
                         let selectedDisplayName = statsDrinkDisplayName(for: sillySelectedCan)
-                        if let image = sillyScorecardImage(
-                            for: sillySelectedCan,
-                            displayName: selectedDisplayName,
-                            average: sillyAverage(for: sillySelectedCan)
+                        ShareLink(
+                            item: ShareImageExport.sillyScorecard(
+                                SillyScoreShareSnapshot(
+                                    displayName: selectedDisplayName,
+                                    tasteRating: sillySelectedCan.tasteRating,
+                                    canDesignRating: sillySelectedCan.canDesignRating,
+                                    chaosRating: sillySelectedCan.chaosRating,
+                                    emotionalAttachmentRating: sillySelectedCan.emotionalAttachmentRating,
+                                    average: sillyAverage(for: sillySelectedCan)
+                                ),
+                                scope: brandScope,
+                                configuration: shareImageConfiguration
+                            ),
+                            preview: SharePreview(
+                                "\(selectedDisplayName) Silly Scorecard",
+                                icon: Image(systemName: "star.circle.fill")
+                            )
                         ) {
-                            ShareLink(
-                                item: image,
-                                preview: SharePreview("\(selectedDisplayName) Silly Scorecard", image: image)
-                            ) {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .foregroundStyle(SippedThemeColor.accentText)
+                            Image(systemName: "square.and.arrow.up")
                         }
+                        .foregroundStyle(SippedThemeColor.accentText)
                         Menu {
                             ForEach(sillyRatedCans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
                                 Button {
@@ -427,6 +446,15 @@ extension StatsView {
                 }
             }
         }
+    }
+
+    private var shareImageConfiguration: ShareImageRenderConfiguration {
+        ShareImageRenderConfiguration.observed(
+            shareThemeRawValue: shareCardThemeRawValue,
+            globalThemeRawValue: globalThemeRawValue,
+            appearanceRawValue: shareCardAppearanceRawValue,
+            dynamicType: dynamicTypeSize
+        )
     }
 
     func sillyBarChart(
