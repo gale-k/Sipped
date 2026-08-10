@@ -131,8 +131,8 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(coldSnapshot.analysisMilliseconds, 0)
     assertSnapshot(coldSnapshot, matches: canonical)
 
-    // Match the real tab lifecycle: live model arrays are released on Fridge, while the immutable
-    // output remains available for the next Stats presentation.
+    // Exercise the explicit teardown path: ordinary tab switches now retain the publication, but a
+    // caller that abandons it must not erase the mounted view's last frame or immutable cache entry.
     results.deactivatePresentation()
     XCTAssertNil(results.snapshot)
     XCTAssertEqual(
@@ -142,7 +142,7 @@ final class StatsAnalysisPipelineTests: XCTestCase {
         retainedSnapshot: coldSnapshot
       )?.request,
       request,
-      "The mounted outgoing frame must keep its last complete cards after Root releases the store."
+      "The mounted frame must keep its last complete cards after explicit store teardown."
     )
     let refreshingRequest = makeRequest(
       scope: scope,
@@ -174,6 +174,142 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertTrue(cachedSnapshot.wasCacheHit)
     XCTAssertEqual(cachedSnapshot.analysisMilliseconds, 0)
     assertSnapshot(cachedSnapshot, matches: canonical)
+  }
+
+  func testBrandStatisticsTaskGateRejectsNilAndStaleMountTasks() {
+    let current = makeBrandStatisticsRequest(recordsRevision: 1)
+    let stale = makeBrandStatisticsRequest(recordsRevision: 0)
+
+    // SwiftUI launches `.task(id:)` even for a nil optional ID. Neither that mount task nor a
+    // cancelled task carrying an older identity may adopt the newly published current request.
+    XCTAssertNil(BrandStatisticsTaskGate.acceptedRequest(captured: nil, current: current))
+    XCTAssertNil(BrandStatisticsTaskGate.acceptedRequest(captured: stale, current: current))
+    XCTAssertEqual(
+      BrandStatisticsTaskGate.acceptedRequest(captured: current, current: current),
+      current
+    )
+  }
+
+  func testCoreAnalysisRequestIncludesCalendarZoneAndReferenceDay() {
+    let london = makeRequest(scope: .allEnabled)
+    let utc = makeRequest(scope: .allEnabled, timeZoneIdentifier: "UTC")
+    let followingDay = makeRequest(
+      scope: .allEnabled,
+      calendarReferenceDate: Date(timeIntervalSince1970: 1_786_211_200)
+    )
+
+    // Calendar projections live in the cached output, so both dimensions must invalidate the key
+    // even when collection membership and filters are unchanged.
+    XCTAssertNotEqual(london, utc)
+    XCTAssertNotEqual(london, followingDay)
+  }
+
+  func testRootBrandStatisticsCacheIsRequestExactAndBoundedLRU() {
+    let results = StatsDerivedResults()
+    let requests = (0...16).map { makeBrandStatisticsRequest(recordsRevision: $0) }
+
+    for request in requests.prefix(16) {
+      results.cacheBrandStatistics(makeBrandStatisticsResult(for: request), for: request)
+    }
+    // Touch the original oldest key so inserting a seventeenth entry must evict revision 1.
+    XCTAssertNotNil(results.cachedBrandStatistics(for: requests[0]))
+    results.cacheBrandStatistics(makeBrandStatisticsResult(for: requests[16]), for: requests[16])
+
+    XCTAssertNotNil(results.cachedBrandStatistics(for: requests[0]))
+    XCTAssertNil(results.cachedBrandStatistics(for: requests[1]))
+    XCTAssertNotNil(results.cachedBrandStatistics(for: requests[16]))
+    XCTAssertNil(
+      results.cachedBrandStatistics(for: makeBrandStatisticsRequest(recordsRevision: 99)),
+      "A changed source revision must never reuse a stale Scoped Overview value."
+    )
+    XCTAssertNil(
+      results.cachedBrandStatistics(
+        for: makeBrandStatisticsRequest(recordsRevision: 16, timeZoneIdentifier: "UTC")
+      ),
+      "A changed calendar or time zone must never reuse stale day and streak boundaries."
+    )
+  }
+
+  func testTimelineRenderingProjectionIsBoundedAndPreservesExactEndpoints() {
+    let points = (0..<1_000).map { index in
+      GrowthPoint(
+        id: "point-\(index)",
+        date: Date(timeIntervalSince1970: Double(index * 86_400)),
+        count: index + 1
+      )
+    }
+
+    let sampled = StatsTimelineRenderer.sampledPoints(points)
+
+    // Rendering is bounded to phone-resolution work, while the first and final values keep the
+    // chart's exact date range and collection total. Source arrays remain untouched for selection.
+    XCTAssertEqual(sampled.count, StatsTimelineRenderer.maximumPointsPerSeries)
+    XCTAssertEqual(sampled.first, points.first)
+    XCTAssertEqual(sampled.last, points.last)
+    XCTAssertTrue(zip(sampled, sampled.dropFirst()).allSatisfy { pair in
+      pair.0.count < pair.1.count
+    })
+    XCTAssertEqual(
+      StatsTimelineRenderer.sampledPoints(Array(points.prefix(20))),
+      Array(points.prefix(20)),
+      "Small timelines should not lose any visible point."
+    )
+  }
+
+  func testCalendarProjectionPrecomputesSelectableYearsAndUniqueDayMembership() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+    let referenceDate = try XCTUnwrap(
+      calendar.date(from: DateComponents(year: 2026, month: 8, day: 8, hour: 12))
+    )
+    let sharedDay = try XCTUnwrap(
+      calendar.date(from: DateComponents(year: 2026, month: 8, day: 3, hour: 18))
+    )
+    let historicalDay = try XCTUnwrap(
+      calendar.date(from: DateComponents(year: 2024, month: 12, day: 31, hour: 22))
+    )
+    let fixture = makeFixture()
+    let records = [
+      StatsCalendarRecord(
+        persistentModelID: fixture.cans[0].persistentModelID,
+        date: sharedDay
+      ),
+      StatsCalendarRecord(
+        persistentModelID: fixture.cans[1].persistentModelID,
+        date: sharedDay
+      ),
+      StatsCalendarRecord(
+        persistentModelID: fixture.cans[2].persistentModelID,
+        date: historicalDay
+      )
+    ]
+
+    let projections = StatsCalendarProjector.makeProjections(
+      records: records,
+      referenceDate: referenceDate,
+      calendar: calendar
+    )
+
+    // Every year between the first drink and today remains selectable, including an empty year.
+    XCTAssertEqual(projections.keys.sorted(), [2024, 2025, 2026])
+    let current = try XCTUnwrap(projections[2026])
+    let projectedSharedDay = try XCTUnwrap(
+      current.weeks.flatMap(\.days).first {
+        calendar.isDate($0.date, inSameDayAs: sharedDay)
+      }
+    )
+    XCTAssertEqual(projectedSharedDay.count, 2)
+    XCTAssertEqual(Set(projectedSharedDay.canIDs), Set(records.prefix(2).map(\.persistentModelID)))
+    XCTAssertTrue(calendar.isDate(current.latestVisibleDay, inSameDayAs: referenceDate))
+
+    let emptyYear = try XCTUnwrap(projections[2025])
+    XCTAssertTrue(
+      emptyYear.weeks
+        .flatMap(\.days)
+        .filter { $0.date >= emptyYear.yearStart }
+        .allSatisfy { $0.count == 0 },
+      "The leading Monday padding may retain a hidden prior-year count; 2025 itself stays empty."
+    )
   }
 
   func testObservationInvalidatesOnlyTheMutatedBrandAndPreservesUnchangedScopeCache() async throws {
@@ -386,6 +522,48 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     return results.brandObservedRevisions[brandID, default: 0]
   }
 
+  private func makeBrandStatisticsRequest(
+    recordsRevision: Int,
+    timeZoneIdentifier: String = "Europe/London"
+  ) -> BrandStatisticsRequestIdentity {
+    BrandStatisticsRequestIdentity(
+      scope: .allEnabled,
+      timeRange: .allTime,
+      filter: .all,
+      recordsRevision: recordsRevision,
+      preferencesRevision: 1,
+      calendarIdentifier: "gregorian",
+      timeZoneIdentifier: timeZoneIdentifier,
+      firstWeekday: 2,
+      minimumDaysInFirstWeek: 4
+    )
+  }
+
+  private func makeBrandStatisticsResult(
+    for request: BrandStatisticsRequestIdentity
+  ) -> BrandStatisticsResult {
+    // Empty summaries are sufficient here: this test proves exact cache identity and eviction,
+    // while the repository's calculator tests own the contents of each aggregate value.
+    BrandStatisticsResult(
+      key: BrandStatisticsCacheKey(
+        scope: request.scope,
+        selectedBrandID: nil,
+        includedBrandIDs: [Self.auroraID, Self.summitID],
+        timeRange: request.timeRange,
+        filter: request.filter,
+        revision: BrandStatisticsDataRevision(
+          records: request.recordsRevision,
+          preferences: request.preferencesRevision
+        ),
+        calendarIdentifier: "gregorian",
+        timeZoneIdentifier: "Europe/London",
+        firstWeekday: 2,
+        minimumDaysInFirstWeek: 4
+      ),
+      brandSummaries: []
+    )
+  }
+
   // This comparison covers every value projected into StatsSnapshot, proving that a cache hit does
   // not silently lose chart, context, completion, or navigation data from the cold calculation.
   private func assertSnapshot(
@@ -490,9 +668,13 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     selectedStatus: CanStatus? = nil,
     selectedEditionName: String = allTagSelection,
     selectedSpecialName: String = allTagSelection,
-    selectedFlavourName: String = allTagSelection
+    selectedFlavourName: String = allTagSelection,
+    timeZoneIdentifier: String = "Europe/London",
+    calendarReferenceDate: Date = Date(timeIntervalSince1970: 1_786_124_800)
   ) -> StatsAnalysisRequest {
-    StatsAnalysisRequest(
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
+    return StatsAnalysisRequest(
       scope: scope,
       sourceRevision: sourceRevision ?? StatsSourceRevision(
         brands: [],
@@ -501,6 +683,8 @@ final class StatsAnalysisPipelineTests: XCTestCase {
       ),
       preferencesRevision: 1,
       defaultsRevision: 1,
+      calendar: calendar,
+      calendarReferenceDay: calendar.startOfDay(for: calendarReferenceDate),
       wishlistFeaturesEnabled: wishlistFeaturesEnabled,
       selectedStatus: selectedStatus,
       selectedEditionName: selectedEditionName,

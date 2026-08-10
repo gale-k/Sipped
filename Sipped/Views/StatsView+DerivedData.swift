@@ -4,22 +4,25 @@ import Charts
 
 nonisolated struct StatsAnalysisTaskIdentity: Hashable {
     let request: StatsAnalysisRequest
-    let canCalculateColdResult: Bool
 }
 
 extension StatsView {
     // The request performs one scalar membership pass and incorporates the store's per-brand
     // Observation counters. It never walks a Can relationship during SwiftUI view evaluation.
-    var statsAnalysisRequest: StatsAnalysisRequest {
-        let scopedCans = cans
-        let scopedTags = tags
+    func statsAnalysisRequest(cans scopedCans: [Can], tags scopedTags: [Tag]) -> StatsAnalysisRequest {
         let sourceRevision = derivedStats.sourceRevision(cans: scopedCans, tags: scopedTags)
         let brandIDs = Set(sourceRevision.brands.map(\.brandID))
+        var calendar = environmentCalendar
+        calendar.timeZone = environmentTimeZone
         return StatsAnalysisRequest(
             scope: brandScope,
             sourceRevision: sourceRevision,
             preferencesRevision: statsPreferencesRevision(brandIDs: brandIDs),
             defaultsRevision: statsDefaultsRevision(brandIDs: brandIDs),
+            // Calendar projections are cached with the analytical output. Day and zone therefore
+            // participate explicitly so a next-day or travel re-entry cannot reuse stale weeks.
+            calendar: calendar,
+            calendarReferenceDay: calendar.startOfDay(for: .now),
             wishlistFeaturesEnabled: wishlistFeaturesEnabled,
             selectedStatus: selectedStatus,
             selectedEditionName: selectedEditionName,
@@ -28,18 +31,15 @@ extension StatsView {
         )
     }
 
-    var statsAnalysisTaskIdentity: StatsAnalysisTaskIdentity {
-        StatsAnalysisTaskIdentity(
-            request: statsAnalysisRequest,
-            canCalculateColdResult: hasPresentedFirstMaterialFrame
-        )
+    func statsAnalysisTaskIdentity(cans: [Can], tags: [Tag]) -> StatsAnalysisTaskIdentity {
+        StatsAnalysisTaskIdentity(request: statsAnalysisRequest(cans: cans, tags: tags))
     }
 
     // Legacy Brand Statistics cache APIs accept an integer revision. Hashing the already-bounded
     // request is O(1) with respect to relationships and remains stable for this process lifetime.
     var statsDataSignature: Int {
         (activeStatsRequest ?? currentStatsSnapshot?.request)?.hashValue
-            ?? statsAnalysisRequest.hashValue
+            ?? statsAnalysisRequest(cans: cans, tags: tags).hashValue
     }
 
     private func statsPreferencesRevision(brandIDs: Set<BrandID>) -> Int {
@@ -80,27 +80,31 @@ extension StatsView {
         })
     }
 
-    func updateDerivedStats(request: StatsAnalysisRequest) async {
-        let scopedCans = cans
-        let scopedTags = tags
+    func updateDerivedStats(
+        request: StatsAnalysisRequest,
+        scopedCans: [Can],
+        scopedTags: [Tag],
+        allCans: [Can],
+        allTags: [Tag]
+    ) async {
         if activeStatsRequest == request,
            let snapshot = derivedStats.snapshot,
            snapshot.request == request {
             // The first-frame gate deliberately restarts a cold task. A warm cache hit may have
             // completed before that frame, so reuse its published snapshot without rebinding or
             // resetting the independently owned Scoped Overview readiness state.
-            presentedStatsSnapshot = snapshot
-            if !isCoreAnalyticsReady {
-                isCoreAnalyticsReady = true
-                analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-                    transitionID: transitionID,
-                    snapshot: derivedStats.snapshot
-                )
+            // The retained warm path already owns this exact request. Avoid assigning an equivalent
+            // value to view state because that would invalidate every visible chart solely to
+            // republish the same immutable frame. A cold task still installs its first snapshot.
+            if presentedStatsSnapshot?.request != snapshot.request {
+                presentedStatsSnapshot = snapshot
             }
+            presentationReadiness.markInteractiveContentReady()
+            presentationReadiness.markCoreAnalyticsReady()
             return
         }
         activeStatsRequest = request
-        isCoreAnalyticsReady = false
+        presentationReadiness.markAnalyticsPending()
 
         let didActivateCache = await derivedStats.activateCached(
             request: request,
@@ -117,16 +121,14 @@ extension StatsView {
             guard let snapshot = derivedStats.snapshot,
                   snapshot.request == request else { return }
             presentedStatsSnapshot = snapshot
-            isCoreAnalyticsReady = true
-            analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-                transitionID: transitionID,
-                snapshot: derivedStats.snapshot
-            )
+            presentationReadiness.markInteractiveContentReady()
+            presentationReadiness.markCoreAnalyticsReady()
             return
         }
         // A cold request never executes fallback analytics during the mount frame. The frame probe
-        // flips this gate, after which bounded source chunks and the structured calculator may start.
-        guard hasPresentedFirstMaterialFrame else { return }
+        // resumes this task, after which bounded source chunks and the calculator may safely start.
+        await presentationReadiness.waitForMaterialFrame()
+        guard !Task.isCancelled, activeStatsRequest == request else { return }
 
         await derivedStats.update(
             request: request,
@@ -142,11 +144,8 @@ extension StatsView {
               snapshot.request == request,
               activeStatsRequest == request else { return }
         presentedStatsSnapshot = snapshot
-        isCoreAnalyticsReady = true
-        analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-            transitionID: transitionID,
-            snapshot: derivedStats.snapshot
-        )
+        presentationReadiness.markInteractiveContentReady()
+        presentationReadiness.markCoreAnalyticsReady()
     }
 
     var filteredCans: [Can] {
@@ -650,19 +649,71 @@ extension StatsView {
         return cans.first { $0.persistentModelID == id }
     }
 
-    func comparisonPicker(title: String, selection: Binding<PersistentIdentifier?>) -> some View {
-        Picker(title, selection: selection) {
-            Text(title).tag(PersistentIdentifier?.none)
-            ForEach(cans.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { can in
-                Text(statsDrinkDisplayName(for: can)).tag(Optional(can.persistentModelID))
+    var comparisonPickerOptions: [StatsComparisonPickerOption] {
+        // Building and sorting this projection is deliberately deferred until the user opens the
+        // selection sheet. Head-to-Head can now enter the scroll without materialising two complete
+        // 800-row UIKit menus on the main thread.
+        cans
+            .map { can in
+                StatsComparisonPickerOption(
+                    id: can.persistentModelID,
+                    displayName: statsDrinkDisplayName(for: can)
+                )
             }
+            .sorted {
+                $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+            }
+    }
+
+    func comparisonSelection(for side: StatsComparisonPickerSide) -> PersistentIdentifier? {
+        switch side {
+        case .drinkA: comparisonCanAID
+        case .drinkB: comparisonCanBID
         }
-        .pickerStyle(.menu)
-        // Stable identifiers let UI coverage pick both comparison sides without depending on the
-        // currently selected drink name that SwiftUI presents as the menu button's visible value.
-        .accessibilityIdentifier(
-            title == "Drink A" ? "stats.head-to-head.picker-a" : "stats.head-to-head.picker-b"
-        )
+    }
+
+    func setComparisonSelection(
+        _ selectedID: PersistentIdentifier?,
+        for side: StatsComparisonPickerSide
+    ) {
+        switch side {
+        case .drinkA: comparisonCanAID = selectedID
+        case .drinkB: comparisonCanBID = selectedID
+        }
+    }
+
+    func comparisonPicker(side: StatsComparisonPickerSide) -> some View {
+        let selectedName = comparisonCan(for: comparisonSelection(for: side))
+            .map(statsDrinkDisplayName(for:))
+
+        return Button {
+            comparisonPickerSide = side
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(side.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    Text(selectedName ?? "Choose drink")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(SippedThemeColor.elevatedCard.opacity(0.72), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        // Preserve the established UI-test and Voice Control identifier across the menu-to-sheet
+        // presentation change.
+        .accessibilityIdentifier(side.accessibilityIdentifier)
+        .accessibilityLabel(side.title)
+        .accessibilityValue(selectedName ?? "No drink selected")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -699,5 +750,79 @@ extension StatsView {
     func relevantDate(_ can: Can) -> Date {
         if can.status == .drank, let dateDrank = can.dateDrank { return dateDrank }
         return can.dateAdded
+    }
+}
+
+struct StatsComparisonPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let options: [StatsComparisonPickerOption]
+    let selectedID: PersistentIdentifier?
+    let select: (PersistentIdentifier?) -> Void
+    @State private var searchText = ""
+
+    private var visibleOptions: [StatsComparisonPickerOption] {
+        guard !searchText.isEmpty else { return options }
+        return options.filter {
+            $0.displayName.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                SippedThemeBackground()
+
+                List {
+                    Button {
+                        select(nil)
+                    } label: {
+                        selectionRow(title: "No selection", isSelected: selectedID == nil)
+                    }
+                    .buttonStyle(.plain)
+
+                    // List creates only the visible option rows. This replaces the eager Picker
+                    // menu that constructed every option twice as Head-to-Head entered the scroll.
+                    ForEach(visibleOptions) { option in
+                        Button {
+                            select(option.id)
+                        } label: {
+                            selectionRow(
+                                title: option.displayName,
+                                isSelected: selectedID == option.id
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            }
+            .navigationTitle(title)
+            .sippedInlineNavigationTitle()
+            .sippedNavBarStyle()
+            .searchable(text: $searchText, prompt: "Search drinks")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .sippedThemeTint()
+        .sippedThemeResponsive()
+    }
+
+    private func selectionRow(title: String, isSelected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Spacer(minLength: 8)
+            if isSelected {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

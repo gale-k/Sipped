@@ -11,6 +11,8 @@ nonisolated struct StatsAnalysisRequest: Hashable, Sendable {
     let sourceRevision: StatsSourceRevision
     let preferencesRevision: Int
     let defaultsRevision: Int
+    let calendar: Calendar
+    let calendarReferenceDay: Date
     let wishlistFeaturesEnabled: Bool
     let selectedStatus: CanStatus?
     let selectedEditionName: String
@@ -236,6 +238,7 @@ nonisolated struct StatsAnalysisOutput: Sendable {
     let drankGrowthTimeline: [GrowthPoint]
     let ratingHistogram: [RatingBucket]
     let editionCompletionRows: [EditionCompletionRow]
+    let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
 }
 
@@ -265,6 +268,7 @@ struct StatsSnapshot {
     let drankGrowthTimeline: [GrowthPoint]
     let ratingHistogram: [RatingBucket]
     let editionCompletionRows: [EditionCompletionRow]
+    let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
     let brandStatisticsRecords: [BrandStatisticsRecordSnapshot]
     let sourceCaptureMilliseconds: Double
@@ -386,6 +390,20 @@ nonisolated enum StatsAnalysisCalculator {
             selectedStatus: request.selectedStatus
         )
         guard !isCancelled() else { return nil }
+        // Calendar dates and unique-day membership are value-only work. Preparing every selectable
+        // year here keeps 365 date operations and grouping off the main thread during scrolling.
+        let calendarProjections = StatsCalendarProjector.makeProjections(
+            records: drankRecords.compactMap { record in
+                guard let date = record.dateDrank else { return nil }
+                return StatsCalendarRecord(
+                    persistentModelID: record.persistentModelID,
+                    date: date
+                )
+            },
+            referenceDate: request.calendarReferenceDay,
+            calendar: request.calendar
+        )
+        guard !isCancelled() else { return nil }
         let contextInsights = ContextInsightsBuilder.build(from: drankRecords.map(\.contextLog))
         guard !isCancelled() else { return nil }
 
@@ -424,6 +442,7 @@ nonisolated enum StatsAnalysisCalculator {
             drankGrowthTimeline: drankGrowthTimeline,
             ratingHistogram: ratingHistogram,
             editionCompletionRows: completionRows,
+            calendarProjections: calendarProjections,
             contextInsights: contextInsights
         )
     }
@@ -654,9 +673,14 @@ final class StatsDerivedResults: ObservableObject {
     @Published private(set) var globalSpecialObservedRevision: UInt64 = 0
 
     private static let maximumCacheEntries = 16
+    private static let maximumBrandStatisticsCacheEntries = 16
     private static let captureChunkSize = 50
     private var cache: [StatsAnalysisRequest: StatsAnalysisOutput] = [:]
     private var cacheOrder: [StatsAnalysisRequest] = []
+    // Scoped Overview results are immutable values. A small Root-owned cache lets an unchanged
+    // re-entry publish synchronously instead of waiting to enter and resume from the actor cache.
+    private var brandStatisticsCache: [BrandStatisticsRequestIdentity: BrandStatisticsResult] = [:]
+    private var brandStatisticsCacheOrder: [BrandStatisticsRequestIdentity] = []
     private var updateGeneration = UUID()
     private var observationInstallationTask: Task<Void, Never>?
     private var observationChunks: [StatsObservationChunk] = []
@@ -669,14 +693,42 @@ final class StatsDerivedResults: ObservableObject {
     private(set) var observationInstallationCount = 0
 
     func deactivatePresentation() {
-        // Root calls this only when leaving the Stats tab. Immutable cached outputs and field
-        // observers survive, while live navigation arrays and an in-flight publication do not.
+        // Explicit callers can still invalidate an abandoned presentation without discarding
+        // immutable cached outputs or field observers. Ordinary tab switches retain Stats and no
+        // longer call this method because clearing an equivalent snapshot caused two broad redraws.
         updateGeneration = UUID()
         snapshot = nil
     }
 
     func sourceRevision(cans: [Can], tags: [Tag]) -> StatsSourceRevision {
         makeSourceRevision(cans: cans, tags: tags, includesObservedMutations: true)
+    }
+
+    func cachedBrandStatistics(
+        for request: BrandStatisticsRequestIdentity
+    ) -> BrandStatisticsResult? {
+        guard let result = brandStatisticsCache[request] else { return nil }
+        touchBrandStatisticsCacheKey(request)
+        return result
+    }
+
+    func cacheBrandStatistics(
+        _ result: BrandStatisticsResult,
+        for request: BrandStatisticsRequestIdentity
+    ) {
+        if brandStatisticsCache[request] == nil,
+           brandStatisticsCache.count >= Self.maximumBrandStatisticsCacheEntries,
+           let oldest = brandStatisticsCacheOrder.first {
+            brandStatisticsCache.removeValue(forKey: oldest)
+            brandStatisticsCacheOrder.removeFirst()
+        }
+        brandStatisticsCache[request] = result
+        touchBrandStatisticsCacheKey(request)
+    }
+
+    private func touchBrandStatisticsCacheKey(_ request: BrandStatisticsRequestIdentity) {
+        brandStatisticsCacheOrder.removeAll { $0 == request }
+        brandStatisticsCacheOrder.append(request)
     }
 
     fileprivate func isObservationGenerationActive(_ generation: UUID) -> Bool {
@@ -913,6 +965,7 @@ final class StatsDerivedResults: ObservableObject {
             drankGrowthTimeline: output.drankGrowthTimeline,
             ratingHistogram: output.ratingHistogram,
             editionCompletionRows: output.editionCompletionRows,
+            calendarProjections: output.calendarProjections,
             contextInsights: output.contextInsights,
             brandStatisticsRecords: output.brandStatisticsRecords,
             sourceCaptureMilliseconds: sourceCaptureMilliseconds,

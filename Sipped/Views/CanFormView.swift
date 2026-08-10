@@ -53,6 +53,10 @@ struct CanFormView: View {
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
+    // Detail routes use this hand-off to stop rendering their live SwiftData object before the
+    // destructive operation runs. Returning an error message lets the parent recover visibly if
+    // persistence fails after the edit sheet has begun its terminal dismissal.
+    let onDeletePreparation: ((@escaping PreparedCanDeletion) -> Void)?
     // Editing captures a detached base revision and values before SwiftData can merge a remote
     // import into the live object. New-record forms have no conflict session.
     private let editSession: SippedCanEditSession?
@@ -90,6 +94,7 @@ struct CanFormView: View {
     @State private var hasDateDrank: Bool = false
     @State private var dateDrank: Date = .now
     @State private var showingDeleteCanConfirmation = false
+    @State private var isPreparingExternalDeletion = false
     @State private var showingRemovePhotoConfirmation = false
     @State private var advancedMetadataExpanded = false
     @State private var stagedTags: [Tag] = []
@@ -225,7 +230,8 @@ struct CanFormView: View {
         selectableBrandIDs: [BrandID] = [],
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
-        onDelete: (() -> Void)? = nil
+        onDelete: (() -> Void)? = nil,
+        onDeletePreparation: ((@escaping PreparedCanDeletion) -> Void)? = nil
     ) {
         let resolvedTrackingContext = trackingContext
             ?? can.map(TrackingRecordContext.init(can:))
@@ -241,6 +247,7 @@ struct CanFormView: View {
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
+        self.onDeletePreparation = onDeletePreparation
         self.editSession = can.map(SippedCanEditSession.init(can:))
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
@@ -304,7 +311,20 @@ struct CanFormView: View {
         _dateDrank = State(initialValue: can?.dateDrank ?? .now)
     }
 
+    @ViewBuilder
     var body: some View {
+        if isPreparingExternalDeletion {
+            // Once a detail route accepts the prepared delete, this sheet must not evaluate any
+            // properties on the soon-to-be-invalid model during its dismissal transition.
+            SippedThemeBackground()
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+        } else {
+            formBody
+        }
+    }
+
+    private var formBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1558,6 +1578,23 @@ struct CanFormView: View {
                 statusRaw: $0.status.rawValue
             )
         }
+
+        if let onDeletePreparation {
+            // The parent mounts a model-free replacement before invoking this operation. Keeping
+            // the actual delete synchronous makes its success or failure unambiguous to that parent.
+            isPreparingExternalDeletion = true
+            onDeletePreparation {
+                performCanDeletion(deletedActivity: deletedActivity)
+            }
+            return
+        }
+
+        if let errorMessage = performCanDeletion(deletedActivity: deletedActivity) {
+            saveError = errorMessage
+        }
+    }
+
+    private func performCanDeletion(deletedActivity: TrackingActivityEvent?) -> String? {
         do {
             // A local delete intentionally wins over a remote edit. Fetching by immutable syncID
             // ensures the latest merged row is deleted, while an already-remote-deleted row stays
@@ -1570,8 +1607,7 @@ struct CanFormView: View {
             }
             try modelContext.saveWithRollback()
         } catch {
-            saveError = error.localizedDescription
-            return
+            return error.localizedDescription
         }
         if let deletedActivity {
             Task { try? await TrackingActivityStore.shared.record(deletedActivity) }
@@ -1579,6 +1615,7 @@ struct CanFormView: View {
         dismissAfterTextInputSettles {
             onDelete?()
         }
+        return nil
     }
 
     private func endTextInputSession() {

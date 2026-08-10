@@ -16,6 +16,21 @@ nonisolated struct BrandStatisticsRequestIdentity: Hashable, Sendable {
   let filter: BrandStatisticsFilter
   let recordsRevision: Int
   let preferencesRevision: Int
+  let calendarIdentifier: String
+  let timeZoneIdentifier: String
+  let firstWeekday: Int
+  let minimumDaysInFirstWeek: Int
+}
+
+// This value-only gate makes the optional `.task(id:)` mount race independently testable.
+nonisolated enum BrandStatisticsTaskGate {
+  static func acceptedRequest(
+    captured: BrandStatisticsRequestIdentity?,
+    current: BrandStatisticsRequestIdentity?
+  ) -> BrandStatisticsRequestIdentity? {
+    guard let captured, captured == current else { return nil }
+    return captured
+  }
 }
 
 extension StatsView {
@@ -68,14 +83,29 @@ extension StatsView {
     BrandStatisticsPreferencesRevision.value(for: brandPreferencesController.document)
   }
 
+  var brandStatisticsCalendar: Calendar {
+    // SwiftUI publishes system calendar and time-zone changes through separate environment values.
+    // Combining them gives the request identity and repository calculation one exact live calendar.
+    var calendar = environmentCalendar
+    calendar.timeZone = environmentTimeZone
+    return calendar
+  }
+
   var brandStatisticsRequestIdentity: BrandStatisticsRequestIdentity {
     let recordsRevision = currentStatsSnapshot?.signature ?? 0
+    let calendar = brandStatisticsCalendar
     return BrandStatisticsRequestIdentity(
       scope: brandScope,
       timeRange: brandStatisticsTimeRange,
       filter: brandStatisticsFilter,
       recordsRevision: recordsRevision,
-      preferencesRevision: brandStatisticsPreferencesRevision
+      preferencesRevision: brandStatisticsPreferencesRevision,
+      // Scoped Overview contains calendar-day and streak values. Root's synchronous cache must use
+      // the same calendar identity as the repository actor so travel cannot reuse stale boundaries.
+      calendarIdentifier: String(describing: calendar.identifier),
+      timeZoneIdentifier: calendar.timeZone.identifier,
+      firstWeekday: calendar.firstWeekday,
+      minimumDaysInFirstWeek: calendar.minimumDaysInFirstWeek
     )
   }
 
@@ -87,7 +117,8 @@ extension StatsView {
   }
 
   var brandStatisticsTimeRange: BrandStatisticsTimeRange {
-    let components = Calendar.current.dateComponents([.year, .month], from: .now)
+    let calendar = brandStatisticsCalendar
+    let components = calendar.dateComponents([.year, .month], from: .now)
     switch brandStatisticsRangeMode {
     case .allTime:
       return .allTime
@@ -96,7 +127,7 @@ extension StatsView {
     case .month:
       return .month(year: components.year ?? 2026, month: components.month ?? 1)
     case .week:
-      let anchor = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+      let anchor = calendar.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
       return .week(containing: anchor)
     case .custom:
       return .custom(start: brandStatisticsCustomStart, end: brandStatisticsCustomEnd)
@@ -104,29 +135,34 @@ extension StatsView {
   }
 
   @MainActor
-  func updateBrandStatistics() async {
+  func updateBrandStatistics(request: BrandStatisticsRequestIdentity) async {
+    // Reject stale work before it mutates readiness or enters the repository actor.
+    guard !Task.isCancelled, request == readyBrandStatisticsRequestIdentity else { return }
+    presentationReadiness.markBrandAnalyticsPending()
     guard showsBrandStatisticsOverview else {
       // Avoid calculating presentation-only comparison data for individual-brand pages.
       brandStatisticsResult = nil
       isLoadingBrandStatistics = false
-      isBrandAnalyticsReady = true
-      analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
-        transitionID: transitionID
-      )
+      presentationReadiness.markBrandAnalyticsReady()
       return
     }
     guard let snapshot = currentStatsSnapshot,
-          let request = readyBrandStatisticsRequestIdentity else {
-      isBrandAnalyticsReady = false
+          snapshot.signature == request.recordsRevision else { return }
+    if let cached = derivedStats.cachedBrandStatistics(for: request) {
+      // Publishing on MainActor avoids treating actor scheduling as fresh analytical work when the
+      // immutable request is unchanged from the previous presentation.
+      brandStatisticsResult = cached
+      isLoadingBrandStatistics = false
+      presentationReadiness.markBrandAnalyticsReady()
       return
     }
     isLoadingBrandStatistics = true
     brandStatisticsResult = nil
-    isBrandAnalyticsReady = false
     // Core Stats already copied every scoped relationship into immutable values. Reusing those
     // records removes the previous second global SwiftData traversal on every Stats entry.
     let records = snapshot.brandStatisticsRecords
     let brandRevisions = brandStatisticsBrandRevisions(records: records)
+    let calendar = brandStatisticsCalendar
     let performanceInterval = StatsPerformanceTrace.beginBrandStatistics()
     let result = await BrandStatisticsRepository.shared.statistics(
       scope: request.scope,
@@ -138,16 +174,15 @@ extension StatsView {
         records: request.recordsRevision,
         brandRecords: brandRevisions,
         preferences: request.preferencesRevision
-      )
+      ),
+      calendar: calendar
     )
     StatsPerformanceTrace.endBrandStatistics(performanceInterval)
     guard request == readyBrandStatisticsRequestIdentity, !Task.isCancelled else { return }
+    derivedStats.cacheBrandStatistics(result, for: request)
     brandStatisticsResult = result
     isLoadingBrandStatistics = false
-    isBrandAnalyticsReady = true
-    analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
-      transitionID: transitionID
-    )
+    presentationReadiness.markBrandAnalyticsReady()
   }
 
   private func brandStatisticsBrandRevisions(

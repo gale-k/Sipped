@@ -22,7 +22,7 @@ struct CollectionShelfView<Card: View>: View {
 }
 
 struct CollectionShelfCard: View {
-    let can: Can
+    private let snapshot: CollectionCanCardSnapshot
     let favouriteStyle: CollectionShelfFavouriteStyle
     var heroNamespace: Namespace.ID?
     var hidesMetadata: Bool = false
@@ -37,25 +37,39 @@ struct CollectionShelfCard: View {
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @State private var isHovered: Bool = false
 
+    init(
+        can: Can,
+        favouriteStyle: CollectionShelfFavouriteStyle,
+        heroNamespace: Namespace.ID? = nil,
+        hidesMetadata: Bool = false,
+        isRecentlyAdded: Bool = false
+    ) {
+        snapshot = CollectionCanCardSnapshot(can: can)
+        self.favouriteStyle = favouriteStyle
+        self.heroNamespace = heroNamespace
+        self.hidesMetadata = hidesMetadata
+        self.isRecentlyAdded = isRecentlyAdded
+    }
+
     private var isTried: Bool {
-        can.status == .drank
+        snapshot.status == .drank
     }
 
     private var badgeItems: [ShelfBadge] {
         var items: [ShelfBadge] = []
 
-        if can.isFavourite {
+        if snapshot.isFavourite {
             // The favourite pill shares the same translucent fill, outline, and accent text as special tags.
             items.append(ShelfBadge(title: "Favourite", color: favouriteStyle.accent))
         }
 
         // Special tags are shown in full so the Pokédex card never hides assigned information.
-        items.append(contentsOf: can.specialTags.map { tag in
+        items.append(contentsOf: snapshot.specialTags.map { tag in
             ShelfBadge(title: tag.name, semanticColor: semanticBadgeColor(for: tag.kind))
         })
 
         // Keep the broader collectible context too, but still show every item rather than capping the row.
-        items.append(contentsOf: (can.editionTags + can.flavourTags).compactMap { tag -> ShelfBadge? in
+        items.append(contentsOf: (snapshot.editionTags + snapshot.flavourTags).compactMap { tag -> ShelfBadge? in
             let lowercasedName = tag.name.localizedLowercase
             if lowercasedName.contains("discontinued") {
                 return ShelfBadge(title: "Discontinued", semanticColor: .danger)
@@ -78,11 +92,25 @@ struct CollectionShelfCard: View {
     }
 
     var body: some View {
+        Group {
+            if snapshot.isDeleted {
+                // Keep the adaptive grid stable while its stale entry is reconciled, but never
+                // evaluate persisted fields after SwiftData has invalidated the record.
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .accessibilityHidden(true)
+            } else {
+                cardBody
+            }
+        }
+    }
+
+    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 9) {
             artwork
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(can.name)
+                Text(snapshot.name)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(SippedThemeColor.primaryText)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
@@ -99,29 +127,29 @@ struct CollectionShelfCard: View {
         .overlay(cardStroke)
         .shadow(color: cardShadow, radius: isHovered ? 16 : 8, y: isHovered ? 8 : 4)
         .scaleEffect(isHovered && !reduceMotion ? 1.025 : 1)
-        .opacity(isTried || can.isFavourite ? 1 : 0.78)
+        .opacity(isTried || snapshot.isFavourite ? 1 : 0.78)
         .animation(.easeOut(duration: 0.16), value: hidesMetadata)
         .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.76), value: isHovered)
         .shelfHoverEffect(isHovered: $isHovered)
         .overlay(recentlyAddedOverlay)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(can.name), \(isTried ? "tried" : "untried")")
-        .accessibilityValue(can.isFavourite ? "Favourite" : "Not favourite")
+        .accessibilityLabel("\(snapshot.name), \(isTried ? "tried" : "untried")")
+        .accessibilityValue(snapshot.isFavourite ? "Favourite" : "Not favourite")
         .sippedThemeResponsive()
     }
 
     @ViewBuilder
     private var artwork: some View {
         let thumbnailKey = ThumbnailCache.key(
-            for: can.persistentModelID,
-            photoRevision: can.photoRevision,
-            photoData: can.photoData,
+            for: snapshot.persistentModelID,
+            photoRevision: snapshot.photoRevision,
+            photoData: snapshot.photoData,
             variant: "collection-shelf"
         )
         let image = SippedThemeColor.card
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                CachedDrinkThumbnail(photoData: can.photoData, cacheKey: thumbnailKey) {
+                CachedDrinkThumbnail(photoData: snapshot.photoData, cacheKey: thumbnailKey) {
                     AnyView(placeholder)
                 }
             }
@@ -130,35 +158,35 @@ struct CollectionShelfCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(untriedOverlay)
             .overlay(alignment: .topLeading) {
-                if can.isFavourite {
+                if snapshot.isFavourite {
                     iconBadge(systemImage: "heart.fill", color: favouriteStyle.accent, foregroundColor: favouriteStyle.foreground)
                         .padding(7)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if WishlistFeatureVisibility.presents(
-                    status: can.status,
+                    status: snapshot.status,
                     isEnabled: wishlistFeaturesEnabled
                 ) {
-                    semanticIconBadge(systemImage: can.status.systemImage, color: can.status.tint)
+                    semanticIconBadge(systemImage: snapshot.status.systemImage, color: snapshot.status.tint)
                         .padding(7)
                 }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(
-                        can.isFavourite
+                        snapshot.isFavourite
                             ? AnyShapeStyle(favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.76))
                             : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
                         // Keep the artwork outline lighter than the card edge so it does not compete with the can image.
-                        lineWidth: can.isFavourite ? (usesStrongerContrast ? 1.75 : 1.25) : 1
+                        lineWidth: snapshot.isFavourite ? (usesStrongerContrast ? 1.75 : 1.25) : 1
                     )
             )
 
         if let heroNamespace {
             image
                 // The shelf artwork acts as the zoom anchor when opening a drink detail.
-                .matchedTransitionSource(id: can.persistentModelID, in: heroNamespace)
+                .matchedTransitionSource(id: snapshot.persistentModelID, in: heroNamespace)
         } else {
             image
         }
@@ -196,8 +224,8 @@ struct CollectionShelfCard: View {
 
     @ViewBuilder
     private var ratingOrStateRow: some View {
-        if isTried, can.rating > 0 {
-            StarRatingDisplay(rating: can.rating, size: 11, spacing: 2)
+        if isTried, snapshot.rating > 0 {
+            StarRatingDisplay(rating: snapshot.rating, size: 11, spacing: 2)
         } else {
             Text(isTried ? "Tried" : "Untried")
                 .font(.caption.weight(.bold))
@@ -258,7 +286,7 @@ struct CollectionShelfCard: View {
 
     @ViewBuilder
     private var cardBackground: some View {
-        if can.isFavourite {
+        if snapshot.isFavourite {
             // An opaque theme surface prevents shelf content from bleeding through. The recognisable user-selected
             // wash strengthens under accessibility contrast settings without obscuring the can artwork.
             RoundedRectangle(cornerRadius: 8)
@@ -276,16 +304,16 @@ struct CollectionShelfCard: View {
     private var cardStroke: some View {
         RoundedRectangle(cornerRadius: 8)
             .stroke(
-                can.isFavourite
+                snapshot.isFavourite
                     ? AnyShapeStyle(favouriteStyle.accent.opacity(usesStrongerContrast ? 1 : 0.88))
                     : AnyShapeStyle(SippedThemeColor.strongSurfaceStroke),
                 // The favourite colour remains distinct without giving the shelf card a heavy frame.
-                lineWidth: can.isFavourite ? (usesStrongerContrast ? 2 : 1.5) : 1
+                lineWidth: snapshot.isFavourite ? (usesStrongerContrast ? 2 : 1.5) : 1
             )
     }
 
     private var cardShadow: Color {
-        if can.isFavourite {
+        if snapshot.isFavourite {
             // Recolouring the existing shadow adds separation without introducing another blur pass while scrolling.
             return favouriteStyle.accent.opacity(usesStrongerContrast ? 0.25 : 0.18)
         }

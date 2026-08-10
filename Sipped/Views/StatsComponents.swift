@@ -379,25 +379,13 @@ struct MeasurementStatGrid: View {
 }
 
 struct StatsRevealProgress<Content: View>: View {
-    var duration: Double = 0.7
     @ViewBuilder var content: (Double) -> Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress = 0.0
 
     var body: some View {
-        content(progress)
-            .onAppear {
-                // Restarting on appear lets collapsed stats cards animate when the user opens them.
-                progress = reduceMotion ? 1.0 : 0.0
-                guard !reduceMotion else { return }
-
-                withAnimation(.easeOut(duration: duration)) {
-                    progress = 1.0
-                }
-            }
-            .onDisappear {
-                progress = 0.0
-            }
+        // Charts are inserted as the surrounding Stats scroll approaches them. Rendering their
+        // final values once avoids rebuilding every mark for 0.7 seconds while the user's gesture
+        // is active; card expansion still keeps its lightweight spring transition in StatsCard.
+        content(1.0)
     }
 }
 

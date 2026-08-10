@@ -61,13 +61,33 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         try measureStatsTransitions(fixture: "stats-performance-large")
     }
 
+    func testStatsDefersDeepCardsUntilTheyApproachTheViewport() {
+        let app = statsPerformanceApplication(fixture: "stats-performance-small")
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
+        let statsButton = app.tabBars.buttons["Stats"]
+        XCTAssertTrue(statsButton.waitForExistence(timeout: 5))
+
+        _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+        let deepCard = app.buttons["Cans per Flavour"]
+        // Marker polling spans several rendered frames. The deep card must still be absent until
+        // LazyVStack requests its deferred body near the real viewport; knowing every stable row ID
+        // up front must not eagerly construct the chart while the top of Stats remains visible.
+        XCTAssertFalse(deepCard.exists)
+        for _ in 0..<12 where !deepCard.exists || !deepCard.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(deepCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(deepCard.isHittable)
+    }
+
     func testLargeStatsTransitionHitches() throws {
         #if targetEnvironment(simulator)
         // Xcode 26.6 exports no XCTHitchMetric measurements on the iOS 26.5 Simulator,
         // and Instruments reports that Animation Hitches is unsupported there. Skipping
         // explicitly prevents an empty metric result from being mistaken for a clean trace.
         throw XCTSkip("Stats hitch measurement requires a connected physical iPhone.")
-        #endif
+        #else
         guard #available(iOS 26.0, *) else {
             throw XCTSkip("XCTHitchMetric requires iOS 26 or later.")
         }
@@ -83,16 +103,18 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         _ = measureOneStatsTransition(app: app, statsButton: statsButton)
         leaveStats(app: app, fridgeButton: fridgeButton)
         let options = XCTMeasureOptions()
-        options.iterationCount = 1
+        options.iterationCount = 5
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
         measure(metrics: [XCTHitchMetric(application: app)], options: options) {
-            // One automatic hardware measurement owns the complete five-transition loop.
-            // Returning to Fridge is included, making the result conservative: it covers every
-            // Stats mount plus the reset required before the next equivalent mount.
-            for _ in 0..<5 {
-                _ = measureOneStatsTransition(app: app, statsButton: statsButton)
-                leaveStats(app: app, fridgeButton: fridgeButton)
-            }
+            // The issue #189 metric owns only the Fridge-to-Stats transition. A directional control
+            // proved that measuring the reset conflated Stats with a separate Fridge remount cost,
+            // so restore Fridge only after stopping this iteration's hardware measurement.
+            startMeasuring()
+            _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+            stopMeasuring()
+            leaveStats(app: app, fridgeButton: fridgeButton)
         }
+        #endif
     }
 
     private func measureStatsTransitions(fixture: String) throws {

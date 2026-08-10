@@ -8,6 +8,10 @@ import UIKit
 import AppKit
 #endif
 
+// A prepared delete returns nil after a successful save, or a displayable persistence error. The
+// parent invokes it only after replacing every view that could still read the deleted model.
+typealias PreparedCanDeletion = @MainActor () -> String?
+
 // Can Detail consumes a can-only path, while every owning screen stores durable AppRoute values.
 // This shared adapter publishes the complete typed path in one write so NavigationStack never
 // observes the temporary pop that previously occurred between removing and appending a drink.
@@ -67,6 +71,8 @@ struct CanDetailView: View {
     @State private var catalogueDefinition: DrinkDefinition?
     @State private var hasFinishedCatalogueLookup = false
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
+    @State private var preparedDeletion: PreparedCanDeletion?
+    @State private var isPreparingDeletion = false
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     private let detailScrollCoordinateSpace = "canDetailScroll"
 
@@ -237,7 +243,21 @@ struct CanDetailView: View {
         )
     }
 
+    @ViewBuilder
     var body: some View {
+        if isPreparingDeletion {
+            // This replacement contains no Can reads. Its appearance is the lifecycle boundary
+            // proving the detail hierarchy is safe before the prepared SwiftData delete executes.
+            SippedThemeBackground()
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+                .onAppear(perform: performPreparedDeletion)
+        } else {
+            detailBody
+        }
+    }
+
+    private var detailBody: some View {
         ScrollView {
             VStack(spacing: 20) {
                 // This near-zero probe reads the scroll offset without affecting the visual layout.
@@ -365,6 +385,7 @@ struct CanDetailView: View {
             refreshDetailCache()
         }
         .sheet(isPresented: $showingEdit, onDismiss: {
+            guard !isPreparingDeletion else { return }
             refreshDetailCache()
         }) {
             CanFormView(
@@ -377,6 +398,12 @@ struct CanDetailView: View {
                 },
                 onDelete: {
                     dismiss()
+                },
+                onDeletePreparation: { deletion in
+                    // Retain the value-only operation while the live detail is swapped out. The
+                    // replacement's onAppear is the signal that it is safe to invalidate `can`.
+                    preparedDeletion = deletion
+                    isPreparingDeletion = true
                 }
             )
         }
@@ -399,6 +426,18 @@ struct CanDetailView: View {
             Text(saveError ?? "Please try again.")
         }
         .sippedNavBarStyle()
+    }
+
+    private func performPreparedDeletion() {
+        guard let preparedDeletion else { return }
+        self.preparedDeletion = nil
+        if let errorMessage = preparedDeletion() {
+            // A rollback leaves the model valid, so the detail can safely return and explain why
+            // the requested delete did not complete.
+            showingEdit = false
+            isPreparingDeletion = false
+            saveError = errorMessage
+        }
     }
 
     private func playDetailEntrance() {

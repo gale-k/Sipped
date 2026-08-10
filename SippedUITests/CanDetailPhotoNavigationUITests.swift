@@ -76,6 +76,29 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertFalse(next.isEnabled)
     }
 
+    func testDeletingCanFromDetailReturnsToCollectionWithoutCrash() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+
+        app.buttons["Edit"].tap()
+        let deleteButton = app.buttons["Delete Can"]
+        scrollToElement(deleteButton, in: app)
+        deleteButton.tap()
+
+        let deleteAlert = app.alerts["Delete this can?"]
+        XCTAssertTrue(deleteAlert.waitForExistence(timeout: 5))
+        deleteAlert.buttons["Delete Can"].tap()
+
+        // The form and now-invalid detail route must disappear before any view reads the deleted
+        // SwiftData object again. A surviving neighbouring card proves the app returned to the
+        // collection rather than terminating during the two-level dismissal.
+        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Alpha Portrait"].exists)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testCompactHeaderFitsPhotosAndClearsOldIdentity() {
         let app = launchPhotoFixture(headerLayout: "compact")
         let alphaCard = app.staticTexts["Alpha Portrait"]
