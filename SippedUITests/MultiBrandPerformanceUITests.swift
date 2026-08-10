@@ -4,6 +4,11 @@ import XCTest
 // These existing performance journeys remain iOS-only. The issue #127 macOS harness overrides
 // the UI-test target platform without compiling simulator-specific test behaviour on the Mac.
 final class MultiBrandPerformanceUITests: XCTestCase {
+    private struct ShareDestinationSample: Codable {
+        let tapToFirstFrameMilliseconds: Double
+        let preFrameRenderCount: Double
+    }
+
     private struct CollectionTransitionSample: Codable {
         let tapToFirstFrameMilliseconds: Double
         let tapToResultsMilliseconds: Double
@@ -120,6 +125,14 @@ final class MultiBrandPerformanceUITests: XCTestCase {
             leaveCollection(app: app, brandButton: brandButton)
         }
         #endif
+    }
+
+    func testYearReviewDefersShareRenderingUntilAfterFirstFrame() throws {
+        try measureShareDestination(.yearReview)
+    }
+
+    func testSillyStatsDefersShareRenderingUntilAfterFirstFrame() throws {
+        try measureShareDestination(.sillyStats)
     }
 
     func testStatsDefersDeepCardsUntilTheyApproachTheViewport() {
@@ -298,6 +311,141 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         XCTAssertLessThan(firstFrameP95, budget.tapToFirstFrameP95Milliseconds)
         XCTAssertLessThan(tapToInteractiveP95, budget.tapToInteractiveP95Milliseconds)
         XCTAssertLessThan(resultsP95, budget.tapToResultsP95Milliseconds)
+    }
+
+    private enum ShareDestination {
+        case yearReview
+        case sillyStats
+
+        var markerName: String {
+            switch self {
+            case .yearReview: "year-review"
+            case .sillyStats: "silly-stats"
+            }
+        }
+
+        var firstFrameP95BudgetMilliseconds: Double {
+            switch self {
+            case .yearReview: 275
+            case .sillyStats: 350
+            }
+        }
+    }
+
+    private func measureShareDestination(_ destination: ShareDestination) throws {
+        let fixture = switch destination {
+        case .yearReview: "stats-performance-large"
+        case .sillyStats: "silly-stats-multi-brand"
+        }
+        let app = statsPerformanceApplication(fixture: fixture)
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+
+        let entryButton: XCUIElement
+        switch destination {
+        case .yearReview:
+            let timeline = app.buttons["Open timeline"]
+            XCTAssertTrue(timeline.waitForExistence(timeout: 10))
+            timeline.tap()
+            XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 10))
+            entryButton = app.buttons["Year in Review"]
+        case .sillyStats:
+            let statsButton = app.tabBars.buttons["Stats"]
+            XCTAssertTrue(statsButton.waitForExistence(timeout: 10))
+            statsButton.tap()
+            // This test owns only the Stats-to-Silly-Stats push. Wait for the parent analysis to
+            // settle without requiring or consuming the independently tested tab-transition data.
+            XCTAssertTrue(
+                app.descendants(matching: .any)["stats.analytics-ready"]
+                    .waitForExistence(timeout: 30)
+            )
+            entryButton = app.buttons["Silly Stats"]
+        }
+        XCTAssertTrue(entryButton.waitForExistence(timeout: 10))
+
+        // Record the cold destination separately, then use two warm-ups and ten equivalent warm
+        // pushes. Every sample also captures whether ImageRenderer started before its first frame.
+        let cold = measureOneShareDestination(
+            app: app,
+            entryButton: entryButton,
+            destination: destination
+        )
+        leaveShareDestination(app: app, entryButton: entryButton)
+        for _ in 0..<2 {
+            _ = measureOneShareDestination(
+                app: app,
+                entryButton: entryButton,
+                destination: destination
+            )
+            leaveShareDestination(app: app, entryButton: entryButton)
+        }
+
+        var samples: [ShareDestinationSample] = []
+        samples.reserveCapacity(10)
+        for _ in 0..<10 {
+            samples.append(measureOneShareDestination(
+                app: app,
+                entryButton: entryButton,
+                destination: destination
+            ))
+            leaveShareDestination(app: app, entryButton: entryButton)
+        }
+
+        let firstFrameP95 = percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.95)
+        let maximumPreFrameRenders = samples.map(\.preFrameRenderCount).max() ?? 0
+        let summary = [
+            "destination": destination.markerName,
+            "cold": try jsonString(cold),
+            "first_frame_p50_ms": formatted(
+                percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.50)
+            ),
+            "first_frame_p95_ms": formatted(firstFrameP95),
+            "maximum_pre_frame_renders": formatted(maximumPreFrameRenders),
+        ]
+        print("SIPPED_SHARE_DESTINATION_TIMING \(summary)")
+
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(samples),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "\(destination.markerName)-10-warm-entry-samples.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        XCTAssertEqual(
+            maximumPreFrameRenders,
+            0,
+            "High-resolution share rendering began before the first material frame."
+        )
+        XCTAssertLessThan(
+            firstFrameP95,
+            destination.firstFrameP95BudgetMilliseconds
+        )
+    }
+
+    private func measureOneShareDestination(
+        app: XCUIApplication,
+        entryButton: XCUIElement,
+        destination: ShareDestination
+    ) -> ShareDestinationSample {
+        let firstFrame = app.descendants(matching: .any)[
+            "share-destination.\(destination.markerName).first-frame"
+        ]
+        let preFrameRenders = app.descendants(matching: .any)[
+            "share-destination.\(destination.markerName).pre-frame-renders"
+        ]
+        entryButton.tap()
+        return ShareDestinationSample(
+            tapToFirstFrameMilliseconds: waitForPerformanceValue(firstFrame, timeout: 20),
+            preFrameRenderCount: waitForPerformanceValue(preFrameRenders, timeout: 20)
+        )
+    }
+
+    private func leaveShareDestination(app: XCUIApplication, entryButton: XCUIElement) {
+        let backButton = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+        backButton.tap()
+        XCTAssertTrue(entryButton.waitForExistence(timeout: 10))
     }
 
     private func collectionPerformanceApplication(fixture: String) -> XCUIApplication {
@@ -479,6 +627,10 @@ final class MultiBrandPerformanceUITests: XCTestCase {
     }
 
     private func jsonString(_ sample: CollectionTransitionSample) throws -> String {
+        String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
+    }
+
+    private func jsonString(_ sample: ShareDestinationSample) throws -> String {
         String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
     }
 }

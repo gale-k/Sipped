@@ -66,6 +66,11 @@ struct StatsView: View, Equatable {
     @AppStorage(BrandDefaultsStore.storageKey) var brandDefaultsData: Data = Data()
     @AppStorage(Can.defaultEstimatedPriceKey) var legacyDefaultEstimatedPrice: Double = 2
     @AppStorage(Can.defaultSizeKey) var legacyDefaultSizeRaw: String = CanSize.ml500.rawValue
+    // Share-card settings are explicit request inputs, so changing theme or appearance creates a
+    // new cache key instead of reusing bytes rendered with an earlier saved style.
+    @AppStorage(SippedShareCardStyle.themeStorageKey) var shareCardThemeRawValue: String = ""
+    @AppStorage(SippedAppTheme.storageKey) var globalThemeRawValue: String = SippedAppTheme.classic.rawValue
+    @AppStorage(SippedShareCardAppearanceMode.storageKey) var shareCardAppearanceRawValue: String = SippedShareCardAppearanceMode.dark.rawValue
     let achievementRoutePresentationID: UUID
 
     static let allTagSelection = "All"
@@ -288,6 +293,11 @@ struct StatsView: View, Equatable {
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
                             .foregroundStyle(SippedThemeColor.accentText)
                     }
+                    .simultaneousGesture(TapGesture().onEnded {
+                        // Preserve NavigationLink routing while beginning the interval before the
+                        // destination hierarchy can synchronously request its share artwork.
+                        ShareImagePerformanceTrace.beginDestination(.sillyStats)
+                    })
                     .accessibilityLabel("Silly Stats")
                     .accessibilityHint("Opens playful ratings, awards, and comparison charts.")
                 }
@@ -348,7 +358,9 @@ struct StatsView: View, Equatable {
                         UnsupportedAppRouteView(fallbackMessage: "This drink is no longer available.")
                     }
                 case .sillyStats:
-                    sillyStatsPage
+                    TracedShareDestination(kind: .sillyStats) {
+                        sillyStatsPage
+                    }
                 case .achievements(let scope):
                     AchievementsView(scope: scope)
                 case .achievement(let instanceID):

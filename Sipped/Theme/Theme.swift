@@ -655,7 +655,7 @@ enum SippedImageTintPreference {
     }
 }
 
-enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable {
+nonisolated enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable, Hashable, Sendable {
     case light
     case dark
 
