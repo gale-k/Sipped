@@ -11,6 +11,10 @@ struct BrandCollectionHostView: View {
   let manageBrands: () -> Void
   let openMonsterRecord: (Can) -> Void
   let reportMonsterVisibleRecordOrder: ([PersistentIdentifier]) -> Void
+  let derivedRecords: BrandCollectionDerivedRecords
+  let allCans: [Can]
+  let expeditionPacks: [ExpeditionPack]
+  let expeditionAssociations: [GlobalDrinkAssociation]
   let initialStatus: CanStatus?
 
   init(
@@ -21,6 +25,10 @@ struct BrandCollectionHostView: View {
     manageBrands: @escaping () -> Void,
     openMonsterRecord: @escaping (Can) -> Void,
     reportMonsterVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void,
+    derivedRecords: BrandCollectionDerivedRecords,
+    allCans: [Can],
+    expeditionPacks: [ExpeditionPack],
+    expeditionAssociations: [GlobalDrinkAssociation],
     initialStatus: CanStatus? = nil
   ) {
     self.scope = scope
@@ -30,6 +38,10 @@ struct BrandCollectionHostView: View {
     self.manageBrands = manageBrands
     self.openMonsterRecord = openMonsterRecord
     self.reportMonsterVisibleRecordOrder = reportMonsterVisibleRecordOrder
+    self.derivedRecords = derivedRecords
+    self.allCans = allCans
+    self.expeditionPacks = expeditionPacks
+    self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
   }
 
@@ -42,6 +54,10 @@ struct BrandCollectionHostView: View {
       manageBrands: manageBrands,
       openTrackedRecord: openMonsterRecord,
       reportVisibleRecordOrder: reportMonsterVisibleRecordOrder,
+      derivedRecords: derivedRecords,
+      allCans: allCans,
+      expeditionPacks: expeditionPacks,
+      expeditionAssociations: expeditionAssociations,
       initialStatus: initialStatus
     )
   }
@@ -61,9 +77,6 @@ private struct UnifiedBrandCollectionView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
-  @Query private var allCans: [Can]
-  @Query private var expeditionPacks: [ExpeditionPack]
-  @Query private var expeditionAssociations: [GlobalDrinkAssociation]
   @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
   private var collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
@@ -84,8 +97,12 @@ private struct UnifiedBrandCollectionView: View {
   @State private var searchResponse = BrandSearchResponse.empty
   @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
   @State private var liveRecordIndex = BrandCollectionLiveRecordIndex(cans: [])
-  @State private var recordsRevision = 0
-  @State private var observationGeneration = UUID()
+  @State private var recordSnapshotRevision = 0
+  @State private var isCapturingRecords = true
+  @State private var hasCompletedRecordCapture = false
+  @State private var hasCompletedCatalogueLoad = false
+  @StateObject private var presentationReadiness = CollectionPresentationReadiness()
+  @ObservedObject private var derivedRecords: BrandCollectionDerivedRecords
   @State private var editingCan: Can?
   @State private var noteCan: Can?
   @State private var isSelecting = false
@@ -93,6 +110,7 @@ private struct UnifiedBrandCollectionView: View {
   @State private var showingMassEdit = false
   @State private var saveToast: SaveToastPayload?
   @State private var saveError: String?
+  @State private var collectionLoadError: String?
 
   let scope: BrandScope
   let activeScope: BrandScope
@@ -100,7 +118,11 @@ private struct UnifiedBrandCollectionView: View {
   let manageBrands: () -> Void
   let openTrackedRecord: (Can) -> Void
   let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
+  let allCans: [Can]
+  let expeditionPacks: [ExpeditionPack]
+  let expeditionAssociations: [GlobalDrinkAssociation]
   let initialStatus: CanStatus?
+  private let transitionID: UUID?
 
   private let registry = BrandRegistry.supported
   private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
@@ -131,6 +153,10 @@ private struct UnifiedBrandCollectionView: View {
     manageBrands: @escaping () -> Void,
     openTrackedRecord: @escaping (Can) -> Void,
     reportVisibleRecordOrder: @escaping ([PersistentIdentifier]) -> Void,
+    derivedRecords: BrandCollectionDerivedRecords,
+    allCans: [Can],
+    expeditionPacks: [ExpeditionPack],
+    expeditionAssociations: [GlobalDrinkAssociation],
     initialStatus: CanStatus? = nil
   ) {
     _navigationPath = navigationPath
@@ -140,7 +166,12 @@ private struct UnifiedBrandCollectionView: View {
     self.manageBrands = manageBrands
     self.openTrackedRecord = openTrackedRecord
     self.reportVisibleRecordOrder = reportVisibleRecordOrder
+    _derivedRecords = ObservedObject(wrappedValue: derivedRecords)
+    self.allCans = allCans
+    self.expeditionPacks = expeditionPacks
+    self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
+    transitionID = CollectionPerformanceTrace.transitionID(for: scope)
     // URL wishlist destinations enter the ordinary collection with the same user-editable filter
     // state as a manual selection; no separate or duplicated record surface is introduced.
     _filter = State(initialValue: BrandCollectionFilter(
@@ -203,13 +234,30 @@ private struct UnifiedBrandCollectionView: View {
     scope == .allEnabled && !preferences.orderedBrands.contains(where: \.isEnabled)
   }
 
-  private var recordMembershipIdentity: Int {
-    // Membership is the only per-render scan. Full strings, photos and relationships are copied
-    // only when Observation reports an actual record change.
+  private var recordCaptureIdentity: Int {
+    // This per-render signature reads only store identity and brand ownership. The retained record
+    // observers publish brand-scoped revisions when an editable field or relationship changes.
     var hasher = Hasher()
+    hasher.combine(scope)
     for can in scopedCans {
-      hasher.combine(can.backupID)
-      hasher.combine(can.brandIDRaw)
+      hasher.combine(can.persistentModelID)
+      hasher.combine(can.resolvedBrandID)
+    }
+    hasher.combine(filter.missingDataOnly)
+    hasher.combine(derivedRecords.revision(for: scope, preferences: preferences))
+    return hasher.finalize()
+  }
+
+  private var resultsPreferencesRevision: Int {
+    // Only preferences that change result membership or filter capabilities participate. Theme,
+    // navigation and display-only brand metadata cannot invalidate the cached collection result.
+    var hasher = Hasher()
+    for brand in preferences.orderedBrands {
+      hasher.combine(brand.brandIDRaw)
+      hasher.combine(brand.isEnabled)
+      hasher.combine(brand.logicalOrder)
+      hasher.combine(brand.showsCanTexture)
+      hasher.combine(brand.showsStories)
     }
     return hasher.finalize()
   }
@@ -222,13 +270,22 @@ private struct UnifiedBrandCollectionView: View {
     hasher.combine(filter)
     hasher.combine(debouncedSearchText)
     hasher.combine(wishlistFeaturesEnabled)
-    hasher.combine(recordsRevision)
+    hasher.combine(recordSnapshotRevision)
+    hasher.combine(resultsPreferencesRevision)
+    hasher.combine(hasCompletedRecordCapture)
+    hasher.combine(hasCompletedCatalogueLoad)
     for (brandID, pack) in catalogueLoad.packsByBrand.sorted(by: {
       $0.key.rawValue < $1.key.rawValue
     }) {
       hasher.combine(brandID)
       hasher.combine(pack.packID)
       hasher.combine(pack.catalogueVersion)
+    }
+    for (brandID, error) in catalogueLoad.errorsByBrand.sorted(by: {
+      $0.key.rawValue < $1.key.rawValue
+    }) {
+      hasher.combine(brandID)
+      hasher.combine(error)
     }
     return hasher.finalize()
   }
@@ -265,7 +322,7 @@ private struct UnifiedBrandCollectionView: View {
           catalogueNotices
           barcodeConflictNotice
 
-          if isLoadingCatalogue && overlay.entries.isEmpty {
+          if (isLoadingCatalogue || isCapturingRecords) && overlay.entries.isEmpty {
             ProgressView("Loading collection…")
               .frame(maxWidth: .infinity, minHeight: 380)
           } else if visibleEntries.isEmpty {
@@ -370,18 +427,81 @@ private struct UnifiedBrandCollectionView: View {
       )
     }
     .task(id: loadIdentity) {
+      hasCompletedCatalogueLoad = false
       isLoadingCatalogue = true
-      catalogueLoad = await CatalogueRepository.shared.load(
+      await presentationReadiness.waitForMaterialFrame()
+      guard !Task.isCancelled else { return }
+      let trace = CollectionPerformanceTrace.beginCatalogueLoad()
+      let loaded = await CatalogueRepository.shared.load(
         scope: scope,
         preferences: preferences
       )
+      CollectionPerformanceTrace.endCatalogueLoad(trace)
+      guard !Task.isCancelled else { return }
+      catalogueLoad = loaded
       isLoadingCatalogue = false
+      hasCompletedCatalogueLoad = true
+    }
+    .task(id: recordCaptureIdentity) {
+      hasCompletedRecordCapture = false
+      isCapturingRecords = true
+      await presentationReadiness.waitForMaterialFrame()
+      guard !Task.isCancelled else { return }
+      let trace = CollectionPerformanceTrace.beginSnapshotConstruction()
+      let requestedCans = scopedCans
+      let photoRecordIDs: Set<PersistentIdentifier>?
+      if filter.missingDataOnly {
+        do {
+          // Missing Data is the only result criterion that needs photo presence. A predicate fetch
+          // after the first committed frame lets SQLite answer null membership without copying the
+          // external-storage bytes into every record snapshot.
+          let descriptor = FetchDescriptor<Can>(
+            predicate: #Predicate<Can> { can in can.photoData != nil }
+          )
+          photoRecordIDs = Set(try modelContext.fetch(descriptor).map(\.persistentModelID))
+        } catch {
+          CollectionPerformanceTrace.endSnapshotConstruction(
+            trace,
+            recordCount: requestedCans.count,
+            cacheHit: false
+          )
+          collectionLoadError = error.localizedDescription
+          isCapturingRecords = false
+          return
+        }
+      } else {
+        photoRecordIDs = nil
+      }
+      let capture = await derivedRecords.capture(
+        cans: requestedCans,
+        allRecordIDs: Set(allCans.map(\.persistentModelID)),
+        photoRecordIDs: photoRecordIDs
+      )
+      guard let capture else {
+        CollectionPerformanceTrace.endSnapshotConstruction(
+          trace,
+          recordCount: requestedCans.count,
+          cacheHit: false
+        )
+        return
+      }
+      CollectionPerformanceTrace.endSnapshotConstruction(
+        trace,
+        recordCount: capture.records.count,
+        cacheHit: capture.wasCacheHit
+      )
+      guard !Task.isCancelled else { return }
+      recordSnapshots = capture.records
+      // The live index contains references only; expensive editable fields remain in value
+      // snapshots, and visible cards resolve exact duplicate identities in O(1).
+      liveRecordIndex = BrandCollectionLiveRecordIndex(cans: requestedCans)
+      recordSnapshotRevision &+= 1
+      isCapturingRecords = false
+      hasCompletedRecordCapture = true
     }
     .task(id: resultsIdentity) {
+      guard hasCompletedRecordCapture, hasCompletedCatalogueLoad else { return }
       await refreshResults()
-    }
-    .onChange(of: recordMembershipIdentity, initial: true) { _, _ in
-      installRecordObservation()
     }
     .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
       // A deep link or already-open filter cannot retain a now-invisible wishlist criterion.
@@ -407,12 +527,31 @@ private struct UnifiedBrandCollectionView: View {
     } message: {
       Text(saveError ?? "Please try again.")
     }
+    .alert("Could not load collection", isPresented: Binding(
+      get: { collectionLoadError != nil },
+      set: { if !$0 { collectionLoadError = nil } }
+    )) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(collectionLoadError ?? "Please try again.")
+    }
     .safeAreaInset(edge: .bottom) {
       if isSelecting, !selectedCanIDs.isEmpty {
         selectionBottomBar
       }
     }
     .sippedNavBarStyle()
+    .overlay(alignment: .topLeading) {
+      CollectionTransitionPerformanceOverlay(
+        readiness: presentationReadiness,
+        transitionID: transitionID
+      )
+    }
+    .onDisappear {
+      if let transitionID {
+        CollectionPerformanceTrace.cancelTransition(transitionID)
+      }
+    }
   }
 
   private var selectedBrandID: BrandID? {
@@ -1001,6 +1140,7 @@ private struct UnifiedBrandCollectionView: View {
     let requestedFilter = filter
     let requestedSearch = debouncedSearchText
 
+    let trace = CollectionPerformanceTrace.beginResultsCalculation()
     let result = await BrandCollectionResultsRepository.shared.results(
       scope: requestedScope,
       preferences: requestedPreferences,
@@ -1009,67 +1149,21 @@ private struct UnifiedBrandCollectionView: View {
       catalogueErrorsByBrand: errors,
       filter: requestedFilter,
       searchText: requestedSearch,
-      wishlistFeaturesEnabled: wishlistFeaturesEnabled
+      wishlistFeaturesEnabled: wishlistFeaturesEnabled,
+      preferencesRevision: resultsPreferencesRevision
     )
+    CollectionPerformanceTrace.endResultsCalculation(trace, cacheHit: result.wasCacheHit)
     guard !Task.isCancelled else { return }
-    overlay = result.overlay
-    visibleEntries = result.visibleEntries
-    searchResponse = result.searchResponse
+    if overlay != result.overlay { overlay = result.overlay }
+    if visibleEntries != result.visibleEntries { visibleEntries = result.visibleEntries }
+    if searchResponse != result.searchResponse { searchResponse = result.searchResponse }
     // Previous/next detail navigation follows the exact filtered and sorted order of real records;
     // untracked catalogue rows have no Can identity and are intentionally omitted.
     reportVisibleRecordOrder(
       result.visibleEntries.compactMap { trackedCan(for: $0)?.persistentModelID }
     )
     if filter != result.reconciledFilter { filter = result.reconciledFilter }
-  }
-
-  @MainActor
-  private func installRecordObservation() {
-    let generation = UUID()
-    observationGeneration = generation
-    let currentCans = scopedCans
-    recordSnapshots = currentCans.map(BrandCollectionRecordSnapshot.init(can:))
-    // One index supports exact duplicate rendering and ordinary unique-route lookup without
-    // changing or repairing any persisted user identity as a side effect of opening Collection.
-    liveRecordIndex = BrandCollectionLiveRecordIndex(cans: currentCans)
-    recordsRevision &+= 1
-
-    // Observation makes the expensive snapshot refresh incremental: unrelated SwiftUI updates do
-    // not hash notes or traverse tags, while the first real model mutation rearms this one-shot
-    // tracker and refreshes the affected per-brand cache component.
-    withObservationTracking {
-      for can in scopedCans {
-        _ = can.catalogueDrinkIDRaw
-        _ = can.name
-        _ = can.aliases
-        _ = can.manuallyStoredBarcodes
-        _ = can.status
-        _ = can.buyAgain
-        _ = can.rating
-        _ = can.isFavourite
-        _ = can.photoRevision
-        _ = can.photoData
-        _ = can.story
-        _ = can.notes
-        _ = can.hasTexture
-        _ = can.contextTags
-        _ = can.occasionTags
-        _ = can.moodTags
-        _ = can.customSizeMilliliters
-        _ = can.size
-        _ = can.dateAdded
-        _ = can.dateBought
-        _ = can.dateDrank
-        _ = can.flavourTags.map(\.name)
-        _ = can.editionTags.map(\.name)
-        _ = can.specialTags.map(\.name)
-      }
-    } onChange: {
-      Task { @MainActor in
-        guard observationGeneration == generation else { return }
-        installRecordObservation()
-      }
-    }
+    presentationReadiness.markResultsReady()
   }
 
   private func brandName(_ brandID: BrandID) -> String {

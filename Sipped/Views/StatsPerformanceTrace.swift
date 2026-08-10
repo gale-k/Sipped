@@ -12,7 +12,7 @@ import AppKit
 // A one-shot display-link probe reports the first frame after this representable enters a window.
 // SwiftUI's onAppear fires during tree construction and is therefore too early to claim a committed
 // material frame in the issue #189 transition measurements.
-struct StatsRenderedFrameProbe: View {
+struct SippedRenderedFrameProbe: View {
     let onFrame: @MainActor @Sendable () -> Void
 
     var body: some View {
@@ -135,7 +135,7 @@ struct StatsTransitionPerformanceOverlay: View {
     }
 
     private var firstMaterialFrameProbe: some View {
-        StatsRenderedFrameProbe {
+        SippedRenderedFrameProbe {
             guard firstFrameTransitionID != transitionID else { return }
             // Store the duration before exposing the marker so XCUI cannot observe a committed
             // frame with a stale or pending value between two state publications.
@@ -161,7 +161,7 @@ struct StatsTransitionPerformanceOverlay: View {
     @ViewBuilder
     private var interactiveFrameProbe: some View {
         if readiness.hasInteractiveContent {
-            StatsRenderedFrameProbe {
+            SippedRenderedFrameProbe {
                 recordInteractiveFrameIfNeeded()
             }
             .id("stats-interactive-\(transitionID.uuidString)")

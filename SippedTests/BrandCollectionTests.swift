@@ -159,7 +159,7 @@ final class BrandCollectionTests: XCTestCase {
       brandIDRaw: BrandID.monsterEnergy.rawValue
     )
     let index = BrandCollectionLiveRecordIndex(cans: [first, second])
-    let snapshot = BrandCollectionRecordSnapshot(can: second)
+    let snapshot = BrandCollectionRecordSnapshot(can: second, hasPhoto: false)
     let entry = BrandCollectionEntry(
       id: .ambiguousRecord(
         brandID: .monsterEnergy,
@@ -179,6 +179,20 @@ final class BrandCollectionTests: XCTestCase {
       backupID: duplicateID,
       in: [first, second]
     ))
+  }
+
+  @MainActor
+  func testRecordSnapshotUsesLightweightPhotoPresenceInsteadOfImagePayload() {
+    let can = Can(
+      name: "Photo-heavy record",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      photoData: Data(repeating: 0xAB, count: 2_000_000)
+    )
+
+    // The caller's predicate-derived membership is authoritative. Snapshot construction therefore
+    // does not need to inspect or copy the large external-storage payload to answer this filter.
+    XCTAssertEqual(BrandCollectionRecordSnapshot(can: can, hasPhoto: false).hasPhoto, false)
+    XCTAssertEqual(BrandCollectionRecordSnapshot(can: can, hasPhoto: true).hasPhoto, true)
   }
 
   func testSameNameAcrossBrandsNeverCrossMatches() {
@@ -362,6 +376,37 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertTrue(filter.apply(to: [entry]).isEmpty)
   }
 
+  func testMissingDataFilterWaitsForResolvedPhotoPresence() {
+    func entry(name: String, hasPhoto: Bool?) -> BrandCollectionEntry {
+      let record = BrandCollectionRecordSnapshot(
+        brandID: .redBull,
+        backupID: UUID(),
+        name: name,
+        status: .drank,
+        rating: 4,
+        hasPhoto: hasPhoto,
+        hasStory: true,
+        hasNotes: true
+      )
+      return BrandCollectionEntry(
+        id: .record(brandID: .redBull, backupID: record.backupID),
+        brandID: .redBull,
+        definition: nil,
+        record: record,
+        isAdditionalRecordForCatalogueDrink: false
+      )
+    }
+    let unknown = entry(name: "Unknown", hasPhoto: nil)
+    let complete = entry(name: "Complete", hasPhoto: true)
+    let missing = entry(name: "Missing", hasPhoto: false)
+    var filter = BrandCollectionFilter()
+    filter.missingDataOnly = true
+
+    // Unknown presence is never guessed to be missing; production resolves the predicate-derived
+    // membership before publishing a Missing Data result.
+    XCTAssertEqual(filter.apply(to: [unknown, complete, missing]).map(\.id), [missing.id])
+  }
+
   func testDefaultSortShowsMostRecentlyDrunkCansBeforeMissingDates() {
     // A catalogue-only row exercises the nil-date path that must remain below tracked drinks.
     let undated = BrandCollectionEntry(
@@ -493,7 +538,7 @@ final class BrandCollectionTests: XCTestCase {
     let monster = record(brandID: .monsterEnergy, name: "Monster", status: .drank)
     let redBull = record(brandID: .redBull, name: "Red Bull", status: .wishlist)
 
-    _ = await repository.results(
+    let first = await repository.results(
       scope: .allEnabled,
       preferences: preferences,
       records: [monster, redBull],
@@ -502,6 +547,17 @@ final class BrandCollectionTests: XCTestCase {
       filter: BrandCollectionFilter(),
       searchText: ""
     )
+    let unchanged = await repository.results(
+      scope: .allEnabled,
+      preferences: preferences,
+      records: [monster, redBull],
+      cataloguePacks: [:],
+      catalogueErrorsByBrand: [:],
+      filter: BrandCollectionFilter(),
+      searchText: ""
+    )
+    XCTAssertFalse(first.wasCacheHit)
+    XCTAssertTrue(unchanged.wasCacheHit)
     let changedRedBull = record(
       brandID: .redBull,
       backupID: redBull.backupID,

@@ -4,6 +4,18 @@ import XCTest
 // These existing performance journeys remain iOS-only. The issue #127 macOS harness overrides
 // the UI-test target platform without compiling simulator-specific test behaviour on the Mac.
 final class MultiBrandPerformanceUITests: XCTestCase {
+    private struct CollectionTransitionSample: Codable {
+        let tapToFirstFrameMilliseconds: Double
+        let tapToResultsMilliseconds: Double
+        let firstFrameToInteractiveMilliseconds: Double
+    }
+
+    private struct CollectionTransitionBudget {
+        let tapToFirstFrameP95Milliseconds: Double
+        let tapToInteractiveP95Milliseconds: Double
+        let tapToResultsP95Milliseconds: Double
+    }
+
     private struct StatsTransitionSample: Codable {
         let tapToFirstFrameMilliseconds: Double
         let firstFrameToInteractiveMilliseconds: Double
@@ -59,6 +71,55 @@ final class MultiBrandPerformanceUITests: XCTestCase {
 
     func testLargeStatsTransitionTiming() throws {
         try measureStatsTransitions(fixture: "stats-performance-large")
+    }
+
+    func testSingleRecordCollectionTransitionTiming() throws {
+        try measureCollectionTransitions(fixture: "collection-performance-1")
+    }
+
+    func testHundredRecordCollectionTransitionTiming() throws {
+        try measureCollectionTransitions(fixture: "collection-performance-100")
+    }
+
+    func testThousandRecordCollectionTransitionTiming() throws {
+        try measureCollectionTransitions(fixture: "collection-performance-1000")
+    }
+
+    func testPhotoHeavyCollectionTransitionTiming() throws {
+        try measureCollectionTransitions(fixture: "collection-performance-photo-heavy")
+    }
+
+    func testPhotoHeavyCollectionTransitionHitches() throws {
+        #if targetEnvironment(simulator)
+        // Xcode 26.6 does not export XCTHitchMetric results from the iOS 26.5 Simulator, so this
+        // gate is explicitly physical-device-only rather than treating an empty metric as zero.
+        throw XCTSkip("Collection hitch measurement requires a connected physical iPhone.")
+        #else
+        guard #available(iOS 26.0, *) else {
+            throw XCTSkip("XCTHitchMetric requires iOS 26 or later.")
+        }
+        let app = collectionPerformanceApplication(fixture: "collection-performance-photo-heavy")
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+        let brandButton = app.descendants(matching: .any)[
+            "fridge.brand.11111111-1111-4111-8111-111111111111"
+        ]
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+
+        // Prime the retained snapshots and result cache before five equivalent warm entries. The
+        // measurement owns only the Collection push; returning to Fridge occurs outside its window.
+        _ = measureOneCollectionTransition(app: app, brandButton: brandButton)
+        leaveCollection(app: app, brandButton: brandButton)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+            startMeasuring()
+            _ = measureOneCollectionTransition(app: app, brandButton: brandButton)
+            stopMeasuring()
+            leaveCollection(app: app, brandButton: brandButton)
+        }
+        #endif
     }
 
     func testStatsDefersDeepCardsUntilTheyApproachTheViewport() {
@@ -182,6 +243,127 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         XCTAssertLessThan(analyticsP95, budget.tapToAnalyticsP95Milliseconds)
     }
 
+    private func measureCollectionTransitions(fixture: String) throws {
+        let app = collectionPerformanceApplication(fixture: fixture)
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+        let brandButton = app.descendants(matching: .any)[
+            "fridge.brand.11111111-1111-4111-8111-111111111111"
+        ]
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+
+        // The first capture records cold snapshot construction. Two untimed warm-ups then prove
+        // the Fridge-owned snapshot and actor result caches survive destination destruction.
+        let cold = measureOneCollectionTransition(app: app, brandButton: brandButton)
+        leaveCollection(app: app, brandButton: brandButton)
+        for _ in 0..<2 {
+            _ = measureOneCollectionTransition(app: app, brandButton: brandButton)
+            leaveCollection(app: app, brandButton: brandButton)
+        }
+
+        var samples: [CollectionTransitionSample] = []
+        samples.reserveCapacity(20)
+        for _ in 0..<20 {
+            samples.append(measureOneCollectionTransition(app: app, brandButton: brandButton))
+            leaveCollection(app: app, brandButton: brandButton)
+        }
+
+        let firstFrameP95 = percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.95)
+        let tapToInteractive = samples.map {
+            $0.tapToFirstFrameMilliseconds + $0.firstFrameToInteractiveMilliseconds
+        }
+        let tapToInteractiveP95 = percentile(tapToInteractive, 0.95)
+        let resultsP95 = percentile(samples.map(\.tapToResultsMilliseconds), 0.95)
+        let summary = [
+            "fixture": fixture,
+            "cold": try jsonString(cold),
+            "first_frame_p50_ms": formatted(percentile(samples.map(\.tapToFirstFrameMilliseconds), 0.50)),
+            "first_frame_p95_ms": formatted(firstFrameP95),
+            "selection_to_interactive_p50_ms": formatted(percentile(tapToInteractive, 0.50)),
+            "selection_to_interactive_p95_ms": formatted(tapToInteractiveP95),
+            "results_p50_ms": formatted(percentile(samples.map(\.tapToResultsMilliseconds), 0.50)),
+            "results_p95_ms": formatted(resultsP95),
+        ]
+        print("SIPPED_COLLECTION_UI_TIMING \(summary)")
+
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(samples),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "\(fixture)-20-warm-reentry-samples.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        let budget = collectionTransitionBudget(for: fixture)
+        XCTAssertLessThan(firstFrameP95, budget.tapToFirstFrameP95Milliseconds)
+        XCTAssertLessThan(tapToInteractiveP95, budget.tapToInteractiveP95Milliseconds)
+        XCTAssertLessThan(resultsP95, budget.tapToResultsP95Milliseconds)
+    }
+
+    private func collectionPerformanceApplication(fixture: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-190-\(fixture)-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+        return app
+    }
+
+    private func collectionTransitionBudget(
+        for fixture: String
+    ) -> CollectionTransitionBudget {
+        switch fixture {
+        case "collection-performance-1":
+            return CollectionTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 225,
+                tapToInteractiveP95Milliseconds: 325,
+                tapToResultsP95Milliseconds: 300
+            )
+        case "collection-performance-100":
+            return CollectionTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 250,
+                tapToInteractiveP95Milliseconds: 425,
+                tapToResultsP95Milliseconds: 400
+            )
+        case "collection-performance-1000", "collection-performance-photo-heavy":
+            return CollectionTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 300,
+                tapToInteractiveP95Milliseconds: 750,
+                tapToResultsP95Milliseconds: 700
+            )
+        default:
+            XCTFail("Missing Collection transition budget for \(fixture).")
+            return CollectionTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 0,
+                tapToInteractiveP95Milliseconds: 0,
+                tapToResultsP95Milliseconds: 0
+            )
+        }
+    }
+
+    private func measureOneCollectionTransition(
+        app: XCUIApplication,
+        brandButton: XCUIElement
+    ) -> CollectionTransitionSample {
+        let firstFrame = app.descendants(matching: .any)["collection.first-material-frame"]
+        let results = app.descendants(matching: .any)["collection.results-ready"]
+        let interactive = app.descendants(matching: .any)["collection.interactive-frame"]
+        brandButton.tap()
+        return CollectionTransitionSample(
+            tapToFirstFrameMilliseconds: waitForPerformanceValue(firstFrame, timeout: 20),
+            tapToResultsMilliseconds: waitForPerformanceValue(results, timeout: 20),
+            firstFrameToInteractiveMilliseconds: waitForPerformanceValue(interactive, timeout: 20)
+        )
+    }
+
+    private func leaveCollection(app: XCUIApplication, brandButton: XCUIElement) {
+        let backButton = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+        backButton.tap()
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+    }
+
     private func statsPerformanceApplication(fixture: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
@@ -293,6 +475,10 @@ final class MultiBrandPerformanceUITests: XCTestCase {
     }
 
     private func jsonString(_ sample: StatsTransitionSample) throws -> String {
+        String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
+    }
+
+    private func jsonString(_ sample: CollectionTransitionSample) throws -> String {
         String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
     }
 }

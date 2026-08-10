@@ -27,7 +27,9 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   let buyAgainRaw: String?
   let rating: Double
   let isFavourite: Bool
-  let hasPhoto: Bool
+  // Nil means photo presence has not been requested. Default Collection entry never needs this
+  // field; the Missing Data filter resolves it after the first frame through a predicate fetch.
+  let hasPhoto: Bool?
   let hasStory: Bool
   let hasNotes: Bool
   let hasTexture: Bool
@@ -62,7 +64,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     buyAgainRaw: String? = nil,
     rating: Double = 0,
     isFavourite: Bool = false,
-    hasPhoto: Bool = false,
+    hasPhoto: Bool? = nil,
     hasStory: Bool = false,
     hasNotes: Bool = false,
     hasTexture: Bool = false,
@@ -109,7 +111,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
 
 extension BrandCollectionRecordSnapshot {
   @MainActor
-  init(can: Can) {
+  init(can: Can, hasPhoto: Bool?) {
     self.init(
       persistentModelID: can.persistentModelID,
       brandID: can.resolvedBrandID,
@@ -122,7 +124,9 @@ extension BrandCollectionRecordSnapshot {
       buyAgainRaw: can.buyAgain?.rawValue,
       rating: can.rating,
       isFavourite: can.isFavourite,
-      hasPhoto: can.photoData != nil,
+      // Photo presence is supplied by a lightweight SwiftData predicate query. Reading the
+      // external-storage value here would fault every full-resolution blob during Collection entry.
+      hasPhoto: hasPhoto,
       hasStory: !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       hasNotes: !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       hasTexture: can.hasTexture,
@@ -228,7 +232,7 @@ nonisolated struct BrandCollectionEntry: Identifiable, Hashable, Sendable {
 
   var hasMissingUserData: Bool {
     guard let record else { return false }
-    return !record.hasPhoto
+    return record.hasPhoto == false
       || (record.status == .drank && record.rating <= 0)
       || !record.hasNotes
       || !record.hasStory
@@ -429,6 +433,8 @@ nonisolated struct BrandCollectionComputedResults: Sendable {
   let visibleEntries: [BrandCollectionEntry]
   let reconciledFilter: BrandCollectionFilter
   let searchResponse: BrandSearchResponse
+  let wasCacheHit: Bool
+  let calculationMilliseconds: Double
 }
 
 // Results are partitioned per brand and immutable pack/record revision. In All Enabled scope a Red
@@ -436,6 +442,8 @@ nonisolated struct BrandCollectionComputedResults: Sendable {
 // execution keeps grouping and sorting off the main actor and remains structured/cancellable.
 actor BrandCollectionResultsRepository {
   static let shared = BrandCollectionResultsRepository()
+
+  private static let maximumResultCacheEntries = 24
 
   private struct ComponentKey: Hashable {
     let brandID: BrandID
@@ -445,8 +453,19 @@ actor BrandCollectionResultsRepository {
     let catalogueError: String?
   }
 
+  private struct ResultsKey: Hashable {
+    let scope: BrandScope
+    let preferencesRevision: Int
+    let components: [ComponentKey]
+    let filter: BrandCollectionFilter
+    let searchText: String
+    let wishlistFeaturesEnabled: Bool
+  }
+
   private var components: [ComponentKey: BrandCollectionOverlay] = [:]
   private var buildCounts: [BrandID: Int] = [:]
+  private var resultCache: [ResultsKey: BrandCollectionComputedResults] = [:]
+  private var resultCacheOrder: [ResultsKey] = []
 
   func results(
     scope: BrandScope,
@@ -456,48 +475,80 @@ actor BrandCollectionResultsRepository {
     catalogueErrorsByBrand: [BrandID: String],
     filter: BrandCollectionFilter,
     searchText: String,
-    wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
+    wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue,
+    preferencesRevision: Int = 0
   ) async -> BrandCollectionComputedResults {
+    let startedAt = CFAbsoluteTimeGetCurrent()
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
+    let componentInputs = brandIDs.map { brandID in
+      let brandRecords = records.filter { $0.brandID == brandID }
+      let pack = cataloguePacks[brandID]
+      let error = catalogueErrorsByBrand[brandID]
+      return (
+        brandID: brandID,
+        records: brandRecords,
+        pack: pack,
+        error: error,
+        key: ComponentKey(
+          brandID: brandID,
+          recordsRevision: recordsRevision(brandRecords),
+          packID: pack?.packID,
+          packVersion: pack?.catalogueVersion,
+          catalogueError: error
+        )
+      )
+    }
+    let resultsKey = ResultsKey(
+      scope: scope,
+      preferencesRevision: preferencesRevision,
+      components: componentInputs.map(\.key),
+      filter: filter,
+      searchText: searchText,
+      wishlistFeaturesEnabled: wishlistFeaturesEnabled
+    )
+    if let cached = resultCache[resultsKey] {
+      touchResultCacheKey(resultsKey)
+      return BrandCollectionComputedResults(
+        overlay: cached.overlay,
+        visibleEntries: cached.visibleEntries,
+        reconciledFilter: cached.reconciledFilter,
+        searchResponse: cached.searchResponse,
+        wasCacheHit: true,
+        calculationMilliseconds: (CFAbsoluteTimeGetCurrent() - startedAt) * 1_000
+      )
+    }
+
     var entries: [BrandCollectionEntry] = []
     var progress: [BrandCollectionProgress] = []
     var errors: [BrandID: String] = [:]
 
-    for brandID in brandIDs {
+    for input in componentInputs {
       guard !Task.isCancelled else {
         return BrandCollectionComputedResults(
           overlay: BrandCollectionOverlay(entries: [], progress: [], catalogueErrorsByBrand: [:]),
           visibleEntries: [],
           reconciledFilter: filter,
-          searchResponse: .empty
+          searchResponse: .empty,
+          wasCacheHit: false,
+          calculationMilliseconds: (CFAbsoluteTimeGetCurrent() - startedAt) * 1_000
         )
       }
-      let brandRecords = records.filter { $0.brandID == brandID }
-      let pack = cataloguePacks[brandID]
-      let error = catalogueErrorsByBrand[brandID]
-      let key = ComponentKey(
-        brandID: brandID,
-        recordsRevision: recordsRevision(brandRecords),
-        packID: pack?.packID,
-        packVersion: pack?.catalogueVersion,
-        catalogueError: error
-      )
       let component: BrandCollectionOverlay
-      if let cached = components[key] {
+      if let cached = components[input.key] {
         component = cached
       } else {
         component = BrandCollectionOverlayBuilder.build(
-          scope: .brand(brandID),
+          scope: .brand(input.brandID),
           preferences: preferences,
-          records: brandRecords,
-          cataloguePacks: pack.map { [brandID: $0] } ?? [:],
-          catalogueErrorsByBrand: error.map { [brandID: $0] } ?? [:]
+          records: input.records,
+          cataloguePacks: input.pack.map { [input.brandID: $0] } ?? [:],
+          catalogueErrorsByBrand: input.error.map { [input.brandID: $0] } ?? [:]
         )
         // Retain only the newest revision for a brand so repeated edits cannot grow memory without
         // bound while unrelated brands continue to benefit from their cached component.
-        components = components.filter { $0.key.brandID != brandID }
-        components[key] = component
-        buildCounts[brandID, default: 0] += 1
+        components = components.filter { $0.key.brandID != input.brandID }
+        components[input.key] = component
+        buildCounts[input.brandID, default: 0] += 1
       }
       entries.append(contentsOf: component.entries)
       progress.append(contentsOf: component.progress)
@@ -572,15 +623,39 @@ actor BrandCollectionResultsRepository {
       )
       visible = searchResponse.results.compactMap { filteredByIdentity[$0.id] }
     }
-    return BrandCollectionComputedResults(
+    let computed = BrandCollectionComputedResults(
       overlay: overlay,
       visibleEntries: visible,
       reconciledFilter: reconciled,
-      searchResponse: searchResponse
+      searchResponse: searchResponse,
+      wasCacheHit: false,
+      calculationMilliseconds: (CFAbsoluteTimeGetCurrent() - startedAt) * 1_000
     )
+    insertResult(computed, for: resultsKey)
+    return computed
   }
 
   func buildCount(for brandID: BrandID) -> Int { buildCounts[brandID, default: 0] }
+
+  private func insertResult(
+    _ result: BrandCollectionComputedResults,
+    for key: ResultsKey
+  ) {
+    if resultCache[key] == nil,
+      resultCache.count >= Self.maximumResultCacheEntries,
+      let oldest = resultCacheOrder.first
+    {
+      resultCache[oldest] = nil
+      resultCacheOrder.removeFirst()
+    }
+    resultCache[key] = result
+    touchResultCacheKey(key)
+  }
+
+  private func touchResultCacheKey(_ key: ResultsKey) {
+    resultCacheOrder.removeAll { $0 == key }
+    resultCacheOrder.append(key)
+  }
 
   private func recordsRevision(_ records: [BrandCollectionRecordSnapshot]) -> Int {
     var hasher = Hasher()
