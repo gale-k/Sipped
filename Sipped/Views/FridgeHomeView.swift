@@ -16,6 +16,7 @@ struct FridgeHomeView: View {
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
+  @Query private var expeditionAssociations: [GlobalDrinkAssociation]
   @AppStorage(FridgeHomePresentation.storageKey) private var presentationRaw =
     FridgeHomePresentation.defaultValue.rawValue
   @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
@@ -26,6 +27,9 @@ struct FridgeHomeView: View {
   @State private var canLogRequest: FridgeCanLogRequest?
   @State private var showingMissingLogBrandAlert = false
   @State private var saveToast: SaveToastPayload?
+  // Collection destinations are pushed and destroyed independently, while this Fridge root stays
+  // mounted. Owning the cache here lets unchanged re-entry reuse record snapshots and observers.
+  @StateObject private var collectionDerivedRecords = BrandCollectionDerivedRecords()
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -106,12 +110,14 @@ struct FridgeHomeView: View {
           manageBrands: manageBrands,
           cans: cans,
           expeditionPacks: expeditionPacks,
+          expeditionAssociations: expeditionAssociations,
           trackingSelectionHint: trackingSelectionHint,
           canNavigationPath: canNavigationPath,
           routeBrandIsAvailable: routeBrandIsAvailable,
           detailCans: detailCans,
           openTrackedDrink: openTrackedDrink,
-          reportVisibleRecordOrder: { visibleRecordOrder = $0 }
+          reportVisibleRecordOrder: { visibleRecordOrder = $0 },
+          collectionDerivedRecords: collectionDerivedRecords
         )
       }
       .sippedNavBarStyle()
@@ -138,6 +144,8 @@ struct FridgeHomeView: View {
 
   private func openBrand(_ brandID: BrandID) {
     SippedHaptics.selection()
+    // Begin the interval at the user action, before NavigationStack constructs the destination.
+    CollectionPerformanceTrace.beginTransition(scope: .brand(brandID))
     selectScope(.brand(brandID))
   }
 
@@ -478,12 +486,14 @@ private struct FridgeRouteDestinationView: View {
   let manageBrands: () -> Void
   let cans: [Can]
   let expeditionPacks: [ExpeditionPack]
+  let expeditionAssociations: [GlobalDrinkAssociation]
   let trackingSelectionHint: TrackingRouteSelectionHint?
   let canNavigationPath: Binding<[Can]>
   let routeBrandIsAvailable: (BrandID) -> Bool
   let detailCans: (BrandID) -> [Can]
   let openTrackedDrink: (Can) -> Void
   let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
+  let collectionDerivedRecords: BrandCollectionDerivedRecords
 
   @ViewBuilder var body: some View {
     switch route {
@@ -565,6 +575,10 @@ private struct FridgeRouteDestinationView: View {
       manageBrands: manageBrands,
       openMonsterRecord: openTrackedDrink,
       reportMonsterVisibleRecordOrder: reportVisibleRecordOrder,
+      derivedRecords: collectionDerivedRecords,
+      allCans: cans,
+      expeditionPacks: expeditionPacks,
+      expeditionAssociations: expeditionAssociations,
       initialStatus: initialStatus
     )
   }

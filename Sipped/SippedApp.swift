@@ -347,6 +347,10 @@ enum SippedUITestConfiguration {
                 "stats-performance-small",
                 "stats-performance-medium",
                 "stats-performance-large",
+                "collection-performance-1",
+                "collection-performance-100",
+                "collection-performance-1000",
+                "collection-performance-photo-heavy",
             ].contains(fixture) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
                 // fixture exercises production user-brand behaviour without exposing legacy IDs.
@@ -493,6 +497,10 @@ enum SippedUITestConfiguration {
             "stats-performance-small",
             "stats-performance-medium",
             "stats-performance-large",
+            "collection-performance-1",
+            "collection-performance-100",
+            "collection-performance-1000",
+            "collection-performance-photo-heavy",
         ].contains(fixture)
         else { return }
 
@@ -504,6 +512,18 @@ enum SippedUITestConfiguration {
             // Performance fixtures are pre-created before any measured transition. Fixed values and
             // the absence of photos isolate Stats queries, relationships, calendars and analytics.
             installStatsPerformanceFixture(in: context, recordCount: recordCount)
+            try context.saveWithRollback()
+            return
+        }
+
+        if let configuration = collectionPerformanceConfiguration(fixture: fixture) {
+            // Collection fixtures keep every record in the tapped Aurora scope. Photo-heavy rows
+            // share deterministic bytes but remain separate external-storage values in SwiftData.
+            installCollectionPerformanceFixture(
+                in: context,
+                recordCount: configuration.recordCount,
+                includesPhotos: configuration.includesPhotos
+            )
             try context.saveWithRollback()
             return
         }
@@ -652,6 +672,93 @@ enum SippedUITestConfiguration {
         case "stats-performance-medium": 300
         case "stats-performance-large": 1_000
         default: nil
+        }
+    }
+
+    private static func collectionPerformanceConfiguration(
+        fixture: String?
+    ) -> (recordCount: Int, includesPhotos: Bool)? {
+        switch fixture {
+        case "collection-performance-1": (1, false)
+        case "collection-performance-100": (100, false)
+        case "collection-performance-1000": (1_000, false)
+        case "collection-performance-photo-heavy": (1_000, true)
+        default: nil
+        }
+    }
+
+    private static func installCollectionPerformanceFixture(
+        in context: ModelContext,
+        recordCount: Int,
+        includesPhotos: Bool
+    ) {
+        let auroraID = "11111111-1111-4111-8111-111111111111"
+        let flavours = (0..<8).map { index in
+            Tag(
+                syncID: statsPerformanceUUID(namespace: 0x1901, index: index),
+                name: "Collection Flavour \(index + 1)",
+                kind: .flavour,
+                brandIDRaw: auroraID
+            )
+        }
+        let editions = (0..<4).map { index in
+            Tag(
+                syncID: statsPerformanceUUID(namespace: 0x1902, index: index),
+                name: "Collection Edition \(index + 1)",
+                kind: .edition,
+                brandIDRaw: auroraID
+            )
+        }
+        let specials = (0..<4).map { index in
+            Tag(
+                syncID: statsPerformanceUUID(namespace: 0x1903, index: index),
+                name: "Collection Special \(index + 1)",
+                kind: .special,
+                brandIDRaw: nil
+            )
+        }
+        (flavours + editions + specials).forEach(context.insert)
+
+        #if os(iOS)
+        let sharedPhotoData = includesPhotos
+            ? photoFixtureData(
+                size: CGSize(width: 1_440, height: 2_560),
+                color: .systemIndigo,
+                stripeFraction: 0.37
+            )
+            : nil
+        #else
+        let sharedPhotoData: Data? = nil
+        #endif
+
+        for index in 0..<recordCount {
+            let date = Date(timeIntervalSince1970: 1_700_000_000 + Double(index * 3_600))
+            let status = CanStatus.allCases[index % CanStatus.allCases.count]
+            let can = Can(
+                syncID: statsPerformanceUUID(namespace: 0x1904, index: index),
+                backupID: statsPerformanceUUID(namespace: 0x1905, index: index),
+                revision: 1,
+                name: "Collection Performance Drink \(String(format: "%04d", index + 1))",
+                brandIDRaw: auroraID,
+                catalogueDrinkIDRaw: "collection-performance-\(index + 1)",
+                status: status,
+                rating: status == .drank ? Double((index % 10) + 1) / 2 : 0,
+                photoData: sharedPhotoData,
+                dateAdded: date,
+                dateBought: status == .wishlist ? nil : date,
+                dateDrank: status == .drank ? date : nil,
+                isFavourite: index.isMultiple(of: 7),
+                occasionTags: index.isMultiple(of: 2) ? ["work"] : ["gaming"],
+                moodTags: index.isMultiple(of: 3) ? ["focused"] : ["energised"],
+                size: index.isMultiple(of: 2) ? .ml500 : .ml250,
+                buyAgain: BuyAgain.allCases[index % BuyAgain.allCases.count]
+            )
+            // Relationship-rich metadata makes chunking representative of real filters and search
+            // while the photo-heavy variant isolates the external-storage risk from random input.
+            can.flavourTags = [flavours[index % flavours.count]]
+            can.editionTags = [editions[index % editions.count]]
+            can.specialTags = [specials[index % specials.count]]
+            context.insert(can)
         }
     }
 
