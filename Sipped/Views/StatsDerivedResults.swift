@@ -693,8 +693,9 @@ final class StatsDerivedResults: ObservableObject {
     private(set) var observationInstallationCount = 0
 
     func deactivatePresentation() {
-        // Root calls this only when leaving the Stats tab. Immutable cached outputs and field
-        // observers survive, while live navigation arrays and an in-flight publication do not.
+        // Explicit callers can still invalidate an abandoned presentation without discarding
+        // immutable cached outputs or field observers. Ordinary tab switches retain Stats and no
+        // longer call this method because clearing an equivalent snapshot caused two broad redraws.
         updateGeneration = UUID()
         snapshot = nil
     }

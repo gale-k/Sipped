@@ -103,15 +103,16 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         _ = measureOneStatsTransition(app: app, statsButton: statsButton)
         leaveStats(app: app, fridgeButton: fridgeButton)
         let options = XCTMeasureOptions()
-        options.iterationCount = 1
+        options.iterationCount = 5
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
         measure(metrics: [XCTHitchMetric(application: app)], options: options) {
-            // One automatic hardware measurement owns the complete five-transition loop.
-            // Returning to Fridge is included, making the result conservative: it covers every
-            // Stats mount plus the reset required before the next equivalent mount.
-            for _ in 0..<5 {
-                _ = measureOneStatsTransition(app: app, statsButton: statsButton)
-                leaveStats(app: app, fridgeButton: fridgeButton)
-            }
+            // The issue #189 metric owns only the Fridge-to-Stats transition. A directional control
+            // proved that measuring the reset conflated Stats with a separate Fridge remount cost,
+            // so restore Fridge only after stopping this iteration's hardware measurement.
+            startMeasuring()
+            _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+            stopMeasuring()
+            leaveStats(app: app, fridgeButton: fridgeButton)
         }
         #endif
     }

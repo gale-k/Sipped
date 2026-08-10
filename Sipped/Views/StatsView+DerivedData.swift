@@ -4,15 +4,12 @@ import Charts
 
 nonisolated struct StatsAnalysisTaskIdentity: Hashable {
     let request: StatsAnalysisRequest
-    let canCalculateColdResult: Bool
 }
 
 extension StatsView {
     // The request performs one scalar membership pass and incorporates the store's per-brand
     // Observation counters. It never walks a Can relationship during SwiftUI view evaluation.
-    var statsAnalysisRequest: StatsAnalysisRequest {
-        let scopedCans = cans
-        let scopedTags = tags
+    func statsAnalysisRequest(cans scopedCans: [Can], tags scopedTags: [Tag]) -> StatsAnalysisRequest {
         let sourceRevision = derivedStats.sourceRevision(cans: scopedCans, tags: scopedTags)
         let brandIDs = Set(sourceRevision.brands.map(\.brandID))
         var calendar = environmentCalendar
@@ -34,18 +31,15 @@ extension StatsView {
         )
     }
 
-    var statsAnalysisTaskIdentity: StatsAnalysisTaskIdentity {
-        StatsAnalysisTaskIdentity(
-            request: statsAnalysisRequest,
-            canCalculateColdResult: hasPresentedFirstMaterialFrame
-        )
+    func statsAnalysisTaskIdentity(cans: [Can], tags: [Tag]) -> StatsAnalysisTaskIdentity {
+        StatsAnalysisTaskIdentity(request: statsAnalysisRequest(cans: cans, tags: tags))
     }
 
     // Legacy Brand Statistics cache APIs accept an integer revision. Hashing the already-bounded
     // request is O(1) with respect to relationships and remains stable for this process lifetime.
     var statsDataSignature: Int {
         (activeStatsRequest ?? currentStatsSnapshot?.request)?.hashValue
-            ?? statsAnalysisRequest.hashValue
+            ?? statsAnalysisRequest(cans: cans, tags: tags).hashValue
     }
 
     private func statsPreferencesRevision(brandIDs: Set<BrandID>) -> Int {
@@ -86,27 +80,31 @@ extension StatsView {
         })
     }
 
-    func updateDerivedStats(request: StatsAnalysisRequest) async {
-        let scopedCans = cans
-        let scopedTags = tags
+    func updateDerivedStats(
+        request: StatsAnalysisRequest,
+        scopedCans: [Can],
+        scopedTags: [Tag],
+        allCans: [Can],
+        allTags: [Tag]
+    ) async {
         if activeStatsRequest == request,
            let snapshot = derivedStats.snapshot,
            snapshot.request == request {
             // The first-frame gate deliberately restarts a cold task. A warm cache hit may have
             // completed before that frame, so reuse its published snapshot without rebinding or
             // resetting the independently owned Scoped Overview readiness state.
-            presentedStatsSnapshot = snapshot
-            if !isCoreAnalyticsReady {
-                isCoreAnalyticsReady = true
-                analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-                    transitionID: transitionID,
-                    snapshot: derivedStats.snapshot
-                )
+            // The retained warm path already owns this exact request. Avoid assigning an equivalent
+            // value to view state because that would invalidate every visible chart solely to
+            // republish the same immutable frame. A cold task still installs its first snapshot.
+            if presentedStatsSnapshot?.request != snapshot.request {
+                presentedStatsSnapshot = snapshot
             }
+            presentationReadiness.markInteractiveContentReady()
+            presentationReadiness.markCoreAnalyticsReady()
             return
         }
         activeStatsRequest = request
-        isCoreAnalyticsReady = false
+        presentationReadiness.markAnalyticsPending()
 
         let didActivateCache = await derivedStats.activateCached(
             request: request,
@@ -123,16 +121,14 @@ extension StatsView {
             guard let snapshot = derivedStats.snapshot,
                   snapshot.request == request else { return }
             presentedStatsSnapshot = snapshot
-            isCoreAnalyticsReady = true
-            analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-                transitionID: transitionID,
-                snapshot: derivedStats.snapshot
-            )
+            presentationReadiness.markInteractiveContentReady()
+            presentationReadiness.markCoreAnalyticsReady()
             return
         }
         // A cold request never executes fallback analytics during the mount frame. The frame probe
-        // flips this gate, after which bounded source chunks and the structured calculator may start.
-        guard hasPresentedFirstMaterialFrame else { return }
+        // resumes this task, after which bounded source chunks and the calculator may safely start.
+        await presentationReadiness.waitForMaterialFrame()
+        guard !Task.isCancelled, activeStatsRequest == request else { return }
 
         await derivedStats.update(
             request: request,
@@ -148,11 +144,8 @@ extension StatsView {
               snapshot.request == request,
               activeStatsRequest == request else { return }
         presentedStatsSnapshot = snapshot
-        isCoreAnalyticsReady = true
-        analyticsCompletionMilliseconds = StatsPerformanceTrace.coreAnalyticsPublished(
-            transitionID: transitionID,
-            snapshot: derivedStats.snapshot
-        )
+        presentationReadiness.markInteractiveContentReady()
+        presentationReadiness.markCoreAnalyticsReady()
     }
 
     var filteredCans: [Can] {

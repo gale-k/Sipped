@@ -30,14 +30,18 @@ struct RootView: View {
     @StateObject private var statsRouter = AppRouter(tab: .stats)
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
     @StateObject private var navigationTransitionCoordinator = RootNavigationTransitionCoordinator()
-    // The analysis cache and its bounded field-observation chunks survive tab switches. The
-    // inactive NavigationStack and chart tree remain unmounted, preserving route isolation while
-    // retained model references let an off-tab edit invalidate only its owning brand's cache key.
+    // The analysis cache and its bounded field-observation chunks survive tab switches. Stats is
+    // mounted lazily on its first visit and then retained, avoiding a repeated SwiftData query and
+    // chart-graph rebuild while its tab remains isolated by the system TabView selection.
     @StateObject private var statsDerivedResults = StatsDerivedResults()
+    @StateObject private var statsPresentationReadiness = StatsPresentationReadiness()
     @State private var selectedTab: AppTab = .home
+    @State private var hasMountedStats = false
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
     @State private var hasRestoredStartup = false
     @State private var isRestoringStartup = false
+    // Route application still rotates this presentation event for timeline deep links. Stats does
+    // not consume it during ordinary tab selection, so it cannot invalidate the retained screen.
     @State private var statsTimelineReplayID = UUID()
     @State private var statsTransitionID = UUID()
     @State private var routeRecovery: AppRouteRecovery?
@@ -448,21 +452,36 @@ struct RootView: View {
 
     private var statsTab: some View {
         Group {
-            if selectedTab == .stats {
+            if hasMountedStats || selectedTab == .stats {
                 StatsView(
                     navigationPath: $statsRouter.path,
                     derivedStats: statsDerivedResults,
+                    presentationReadiness: statsPresentationReadiness,
                     brandScope: statsRouter.scope,
                     selectScope: { selectScope($0, in: .stats) },
                     manageBrands: openBrandManagement,
-                    timelineReplayID: statsTimelineReplayID,
-                    achievementRoutePresentationID: achievementRoutePresentationID,
-                    transitionID: statsTransitionID
+                    achievementRoutePresentationID: achievementRoutePresentationID
                 )
-                // A fresh presentation identity resets frame-marker state while the Root-owned
-                // analytics store continues to preserve immutable cache entries across tab exits.
-                .id(statsTransitionID)
-                .onAppear { navigationTransitionCoordinator.acknowledgeMounted(.stats) }
+                // Parent selection changes recreate RootView's value tree. EquatableView keeps the
+                // retained Stats hierarchy insulated unless one of its semantic inputs changes.
+                .equatable()
+                .onAppear {
+                    // Retain the mounted query and chart graph after the first visit. Stats owns
+                    // per-transition task/marker resets, so preserving this identity cannot reuse
+                    // an earlier timing sample or skip cache validation on the next selection.
+                    hasMountedStats = true
+                    navigationTransitionCoordinator.acknowledgeMounted(.stats)
+                }
+                .overlay(alignment: .topLeading) {
+                    // Transition IDs and readiness publications redraw only this lightweight layer;
+                    // they never become inputs to the query/chart hierarchy above.
+                    StatsTransitionPerformanceOverlay(
+                        readiness: statsPresentationReadiness,
+                        derivedStats: statsDerivedResults,
+                        transitionID: statsTransitionID,
+                        isActive: selectedTab == .stats
+                    )
+                }
             } else {
                 Color.clear.accessibilityHidden(true)
             }
@@ -551,12 +570,12 @@ struct RootView: View {
 
     private func prepareStatsLifecycleChange(from oldTab: AppTab, to newTab: AppTab) {
         if oldTab == .stats, newTab != .stats {
-            // An interrupted transition still closes its signpost interval, and the inactive tab
-            // drops live presentation arrays while retaining value caches and field observers.
+            // An interrupted transition still closes its signpost interval. The retained Stats
+            // subtree already owns the same live query and immutable card snapshot, so clearing the
+            // shared publication here would only invalidate that complete hierarchy on the outgoing
+            // frame and force an equivalent cache publication on the next unchanged entry.
             StatsPerformanceTrace.cancelTransition(transitionID: statsTransitionID)
-            statsDerivedResults.deactivatePresentation()
         } else if oldTab != .stats, newTab == .stats {
-            statsTimelineReplayID = UUID()
             statsTransitionID = UUID()
             StatsPerformanceTrace.beginTransition(transitionID: statsTransitionID)
         }

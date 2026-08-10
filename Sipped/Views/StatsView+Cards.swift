@@ -24,36 +24,6 @@ extension StatsView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("stats.filters")
-        .overlay(alignment: .topLeading) {
-            // The display-link callback marks the first frame whose real filter controls are in the
-            // committed hierarchy, which is the audit's interactive boundary.
-            StatsRenderedFrameProbe {
-                guard !hasPresentedInteractiveFrame else { return }
-                // Store the duration before exposing the accessibility marker so an XCUI read
-                // cannot observe the marker in the narrow gap between two state publications.
-                interactiveFrameMilliseconds = StatsPerformanceTrace.interactiveFrame(
-                    transitionID: transitionID
-                )
-                hasPresentedInteractiveFrame = true
-            }
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            #if DEBUG
-            if exposesStatsPerformanceMarkers,
-               interactiveFrameMilliseconds != nil {
-                Text("Stats interactive")
-                    .font(.system(size: 1))
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
-                    .accessibilityIdentifier("stats.interactive-frame")
-                    .accessibilityValue(performanceAccessibilityValue(
-                        interactiveFrameMilliseconds
-                    ))
-            }
-            #endif
-        }
     }
 
     private var statsTagFilterLayout: AnyLayout {

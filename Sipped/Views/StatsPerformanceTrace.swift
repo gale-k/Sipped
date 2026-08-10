@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import OSLog
 import SwiftUI
@@ -20,6 +21,264 @@ struct StatsRenderedFrameProbe: View {
         StatsPlatformFrameProbe { @MainActor @Sendable in
             onFrame()
         }
+    }
+}
+
+// Stats analysis and transition telemetry have deliberately separate observation boundaries. The
+// large Stats hierarchy writes readiness through this reference without observing its publications;
+// only the tiny transition overlay below redraws when a boundary changes.
+@MainActor
+final class StatsPresentationReadiness: ObservableObject {
+    @Published private(set) var hasInteractiveContent = false
+    @Published private(set) var isCoreAnalyticsReady = false
+    @Published private(set) var isBrandAnalyticsReady = false
+
+    private var hasPresentedMaterialFrame = false
+    private var materialFrameContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func markMaterialFramePresented() {
+        guard !hasPresentedMaterialFrame else { return }
+        hasPresentedMaterialFrame = true
+        let continuations = materialFrameContinuations
+        materialFrameContinuations.removeAll(keepingCapacity: false)
+        // Resume every cold request that was deliberately held behind the first committed frame.
+        continuations.forEach { $0.resume() }
+    }
+
+    func waitForMaterialFrame() async {
+        guard !hasPresentedMaterialFrame else { return }
+        await withCheckedContinuation { continuation in
+            materialFrameContinuations.append(continuation)
+        }
+    }
+
+    func markInteractiveContentReady() {
+        // The retained hierarchy remains interactive while a replacement request calculates, so
+        // this boundary is monotonic for the lifetime of the lazily mounted Stats presentation.
+        guard !hasInteractiveContent else { return }
+        hasInteractiveContent = true
+    }
+
+    func markAnalyticsPending() {
+        // A real analytical request invalidates both outputs. Unchanged tab re-entry never calls
+        // this method and therefore reports the already-validated warm result without republishing.
+        if isCoreAnalyticsReady { isCoreAnalyticsReady = false }
+        if isBrandAnalyticsReady { isBrandAnalyticsReady = false }
+    }
+
+    func markCoreAnalyticsReady() {
+        guard !isCoreAnalyticsReady else { return }
+        isCoreAnalyticsReady = true
+    }
+
+    func markBrandAnalyticsPending() {
+        guard isBrandAnalyticsReady else { return }
+        isBrandAnalyticsReady = false
+    }
+
+    func markBrandAnalyticsReady() {
+        guard !isBrandAnalyticsReady else { return }
+        isBrandAnalyticsReady = true
+    }
+}
+
+// This overlay is the only view that observes selection-owned performance state. Keeping frame
+// probes and test markers outside StatsView prevents their UUID/millisecond writes from invalidating
+// the retained SwiftData query, NavigationStack, LazyVStack, and chart graph.
+struct StatsTransitionPerformanceOverlay: View {
+    @ObservedObject var readiness: StatsPresentationReadiness
+    // The overlay reads the shared snapshot only when readiness changes. It intentionally does not
+    // observe the analytics store, keeping this small telemetry layer out of calculation updates.
+    let derivedStats: StatsDerivedResults
+    let transitionID: UUID
+    let isActive: Bool
+
+    @State private var firstFrameTransitionID: UUID?
+    @State private var interactiveFrameTransitionID: UUID?
+    @State private var reportedCoreTransitionID: UUID?
+    @State private var reportedBrandTransitionID: UUID?
+    @State private var analyticsTransitionID: UUID?
+    @State private var firstFrameMilliseconds: Double?
+    @State private var interactiveFrameMilliseconds: Double?
+    @State private var analyticsMilliseconds: Double?
+
+    var body: some View {
+        Group {
+            if isActive {
+                ZStack {
+                    firstMaterialFrameProbe
+                    interactiveFrameProbe
+                    firstMaterialMarker
+                    interactiveMarker
+                    analyticsMarker
+                }
+                // A full-screen transparent accessibility element made underlying chart buttons
+                // appear non-hittable to XCUI. One test-only point transports every marker without
+                // participating in the Stats layout or occluding real controls.
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+            }
+        }
+        .task(id: transitionTaskIdentity) {
+            guard isActive else { return }
+            // An already-warm result must be attributed to this selection's trace interval. These
+            // calls update only this overlay because StatsView does not observe readiness.
+            reportCoreReadinessIfNeeded()
+            reportBrandReadinessIfNeeded()
+        }
+        .onChange(of: readiness.isCoreAnalyticsReady) { _, _ in
+            reportCoreReadinessIfNeeded()
+        }
+        .onChange(of: readiness.isBrandAnalyticsReady) { _, _ in
+            reportBrandReadinessIfNeeded()
+        }
+    }
+
+    private var firstMaterialFrameProbe: some View {
+        StatsRenderedFrameProbe {
+            guard firstFrameTransitionID != transitionID else { return }
+            // Store the duration before exposing the marker so XCUI cannot observe a committed
+            // frame with a stale or pending value between two state publications.
+            firstFrameMilliseconds = StatsPerformanceTrace.firstMaterialFrame(
+                transitionID: transitionID
+            )
+            firstFrameTransitionID = transitionID
+            if readiness.hasInteractiveContent {
+                // Retained filters were already interactive before this tab selection. Recording
+                // both boundaries on the same committed frame avoids inventing another two-frame
+                // probe delay that belongs to telemetry rather than the product transition.
+                recordInteractiveFrameIfNeeded()
+            }
+            readiness.markMaterialFramePresented()
+        }
+        // A retained overlay occupies the same structural position on every entry. Explicit
+        // identity creates a fresh one-shot display-link coordinator for each transition.
+        .id("stats-first-\(transitionID.uuidString)")
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var interactiveFrameProbe: some View {
+        if readiness.hasInteractiveContent {
+            StatsRenderedFrameProbe {
+                recordInteractiveFrameIfNeeded()
+            }
+            .id("stats-interactive-\(transitionID.uuidString)")
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var firstMaterialMarker: some View {
+        #if DEBUG
+        if exposesPerformanceMarkers {
+            Text(firstFrameTransitionID == transitionID ? "Stats frame" : "Stats mounting")
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .accessibilityIdentifier(firstMaterialAccessibilityIdentifier)
+                .accessibilityValue(firstMaterialAccessibilityValue)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var interactiveMarker: some View {
+        #if DEBUG
+        if exposesPerformanceMarkers,
+           interactiveFrameTransitionID == transitionID,
+           interactiveFrameMilliseconds != nil {
+            Text("Stats interactive")
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .accessibilityIdentifier("stats.interactive-frame")
+                .accessibilityValue(performanceAccessibilityValue(interactiveFrameMilliseconds))
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var analyticsMarker: some View {
+        #if DEBUG
+        if exposesPerformanceMarkers,
+           analyticsTransitionID == transitionID,
+           analyticsMilliseconds != nil {
+            // The one-pixel marker is test transport only and never changes product layout.
+            Text("Stats analytics ready")
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .accessibilityIdentifier("stats.analytics-ready")
+                .accessibilityValue(performanceAccessibilityValue(analyticsMilliseconds))
+        }
+        #endif
+    }
+
+    private var transitionTaskIdentity: String {
+        "\(transitionID.uuidString)-\(isActive)"
+    }
+
+    private var firstMaterialAccessibilityIdentifier: String {
+        guard exposesPerformanceMarkers else { return "" }
+        return firstFrameTransitionID == transitionID
+            ? "stats.first-material-frame"
+            : "stats.mounting"
+    }
+
+    private var firstMaterialAccessibilityValue: String {
+        guard exposesPerformanceMarkers, firstFrameTransitionID == transitionID else { return "" }
+        return performanceAccessibilityValue(firstFrameMilliseconds)
+    }
+
+    private var exposesPerformanceMarkers: Bool {
+        // Raw timing markers belong only to the DEBUG UI-test contract, never VoiceOver users.
+        #if DEBUG
+        return SippedUITestConfiguration.isActive
+        #else
+        return false
+        #endif
+    }
+
+    private func performanceAccessibilityValue(_ milliseconds: Double?) -> String {
+        milliseconds.map { String(format: "%.3f", $0) } ?? "pending"
+    }
+
+    private func recordInteractiveFrameIfNeeded() {
+        guard interactiveFrameTransitionID != transitionID else { return }
+        interactiveFrameMilliseconds = StatsPerformanceTrace.interactiveFrame(
+            transitionID: transitionID
+        )
+        interactiveFrameTransitionID = transitionID
+    }
+
+    private func reportCoreReadinessIfNeeded() {
+        guard isActive,
+              readiness.isCoreAnalyticsReady,
+              reportedCoreTransitionID != transitionID else { return }
+        reportedCoreTransitionID = transitionID
+        recordAnalyticsCompletion(StatsPerformanceTrace.coreAnalyticsPublished(
+            transitionID: transitionID,
+            snapshot: derivedStats.snapshot
+        ))
+    }
+
+    private func reportBrandReadinessIfNeeded() {
+        guard isActive,
+              readiness.isBrandAnalyticsReady,
+              reportedBrandTransitionID != transitionID else { return }
+        reportedBrandTransitionID = transitionID
+        recordAnalyticsCompletion(StatsPerformanceTrace.brandAnalyticsPublished(
+            transitionID: transitionID
+        ))
+    }
+
+    private func recordAnalyticsCompletion(_ milliseconds: Double?) {
+        guard let milliseconds else { return }
+        analyticsMilliseconds = milliseconds
+        analyticsTransitionID = transitionID
     }
 }
 

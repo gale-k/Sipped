@@ -138,14 +138,12 @@ extension StatsView {
   func updateBrandStatistics(request: BrandStatisticsRequestIdentity) async {
     // Reject stale work before it mutates readiness or enters the repository actor.
     guard !Task.isCancelled, request == readyBrandStatisticsRequestIdentity else { return }
+    presentationReadiness.markBrandAnalyticsPending()
     guard showsBrandStatisticsOverview else {
       // Avoid calculating presentation-only comparison data for individual-brand pages.
       brandStatisticsResult = nil
       isLoadingBrandStatistics = false
-      isBrandAnalyticsReady = true
-      analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
-        transitionID: transitionID
-      )
+      presentationReadiness.markBrandAnalyticsReady()
       return
     }
     guard let snapshot = currentStatsSnapshot,
@@ -155,15 +153,11 @@ extension StatsView {
       // immutable request is unchanged from the previous presentation.
       brandStatisticsResult = cached
       isLoadingBrandStatistics = false
-      isBrandAnalyticsReady = true
-      analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
-        transitionID: transitionID
-      )
+      presentationReadiness.markBrandAnalyticsReady()
       return
     }
     isLoadingBrandStatistics = true
     brandStatisticsResult = nil
-    isBrandAnalyticsReady = false
     // Core Stats already copied every scoped relationship into immutable values. Reusing those
     // records removes the previous second global SwiftData traversal on every Stats entry.
     let records = snapshot.brandStatisticsRecords
@@ -188,10 +182,7 @@ extension StatsView {
     derivedStats.cacheBrandStatistics(result, for: request)
     brandStatisticsResult = result
     isLoadingBrandStatistics = false
-    isBrandAnalyticsReady = true
-    analyticsCompletionMilliseconds = StatsPerformanceTrace.brandAnalyticsPublished(
-      transitionID: transitionID
-    )
+    presentationReadiness.markBrandAnalyticsReady()
   }
 
   private func brandStatisticsBrandRevisions(

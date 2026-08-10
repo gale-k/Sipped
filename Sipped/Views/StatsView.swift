@@ -5,7 +5,7 @@ import Charts
 import AppKit
 #endif
 
-struct StatsView: View {
+struct StatsView: View, Equatable {
     // Extensions that own the value-only statistics pipeline need these shared query inputs. They
     // remain internal to the app target and are not passed further down the view hierarchy.
     @EnvironmentObject var brandPreferencesController: BrandPreferencesController
@@ -42,23 +42,18 @@ struct StatsView: View {
     @State var showsAllContextRows = false
     @State var selectedContextDrinks: ContextDrinkSelection?
     @State var showingFlavourTagCloudMenu = false
-    // RootView owns this store so cached value results survive while the Stats NavigationStack is
-    // intentionally unmounted on another tab.
+    // RootView owns this store so cached value results and the lazily mounted Stats presentation
+    // both survive a tab switch without moving analytical ownership into the navigation shell.
     @ObservedObject var derivedStats: StatsDerivedResults
+    // Stats writes readiness boundaries but deliberately does not observe them. Root's small
+    // transition overlay is the sole subscriber, preventing telemetry from redrawing every card.
+    let presentationReadiness: StatsPresentationReadiness
     @State var activeStatsRequest: StatsAnalysisRequest?
-    // Keep the last complete frame owned by this mounted Stats presentation. RootView is allowed
-    // to release the shared store's live arrays as soon as the tab changes, but SwiftUI may still
-    // draw the outgoing presentation for another frame; retaining it locally prevents that frame
-    // from being replaced by the cold-loading card. The value also keeps a background refresh from
-    // blanking already-valid cards while the replacement request is calculated.
+    // Keep the last complete frame owned by this mounted Stats presentation. Ordinary tab changes
+    // retain the shared publication; explicit teardown or an in-place replacement can still clear
+    // it, so this value prevents a valid card frame from being replaced by the cold-loading card.
+    // It also keeps a background refresh from blanking cards while the next request is calculated.
     @State var presentedStatsSnapshot: StatsSnapshot?
-    @State var hasPresentedFirstMaterialFrame = false
-    @State var hasPresentedInteractiveFrame = false
-    @State var firstMaterialFrameMilliseconds: Double?
-    @State var interactiveFrameMilliseconds: Double?
-    @State var analyticsCompletionMilliseconds: Double?
-    @State var isCoreAnalyticsReady = false
-    @State var isBrandAnalyticsReady = false
     @State var brandStatisticsRangeMode: BrandStatisticsRangeMode = .allTime
     @State var brandStatisticsCustomStart = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .now
     @State var brandStatisticsCustomEnd = Date.now
@@ -71,9 +66,7 @@ struct StatsView: View {
     @AppStorage(BrandDefaultsStore.storageKey) var brandDefaultsData: Data = Data()
     @AppStorage(Can.defaultEstimatedPriceKey) var legacyDefaultEstimatedPrice: Double = 2
     @AppStorage(Can.defaultSizeKey) var legacyDefaultSizeRaw: String = CanSize.ml500.rawValue
-    let timelineReplayID: UUID
     let achievementRoutePresentationID: UUID
-    let transitionID: UUID
 
     static let allTagSelection = "All"
 
@@ -86,29 +79,42 @@ struct StatsView: View {
     init(
         navigationPath: Binding<[AppRoute]>,
         derivedStats: StatsDerivedResults,
+        presentationReadiness: StatsPresentationReadiness,
         brandScope: BrandScope = .allEnabled,
         selectScope: @escaping (BrandScope) -> Void = { _ in },
         manageBrands: @escaping () -> Void = {},
         showsNavigationChrome: Bool = true,
-        timelineReplayID: UUID = UUID(),
-        achievementRoutePresentationID: UUID = UUID(),
-        transitionID: UUID = UUID()
+        achievementRoutePresentationID: UUID = UUID()
     ) {
         self._navigationPath = navigationPath
         self.brandScope = brandScope
         self.selectScope = selectScope
         self.manageBrands = manageBrands
         self.showsNavigationChrome = showsNavigationChrome
-        self.timelineReplayID = timelineReplayID
         self.achievementRoutePresentationID = achievementRoutePresentationID
-        self.transitionID = transitionID
         self.derivedStats = derivedStats
+        self.presentationReadiness = presentationReadiness
+    }
+
+    static func == (lhs: StatsView, rhs: StatsView) -> Bool {
+        // Bindings and callbacks retain the same Root-owned identities. Comparing only semantic
+        // inputs blocks tab-selection redraws while scope/focus changes still reach this subtree;
+        // Query, State, Environment, Binding, and ObservedObject updates invalidate it directly.
+        lhs.derivedStats === rhs.derivedStats
+            && lhs.presentationReadiness === rhs.presentationReadiness
+            && lhs.brandScope == rhs.brandScope
+            && lhs.showsNavigationChrome == rhs.showsNavigationChrome
+            && lhs.achievementRoutePresentationID == rhs.achievementRoutePresentationID
     }
 
     // Stats cards continue to consume one shared array, but the array is now derived from the
     // explicit navigation scope. Hidden enabled brands remain eligible for All Enabled Brands.
     var cans: [Can] {
-        allCans.filter { can in
+        scopedCans(in: allCans)
+    }
+
+    private func scopedCans(in source: [Can]) -> [Can] {
+        source.filter { can in
             brandScope.includes(
                 brandID: can.resolvedBrandID,
                 preferences: brandPreferencesController.document
@@ -120,7 +126,11 @@ struct StatsView: View {
     }
 
     var tags: [Tag] {
-        allTags.filter { tag in
+        scopedTags(in: allTags)
+    }
+
+    private func scopedTags(in source: [Tag]) -> [Tag] {
+        source.filter { tag in
             // Special tags are deliberately global. Edition and flavour vocabularies belong to
             // their proven brand and therefore follow the active brand scope.
             if tag.kind == .special { return true }
@@ -162,15 +172,21 @@ struct StatsView: View {
     }
 
     var body: some View {
-        // Capture the request once for this body evaluation. The task ID and operation therefore
-        // share one scalar membership pass instead of independently rebuilding the same key.
-        let analysisIdentity = statsAnalysisTaskIdentity
+        // Materialise each live query once, then share the scoped arrays between request creation,
+        // visible-state selection and cache activation. The previous warm path filtered the same
+        // 1,000 records three times during one transition despite producing one immutable request.
+        let liveCans = allCans
+        let liveTags = allTags
+        let scopedCans = scopedCans(in: liveCans)
+        let scopedTags = scopedTags(in: liveTags)
+        let analysisIdentity = statsAnalysisTaskIdentity(cans: scopedCans, tags: scopedTags)
         let brandStatisticsIdentity = readyBrandStatisticsRequestIdentity
+        let presentsScopedCans = !scopedCans.isEmpty
         return Group {
             if showsNavigationChrome {
-                navigableStatsScreen
+                navigableStatsScreen(presentsScopedCans: presentsScopedCans)
             } else {
-                statsScreenContent
+                statsScreenContent(presentsScopedCans: presentsScopedCans)
             }
         }
         .sippedThemeTint()
@@ -188,7 +204,13 @@ struct StatsView: View {
             }
         }
         .task(id: analysisIdentity) {
-            await updateDerivedStats(request: analysisIdentity.request)
+            await updateDerivedStats(
+                request: analysisIdentity.request,
+                scopedCans: scopedCans,
+                scopedTags: scopedTags,
+                allCans: liveCans,
+                allTags: liveTags
+            )
         }
         .onChange(of: selectedSillyHighlightCategory) { _, _ in
             // Changing the award category should never leave a hidden award selected behind.
@@ -242,9 +264,9 @@ struct StatsView: View {
         selectedSillyScatterKey = nil
     }
 
-    private var navigableStatsScreen: some View {
+    private func navigableStatsScreen(presentsScopedCans: Bool) -> some View {
         NavigationStack(path: $navigationPath) {
-            statsScreenContent
+            statsScreenContent(presentsScopedCans: presentsScopedCans)
             .navigationTitle("Stats")
             .sippedInlineNavigationTitle()
             .toolbar {
@@ -347,11 +369,11 @@ struct StatsView: View {
         }
     }
 
-    private var statsScreenContent: some View {
+    private func statsScreenContent(presentsScopedCans: Bool) -> some View {
         ZStack {
             SippedThemeBackground()
 
-            if cans.isEmpty {
+            if !presentsScopedCans {
                 ScrollView {
                     VStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
                         emptyState
@@ -374,50 +396,6 @@ struct StatsView: View {
                 .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
             }
         }
-        .overlay(alignment: .topLeading) {
-            StatsRenderedFrameProbe {
-                guard !hasPresentedFirstMaterialFrame else { return }
-                // Publish the measured value before exposing its semantic marker. XCUI may read
-                // accessibility between consecutive state writes, so this ordering prevents a
-                // real committed frame from briefly presenting an unmeasured `pending` value.
-                firstMaterialFrameMilliseconds = StatsPerformanceTrace.firstMaterialFrame(
-                    transitionID: transitionID
-                )
-                hasPresentedFirstMaterialFrame = true
-            }
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            #if DEBUG
-            if exposesStatsPerformanceMarkers,
-               isCoreAnalyticsReady,
-               isBrandAnalyticsReady,
-               analyticsCompletionMilliseconds != nil {
-                // This test-only-sized semantic marker lets XCUI stop the analytics clock without
-                // changing the visible Stats layout or relying on a localised progress label.
-                Text("Stats analytics ready")
-                    .font(.system(size: 1))
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
-                    .accessibilityIdentifier("stats.analytics-ready")
-                    .accessibilityValue(performanceAccessibilityValue(
-                        analyticsCompletionMilliseconds
-                    ))
-            }
-            #endif
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(
-            exposesStatsPerformanceMarkers && firstMaterialFrameMilliseconds != nil
-                ? "stats.first-material-frame"
-                : (exposesStatsPerformanceMarkers ? "stats.mounting" : "")
-        )
-        .accessibilityValue(
-            exposesStatsPerformanceMarkers
-                ? performanceAccessibilityValue(firstMaterialFrameMilliseconds)
-                : ""
-        )
     }
 
     private var statsLoadingState: some View {
@@ -439,20 +417,6 @@ struct StatsView: View {
         .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("stats.analytics-loading")
-    }
-
-    func performanceAccessibilityValue(_ milliseconds: Double?) -> String {
-        milliseconds.map { String(format: "%.3f", $0) } ?? "pending"
-    }
-
-    var exposesStatsPerformanceMarkers: Bool {
-        // Timing values are an XCUI transport, not product content. Keeping them exclusive to the
-        // Debug UI-test contract prevents invisible markers or raw milliseconds reaching VoiceOver.
-        #if DEBUG
-        return SippedUITestConfiguration.isActive
-        #else
-        return false
-        #endif
     }
 
     private var statsCardStack: some View {
@@ -566,7 +530,12 @@ private struct DeferredStatsCard: View {
 
 #Preview {
     @Previewable @State var path: [AppRoute] = []
-    StatsView(navigationPath: $path, derivedStats: StatsDerivedResults())
+    StatsView(
+        navigationPath: $path,
+        derivedStats: StatsDerivedResults(),
+        // Preview owns the same explicit lifetime boundary that RootView supplies in the app.
+        presentationReadiness: StatsPresentationReadiness()
+    )
         .modelContainer(SippedStoreConfiguration.makePreviewContainer())
         .environmentObject(BrandPreferencesController(document: .defaultDocument()))
 }

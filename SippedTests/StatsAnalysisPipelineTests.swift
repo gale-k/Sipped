@@ -131,8 +131,8 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(coldSnapshot.analysisMilliseconds, 0)
     assertSnapshot(coldSnapshot, matches: canonical)
 
-    // Match the real tab lifecycle: live model arrays are released on Fridge, while the immutable
-    // output remains available for the next Stats presentation.
+    // Exercise the explicit teardown path: ordinary tab switches now retain the publication, but a
+    // caller that abandons it must not erase the mounted view's last frame or immutable cache entry.
     results.deactivatePresentation()
     XCTAssertNil(results.snapshot)
     XCTAssertEqual(
@@ -142,7 +142,7 @@ final class StatsAnalysisPipelineTests: XCTestCase {
         retainedSnapshot: coldSnapshot
       )?.request,
       request,
-      "The mounted outgoing frame must keep its last complete cards after Root releases the store."
+      "The mounted frame must keep its last complete cards after explicit store teardown."
     )
     let refreshingRequest = makeRequest(
       scope: scope,
