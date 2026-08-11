@@ -43,7 +43,10 @@ enum ThumbnailCache {
         if let image = memoryImage(forKey: key) {
             return image
         }
+        return diskImage(forKey: key)
+    }
 
+    nonisolated private static func diskImage(forKey key: String) -> PlatformImage? {
         guard let diskURL = diskURL(forKey: key),
               let data = try? Data(contentsOf: diskURL),
               let image = decodedPersistedImage(from: data) else {
@@ -53,19 +56,27 @@ enum ThumbnailCache {
         return image
     }
 
-    nonisolated static func image(for data: Data, key: String, maxPixelSize: CGFloat) async -> PlatformImage? {
+    // The typed result keeps cache provenance beside the bitmap so Can Detail can distinguish a
+    // synchronous memory hit, a detached disk hit, and a genuine generation pass in its timings.
+    nonisolated static func imageResult(
+        for data: Data,
+        key: String,
+        maxPixelSize: CGFloat
+    ) async -> LoadResult? {
         // Preserve an exact in-memory representation before crossing an async boundary. This is
         // especially important for staged previews that intentionally have no disk copy yet.
         if let memoryImage = memoryImage(forKey: key) {
-            return memoryImage
+            return LoadResult(image: memoryImage, source: .memory)
         }
 
         // Only the remaining disk read and bitmap decoding need a utility task; keeping those off
         // MainActor prevents the first visible persisted thumbnail from stalling scrolling.
-        let lookupWorker = Task.detached(priority: .utility) {
-            cachedImage(forKey: key).map {
-                ThumbnailGenerationResult(image: $0, decodeMs: 0, resizeMs: 0)
+        let lookupWorker = Task.detached(priority: .utility) { () -> LoadResult? in
+            // A bounded neighbour prefetch can populate memory after the caller's first lookup.
+            if let racedMemoryImage = memoryImage(forKey: key) {
+                return LoadResult(image: racedMemoryImage, source: .memory)
             }
+            return diskImage(forKey: key).map { LoadResult(image: $0, source: .disk) }
         }
         let cached = await withTaskCancellationHandler {
             await lookupWorker.value
@@ -74,7 +85,7 @@ enum ThumbnailCache {
         }
         guard !Task.isCancelled else { return nil }
         if let cached {
-            return cached.image
+            return cached
         }
 
         let generated = await generatedThumbnail(for: data, maxPixelSize: maxPixelSize)
@@ -104,7 +115,15 @@ enum ThumbnailCache {
         )
         #endif
 
-        return stored.image
+        return LoadResult(image: stored.image, source: .generated)
+    }
+
+    nonisolated static func image(
+        for data: Data,
+        key: String,
+        maxPixelSize: CGFloat
+    ) async -> PlatformImage? {
+        await imageResult(for: data, key: key, maxPixelSize: maxPixelSize)?.image
     }
 
     nonisolated static func generatedThumbnail(for data: Data, maxPixelSize: CGFloat) async -> ThumbnailGenerationResult? {
@@ -256,6 +275,19 @@ enum ThumbnailCache {
         let image: PlatformImage
         let decodeMs: Double
         let resizeMs: Double
+    }
+
+    nonisolated enum LoadSource: String, Sendable {
+        case memory
+        case disk
+        case generated
+    }
+
+    // Platform image classes do not declare Sendable. The decode has completed before this
+    // immutable reference crosses back from the utility worker to its requesting actor.
+    nonisolated struct LoadResult: @unchecked Sendable {
+        let image: PlatformImage
+        let source: LoadSource
     }
 
     struct Request: Sendable {

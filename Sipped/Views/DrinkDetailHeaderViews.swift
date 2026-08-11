@@ -63,6 +63,7 @@ struct FullHeroDrinkHeader: View {
     let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
     let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)?
     let photoTransitionID: String?
     let photoTransitionNamespace: Namespace.ID?
 
@@ -71,6 +72,7 @@ struct FullHeroDrinkHeader: View {
         scrollProgress: CGFloat = 0,
         onPhotoFrameChange: ((CGRect) -> Void)? = nil,
         onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil,
         photoTransitionID: String? = nil,
         photoTransitionNamespace: Namespace.ID? = nil
     ) {
@@ -78,6 +80,7 @@ struct FullHeroDrinkHeader: View {
         self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
         self.onPhotoTap = onPhotoTap
+        self.onPhotoPhaseChange = onPhotoPhaseChange
         self.photoTransitionID = photoTransitionID
         self.photoTransitionNamespace = photoTransitionNamespace
     }
@@ -89,6 +92,7 @@ struct FullHeroDrinkHeader: View {
             scrollProgress: scrollProgress,
             onFrameChange: onPhotoFrameChange,
             onPhotoTap: onPhotoTap,
+            onPhotoPhaseChange: onPhotoPhaseChange,
             photoTransitionID: photoTransitionID,
             photoTransitionNamespace: photoTransitionNamespace
         )
@@ -103,6 +107,7 @@ struct CompactDrinkHeader: View {
     let scrollProgress: CGFloat
     let onPhotoFrameChange: ((CGRect) -> Void)?
     let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)?
     let photoTransitionID: String?
     let photoTransitionNamespace: Namespace.ID?
 
@@ -114,6 +119,7 @@ struct CompactDrinkHeader: View {
         scrollProgress: CGFloat = 0,
         onPhotoFrameChange: ((CGRect) -> Void)? = nil,
         onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil,
         photoTransitionID: String? = nil,
         photoTransitionNamespace: Namespace.ID? = nil
     ) {
@@ -124,6 +130,7 @@ struct CompactDrinkHeader: View {
         self.scrollProgress = scrollProgress
         self.onPhotoFrameChange = onPhotoFrameChange
         self.onPhotoTap = onPhotoTap
+        self.onPhotoPhaseChange = onPhotoPhaseChange
         self.photoTransitionID = photoTransitionID
         self.photoTransitionNamespace = photoTransitionNamespace
     }
@@ -148,6 +155,7 @@ struct CompactDrinkHeader: View {
                 scrollProgress: scrollProgress,
                 onFrameChange: onPhotoFrameChange,
                 onPhotoTap: onPhotoTap,
+                onPhotoPhaseChange: onPhotoPhaseChange,
                 photoTransitionID: photoTransitionID,
                 photoTransitionNamespace: photoTransitionNamespace
             )
@@ -240,6 +248,7 @@ private struct DrinkHeaderArtwork: View {
     let scrollProgress: CGFloat
     let onFrameChange: ((CGRect) -> Void)?
     let onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)?
+    let onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)?
     let photoTransitionID: String?
     let photoTransitionNamespace: Namespace.ID?
     @StateObject private var photoLoader = DrinkDetailPhotoLoader()
@@ -251,6 +260,7 @@ private struct DrinkHeaderArtwork: View {
         scrollProgress: CGFloat = 0,
         onFrameChange: ((CGRect) -> Void)? = nil,
         onPhotoTap: ((LoadedDrinkDetailPhoto) -> Void)? = nil,
+        onPhotoPhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil,
         photoTransitionID: String? = nil,
         photoTransitionNamespace: Namespace.ID? = nil
     ) {
@@ -259,6 +269,7 @@ private struct DrinkHeaderArtwork: View {
         self.scrollProgress = scrollProgress
         self.onFrameChange = onFrameChange
         self.onPhotoTap = onPhotoTap
+        self.onPhotoPhaseChange = onPhotoPhaseChange
         self.photoTransitionID = photoTransitionID
         self.photoTransitionNamespace = photoTransitionNamespace
     }
@@ -283,7 +294,21 @@ private struct DrinkHeaderArtwork: View {
                 namespace: photoTransitionNamespace
             )
             .task(id: photoLoadTaskID) {
+                // Let the owning CanDetailView establish its active route before an immediate
+                // memory/no-photo result is relayed. A child callback must never initialise routes.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
                 await photoLoader.load(photoRequest)
+                guard !Task.isCancelled else { return }
+                // Memory and no-photo phases can be identical before and after load, so an explicit
+                // terminal relay complements change observation without depending on a mutation.
+                onPhotoPhaseChange?(photoLoader.resolvedPhase(for: photoRequest))
+            }
+            .onChange(of: photoLoader.resolvedPhase(for: photoRequest), initial: false) {
+                _, newPhase in
+                // Readiness receives the exact keyed phase. A route replacement can therefore
+                // ignore an old loader's late progress or completion without inspecting artwork.
+                onPhotoPhaseChange?(newPhase)
             }
     }
 

@@ -67,6 +67,9 @@ final class DrinkDetailPhotoLoaderTests: XCTestCase {
         await task.value
 
         XCTAssertNil(loader.loadedPhoto)
+        XCTAssertEqual(loader.phase, .idle)
+        XCTAssertFalse(loader.shouldShowProgress(for: cancelled))
+        XCTAssertFalse(loader.isUnavailable(for: cancelled))
     }
 
     func testMemoryHitCanRenderWithoutAwaitingLoadTask() {
@@ -76,6 +79,7 @@ final class DrinkDetailPhotoLoaderTests: XCTestCase {
         ThumbnailCache.store(image, forKey: cached.cacheKey, persistToDisk: false)
 
         XCTAssertTrue(loader.displayedPhoto(for: cached)?.image === image)
+        XCTAssertEqual(loader.resolvedPhase(for: cached), .ready(key: cached.cacheKey, source: .memory))
     }
 
     func testUnavailableAssetCanBeRetriedAfterHydration() async {
@@ -86,11 +90,151 @@ final class DrinkDetailPhotoLoaderTests: XCTestCase {
         await loader.load(delayed) { _ in nil }
         XCTAssertTrue(loader.isUnavailable(for: delayed))
         XCTAssertNil(loader.loadedPhoto)
+        XCTAssertEqual(loader.phase, .unavailable(key: delayed.cacheKey))
 
         await loader.load(delayed) { _ in hydratedImage }
 
         XCTAssertFalse(loader.isUnavailable(for: delayed))
         XCTAssertTrue(loader.loadedPhoto?.image === hydratedImage)
+        XCTAssertEqual(loader.phase, .ready(key: delayed.cacheKey, source: .provided))
+    }
+
+    func testFastResultNeverPublishesProgress() async {
+        let progressGate = AsyncTestGate()
+        let loader = DrinkDetailPhotoLoader(waitBeforeShowingProgress: {
+            await progressGate.wait()
+            return true
+        })
+        let fast = request(key: "fast-result")
+        let image = makeImage(color: .first)
+
+        await loader.load(fast) { _ in image }
+        XCTAssertEqual(loader.phase, .ready(key: fast.cacheKey, source: .provided))
+        XCTAssertFalse(loader.shouldShowProgress(for: fast))
+
+        // Release the cancelled threshold task so the test does not retain a suspended
+        // continuation; its cancellation/key checks must still prevent a late spinner.
+        await progressGate.open()
+        await Task.yield()
+        XCTAssertFalse(loader.shouldShowProgress(for: fast))
+    }
+
+    func testGenuineMissPublishesProgressOnlyAfterThresholdGate() async {
+        let progressGate = AsyncTestGate()
+        let imageGate = AsyncTestGate()
+        let loader = DrinkDetailPhotoLoader(waitBeforeShowingProgress: {
+            await progressGate.wait()
+            return true
+        })
+        let slow = request(key: "slow-result")
+        let image = makeImage(color: .second)
+
+        let task = Task {
+            await loader.load(slow) { _ in
+                await imageGate.wait()
+                return image
+            }
+        }
+        await progressGate.waitUntilSuspended()
+        XCTAssertEqual(loader.phase, .loading(key: slow.cacheKey))
+        XCTAssertFalse(loader.shouldShowProgress(for: slow))
+
+        await progressGate.open()
+        await waitUntil { loader.phase == .progress(key: slow.cacheKey) }
+        XCTAssertTrue(loader.shouldShowProgress(for: slow))
+
+        await imageGate.open()
+        await task.value
+        XCTAssertEqual(loader.phase, .ready(key: slow.cacheKey, source: .provided))
+        XCTAssertFalse(loader.shouldShowProgress(for: slow))
+    }
+
+    func testCancellationClearsAlreadyVisibleProgressWithoutAReplacementRequest() async {
+        let progressGate = AsyncTestGate()
+        let imageGate = AsyncTestGate()
+        let loader = DrinkDetailPhotoLoader(waitBeforeShowingProgress: {
+            await progressGate.wait()
+            return true
+        })
+        let cancelled = request(key: "cancel-visible-progress")
+
+        let task = Task {
+            await loader.load(cancelled) { _ in
+                await imageGate.wait()
+                return nil
+            }
+        }
+        await progressGate.waitUntilSuspended()
+        await progressGate.open()
+        await waitUntil { loader.phase == .progress(key: cancelled.cacheKey) }
+
+        task.cancel()
+        await waitUntil { loader.phase == .idle }
+        XCTAssertFalse(loader.shouldShowProgress(for: cancelled))
+        XCTAssertFalse(loader.isUnavailable(for: cancelled))
+
+        // The fake decode deliberately ignores cancellation. Releasing its gate proves that a late
+        // nil result cannot turn the cancelled request into an unavailable retry state.
+        await imageGate.open()
+        await task.value
+        XCTAssertEqual(loader.phase, .idle)
+        XCTAssertFalse(loader.isUnavailable(for: cancelled))
+    }
+
+    func testCancelledAttemptCannotClearANewerRetryForTheSameCacheKey() async {
+        let progressGate = AsyncTestGate()
+        let oldImageGate = AsyncTestGate()
+        let retryImageGate = AsyncTestGate()
+        let loader = DrinkDetailPhotoLoader(waitBeforeShowingProgress: {
+            await progressGate.wait()
+            return true
+        })
+        let retried = request(key: "same-key-retry")
+        let retryImage = makeImage(color: .second)
+
+        let oldTask = Task {
+            await loader.load(retried) { _ in
+                // This provider models a decode that ignores cancellation and returns after the
+                // replacement attempt has already claimed the same cache key.
+                await oldImageGate.wait()
+                return nil
+            }
+        }
+        await oldImageGate.waitUntilSuspended()
+        oldTask.cancel()
+
+        let retryTask = Task {
+            await loader.load(retried) { _ in
+                await retryImageGate.wait()
+                return retryImage
+            }
+        }
+        await retryImageGate.waitUntilSuspended()
+
+        await oldImageGate.open()
+        await oldTask.value
+        XCTAssertEqual(loader.activeKey, retried.cacheKey)
+        XCTAssertEqual(loader.phase, .loading(key: retried.cacheKey))
+
+        await retryImageGate.open()
+        await retryTask.value
+        XCTAssertTrue(loader.loadedPhoto?.image === retryImage)
+        XCTAssertEqual(loader.phase, .ready(key: retried.cacheKey, source: .provided))
+
+        // Release both cancelled anti-flicker workers; their load-generation and cancellation
+        // checks must keep them from republishing progress after the successful retry.
+        await progressGate.open()
+        await Task.yield()
+        XCTAssertFalse(loader.shouldShowProgress(for: retried))
+    }
+
+    func testNoPhotoIsAnImmediateTerminalPhase() async {
+        let loader = DrinkDetailPhotoLoader()
+
+        await loader.load(nil)
+
+        XCTAssertEqual(loader.phase, .noPhoto)
+        XCTAssertEqual(loader.resolvedPhase(for: nil), .noPhoto)
     }
 
     func testPrefetchPlannerReturnsOnlyImmediateNeighbours() {
@@ -142,5 +286,53 @@ final class DrinkDetailPhotoLoaderTests: XCTestCase {
         image.unlockFocus()
         return image
         #endif
+    }
+
+    private func waitUntil(
+        _ predicate: @MainActor () -> Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        for _ in 0..<100 {
+            if predicate() { return }
+            await Task.yield()
+        }
+        XCTFail("Condition did not become true", file: file, line: line)
+    }
+}
+
+// Tests open this continuation explicitly, making progress/cancellation ordering deterministic and
+// avoiding assertions that depend on the host's wall-clock scheduling precision.
+private actor AsyncTestGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var suspensionObservers: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+            let observers = suspensionObservers
+            suspensionObservers.removeAll(keepingCapacity: false)
+            observers.forEach { $0.resume() }
+        }
+    }
+
+    func waitUntilSuspended() async {
+        guard !isOpen, waiters.isEmpty else { return }
+        await withCheckedContinuation { continuation in
+            suspensionObservers.append(continuation)
+        }
+    }
+
+    func open() {
+        guard !isOpen else { return }
+        isOpen = true
+        let continuations = waiters
+        waiters.removeAll(keepingCapacity: false)
+        continuations.forEach { $0.resume() }
+        let observers = suspensionObservers
+        suspensionObservers.removeAll(keepingCapacity: false)
+        observers.forEach { $0.resume() }
     }
 }

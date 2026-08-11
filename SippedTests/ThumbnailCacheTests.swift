@@ -44,17 +44,37 @@ final class ThumbnailCacheTests: XCTestCase {
         let key = "thumbnail-cache-test-\(UUID().uuidString)"
         ThumbnailCache.store(source, forKey: key, persistToDisk: false)
 
-        let cachedValue = await ThumbnailCache.image(
+        let cachedResult = await ThumbnailCache.imageResult(
             for: data,
             key: key,
             maxPixelSize: 100
         )
-        let cached = try XCTUnwrap(cachedValue)
+        let cached = try XCTUnwrap(cachedResult)
 
         // A memory hit should preserve the staged representation instead of regenerating it at
         // the requested miss-only size merely because there is intentionally no disk copy.
-        XCTAssertEqual(cached.size.width, source.size.width, accuracy: 0.5)
-        XCTAssertEqual(cached.size.height, source.size.height, accuracy: 0.5)
+        XCTAssertEqual(cached.source, .memory)
+        XCTAssertEqual(cached.image.size.width, source.size.width, accuracy: 0.5)
+        XCTAssertEqual(cached.image.size.height, source.size.height, accuracy: 0.5)
+    }
+
+    func testImageResultReportsGenuineGeneration() async throws {
+        let source = makeImage(size: CGSize(width: 240, height: 480))
+        let data = try imageData(for: source)
+        let key = "thumbnail-generation-source-\(UUID().uuidString)"
+
+        let generatedResult = await ThumbnailCache.imageResult(
+            for: data,
+            key: key,
+            maxPixelSize: 120
+        )
+        let generated = try XCTUnwrap(generatedResult)
+
+        XCTAssertEqual(generated.source, .generated)
+        XCTAssertLessThanOrEqual(
+            max(generated.image.size.width, generated.image.size.height),
+            120.5
+        )
     }
 
     func testInvalidatingDeletedCanRemovesKnownMemoryThumbnail() throws {

@@ -51,6 +51,7 @@ struct CanDetailView: View {
     let allCans: [Can]
     @Binding var navigationPath: [Can]
     let heroNamespace: Namespace.ID?
+    private let readinessScheduler: CanDetailReadinessScheduler
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -61,6 +62,9 @@ struct CanDetailView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Namespace private var photoViewerNamespace
     @StateObject private var detailCache = CanDetailCache()
+    // Observation keeps phase publications scoped to the one-point timing overlay instead of
+    // invalidating every section in this large detail hierarchy.
+    @State private var presentationReadiness = CanDetailPresentationReadiness()
     @State private var showingEdit: Bool = false
     @State private var showingStoryEditor: Bool = false
     @State private var hasPlayedHeroEntrance: Bool = false
@@ -68,8 +72,10 @@ struct CanDetailView: View {
     @State private var saveError: String?
     @State private var heroGlobalFrame: CGRect?
     @State private var headerScrollProgress: CGFloat = 0
-    @State private var catalogueDefinition: DrinkDefinition?
-    @State private var hasFinishedCatalogueLookup = false
+    @State private var catalogueState = CanDetailCatalogueState()
+    @State private var renderedFrameRoute: CanDetailRouteIdentity?
+    @State private var preparedRouteIdentity: CanDetailRouteIdentity?
+    @State private var localCacheInvalidationRevision = 0
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
     @State private var preparedDeletion: PreparedCanDeletion?
     @State private var isPreparingDeletion = false
@@ -81,13 +87,15 @@ struct CanDetailView: View {
         cans: [Can],
         allCans: [Can],
         navigationPath: Binding<[Can]>,
-        heroNamespace: Namespace.ID? = nil
+        heroNamespace: Namespace.ID? = nil,
+        readinessScheduler: CanDetailReadinessScheduler = .live
     ) {
         self.can = can
         self.cans = cans
         self.allCans = allCans
         self._navigationPath = navigationPath
         self.heroNamespace = heroNamespace
+        self.readinessScheduler = readinessScheduler
     }
 
     private var detailHeaderLayout: DrinkDetailHeaderLayout {
@@ -102,6 +110,24 @@ struct CanDetailView: View {
 
     private var brandDisplayName: String {
         brandPreferencesController.document.displayName(for: can.resolvedBrandID)
+    }
+
+    private var routeIdentity: CanDetailRouteIdentity {
+        can.detailRouteIdentity
+    }
+
+    private var catalogueDefinition: DrinkDefinition? {
+        catalogueState.definition(
+            for: routeIdentity,
+            drinkKey: can.catalogueDrinkKey
+        )
+    }
+
+    private var hasFinishedCatalogueLookup: Bool {
+        catalogueState.hasFinished(
+            for: routeIdentity,
+            drinkKey: can.catalogueDrinkKey
+        )
     }
 
     private var exactVerifiedNutrition: VerifiedNutrition? {
@@ -126,6 +152,15 @@ struct CanDetailView: View {
             // Including the pixel ceiling in the variant prevents a future quality change from
             // silently reusing a smaller persisted viewer bitmap.
             variant: "viewer-4096"
+        )
+    }
+
+    private var detailPhotoCacheKey: String? {
+        ThumbnailCache.key(
+            for: can.persistentModelID,
+            photoRevision: can.photoRevision,
+            photoData: can.photoData,
+            variant: detailHeaderLayout.photoCacheVariant
         )
     }
 
@@ -155,56 +190,68 @@ struct CanDetailView: View {
         }
     }
 
-    private var adjacentDetailPhotoPrefetchSignature: Int {
-        var hasher = Hasher()
-        hasher.combine(String(describing: can.persistentModelID))
-        hasher.combine(detailHeaderLayout.rawValue)
-        for adjacentCan in adjacentDetailPhotoCans {
-            // Revisions invalidate prefetched variants without hashing external photo bytes during
-            // every detail redraw. The presence bit also reacts when a photo is removed.
-            hasher.combine(String(describing: adjacentCan.persistentModelID))
-            hasher.combine(adjacentCan.photoRevision)
-            hasher.combine(adjacentCan.photoData != nil)
-        }
-        return hasher.finalize()
+    private var isFirstFramePresented: Bool {
+        renderedFrameRoute == routeIdentity
     }
 
-    private var detailRefreshSignature: Int {
-        var hasher = Hasher()
-        hasher.combine(String(describing: can.persistentModelID))
-        // Include the complete navigation order so middle-item edits cannot leave previous/next
-        // pointers stale while the selected detail remains on screen.
-        for item in cans {
-            hasher.combine(String(describing: item.persistentModelID))
-        }
-        // Record highlights and similar drinks depend on values as well as membership.
-        for item in allCans {
-            hasher.combine(String(describing: item.persistentModelID))
-            hasher.combine(item.name)
-            hasher.combine(item.status.rawValue)
-            hasher.combine(item.rating)
-            hasher.combine(item.customPrice)
-            hasher.combine(item.customCaffeineMilligrams)
-            hasher.combine(item.customTaurineMilligrams)
-            hasher.combine(item.customSugarGrams)
-            hasher.combine(item.editionTags.map(\.persistentModelID))
-            hasher.combine(item.specialTags.map(\.persistentModelID))
-            hasher.combine(item.flavourTags.map(\.persistentModelID))
-        }
-        hasher.combine(catalogueDefinition?.id)
-        return hasher.finalize()
+    private var detailRefreshRequest: CanDetailRefreshRequest {
+        CanDetailRefreshRequest(
+            routeIdentity: routeIdentity,
+            selectedRevision: can.revision,
+            localInvalidationRevision: localCacheInvalidationRevision,
+            navigationRecords: cans.map {
+                .init(routeIdentity: $0.detailRouteIdentity, revision: $0.revision)
+            },
+            collectionRecords: allCans.map {
+                .init(routeIdentity: $0.detailRouteIdentity, revision: $0.revision)
+            },
+            isFirstFramePresented: isFirstFramePresented
+        )
     }
 
-    private var hasCompactInfoContent: Bool {
-        detail.estimatedPrice != nil
-            || detail.caffeineMilligrams != nil
-            || detail.taurineMilligrams != nil
-            || detail.sugarGrams != nil
-            || brandDisplaySettings.showsCanTexture
+    private var adjacentDetailPhotoPrefetchRequest: CanDetailPrefetchRequest {
+        CanDetailPrefetchRequest(
+            routeIdentity: routeIdentity,
+            headerLayoutRawValue: detailHeaderLayout.rawValue,
+            adjacentPhotos: adjacentDetailPhotoCans.map {
+                .init(routeIdentity: $0.detailRouteIdentity, revision: $0.photoRevision)
+            },
+            isFirstFramePresented: isFirstFramePresented
+        )
+    }
+
+    private var catalogueRequest: CanDetailCatalogueRequest {
+        CanDetailCatalogueRequest(
+            routeIdentity: routeIdentity,
+            drinkKey: can.catalogueDrinkKey,
+            isFirstFramePresented: isFirstFramePresented
+        )
+    }
+
+    private var decorationRequest: CanDetailDecorationRequest {
+        CanDetailDecorationRequest(
+            routeIdentity: routeIdentity,
+            isFirstFramePresented: isFirstFramePresented,
+            reducesMotion: reduceMotion
+        )
+    }
+
+    private var detailCacheSnapshot: CanDetailCache.Snapshot? {
+        detailCache.snapshot(for: routeIdentity)
+    }
+
+    private var navigationContext: CanDetailNavigationContext {
+        let currentIndex = cans.firstIndex { $0.persistentModelID == can.persistentModelID }
+        return CanDetailNavigationContext(
+            currentIndex: currentIndex,
+            hasContextNavigation: cans.count > 1,
+            previousCan: currentIndex.flatMap { $0 > 0 ? cans[$0 - 1] : nil },
+            nextCan: currentIndex.flatMap { $0 + 1 < cans.endIndex ? cans[$0 + 1] : nil }
+        )
     }
 
     private var detail: CanDetailDisplayData {
-        detailCache.display ?? CanDetailDisplayData(
+        detailCacheSnapshot?.display ?? CanDetailDisplayData(
             name: can.name,
             status: can.status,
             buyAgain: can.buyAgain,
@@ -363,30 +410,71 @@ struct CanDetailView: View {
                 .fontWeight(.semibold)
             }
         }
-        .task(id: detailRefreshSignature) {
-            // When navigation swaps to a different can, SwiftUI can keep this view alive, so we
-            // rerun the cache refresh whenever the current can or its surrounding list changes.
-            await refreshDetailContent()
+        .task(id: detailRefreshRequest) {
+            let request = detailRefreshRequest
+            guard await readinessScheduler.admit(
+                .secondaryContent,
+                isFirstFramePresented: request.isFirstFramePresented
+            ) else { return }
+            // The exact request identity cancels analysis when the route or any observed record
+            // revision changes; the cache independently checks identity again before publication.
+            await refreshDetailContent(for: request)
         }
-        .task(id: can.catalogueDrinkKey) {
-            await loadCatalogueDefinition()
+        .task(id: catalogueRequest) {
+            let request = catalogueRequest
+            guard await readinessScheduler.admit(
+                .catalogue,
+                isFirstFramePresented: request.isFirstFramePresented
+            ) else { return }
+            await loadCatalogueDefinition(for: request)
         }
-        .task(id: adjacentDetailPhotoPrefetchSignature) {
-            // SwiftUI cancels this task when navigation or header style changes. ThumbnailCache
-            // forwards that cancellation to any disk lookup, downsample, or write still in flight.
+        .task(id: adjacentDetailPhotoPrefetchRequest) {
+            let request = adjacentDetailPhotoPrefetchRequest
+            guard await readinessScheduler.admit(
+                      .adjacentPhotoPrefetch,
+                      isFirstFramePresented: request.isFirstFramePresented
+                  ),
+                  renderedFrameRoute == request.routeIdentity,
+                  !Task.isCancelled else { return }
+            // External photo bytes are first read here, after a real detail frame has committed.
+            // ThumbnailCache forwards route cancellation into disk/decode/write workers.
             await ThumbnailCache.prefetch(adjacentDetailPhotoRequests)
         }
-        .onAppear {
-            playDetailEntrance()
+        .task(id: decorationRequest) {
+            await playDetailEntrance(for: decorationRequest)
         }
-        .onChange(of: can.status) { _, _ in
-            // The detail screen can be kept alive while the sheet edits the same SwiftData model,
-            // so we refresh from the live object whenever its status changes to keep the action row honest.
-            refreshDetailCache()
+        .overlay(alignment: .topLeading) {
+            CanDetailTransitionPerformanceOverlay(
+                readiness: presentationReadiness,
+                routeIdentity: routeIdentity,
+                onFirstFrame: { presentedRoute in
+                    // The display-link callback is the single gate for cache, catalogue, prefetch,
+                    // and decoration tasks. A late A callback cannot unlock B.
+                    guard presentedRoute == routeIdentity else { return }
+                    renderedFrameRoute = presentedRoute
+                }
+            )
+        }
+        .onAppear {
+            preparePresentation(for: routeIdentity)
+        }
+        .onChange(of: routeIdentity) { _, newRoute in
+            preparePresentation(for: newRoute)
+        }
+        .onChange(of: detailPhotoCacheKey) { _, newKey in
+            // A photo edit changes cache identity without replacing the route. Reset only the
+            // thumbnail phase while preserving already-proven core and secondary readiness.
+            presentationReadiness.beginRoute(routeIdentity, expectedThumbnailKey: newKey)
+        }
+        .onDisappear {
+            presentationReadiness.cancelRoute(routeIdentity)
+            preparedRouteIdentity = nil
         }
         .sheet(isPresented: $showingEdit, onDismiss: {
             guard !isPreparingDeletion else { return }
-            refreshDetailCache()
+            // Form saves advance the sync revision and schedule secondary recomputation. Refreshing
+            // only this route's display prevents old core values during the sheet dismissal.
+            refreshSelectedDetailDisplay()
         }) {
             CanFormView(
                 can: can,
@@ -408,13 +496,24 @@ struct CanDetailView: View {
             )
         }
         .sheet(isPresented: $showingStoryEditor, onDismiss: {
-            refreshDetailCache()
+            // Story saves intentionally do not advance the can's sync revision. Refresh only this
+            // route's display payload so the edited text is immediate without rescanning records.
+            refreshSelectedDetailDisplay()
         }) {
             CanStoryEditorView(can: can)
         }
         .canPhotoViewerPresentation(
             item: $presentedPhotoViewer,
-            namespace: photoViewerNamespace
+            namespace: photoViewerNamespace,
+            onDismiss: {
+                presentationReadiness.cancelViewerPresentation(
+                    for: routeIdentity,
+                    expectedKey: photoViewerCacheKey
+                )
+            },
+            onImagePhaseChange: { phase in
+                presentationReadiness.markViewerImagePhase(phase)
+            }
         )
         .saveToast($saveToast)
         .alert("Could not save changes", isPresented: Binding(
@@ -440,42 +539,60 @@ struct CanDetailView: View {
         }
     }
 
-    private func playDetailEntrance() {
-        guard !hasPlayedHeroEntrance else { return }
+    private func playDetailEntrance(for request: CanDetailDecorationRequest) async {
+        guard await readinessScheduler.admit(
+                  .decoration,
+                  isFirstFramePresented: request.isFirstFramePresented
+              ),
+              request.routeIdentity == routeIdentity,
+              !Task.isCancelled else { return }
 
-        if reduceMotion {
-            hasPlayedHeroEntrance = true
+        switch CanDetailDecorationPolicy.mode(reducesMotion: request.reducesMotion) {
+        case .immediate:
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                // Re-applying the model value in a disabled transaction snaps any in-flight star
+                // interpolation to completion when Reduce Motion changes while detail is visible.
+                hasPlayedHeroEntrance = true
+            }
+            presentationReadiness.markDecorativeContentComplete(for: request.routeIdentity)
             return
-        }
 
-        Task {
-            // We keep one small delayed state change so the star row can still pop in after the hero zoom settles.
-            try? await Task.sleep(for: .milliseconds(220))
-            await MainActor.run {
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
-                    hasPlayedHeroEntrance = true
-                }
+        case .spring:
+            guard !hasPlayedHeroEntrance else { return }
+
+            // Decoration begins only after core metadata has committed, but no fixed loading delay
+            // is involved. Route checks stop A's spring from completing B's phase.
+            withAnimation(
+                .spring(response: 0.36, dampingFraction: 0.88),
+                completionCriteria: .logicallyComplete
+            ) {
+                hasPlayedHeroEntrance = true
+            } completion: {
+                guard request.routeIdentity == routeIdentity else { return }
+                presentationReadiness.markDecorativeContentComplete(for: request.routeIdentity)
             }
         }
     }
 
     @ViewBuilder
     private var canNavigationControls: some View {
-        if detailCache.hasContextNavigation {
+        if navigationContext.hasContextNavigation {
             HStack(spacing: 10) {
                 Button {
-                    navigate(to: detailCache.previousCan)
+                    navigate(to: navigationContext.previousCan)
                 } label: {
                     Label("Previous", systemImage: "chevron.left")
                         .labelStyle(.iconOnly)
                         .frame(width: 18, height: 18)
                 }
                 .sippedSecondaryAction()
-                .disabled(detailCache.previousCan == nil)
-                .opacity(detailCache.previousCan == nil ? 0.46 : 1)
+                .disabled(navigationContext.previousCan == nil)
+                .opacity(navigationContext.previousCan == nil ? 0.46 : 1)
                 .accessibilityLabel("Previous drink")
 
-                if let currentIndex = detailCache.currentIndex {
+                if let currentIndex = navigationContext.currentIndex {
                     Text("\(currentIndex + 1) of \(cans.count)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(SippedThemeColor.secondaryText)
@@ -486,15 +603,15 @@ struct CanDetailView: View {
                 }
 
                 Button {
-                    navigate(to: detailCache.nextCan)
+                    navigate(to: navigationContext.nextCan)
                 } label: {
                     Label("Next", systemImage: "chevron.right")
                         .labelStyle(.iconOnly)
                         .frame(width: 18, height: 18)
                 }
                 .sippedSecondaryAction()
-                .disabled(detailCache.nextCan == nil)
-                .opacity(detailCache.nextCan == nil ? 0.46 : 1)
+                .disabled(navigationContext.nextCan == nil)
+                .opacity(navigationContext.nextCan == nil ? 0.46 : 1)
                 .accessibilityLabel("Next drink")
             }
             .frame(maxWidth: .infinity)
@@ -524,6 +641,7 @@ struct CanDetailView: View {
                     scrollProgress: visibleHeaderScrollProgress,
                     onPhotoFrameChange: { heroGlobalFrame = $0 },
                     onPhotoTap: presentPhotoViewer,
+                    onPhotoPhaseChange: reportThumbnailPhase,
                     photoTransitionID: photoViewerCacheKey,
                     photoTransitionNamespace: photoViewerNamespace
                 )
@@ -536,6 +654,7 @@ struct CanDetailView: View {
                     scrollProgress: visibleHeaderScrollProgress,
                     onPhotoFrameChange: { heroGlobalFrame = $0 },
                     onPhotoTap: presentPhotoViewer,
+                    onPhotoPhaseChange: reportThumbnailPhase,
                     photoTransitionID: photoViewerCacheKey,
                     photoTransitionNamespace: photoViewerNamespace
                 )
@@ -547,6 +666,7 @@ struct CanDetailView: View {
 
     private func presentPhotoViewer(preview: LoadedDrinkDetailPhoto) {
         guard let photoData = can.photoData, let photoViewerCacheKey else { return }
+        presentationReadiness.beginViewerPresentation(expectedKey: photoViewerCacheKey)
         presentedPhotoViewer = CanPhotoViewerPresentation(
             request: DrinkDetailPhotoRequest(
                 photoData: photoData,
@@ -558,6 +678,12 @@ struct CanDetailView: View {
             ),
             previewImage: preview.image
         )
+    }
+
+    private func reportThumbnailPhase(_ phase: DrinkDetailPhotoPhase) {
+        // The header reports only after yielding to the parent's route preparation. This callback
+        // stays fail-closed: a removed A header can never make A active again after B is visible.
+        presentationReadiness.markThumbnailPhase(phase, for: routeIdentity)
     }
 
     private var titleSection: some View {
@@ -602,7 +728,7 @@ struct CanDetailView: View {
                             size: 18,
                             spacing: 3
                         )
-                        RollingRecordNumber(value: detail.rating, style: .oneDecimal, isActive: detailCache.highestRatedDrinkID == can.persistentModelID)
+                        RollingRecordNumber(value: detail.rating, style: .oneDecimal, isActive: detailCacheSnapshot?.highestRatedDrinkID == can.persistentModelID)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(SippedThemeColor.primaryText)
                         Text("Main")
@@ -613,7 +739,7 @@ struct CanDetailView: View {
                     }
                 }
 
-                if detailCache.highestRatedDrinkID == can.persistentModelID {
+                if detailCacheSnapshot?.highestRatedDrinkID == can.persistentModelID {
                     // The centred record callout stays below the whole rating row so awards never separate the two ratings.
                     HStack(alignment: .center, spacing: 8) {
                         RecordBadgePill(text: "New record")
@@ -856,82 +982,17 @@ struct CanDetailView: View {
         }
     }
 
-    @ViewBuilder
     private var infoSection: some View {
-        if !usesCompactHeader || hasCompactInfoContent {
-            compactSection(title: "Info", systemImage: "info.circle.fill") {
-                VStack(alignment: .leading, spacing: 8) {
-                    FlowLayout(spacing: 8, lineSpacing: 8) {
-                        if !usesCompactHeader {
-                            metadataChip(label: "Size", value: detail.displaySizeDescription)
-                        }
-                        // Non-Monster records do not inherit the legacy price fallback. An absent
-                        // personal price remains explicit instead of silently displaying £1.69.
-                        if let estimatedPrice = detail.estimatedPrice {
-                            metadataChip(
-                                label: "Price",
-                                value: String(format: "£%.2f", estimatedPrice),
-                                numericValue: estimatedPrice,
-                                numericStyle: .currency(code: "GBP"),
-                                isRecord: estimatedPrice == detailCache.highestPrice
-                                    && detailCache.highestPrice > 0
-                            )
-                        } else {
-                            metadataChip(label: "Price", value: "Not available")
-                        }
-                        if detail.status != .wishlist, let temperature = detail.temperature {
-                            metadataChip(label: "Temp", value: temperature.rawValue)
-                        }
-                        if brandDisplaySettings.showsCanTexture {
-                            metadataChip(label: "Can texture", value: "Yes")
-                        }
-                    }
-
-                    // Values are personal or exact-size verified catalogue facts. Only legacy
-                    // Monster records retain the historical edition/app fallback hierarchy.
-                    FlowLayout(spacing: 8, lineSpacing: 8) {
-                        nutritionMetadataChip(
-                            label: "Caffeine",
-                            value: detail.caffeineMilligrams,
-                            unit: "mg",
-                            highest: detailCache.highestCaffeine
-                        )
-                        nutritionMetadataChip(
-                            label: "Taurine",
-                            value: detail.taurineMilligrams,
-                            unit: "mg"
-                        )
-                        nutritionMetadataChip(
-                            label: "Sugar",
-                            value: detail.sugarGrams,
-                            unit: "g",
-                            highest: detailCache.highestSugar
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func nutritionMetadataChip(
-        label: String,
-        value: Int?,
-        unit: String,
-        highest: Int = 0
-    ) -> some View {
-        if let value {
-            metadataChip(
-                label: label,
-                value: "\(value)\(unit)",
-                numericValue: Double(value),
-                numericStyle: .integer,
-                unit: unit,
-                isRecord: value == highest && highest > 0
-            )
-        } else {
-            metadataChip(label: label, value: "Not available")
-        }
+        // Keeping the two chip flows in dedicated view types limits the generic metadata SwiftUI
+        // must instantiate while NavigationStack prepares an animated Collection -> Detail push.
+        CanDetailInfoSection(
+            detail: detail,
+            usesCompactHeader: usesCompactHeader,
+            showsCanTexture: brandDisplaySettings.showsCanTexture,
+            highestPrice: detailCacheSnapshot?.highestPrice ?? 0,
+            highestCaffeine: detailCacheSnapshot?.highestCaffeine ?? 0,
+            highestSugar: detailCacheSnapshot?.highestSugar ?? 0
+        )
     }
 
     private func compactSection<Content: View>(
@@ -998,48 +1059,14 @@ struct CanDetailView: View {
         unit: String? = nil,
         isRecord: Bool = false
     ) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
-            if let numericValue {
-                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.primaryText)
-                if let unit {
-                    // The unit sits beside the animated value so the chip still reads correctly once the numeric label is rolling.
-                    Text(unit)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                }
-            } else {
-                Text(value)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.primaryText)
-            }
-
-            if isRecord {
-                // A width-only slot keeps the sparkle inline without allowing its own capsule padding
-                // to increase the metadata chip's caption-driven height.
-                Color.clear
-                    .frame(width: 24, height: 1)
-                    .overlay {
-                        RecordBadgePill(text: "New record", playsHaptic: false)
-                            .accessibilityHidden(true)
-                    }
-            }
-        }
-        .lineLimit(2)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(SippedThemeColor.surfaceStroke, lineWidth: 1))
-        .shadow(color: SippedThemeColor.accent.opacity(isRecord ? 0.16 : 0), radius: isRecord ? 9 : 0, y: 3)
-        // VoiceOver reads the chip as one value and explains the decorative sparkle without focusing it separately.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label))
-        .accessibilityValue(Text(isRecord ? "\(value), highest value in collection" : value))
+        CanDetailMetadataChip(
+            label: label,
+            value: value,
+            numericValue: numericValue,
+            numericStyle: numericStyle,
+            unit: unit,
+            isRecord: isRecord
+        )
     }
 
     @ViewBuilder
@@ -1088,7 +1115,7 @@ struct CanDetailView: View {
 
     @ViewBuilder
     private var similarDrinksSection: some View {
-        if !detailCache.similarDrinks.isEmpty {
+        if let similarDrinks = detailCacheSnapshot?.similarDrinks, !similarDrinks.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Similar Drinks")
                     .font(.headline)
@@ -1096,7 +1123,7 @@ struct CanDetailView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        ForEach(detailCache.similarDrinks) { similarCan in
+                        ForEach(similarDrinks) { similarCan in
                             Button {
                                 navigationPath.append(similarCan)
                             } label: {
@@ -1148,7 +1175,7 @@ struct CanDetailView: View {
         guard saveChanges() else { return }
         recordTrackingActivity(kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
-        refreshDetailCache()
+        refreshSelectedDetailDisplay()
     }
 
     private func markBought() {
@@ -1157,39 +1184,53 @@ struct CanDetailView: View {
         guard saveChanges() else { return }
         recordTrackingActivity(kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Saved to the fridge", systemImage: "cart.fill")
-        refreshDetailCache()
+        refreshSelectedDetailDisplay()
     }
 
-    private func refreshDetailCache() {
-        detailCache.refresh(
-            can: can,
-            cans: cans,
-            allCans: allCans,
-            verifiedNutrition: exactVerifiedNutrition
+    private func preparePresentation(for routeIdentity: CanDetailRouteIdentity) {
+        guard preparedRouteIdentity != routeIdentity else { return }
+        preparedRouteIdentity = routeIdentity
+        renderedFrameRoute = nil
+        hasPlayedHeroEntrance = false
+        catalogueState.begin(
+            routeIdentity: routeIdentity,
+            drinkKey: can.catalogueDrinkKey
+        )
+        presentationReadiness.beginRoute(
+            routeIdentity,
+            expectedThumbnailKey: detailPhotoCacheKey
         )
     }
 
     @MainActor
-    private func loadCatalogueDefinition() async {
-        catalogueDefinition = nil
-        hasFinishedCatalogueLookup = false
-
-        guard let key = can.catalogueDrinkKey else {
-            hasFinishedCatalogueLookup = true
-            refreshDetailCache()
-            return
-        }
+    private func loadCatalogueDefinition(for request: CanDetailCatalogueRequest) async {
+        guard request.isFirstFramePresented,
+              renderedFrameRoute == request.routeIdentity,
+              let key = request.drinkKey else { return }
 
         let load = await CatalogueRepository.shared.load(
             scope: .brand(key.brandID),
             preferences: brandPreferencesController.document
         )
-        guard !Task.isCancelled else { return }
-        catalogueDefinition = load.packsByBrand[key.brandID]?.drinks.first {
+        guard !Task.isCancelled,
+              renderedFrameRoute == request.routeIdentity,
+              routeIdentity == request.routeIdentity else { return }
+        let definition = load.packsByBrand[key.brandID]?.drinks.first {
             $0.id == key.catalogueDrinkID
         }
-        hasFinishedCatalogueLookup = true
-        refreshDetailCache()
+        guard catalogueState.publish(
+            definition,
+            routeIdentity: request.routeIdentity,
+            drinkKey: key
+        ) else { return }
+
+        // Catalogue nutrition changes only the selected can's display values. Reusing the already
+        // published collection summary avoids a second collection-wide relationship scan.
+        detailCache.updateDisplay(
+            for: request.routeIdentity,
+            can: can,
+            verifiedNutrition: exactVerifiedNutrition
+        )
     }
 
     private func toggleFavourite() {
@@ -1198,6 +1239,17 @@ struct CanDetailView: View {
         recordTrackingActivity(kind: .favouriteChanged)
         // The shared payload guarantees the detail and collection actions show identical copy.
         saveToast = .favouriteConfirmation(isFavourite: can.isFavourite)
+        // Favourite is a tie-break input for the collection record badge but is not currently part
+        // of Can.recordMutation. This local revision schedules one readiness-safe summary refresh.
+        localCacheInvalidationRevision += 1
+    }
+
+    private func refreshSelectedDetailDisplay() {
+        detailCache.updateDisplay(
+            for: routeIdentity,
+            can: can,
+            verifiedNutrition: exactVerifiedNutrition
+        )
     }
 
     private func saveChanges() -> Bool {
@@ -1221,11 +1273,29 @@ struct CanDetailView: View {
         Task { try? await TrackingActivityStore.shared.record(event) }
     }
 
-    private func refreshDetailContent() async {
-        try? await Task.sleep(for: .milliseconds(80))
-        await MainActor.run {
-            refreshDetailCache()
-        }
+    private func refreshDetailContent(for request: CanDetailRefreshRequest) async {
+        guard request.isFirstFramePresented,
+              renderedFrameRoute == request.routeIdentity,
+              !Task.isCancelled else { return }
+        let didPublish = await detailCache.refreshResponsively(
+            routeIdentity: request.routeIdentity,
+            can: can,
+            cans: cans,
+            allCans: allCans,
+            verifiedNutrition: exactVerifiedNutrition
+        )
+        guard didPublish,
+              !Task.isCancelled,
+              routeIdentity == request.routeIdentity else { return }
+
+        // Catalogue can finish while detached summary comparisons are running. Re-reading the
+        // route-keyed value here guarantees the final display includes that newest verified data.
+        detailCache.updateDisplay(
+            for: request.routeIdentity,
+            can: can,
+            verifiedNutrition: exactVerifiedNutrition
+        )
+        presentationReadiness.markSecondaryContentReady(for: request.routeIdentity)
     }
 
     private var scrollDepthReporter: some View {
@@ -1246,6 +1316,232 @@ struct CanDetailView: View {
                 headerScrollProgress = newProgress
             }
         }
+    }
+}
+
+// Previous/next controls are cheap route-local work and stay available on the first frame. The
+// collection-wide record and similarity values remain isolated in the deferred keyed cache.
+private struct CanDetailNavigationContext {
+    let currentIndex: Int?
+    let hasContextNavigation: Bool
+    let previousCan: Can?
+    let nextCan: Can?
+}
+
+// This section is deliberately split from CanDetailView. Its smaller concrete view type prevents
+// Swift's runtime metadata decoder from exhausting the device stack during an animated push.
+private struct CanDetailInfoSection: View {
+    let detail: CanDetailDisplayData
+    let usesCompactHeader: Bool
+    let showsCanTexture: Bool
+    let highestPrice: Double
+    let highestCaffeine: Int
+    let highestSugar: Int
+
+    private var hasCompactContent: Bool {
+        detail.estimatedPrice != nil
+            || detail.caffeineMilligrams != nil
+            || detail.taurineMilligrams != nil
+            || detail.sugarGrams != nil
+            || showsCanTexture
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if !usesCompactHeader || hasCompactContent {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Info", systemImage: "info.circle.fill")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.accentText)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    CanDetailGeneralInfoFlow(
+                        detail: detail,
+                        usesCompactHeader: usesCompactHeader,
+                        showsCanTexture: showsCanTexture,
+                        highestPrice: highestPrice
+                    )
+                    CanDetailNutritionInfoFlow(
+                        detail: detail,
+                        highestCaffeine: highestCaffeine,
+                        highestSugar: highestSugar
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
+        }
+    }
+}
+
+// General metadata remains one visual FlowLayout while each child has a shallow, named type.
+private struct CanDetailGeneralInfoFlow: View {
+    let detail: CanDetailDisplayData
+    let usesCompactHeader: Bool
+    let showsCanTexture: Bool
+    let highestPrice: Double
+
+    var body: some View {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+            if !usesCompactHeader {
+                CanDetailMetadataChip(label: "Size", value: detail.displaySizeDescription)
+            }
+            // Non-Monster records do not inherit the legacy price fallback. An absent personal
+            // price remains explicit instead of silently displaying the legacy £1.69 value.
+            if let estimatedPrice = detail.estimatedPrice {
+                CanDetailMetadataChip(
+                    label: "Price",
+                    value: String(format: "£%.2f", estimatedPrice),
+                    numericValue: estimatedPrice,
+                    numericStyle: .currency(code: "GBP"),
+                    isRecord: estimatedPrice == highestPrice && highestPrice > 0
+                )
+            } else {
+                CanDetailMetadataChip(label: "Price", value: "Not available")
+            }
+            if detail.status != .wishlist, let temperature = detail.temperature {
+                CanDetailMetadataChip(label: "Temp", value: temperature.rawValue)
+            }
+            if showsCanTexture {
+                CanDetailMetadataChip(label: "Can texture", value: "Yes")
+            }
+        }
+    }
+}
+
+// Nutrition values are personal or exact-size verified catalogue facts. Only legacy Monster
+// records retain the historical edition/app fallback hierarchy before reaching this view.
+private struct CanDetailNutritionInfoFlow: View {
+    let detail: CanDetailDisplayData
+    let highestCaffeine: Int
+    let highestSugar: Int
+
+    var body: some View {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+            CanDetailNutritionMetadataChip(
+                label: "Caffeine",
+                value: detail.caffeineMilligrams,
+                unit: "mg",
+                highest: highestCaffeine
+            )
+            CanDetailNutritionMetadataChip(
+                label: "Taurine",
+                value: detail.taurineMilligrams,
+                unit: "mg"
+            )
+            CanDetailNutritionMetadataChip(
+                label: "Sugar",
+                value: detail.sugarGrams,
+                unit: "g",
+                highest: highestSugar
+            )
+        }
+    }
+}
+
+private struct CanDetailNutritionMetadataChip: View {
+    let label: String
+    let value: Int?
+    let unit: String
+    var highest = 0
+
+    @ViewBuilder
+    var body: some View {
+        if let value {
+            CanDetailMetadataChip(
+                label: label,
+                value: "\(value)\(unit)",
+                numericValue: Double(value),
+                numericStyle: .integer,
+                unit: unit,
+                isRecord: value == highest && highest > 0
+            )
+        } else {
+            CanDetailMetadataChip(label: label, value: "Not available")
+        }
+    }
+}
+
+// One chip type centralises the exact visuals and accessibility contract used across Detail.
+private struct CanDetailMetadataChip: View {
+    let label: String
+    let value: String
+    var numericValue: Double?
+    var numericStyle: RecordNumberStyle
+    var unit: String?
+    var isRecord: Bool
+
+    init(
+        label: String,
+        value: String,
+        numericValue: Double? = nil,
+        numericStyle: RecordNumberStyle = .integer,
+        unit: String? = nil,
+        isRecord: Bool = false
+    ) {
+        self.label = label
+        self.value = value
+        self.numericValue = numericValue
+        self.numericStyle = numericStyle
+        self.unit = unit
+        self.isRecord = isRecord
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            if let numericValue {
+                RollingRecordNumber(value: numericValue, style: numericStyle, isActive: isRecord)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                if let unit {
+                    // The unit sits beside the animated value so the chip remains legible while
+                    // the neighbouring record number rolls to its final value.
+                    Text(unit)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+            } else {
+                Text(value)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(SippedThemeColor.primaryText)
+            }
+
+            if isRecord {
+                // A width-only slot keeps the sparkle inline without increasing the chip's height.
+                Color.clear
+                    .frame(width: 24, height: 1)
+                    .overlay {
+                        RecordBadgePill(text: "New record", playsHaptic: false)
+                            .accessibilityHidden(true)
+                    }
+            }
+        }
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            SippedThemeColor.elevatedCard,
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
+        )
+        .shadow(
+            color: SippedThemeColor.accent.opacity(isRecord ? 0.16 : 0),
+            radius: isRecord ? 9 : 0,
+            y: 3
+        )
+        // VoiceOver reads the chip as one value and explains the decorative record state without
+        // focusing the sparkle separately.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(isRecord ? "\(value), highest value in collection" : value))
     }
 }
 
@@ -1352,24 +1648,28 @@ private extension View {
     @ViewBuilder
     func canPhotoViewerPresentation(
         item: Binding<CanPhotoViewerPresentation?>,
-        namespace: Namespace.ID
+        namespace: Namespace.ID,
+        onDismiss: (() -> Void)? = nil,
+        onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil
     ) -> some View {
         #if os(iOS)
         // The iOS cover removes the floating tab bar and unrelated detail controls from the
         // presented hierarchy while leaving their exact navigation and scroll state mounted below.
-        self.fullScreenCover(item: item) { presentation in
+        self.fullScreenCover(item: item, onDismiss: onDismiss) { presentation in
             CanPhotoViewer(
                 presentation: presentation,
-                transitionNamespace: namespace
+                transitionNamespace: namespace,
+                onImagePhaseChange: onImagePhaseChange
             )
         }
         #else
         // macOS does not expose SwiftUI's fullScreenCover for this app target. A large modal keeps
         // the viewer focused and blocks the underlying detail controls until Close or Escape.
-        self.sheet(item: item) { presentation in
+        self.sheet(item: item, onDismiss: onDismiss) { presentation in
             CanPhotoViewer(
                 presentation: presentation,
-                transitionNamespace: namespace
+                transitionNamespace: namespace,
+                onImagePhaseChange: onImagePhaseChange
             )
             .frame(minWidth: 720, minHeight: 600)
         }

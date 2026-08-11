@@ -61,6 +61,7 @@ nonisolated enum CanPhotoViewerGeometry {
 struct CanPhotoViewer: View {
     let presentation: CanPhotoViewerPresentation
     let transitionNamespace: Namespace.ID
+    let onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -69,6 +70,16 @@ struct CanPhotoViewer: View {
     @State private var settledOffset: CGSize = .zero
     @GestureState private var gestureScale: CGFloat = 1
     @GestureState private var gestureTranslation: CGSize = .zero
+
+    init(
+        presentation: CanPhotoViewerPresentation,
+        transitionNamespace: Namespace.ID,
+        onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil
+    ) {
+        self.presentation = presentation
+        self.transitionNamespace = transitionNamespace
+        self.onImagePhaseChange = onImagePhaseChange
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -136,6 +147,12 @@ struct CanPhotoViewer: View {
             // The same request-keyed loader used by the detail header upgrades the immediate preview
             // to the viewer variant without introducing another decode or cache implementation.
             await photoLoader.load(presentation.request)
+        }
+        .onChange(of: photoLoader.resolvedPhase(for: presentation.request), initial: true) {
+            _, newPhase in
+            // The fitted preview remains immediately visible; this callback measures only when the
+            // separate 4096-pixel viewer request has actually become ready or unavailable.
+            onImagePhaseChange?(newPhase)
         }
         .photoViewerExitCommand(perform: dismiss.callAsFunction)
         .photoViewerNavigationTransition(
