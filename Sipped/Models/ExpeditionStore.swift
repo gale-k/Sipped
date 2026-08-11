@@ -230,11 +230,17 @@ enum ExpeditionStore {
         return pack
     }
 
-    static func packs(for brandID: BrandID, among packs: [ExpeditionPack]) -> [ExpeditionPack] {
+    nonisolated static func packs(
+        for brandID: BrandID,
+        among packs: [ExpeditionPack]
+    ) -> [ExpeditionPack] {
         packs.filter { $0.resolvedBrandID == brandID }
     }
 
-    static func activePack(for brandID: BrandID, among packs: [ExpeditionPack]) -> ExpeditionPack? {
+    nonisolated static func activePack(
+        for brandID: BrandID,
+        among packs: [ExpeditionPack]
+    ) -> ExpeditionPack? {
         // Deterministic ordering prevents a malformed legacy store with duplicate active rows from
         // changing its visible expedition between launches. The next user selection repairs it.
         self.packs(for: brandID, among: packs)
@@ -541,9 +547,77 @@ enum ExpeditionStore {
         return result
     }
 
-    static func makeBackup(
+    nonisolated static func makeBackup(
         packs: [ExpeditionPack],
         associations: [GlobalDrinkAssociation]
+    ) -> ExpeditionBackupPayload {
+        makeBackupPayload(
+            packs: packs,
+            packBackups: packs.map { pack in
+                makePackBackup(
+                    from: pack,
+                    items: pack.items
+                        .sorted { $0.originalOrder < $1.originalOrder }
+                        .map(makeItemBackup)
+                )
+            },
+            associationBackups: associations.map(makeAssociationBackup)
+        )
+    }
+
+    static func makeBackupResponsively(
+        packs: [ExpeditionPack],
+        associations: [GlobalDrinkAssociation],
+        batchSize: Int = 24
+    ) async throws -> ExpeditionBackupPayload {
+        let boundedBatchSize = max(1, batchSize)
+        var completedModels = 0
+        var packBackups: [ExpeditionPackBackup] = []
+        packBackups.reserveCapacity(packs.count)
+
+        for pack in packs {
+            var itemBackups: [ExpeditionItemBackup] = []
+            itemBackups.reserveCapacity(pack.items.count)
+            for item in pack.items.sorted(by: { $0.originalOrder < $1.originalOrder }) {
+                itemBackups.append(makeItemBackup(from: item))
+                completedModels += 1
+                if completedModels.isMultiple(of: boundedBatchSize) {
+                    // A single imported Expedition may contain many items, so batch inside each
+                    // pack as well as between packs to keep checkpoint capture cooperative.
+                    try Task.checkCancellation()
+                    await Task.yield()
+                }
+            }
+            packBackups.append(makePackBackup(from: pack, items: itemBackups))
+            completedModels += 1
+            if completedModels.isMultiple(of: boundedBatchSize) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+
+        var associationBackups: [ExpeditionAssociationBackup] = []
+        associationBackups.reserveCapacity(associations.count)
+        for association in associations {
+            associationBackups.append(makeAssociationBackup(from: association))
+            completedModels += 1
+            if completedModels.isMultiple(of: boundedBatchSize) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+        try Task.checkCancellation()
+        return makeBackupPayload(
+            packs: packs,
+            packBackups: packBackups,
+            associationBackups: associationBackups
+        )
+    }
+
+    nonisolated private static func makeBackupPayload(
+        packs: [ExpeditionPack],
+        packBackups: [ExpeditionPackBackup],
+        associationBackups: [ExpeditionAssociationBackup]
     ) -> ExpeditionBackupPayload {
         let provenBrandIDs = Set(packs.compactMap(\.resolvedBrandID))
         let activePackIDsByBrand = Dictionary(uniqueKeysWithValues: provenBrandIDs.compactMap {
@@ -551,43 +625,7 @@ enum ExpeditionStore {
             activePack(for: brandID, among: packs).map { (brandID.rawValue, $0.instanceID) }
         })
         return ExpeditionBackupPayload(
-            packs: packs.map { pack in
-                ExpeditionPackBackup(
-                    instanceID: pack.instanceID,
-                    packID: pack.packID,
-                    packType: pack.packType,
-                    title: pack.title,
-                    countryOrRegion: pack.countryOrRegion,
-                    lastUpdated: pack.lastUpdated,
-                    sourceNotes: pack.sourceNotes,
-                    customIcon: pack.customIcon,
-                    importedAt: pack.importedAt,
-                    items: pack.items.sorted { $0.originalOrder < $1.originalOrder }.map { item in
-                        ExpeditionItemBackup(
-                            syncID: item.syncID,
-                            createdAt: item.createdAt,
-                            updatedAt: item.updatedAt,
-                            revision: item.revision,
-                            itemID: item.itemID,
-                            globalDrinkKey: item.globalDrinkKey,
-                            canonicalName: item.canonicalName,
-                            brand: item.brand,
-                            aliases: item.aliases,
-                            availability: item.availability,
-                            rarity: item.rarity,
-                            priority: item.priority,
-                            bestStores: item.bestStores,
-                            notes: item.itemNotes,
-                            originalOrder: item.originalOrder,
-                            brandIDRaw: exportedBrandIDRaw(for: item)
-                        )
-                    },
-                    brandIDRaw: exportedBrandIDRaw(for: pack),
-                    createdAt: pack.createdAt,
-                    updatedAt: pack.updatedAt,
-                    revision: pack.revision
-                )
-            },
+            packs: packBackups,
             activePackInstanceIDsByBrand: activePackIDsByBrand,
             // The compatibility scalar is deliberately Monster-only. Older readers retain the
             // original collection's selection instead of receiving an arbitrary brand.
@@ -595,35 +633,84 @@ enum ExpeditionStore {
                 for: .monsterEnergy,
                 among: packs
             )?.instanceID,
-            associations: associations.map { association in
-                ExpeditionAssociationBackup(
-                    syncID: association.syncID,
-                    createdAt: association.createdAt,
-                    revision: association.revision,
-                    globalDrinkKey: association.globalDrinkKey,
-                    targetDrinkBackupID: association.targetDrinkBackupID,
-                    lastKnownDrinkName: association.lastKnownDrinkName,
-                    source: association.source,
-                    requiresResolution: association.requiresResolution,
-                    updatedAt: association.updatedAt,
-                    brandIDRaw: association.brandIDRaw
-                        ?? LegacyBrandCompatibility.provenBrandID(
-                            fromGlobalDrinkKey: association.globalDrinkKey
-                        )?.rawValue,
-                    targetCanSyncID: association.targetCanSyncID
-                )
-            }
+            associations: associationBackups
         )
     }
 
-    private static func exportedBrandIDRaw(for item: ExpeditionItem) -> String? {
+    nonisolated private static func makePackBackup(
+        from pack: ExpeditionPack,
+        items: [ExpeditionItemBackup]
+    ) -> ExpeditionPackBackup {
+        ExpeditionPackBackup(
+            instanceID: pack.instanceID,
+            packID: pack.packID,
+            packType: pack.packType,
+            title: pack.title,
+            countryOrRegion: pack.countryOrRegion,
+            lastUpdated: pack.lastUpdated,
+            sourceNotes: pack.sourceNotes,
+            customIcon: pack.customIcon,
+            importedAt: pack.importedAt,
+            items: items,
+            brandIDRaw: exportedBrandIDRaw(for: pack),
+            createdAt: pack.createdAt,
+            updatedAt: pack.updatedAt,
+            revision: pack.revision
+        )
+    }
+
+    nonisolated private static func makeItemBackup(
+        from item: ExpeditionItem
+    ) -> ExpeditionItemBackup {
+        ExpeditionItemBackup(
+            syncID: item.syncID,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+            revision: item.revision,
+            itemID: item.itemID,
+            globalDrinkKey: item.globalDrinkKey,
+            canonicalName: item.canonicalName,
+            brand: item.brand,
+            aliases: item.aliases,
+            availability: item.availability,
+            rarity: item.rarity,
+            priority: item.priority,
+            bestStores: item.bestStores,
+            notes: item.itemNotes,
+            originalOrder: item.originalOrder,
+            brandIDRaw: exportedBrandIDRaw(for: item)
+        )
+    }
+
+    nonisolated private static func makeAssociationBackup(
+        from association: GlobalDrinkAssociation
+    ) -> ExpeditionAssociationBackup {
+        ExpeditionAssociationBackup(
+            syncID: association.syncID,
+            createdAt: association.createdAt,
+            revision: association.revision,
+            globalDrinkKey: association.globalDrinkKey,
+            targetDrinkBackupID: association.targetDrinkBackupID,
+            lastKnownDrinkName: association.lastKnownDrinkName,
+            source: association.source,
+            requiresResolution: association.requiresResolution,
+            updatedAt: association.updatedAt,
+            brandIDRaw: association.brandIDRaw
+                ?? LegacyBrandCompatibility.provenBrandID(
+                    fromGlobalDrinkKey: association.globalDrinkKey
+                )?.rawValue,
+            targetCanSyncID: association.targetCanSyncID
+        )
+    }
+
+    nonisolated private static func exportedBrandIDRaw(for item: ExpeditionItem) -> String? {
         // V1-compatible documents may still create a V2 item without the new field. Only the
         // exact app-owned key grammar may fill that omission; display-brand text is never used.
         item.brandIDRaw
             ?? LegacyBrandCompatibility.provenBrandID(fromGlobalDrinkKey: item.globalDrinkKey)?.rawValue
     }
 
-    private static func exportedBrandIDRaw(for pack: ExpeditionPack) -> String? {
+    nonisolated private static func exportedBrandIDRaw(for pack: ExpeditionPack) -> String? {
         if let brandIDRaw = pack.brandIDRaw { return brandIDRaw }
         let itemBrands = pack.items.map { exportedBrandIDRaw(for: $0) }
         let provenBrands = Set(itemBrands.compactMap { $0 })
@@ -635,9 +722,10 @@ enum ExpeditionStore {
         return provenBrands.first
     }
 
-    static func restore(
+    nonisolated static func restore(
         _ payload: ExpeditionBackupPayload,
-        context: ModelContext
+        context: ModelContext,
+        progress: () -> Void = {}
     ) throws {
         let existingPacks = try context.fetch(FetchDescriptor<ExpeditionPack>())
         let existingActivePackIDsByBrand = Dictionary(uniqueKeysWithValues:
@@ -709,8 +797,10 @@ enum ExpeditionStore {
                     originalOrder: item.originalOrder
                 )
                 context.insert(stored)
+                progress()
                 return stored
             }
+            progress()
         }
 
         let cans = try context.fetch(FetchDescriptor<Can>())
@@ -772,6 +862,7 @@ enum ExpeditionStore {
                 context.insert(association)
                 byKey[backup.globalDrinkKey] = association
             }
+            progress()
         }
 
         // Backups from external or older builds may contain two keys for one drink; keep the strongest link only.

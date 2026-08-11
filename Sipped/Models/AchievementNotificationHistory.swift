@@ -288,7 +288,7 @@ final class AchievementNotificationHistory {
         return (lhs.brandIDRaw ?? "") < (rhs.brandIDRaw ?? "")
     }
 
-    static func validatedBackupDocument(
+    nonisolated static func validatedBackupDocument(
         _ document: AchievementNotificationHistoryDocument
     ) throws -> AchievementNotificationHistoryDocument {
         guard document.version == AchievementNotificationHistoryDocument.currentVersion else {
