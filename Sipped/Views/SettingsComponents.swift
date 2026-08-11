@@ -916,9 +916,140 @@ enum BackupRestoreConflictDecision: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+// A single presentation model keeps progress copy truthful in both Settings and the restore
+// preview. Cancellation is offered only while no persistent or preference mutation has started.
+struct BackupRestoreOperationProgress: Equatable {
+    let title: String
+    let detail: String
+    let completed: Int?
+    let total: Int?
+    let isCancellable: Bool
+
+    var fractionCompleted: Double? {
+        guard let completed, let total, total > 0 else { return nil }
+        return min(max(Double(completed) / Double(total), 0), 1)
+    }
+
+    static let snapshotting = BackupRestoreOperationProgress(
+        title: "Preparing backup analysis",
+        detail: "Taking a safe snapshot of the current collection.",
+        completed: nil,
+        total: nil,
+        isCancellable: true
+    )
+
+    static let preparingRestore = BackupRestoreOperationProgress(
+        title: "Preparing restore",
+        detail: "Checking the selected choices before any data changes.",
+        completed: nil,
+        total: nil,
+        isCancellable: true
+    )
+
+    static let creatingRecovery = BackupRestoreOperationProgress(
+        title: "Creating recovery backup",
+        detail: "Writing and verifying a local recovery ZIP before replacement begins.",
+        completed: nil,
+        total: nil,
+        isCancellable: true
+    )
+
+    static let applying = BackupRestoreOperationProgress(
+        title: "Applying restore",
+        detail: "Sipped is updating the collection. This phase cannot be cancelled safely.",
+        completed: nil,
+        total: nil,
+        isCancellable: false
+    )
+
+    static func applying(completed: Int, total: Int) -> Self {
+        BackupRestoreOperationProgress(
+            title: "Applying restore",
+            detail: "Sipped is updating the collection. This phase cannot be cancelled safely.",
+            completed: completed,
+            total: total,
+            isCancellable: false
+        )
+    }
+
+    static let saving = BackupRestoreOperationProgress(
+        title: "Saving restored data",
+        detail: "Sipped is making the complete restore durable. This cannot be cancelled.",
+        completed: nil,
+        total: nil,
+        isCancellable: false
+    )
+
+    static func analysis(_ progress: BackupRestoreAnalysisProgress) -> Self {
+        let title: String
+        let detail: String
+        switch progress.phase {
+        case .readingArchive:
+            title = "Reading backup"
+            detail = "Verifying the ZIP and decoding collection.json."
+        case .validatingArchive:
+            title = "Validating backup"
+            detail = "Checking record identities, values and restore scope."
+        case .matchingDrinks:
+            title = "Comparing drinks"
+            detail = "Finding exact matches, new drinks and conflicts."
+        case .matchingExpeditions:
+            title = "Comparing Expedition packs"
+            detail = "Checking pack ownership, identities and saved links."
+        }
+        return BackupRestoreOperationProgress(
+            title: title,
+            detail: detail,
+            completed: progress.completed,
+            total: progress.total,
+            isCancellable: true
+        )
+    }
+}
+
+struct BackupRestoreProgressOverlay: View {
+    let progress: BackupRestoreOperationProgress
+    let onCancel: (() -> Void)?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.36)
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                if let fraction = progress.fractionCompleted {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                } else {
+                    ProgressView()
+                        .controlSize(.large)
+                }
+                Text(progress.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text(progress.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .multilineTextAlignment(.center)
+                if progress.isCancellable, let onCancel {
+                    Button("Cancel", action: onCancel)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("backup.restore.progress.cancel")
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: 360)
+            .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 18))
+            .padding(24)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("backup.restore.progress")
+    }
+}
+
 struct BackupRestorePreviewView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let analysis: BackupRestoreAnalysis
+    let progress: BackupRestoreOperationProgress?
     let onCancel: () -> Void
     let onRestore: (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
 
@@ -938,10 +1069,12 @@ struct BackupRestorePreviewView: View {
 
     init(
         analysis: BackupRestoreAnalysis,
+        progress: BackupRestoreOperationProgress? = nil,
         onCancel: @escaping () -> Void,
         onRestore: @escaping (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
     ) {
         self.analysis = analysis
+        self.progress = progress
         self.onCancel = onCancel
         self.onRestore = onRestore
         // A preferences-only archive has no useful action without its settings. Other backups
@@ -1093,6 +1226,7 @@ struct BackupRestorePreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
+                        .disabled(progress?.isCancellable == false)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Restore") {
@@ -1103,10 +1237,22 @@ struct BackupRestorePreviewView: View {
                         }
                     }
                     .fontWeight(.semibold)
+                    .disabled(progress != nil)
                     .accessibilityIdentifier("backup.restore.confirm")
                 }
             }
         }
+        .allowsHitTesting(progress == nil)
+        .accessibilityHidden(progress != nil)
+        .overlay {
+            if let progress {
+                BackupRestoreProgressOverlay(
+                    progress: progress,
+                    onCancel: progress.isCancellable ? onCancel : nil
+                )
+            }
+        }
+        .interactiveDismissDisabled(progress != nil)
         .sippedThemeTint()
         .sippedThemeResponsive()
         .alert("Replace synced data?", isPresented: $showingReplaceConfirmation) {

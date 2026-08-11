@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import Combine
+import os
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -26,6 +28,91 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
 private enum SettingsScrollTarget {
     // A named target remains stable even as Settings sections are expanded or reordered.
     static let exportSuccess = "settings-backup-export-success"
+}
+
+// Detached analysis reports through this MainActor relay. Operation IDs prevent a cancelled,
+// superseded worker from overwriting progress or results belonging to a newer file selection.
+private final class BackupRestoreProgressRelay: ObservableObject {
+    @Published private(set) var progress: BackupRestoreOperationProgress?
+    private var operationID: UUID?
+
+    func begin(_ operationID: UUID, progress: BackupRestoreOperationProgress) {
+        self.operationID = operationID
+        self.progress = progress
+    }
+
+    func update(_ progress: BackupRestoreOperationProgress, for operationID: UUID) {
+        guard self.operationID == operationID else { return }
+        self.progress = progress
+    }
+
+    func finish(_ operationID: UUID) {
+        guard self.operationID == operationID else { return }
+        self.operationID = nil
+        progress = nil
+    }
+
+    func isCurrent(_ operationID: UUID) -> Bool {
+        self.operationID == operationID
+    }
+
+    nonisolated func reportAnalysis(
+        _ analysisProgress: BackupRestoreAnalysisProgress,
+        operationID: UUID
+    ) {
+        Task { @MainActor [weak self] in
+            self?.update(.analysis(analysisProgress), for: operationID)
+        }
+    }
+
+    nonisolated func reportCommit(
+        completed: Int,
+        total: Int,
+        operationID: UUID
+    ) {
+        Task { @MainActor [weak self] in
+            self?.update(
+                .applying(completed: completed, total: total),
+                for: operationID
+            )
+        }
+    }
+
+    nonisolated func reportSaving(operationID: UUID) {
+        Task { @MainActor [weak self] in
+            self?.update(.saving, for: operationID)
+        }
+    }
+}
+
+// A private restore context can be prepared safely across awaits, but a different context saving
+// the same store would invalidate its preview assumptions. This lock is touched synchronously by
+// NotificationCenter on whichever queue performed the save and read on MainActor before commit.
+private final class BackupRestoreStoreChangeMonitor: @unchecked Sendable {
+    private let observedSave = OSAllocatedUnfairLock(initialState: false)
+    private let notificationCenter: NotificationCenter
+    private var observer: NSObjectProtocol?
+
+    init(notificationCenter: NotificationCenter = .default) {
+        self.notificationCenter = notificationCenter
+        observer = notificationCenter.addObserver(
+            forName: ModelContext.didSave,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.observedSave.withLock { $0 = true }
+        }
+    }
+
+    nonisolated var hasObservedSave: Bool {
+        observedSave.withLock { $0 }
+    }
+
+    deinit {
+        if let observer {
+            notificationCenter.removeObserver(observer)
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -58,6 +145,9 @@ struct SettingsView: View {
     @State private var showingExportOptions: Bool = false
     @State private var lastExportSelection: BackupExportSelection = .completeApp
     @State private var pendingBackupRestore: BackupRestoreAnalysis?
+    @StateObject private var backupRestoreProgressRelay = BackupRestoreProgressRelay()
+    @State private var backupAnalysisTask: Task<Void, Never>?
+    @State private var backupRestoreTask: Task<Void, Never>?
     // A sheet and an alert cannot reliably become active in the same SwiftUI presentation pass.
     // Keep the completed result until the preview has fully dismissed, then present it in onDismiss.
     @State private var deferredBackupRestoreMessage: BackupRestoreMessage?
@@ -404,15 +494,20 @@ struct SettingsView: View {
                 .sheet(item: $pendingBackupRestore, onDismiss: presentDeferredBackupRestoreMessage) { analysis in
                     BackupRestorePreviewView(
                         analysis: analysis,
+                        progress: backupRestoreProgressRelay.progress,
                         onCancel: {
-                            pendingBackupRestore = nil
+                            if backupRestoreProgressRelay.progress?.isCancellable == true {
+                                cancelBackupRestoreOperation()
+                            } else if backupRestoreProgressRelay.progress == nil {
+                                pendingBackupRestore = nil
+                            }
                         },
                         onRestore: {
                             replacingIDs,
                             replacingExpeditionPackIDs,
                             restoresPersonalisation,
                             restoreMode in
-                            completeBackupRestore(
+                            startBackupRestore(
                                 analysis,
                                 replacingIDs: replacingIDs,
                                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
@@ -474,6 +569,22 @@ struct SettingsView: View {
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values.")
+                }
+                .overlay {
+                    if pendingBackupRestore == nil,
+                       let progress = backupRestoreProgressRelay.progress {
+                        BackupRestoreProgressOverlay(
+                            progress: progress,
+                            onCancel: cancelBackupRestoreOperation
+                        )
+                    }
+                }
+                .onDisappear {
+                    // Leaving Settings is equivalent to cancelling only before mutation begins.
+                    // A non-cancellable restore is allowed to finish its atomic transaction.
+                    if backupRestoreProgressRelay.progress?.isCancellable == true {
+                        cancelBackupRestoreOperation()
+                    }
                 }
         }
     }
@@ -1880,24 +1991,98 @@ struct SettingsView: View {
     private func handleBackupSelection(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
-            let accessGranted = url.startAccessingSecurityScopedResource()
-            defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let analysis = try BackupRestorer.analyze(
-                    at: url,
-                    existingCans: cans,
-                    existingExpeditionPacks: expeditionPacks,
-                    existingExpeditionAssociations: expeditionAssociations
-                )
-                // Every archive receives a complete preview, including conflict-free restores.
-                // Nothing mutates until the user confirms this sheet.
-                pendingBackupRestore = analysis
-            } catch {
-                backupRestoreMessage = .failure(error.localizedDescription)
-            }
+            startBackupAnalysis(at: url, usesSecurityScope: true)
         case .failure(let error):
             backupRestoreMessage = .failure(error.localizedDescription)
         }
+    }
+
+    private func startBackupAnalysis(
+        at url: URL,
+        usesSecurityScope: Bool,
+        removesFileWhenFinished: Bool = false
+    ) {
+        backupAnalysisTask?.cancel()
+        let operationID = UUID()
+        backupRestoreProgressRelay.begin(operationID, progress: .snapshotting)
+
+        backupAnalysisTask = Task {
+            let accessGranted = usesSecurityScope
+                ? url.startAccessingSecurityScopedResource()
+                : false
+            defer {
+                if accessGranted { url.stopAccessingSecurityScopedResource() }
+                if removesFileWhenFinished { try? FileManager.default.removeItem(at: url) }
+            }
+
+            do {
+                let session = try await BackupRestoreAnalysisSession.capture(
+                    existingCans: cans,
+                    existingExpeditionPacks: expeditionPacks,
+                    existingExpeditionAssociations: expeditionAssociations,
+                    existingTags: tags
+                )
+                try Task.checkCancellation()
+                backupRestoreProgressRelay.update(
+                    .analysis(BackupRestoreAnalysisProgress(
+                        phase: .readingArchive,
+                        completed: 0,
+                        total: 1
+                    )),
+                    for: operationID
+                )
+
+                // The detached handle is cancelled explicitly because unstructured tasks do not
+                // automatically inherit cancellation from the Settings operation task.
+                let progressRelay = backupRestoreProgressRelay
+                let worker = Task.detached(priority: .userInitiated) {
+                    try BackupRestorer.prepareAnalysis(
+                        at: url,
+                        input: session.input,
+                        progress: { progress in
+                            progressRelay.reportAnalysis(
+                                progress,
+                                operationID: operationID
+                            )
+                        }
+                    )
+                }
+                let prepared = try await withTaskCancellationHandler(
+                    operation: { try await worker.value },
+                    onCancel: { worker.cancel() }
+                )
+                try Task.checkCancellation()
+
+                let analysis = try await session.materializeResponsively(
+                    prepared,
+                    currentCans: cans,
+                    currentExpeditionPacks: expeditionPacks,
+                    currentExpeditionAssociations: expeditionAssociations,
+                    currentTags: tags
+                )
+                guard backupRestoreProgressRelay.isCurrent(operationID) else { return }
+                backupRestoreProgressRelay.finish(operationID)
+                backupAnalysisTask = nil
+                // Every archive receives a complete preview, including conflict-free restores.
+                // Nothing mutates until the user confirms this sheet.
+                pendingBackupRestore = analysis
+            } catch is CancellationError {
+                let isCurrent = backupRestoreProgressRelay.isCurrent(operationID)
+                backupRestoreProgressRelay.finish(operationID)
+                if isCurrent { backupAnalysisTask = nil }
+            } catch {
+                guard backupRestoreProgressRelay.isCurrent(operationID) else { return }
+                backupRestoreProgressRelay.finish(operationID)
+                backupAnalysisTask = nil
+                backupRestoreMessage = .failure(error.localizedDescription)
+            }
+        }
+    }
+
+    private func cancelBackupRestoreOperation() {
+        guard backupRestoreProgressRelay.progress?.isCancellable == true else { return }
+        backupAnalysisTask?.cancel()
+        backupRestoreTask?.cancel()
     }
 
     #if DEBUG
@@ -1925,11 +2110,12 @@ struct SettingsView: View {
             let fixtureURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("sipped-ui-test-backup.zip")
             try zipData.write(to: fixtureURL, options: .atomic)
-            pendingBackupRestore = try BackupRestorer.analyze(
+            // UI automation uses the same asynchronous path as a real Files selection; the
+            // generated fixture is removed as soon as analysis releases it.
+            startBackupAnalysis(
                 at: fixtureURL,
-                existingCans: cans,
-                existingExpeditionPacks: expeditionPacks,
-                existingExpeditionAssociations: expeditionAssociations
+                usesSecurityScope: false,
+                removesFileWhenFinished: true
             )
         } catch {
             backupRestoreMessage = .failure(error.localizedDescription)
@@ -1937,13 +2123,36 @@ struct SettingsView: View {
     }
     #endif
 
-    private func completeBackupRestore(
+    private func startBackupRestore(
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
         restoresPersonalisation: Bool,
         mode: BackupRestoreMode
     ) {
+        guard backupRestoreProgressRelay.progress == nil else { return }
+        let operationID = UUID()
+        backupRestoreProgressRelay.begin(operationID, progress: .preparingRestore)
+        backupRestoreTask = Task {
+            await completeBackupRestore(
+                analysis,
+                replacingIDs: replacingIDs,
+                replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                restoresPersonalisation: restoresPersonalisation,
+                mode: mode,
+                operationID: operationID
+            )
+        }
+    }
+
+    private func completeBackupRestore(
+        _ analysis: BackupRestoreAnalysis,
+        replacingIDs: Set<UUID>,
+        replacingExpeditionPackIDs: Set<UUID>,
+        restoresPersonalisation: Bool,
+        mode: BackupRestoreMode,
+        operationID: UUID
+    ) async {
         let previousPreferences = brandPreferencesController.document
         let previousLayout = fridgeLayoutController.document
         let previousSettings = BackupAppSettings.snapshot()
@@ -1955,15 +2164,34 @@ struct SettingsView: View {
         var appliedPortablePreferences = false
         var appliedHistory = false
         var recoveryCheckpoint: SippedBackupRecoveryCheckpoint.Result?
-        let previousPortablePreferences = try? PortableAppPreferences.snapshot(
-            defaults: SippedProcessDefaults.current
-        )
+        var storeChangeMonitor: BackupRestoreStoreChangeMonitor?
+        let checkpointService = SippedBackupRecoveryCheckpoint()
+        var previousPortablePreferences: [PortableAppPreferenceSeed]?
 
         do {
+            if restoresPersonalisation,
+               analysis.export.personalisation?.portableAppPreferences != nil {
+                // A partial defaults write is recoverable only when the exact prior allow-list
+                // was captured successfully. Fail before any restore mutation if it is unreadable.
+                previousPortablePreferences = try PortableAppPreferences.snapshot(
+                    defaults: SippedProcessDefaults.current
+                )
+            }
+            try Task.checkCancellation()
+            try await analysis.validateCurrentStoreResponsively(
+                cans: cans,
+                expeditionPacks: expeditionPacks,
+                expeditionAssociations: expeditionAssociations,
+                tags: tags
+            )
+            guard !modelContext.hasChanges else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
             if mode == .replace {
+                backupRestoreProgressRelay.update(.creatingRecovery, for: operationID)
                 // Destructive replacement is authorised only after the current device snapshot
                 // has been written and read back as a durable local recovery ZIP.
-                let snapshot = CollectionExporter.makeSnapshot(
+                let snapshot = try await CollectionExporter.makeSnapshotResponsively(
                     from: cans,
                     tags: tags,
                     expeditionPacks: expeditionPacks,
@@ -1974,10 +2202,54 @@ struct SettingsView: View {
                     appSettings: nil,
                     achievementNotificationHistory: previousHistory
                 )
-                recoveryCheckpoint = try SippedBackupRecoveryCheckpoint().create(
-                    snapshot: snapshot
+                try Task.checkCancellation()
+                // Snapshot capture yields, so revalidate before treating its values as a recovery
+                // point for this preview's exact source state.
+                try await analysis.validateCurrentStoreResponsively(
+                    cans: cans,
+                    expeditionPacks: expeditionPacks,
+                    expeditionAssociations: expeditionAssociations,
+                    tags: tags
                 )
+                guard !modelContext.hasChanges else {
+                    throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+                }
+                let checkpointWorker = Task.detached(priority: .userInitiated) {
+                    try checkpointService.create(snapshot: snapshot)
+                }
+                recoveryCheckpoint = try await withTaskCancellationHandler(
+                    operation: { try await checkpointWorker.value },
+                    onCancel: { checkpointWorker.cancel() }
+                )
+                try Task.checkCancellation()
+                // A CloudKit or local save during ZIP creation invalidates both the preview and
+                // the checkpoint assumptions. The catch path removes this unused checkpoint.
+                try await analysis.validateCurrentStoreResponsively(
+                    cans: cans,
+                    expeditionPacks: expeditionPacks,
+                    expeditionAssociations: expeditionAssociations,
+                    tags: tags
+                )
+                guard !modelContext.hasChanges else {
+                    throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+                }
             }
+
+            let changeMonitor = BackupRestoreStoreChangeMonitor()
+            storeChangeMonitor = changeMonitor
+            let commitPlan = try analysis.makeCommitPlan(
+                replacingIDs: replacingIDs,
+                replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                mode: mode
+            )
+            try Task.checkCancellation()
+            guard !changeMonitor.hasObservedSave, !modelContext.hasChanges else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+
+            // This MainActor transition is the exact cancellation boundary. The detached worker
+            // below owns its context through the final atomic save and is never cancelled midway.
+            backupRestoreProgressRelay.update(.applying, for: operationID)
             if restoresPersonalisation, let personalisation = analysis.export.personalisation {
                 let mergedPreferences: BrandPreferencesDocument
                 if mode == .replace,
@@ -2027,13 +2299,15 @@ struct SettingsView: View {
                     appliedLayout = mergedLayout
                 }
                 if let appSettings = personalisation.appSettings {
+                    // apply() verifies after writing. Mark compensation as required first so a
+                    // failed read-back cannot leave partially restored defaults behind.
+                    appliedSettings = true
                     try appSettings.apply()
                     dailyAppearanceController.reloadFromDefaults(
                         profile: DailyAppearanceAccessibilityProfile(
                             increasedContrast: effectiveColorSchemeContrast == .increased
                         )
                     )
-                    appliedSettings = true
                 }
                 appliedPortablePreferences = personalisation.portableAppPreferences != nil
                 if mode == .replace,
@@ -2051,20 +2325,31 @@ struct SettingsView: View {
                 )
             }
             if let restoredHistory = analysis.export.achievementNotificationHistory {
-                try history.mergeBackupDocument(restoredHistory)
+                // History publication also verifies after writing, so recovery must be armed
+                // before the first UserDefaults mutation occurs.
                 appliedHistory = true
+                try history.mergeBackupDocument(restoredHistory)
             }
 
-            _ = try BackupRestorer.restore(
-                analysis,
-                replacingIDs: replacingIDs,
-                replacingExpeditionPackIDs: replacingExpeditionPackIDs,
-                mode: mode,
-                context: modelContext,
-                existingTags: tags
+            let progressRelay = backupRestoreProgressRelay
+            _ = try await BackupRestorer.commitInBackground(
+                commitPlan,
+                container: modelContext.container,
+                progress: { completed, total in
+                    progressRelay.reportCommit(
+                        completed: completed,
+                        total: total,
+                        operationID: operationID
+                    )
+                },
+                willSave: {
+                    progressRelay.reportSaving(operationID: operationID)
+                },
+                shouldAbort: {
+                    changeMonitor.hasObservedSave
+                }
             )
-            // Restore success is shown only after every new or updated model is durable on disk.
-            try modelContext.saveWithRollback()
+            modelContext.processPendingChanges()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
             if let recoveryCheckpoint {
                 // Reuse the existing export success card so the local checkpoint can be copied to
@@ -2073,25 +2358,40 @@ struct SettingsView: View {
                 exportFilename = recoveryCheckpoint.backupURL.lastPathComponent
                 exportCreatedAt = recoveryCheckpoint.createdAt
             }
+            let replacedConflictCount = mode == .replace
+                ? analysis.duplicates.count + analysis.expeditionPackConflicts.count
+                : replacingIDs.count + replacingExpeditionPackIDs.count
+            let skippedConflictCount = mode == .replace
+                ? 0
+                : analysis.duplicates.count - replacingIDs.count
+                    + analysis.expeditionPackConflicts.count
+                    - replacingExpeditionPackIDs.count
             deferredBackupRestoreMessage = .success(
                 added: analysis.newCans.count,
-                replaced: mode == .replace
-                    ? analysis.duplicates.count + analysis.expeditionPackConflicts.count
-                    : replacingIDs.count + replacingExpeditionPackIDs.count,
+                replaced: replacedConflictCount,
                 skipped: analysis.exactDuplicateCount
-                    + analysis.duplicates.count - replacingIDs.count
                     + analysis.exactExpeditionPackCount
-                    + analysis.expeditionPackConflicts.count
-                    - replacingExpeditionPackIDs.count,
+                    + skippedConflictCount,
                 recoveryFilename: recoveryCheckpoint?.backupURL.lastPathComponent
             )
             // Queue the result before dismissal so onDismiss can never observe an empty message
             // if SwiftUI releases the preview sheet immediately after this state transaction.
+            backupRestoreProgressRelay.finish(operationID)
+            backupRestoreTask = nil
             pendingBackupRestore = nil
+        } catch is CancellationError {
+            // Cancellation can only surface before the detached non-cancellable commit begins.
+            if let recoveryCheckpoint {
+                checkpointService.discard(recoveryCheckpoint)
+            }
+            backupRestoreProgressRelay.finish(operationID)
+            backupRestoreTask = nil
         } catch {
-            // SwiftData's rollback removes all unsaved inserts and relationship edits. Portable
-            // settings live in separate stores, so compensate each published stage in reverse.
-            modelContext.rollback()
+            // The detached worker rolls back its private context on every failed save. Portable
+            // settings live in separate stores and are compensated here in reverse.
+            if let recoveryCheckpoint {
+                checkpointService.discard(recoveryCheckpoint)
+            }
             var recoveryFailures: [String] = []
             if appliedPortablePreferences, let previousPortablePreferences {
                 do {
@@ -2157,8 +2457,12 @@ struct SettingsView: View {
             let recoveryDetail = recoveryFailures.isEmpty
                 ? ""
                 : " Sipped could not verify recovery of \(recoveryFailures.joined(separator: ", ")). Relaunch and review those settings before making more changes."
+            backupRestoreProgressRelay.finish(operationID)
+            backupRestoreTask = nil
             backupRestoreMessage = .failure(error.localizedDescription + recoveryDetail)
         }
+        // Keep the notification observer alive through private preparation and final commit.
+        _ = storeChangeMonitor
     }
 
     private func presentDeferredBackupRestoreMessage() {

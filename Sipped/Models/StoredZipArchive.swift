@@ -30,6 +30,14 @@ enum StoredZipArchive {
     }
 
     nonisolated static func makeData(entries: [(name: String, data: Data)]) throws -> Data {
+        try makeData(entries: entries, cancellationCheck: {})
+    }
+
+    nonisolated static func makeData(
+        entries: [(name: String, data: Data)],
+        cancellationCheck: () throws -> Void
+    ) throws -> Data {
+        try cancellationCheck()
         guard entries.count <= maximumEntryCount,
               entries.allSatisfy({ $0.data.count <= maximumEntrySize }),
               entries.reduce(into: 0, { $0 += $1.data.count }) <= maximumArchiveSize else {
@@ -40,6 +48,7 @@ enum StoredZipArchive {
         output.reserveCapacity(estimatedArchiveSize(for: entries))
 
         for entry in entries {
+            try cancellationCheck()
             guard let nameData = entry.name.data(using: .utf8),
                   nameData.count <= UInt16.max,
                   entry.data.count <= UInt32.max,
@@ -47,7 +56,10 @@ enum StoredZipArchive {
                 throw ZipError.entryTooLarge
             }
 
-            let crc = CRC32.checksum(entry.data)
+            let crc = try CRC32.checksum(
+                entry.data,
+                cancellationCheck: cancellationCheck
+            )
             let offset = UInt32(output.count)
             output.appendUInt32(0x04034b50)
             output.appendUInt16(20)
@@ -70,6 +82,7 @@ enum StoredZipArchive {
         let centralDirectoryOffset = UInt32(output.count)
 
         for entry in centralEntries {
+            try cancellationCheck()
             guard let nameData = entry.name.data(using: .utf8) else { throw ZipError.invalidArchive }
             output.appendUInt32(0x02014b50)
             output.appendUInt16(20)
@@ -103,6 +116,7 @@ enum StoredZipArchive {
         output.appendUInt32(centralDirectoryOffset)
         output.appendUInt16(0)
 
+        try cancellationCheck()
         return output
     }
 
@@ -114,6 +128,14 @@ enum StoredZipArchive {
     }
 
     nonisolated static func readEntries(from data: Data) throws -> [String: Data] {
+        try readEntries(from: data, cancellationCheck: {})
+    }
+
+    nonisolated static func readEntries(
+        from data: Data,
+        cancellationCheck: () throws -> Void
+    ) throws -> [String: Data] {
+        try cancellationCheck()
         guard data.count <= maximumArchiveSize else { throw ZipError.entryTooLarge }
         guard let endOffset = findEndOfCentralDirectory(in: data) else {
             throw ZipError.invalidArchive
@@ -141,6 +163,7 @@ enum StoredZipArchive {
         var totalEntrySize = 0
 
         for _ in 0..<entryCount {
+            try cancellationCheck()
             guard cursor + 46 <= centralDirectoryEnd,
                   let signature = data.uint32IfAvailable(at: cursor),
                   signature == 0x02014b50,
@@ -184,12 +207,18 @@ enum StoredZipArchive {
             let dataEnd = dataStart + compressedSize
             guard dataStart <= data.count, dataEnd <= data.count else { throw ZipError.invalidArchive }
             let entryData = Data(data[dataStart..<dataEnd])
-            guard CRC32.checksum(entryData) == expectedCRC else { throw ZipError.invalidArchive }
+            guard try CRC32.checksum(
+                entryData,
+                cancellationCheck: cancellationCheck
+            ) == expectedCRC else {
+                throw ZipError.invalidArchive
+            }
             entries[name] = entryData
 
             cursor = nextCursor
         }
 
+        try cancellationCheck()
         guard cursor == centralDirectoryEnd else { throw ZipError.invalidArchive }
         return entries
     }
@@ -220,11 +249,23 @@ private enum CRC32 {
     }()
 
     nonisolated static func checksum(_ data: Data) -> UInt32 {
+        // Non-cancellable migration and verification callers retain the original compact API.
+        checksum(data, cancellationCheck: {})
+    }
+
+    nonisolated static func checksum(
+        _ data: Data,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> UInt32 {
         var crc: UInt32 = 0xffffffff
-        for byte in data {
+        for (index, byte) in data.enumerated() {
+            if index.isMultiple(of: 64 * 1024) {
+                try cancellationCheck()
+            }
             // A table lookup does the same CRC32 math as the bit loop, but once per byte instead of eight branchy steps.
             crc = (crc >> 8) ^ table[Int((crc ^ UInt32(byte)) & 0xff)]
         }
+        try cancellationCheck()
         return crc ^ 0xffffffff
     }
 }

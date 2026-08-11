@@ -3,8 +3,8 @@ import Foundation
 
 // A destructive replacement is recoverable even if the app terminates after SwiftData commits.
 // The ZIP is device-local, content-addressed and verified before the caller may mutate the store.
-struct SippedBackupRecoveryCheckpoint {
-  struct Result: Equatable {
+nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
+  struct Result: Equatable, Sendable {
     let operationID: UUID
     let backupURL: URL
     let sha256: String
@@ -23,9 +23,21 @@ struct SippedBackupRecoveryCheckpoint {
   }
 
   private let directoryURL: URL
-  private let now: () -> Date
+  private let now: @Sendable () -> Date
 
-  init(directoryURL: URL? = nil, now: @escaping () -> Date = Date.init) {
+  private static var durableWritingOptions: Data.WritingOptions {
+    #if os(macOS)
+      // macOS 26 exposes the iOS file-protection option but an app without Data Protection can no
+      // longer reopen its own file (NSCocoaErrorDomain 257). FileVault and the app sandbox protect
+      // this app-local directory on macOS, while atomic replacement still prevents partial files.
+      return [.atomic]
+    #else
+      // On iPhone, keep the recovery copy readable while Sipped is open and protected afterwards.
+      return [.atomic, .completeFileProtectionUnlessOpen]
+    #endif
+  }
+
+  init(directoryURL: URL? = nil, now: @escaping @Sendable () -> Date = Date.init) {
     self.directoryURL =
       directoryURL
       ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -34,54 +46,82 @@ struct SippedBackupRecoveryCheckpoint {
   }
 
   func create(snapshot: CollectionExporter.Snapshot) throws -> Result {
-    let archive = try CollectionExporter.makeZipData(snapshot: snapshot)
-    let hash = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
     let operationID = UUID()
-    let createdAt = now()
-    let filename = "sipped-recovery-\(operationID.uuidString.lowercased())-\(hash.prefix(12)).zip"
-    let backupURL = directoryURL.appendingPathComponent(filename)
     let manifestURL = directoryURL.appendingPathComponent(
       "sipped-recovery-\(operationID.uuidString.lowercased()).json"
     )
+    var backupURL: URL?
 
-    try FileManager.default.createDirectory(
-      at: directoryURL,
-      withIntermediateDirectories: true
-    )
-    try archive.write(to: backupURL, options: [.atomic, .completeFileProtectionUnlessOpen])
-    let published = try Data(contentsOf: backupURL)
-    guard published == archive else {
-      throw SippedBackupRecoveryCheckpointError.verificationFailed
+    do {
+      try Task.checkCancellation()
+      let archive = try CollectionExporter.makeCancellableZipData(snapshot: snapshot)
+      try Task.checkCancellation()
+      let hash = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
+      let createdAt = now()
+      let filename =
+        "sipped-recovery-\(operationID.uuidString.lowercased())-\(hash.prefix(12)).zip"
+      let publishedBackupURL = directoryURL.appendingPathComponent(filename)
+      backupURL = publishedBackupURL
+
+      try FileManager.default.createDirectory(
+        at: directoryURL,
+        withIntermediateDirectories: true
+      )
+      try Task.checkCancellation()
+      try archive.write(
+        to: publishedBackupURL,
+        options: Self.durableWritingOptions
+      )
+      try Task.checkCancellation()
+      let published = try Data(contentsOf: publishedBackupURL)
+      guard published == archive else {
+        throw SippedBackupRecoveryCheckpointError.verificationFailed
+      }
+
+      let manifest = Manifest(
+        formatVersion: Manifest.currentFormatVersion,
+        operationID: operationID,
+        backupFilename: filename,
+        sha256: hash,
+        byteCount: archive.count,
+        createdAt: createdAt
+      )
+      let encoder = JSONEncoder()
+      encoder.dateEncodingStrategy = .iso8601
+      encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+      try encoder.encode(manifest).write(
+        to: manifestURL,
+        options: Self.durableWritingOptions
+      )
+
+      try Task.checkCancellation()
+      let decoder = JSONDecoder()
+      decoder.dateDecodingStrategy = .iso8601
+      let readBack = try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL))
+      guard readBack == manifest else {
+        throw SippedBackupRecoveryCheckpointError.verificationFailed
+      }
+      return Result(
+        operationID: operationID,
+        backupURL: publishedBackupURL,
+        sha256: hash,
+        createdAt: createdAt
+      )
+    } catch {
+      // A cancelled or failed preflight must not leave an orphaned archive that looks like a
+      // valid recovery point even though no replacement was authorised.
+      if let backupURL { try? FileManager.default.removeItem(at: backupURL) }
+      try? FileManager.default.removeItem(at: manifestURL)
+      throw error
     }
+  }
 
-    let manifest = Manifest(
-      formatVersion: Manifest.currentFormatVersion,
-      operationID: operationID,
-      backupFilename: filename,
-      sha256: hash,
-      byteCount: archive.count,
-      createdAt: createdAt
+  func discard(_ result: Result) {
+    let manifestURL = directoryURL.appendingPathComponent(
+      "sipped-recovery-\(result.operationID.uuidString.lowercased()).json"
     )
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .iso8601
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    try encoder.encode(manifest).write(
-      to: manifestURL,
-      options: [.atomic, .completeFileProtectionUnlessOpen]
-    )
-
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    let readBack = try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL))
-    guard readBack == manifest else {
-      throw SippedBackupRecoveryCheckpointError.verificationFailed
-    }
-    return Result(
-      operationID: operationID,
-      backupURL: backupURL,
-      sha256: hash,
-      createdAt: createdAt
-    )
+    try? FileManager.default.removeItem(at: result.backupURL)
+    try? FileManager.default.removeItem(at: manifestURL)
   }
 }
 
