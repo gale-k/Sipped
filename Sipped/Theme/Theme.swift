@@ -615,6 +615,48 @@ enum SippedBackgroundMotionPreference {
     static let storageKey = "sippedReduceBackgroundMotion"
 }
 
+nonisolated enum SippedBackgroundMotionExecutionContext: Equatable, Sendable {
+    case production
+    case isolatedUITestFrozen
+    case isolatedUITestAnimated
+
+    static func resolve(environment: [String: String]) -> Self {
+        guard environment["SIPPED_UI_TESTING"] == "1" else { return .production }
+        // UI tests freeze decorative motion by default. The explicit opt-in keeps one dedicated
+        // journey capable of exercising the production animation without slowing every test.
+        return environment["SIPPED_TEST_ANIMATED_BACKGROUND"] == "1"
+            ? .isolatedUITestAnimated
+            : .isolatedUITestFrozen
+    }
+}
+
+nonisolated enum SippedBackgroundMotionPolicy {
+    static func shouldAnimate(
+        reduceBackgroundMotion: Bool,
+        accessibilityReduceMotion: Bool,
+        reduceTransparency: Bool,
+        executionContext: SippedBackgroundMotionExecutionContext
+    ) -> Bool {
+        // User and accessibility choices always win, including in the opt-in animated UI test.
+        // Hidden reduced-transparency blobs also need no render loop or XCTest activity.
+        guard !reduceBackgroundMotion,
+              !accessibilityReduceMotion,
+              !reduceTransparency else { return false }
+        return executionContext != .isolatedUITestFrozen
+    }
+}
+
+private struct SippedBackgroundMotionExecutionContextKey: EnvironmentKey {
+    static let defaultValue = SippedBackgroundMotionExecutionContext.production
+}
+
+extension EnvironmentValues {
+    var sippedBackgroundMotionExecutionContext: SippedBackgroundMotionExecutionContext {
+        get { self[SippedBackgroundMotionExecutionContextKey.self] }
+        set { self[SippedBackgroundMotionExecutionContextKey.self] = newValue }
+    }
+}
+
 enum SippedImageTintPreference {
     static let enabledStorageKey = "sippedImageTintEnabled"
     static let intensityStorageKey = "sippedImageTintIntensity"
@@ -835,6 +877,7 @@ struct SippedThemeBackground: View {
     @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+    @Environment(\.sippedBackgroundMotionExecutionContext) private var backgroundMotionExecutionContext
     @Environment(\.sippedThemeResolution) private var themeResolution
     @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
@@ -868,8 +911,12 @@ struct SippedThemeBackground: View {
     }
 
     private var shouldAnimateBlobs: Bool {
-        // The setting is intentionally conservative: we also respect the system's Reduce Motion flag.
-        !reduceBackgroundMotion && !accessibilityReduceMotion
+        SippedBackgroundMotionPolicy.shouldAnimate(
+            reduceBackgroundMotion: reduceBackgroundMotion,
+            accessibilityReduceMotion: accessibilityReduceMotion,
+            reduceTransparency: effectiveReduceTransparency,
+            executionContext: backgroundMotionExecutionContext
+        )
     }
 
     private var blobProgress: CGFloat {
@@ -943,6 +990,31 @@ struct SippedThemeBackground: View {
             // Resetting the phase keeps the next appearance from snapping mid-animation when motion is disabled.
             isAnimatingBlobs = false
         }
+        .overlay(alignment: .topLeading) {
+            backgroundMotionUITestMarker
+        }
+    }
+
+    @ViewBuilder
+    private var backgroundMotionUITestMarker: some View {
+        #if DEBUG
+        if backgroundMotionExecutionContext != .production,
+           ProcessInfo.processInfo.environment[
+               "SIPPED_TEST_BACKGROUND_MOTION_MARKER"
+           ] == "1" {
+            // The marker is opt-in test transport. Keeping it out of ordinary UI-test launches
+            // preserves their production accessibility tree while this suite can inspect motion.
+            Text("Ambient background motion")
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("sipped.background.motion")
+                .accessibilityValue(
+                    shouldAnimateBlobs && isAnimatingBlobs ? "animated" : "frozen"
+                )
+        }
+        #endif
     }
 
     @ViewBuilder
