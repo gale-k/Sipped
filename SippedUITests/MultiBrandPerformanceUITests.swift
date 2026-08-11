@@ -27,6 +27,18 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         let tapToAnalyticsMilliseconds: Double
     }
 
+    private struct SettingsTaxonomyTransitionSample: Codable {
+        let tapToFirstFrameMilliseconds: Double
+        let firstFrameToInteractiveMilliseconds: Double
+        let backToParentMilliseconds: Double
+    }
+
+    private struct SettingsTaxonomyTransitionBudget {
+        let tapToFirstFrameP95Milliseconds: Double
+        let tapToInteractiveP95Milliseconds: Double
+        let backToParentP95Milliseconds: Double
+    }
+
     // Fixed per-size ceilings preserve the accepted improvement while leaving modest simulator
     // variance. The directly comparable transition is selection through interactive content.
     private struct StatsTransitionBudget {
@@ -92,6 +104,97 @@ final class MultiBrandPerformanceUITests: XCTestCase {
 
     func testPhotoHeavyCollectionTransitionTiming() throws {
         try measureCollectionTransitions(fixture: "collection-performance-photo-heavy")
+    }
+
+    func testLargeSettingsTaxonomyTransitionTiming() throws {
+        let app = settingsTaxonomyPerformanceApplication()
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+        let settingsTab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
+        settingsTab.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+
+        let missingDataEntry = app.buttons["settings.missing-data.open"]
+        scrollToHittable(missingDataEntry, in: app)
+        let missingDataResult = try measureSettingsTaxonomyRounds(
+            app: app,
+            entry: missingDataEntry,
+            destinationName: "missing-data",
+            navigationTitle: "Missing Data",
+            parentTitle: "Settings",
+            pageIdentifier: "settings.page.missing-data",
+            budget: SettingsTaxonomyTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 400,
+                tapToInteractiveP95Milliseconds: 500,
+                backToParentP95Milliseconds: 1_500
+            )
+        )
+
+        // Re-enter once without counting the parent push so Image receives 20 equivalent samples
+        // from the already-rendered Missing Data page, matching the audited route boundary.
+        missingDataEntry.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings.page.missing-data"]
+                .waitForExistence(timeout: 10)
+        )
+        _ = waitForPerformanceValue(
+            app.descendants(matching: .any)[
+                "settings.transition.missing-data.interactive-frame"
+            ],
+            timeout: 20
+        )
+        let imageEntry = app.buttons["settings.missing-data.image"]
+        XCTAssertTrue(imageEntry.waitForExistence(timeout: 10))
+        let imageResult = try measureSettingsTaxonomyRounds(
+            app: app,
+            entry: imageEntry,
+            destinationName: "missing-image",
+            navigationTitle: "Image",
+            parentTitle: "Missing Data",
+            pageIdentifier: "settings.page.missing-data.image",
+            budget: SettingsTaxonomyTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 350,
+                tapToInteractiveP95Milliseconds: 425,
+                backToParentP95Milliseconds: 1_500
+            )
+        )
+
+        let settingsBack = app.navigationBars["Missing Data"].buttons["Settings"]
+        XCTAssertTrue(settingsBack.waitForExistence(timeout: 5))
+        settingsBack.tap()
+        XCTAssertTrue(missingDataEntry.waitForExistence(timeout: 10))
+
+        let tagsEntry = app.buttons["settings.tags.open"]
+        scrollToHittable(tagsEntry, in: app)
+        let tagsResult = try measureSettingsTaxonomyRounds(
+            app: app,
+            entry: tagsEntry,
+            destinationName: "tags",
+            navigationTitle: "Tags",
+            parentTitle: "Settings",
+            pageIdentifier: "settings.page.tags",
+            budget: SettingsTaxonomyTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 450,
+                tapToInteractiveP95Milliseconds: 550,
+                backToParentP95Milliseconds: 1_500
+            )
+        )
+
+        // One aggregate attachment makes the three route reports easy to retain beside the
+        // individual 20-sample JSON payloads emitted by measureSettingsTaxonomyRounds.
+        let aggregate = [
+            "missing_data": missingDataResult,
+            "missing_image": imageResult,
+            "tags": tagsResult,
+        ]
+        let attachment = XCTAttachment(
+            data: try JSONSerialization.data(withJSONObject: aggregate, options: [.sortedKeys]),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "settings-taxonomy-large-transition-summary.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testPhotoHeavyCollectionTransitionHitches() throws {
@@ -313,6 +416,177 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         XCTAssertLessThan(resultsP95, budget.tapToResultsP95Milliseconds)
     }
 
+    private func measureSettingsTaxonomyRounds(
+        app: XCUIApplication,
+        entry: XCUIElement,
+        destinationName: String,
+        navigationTitle: String,
+        parentTitle: String,
+        pageIdentifier: String,
+        budget: SettingsTaxonomyTransitionBudget
+    ) throws -> [String: String] {
+        // Record the first destination construction separately, then exclude two warm-ups from the
+        // same 20-sample distribution used by the earlier Stats and Collection audits.
+        let cold = measureOneSettingsTaxonomyRound(
+            app: app,
+            entry: entry,
+            destinationName: destinationName,
+            navigationTitle: navigationTitle,
+            parentTitle: parentTitle,
+            pageIdentifier: pageIdentifier
+        )
+        for _ in 0..<2 {
+            _ = measureOneSettingsTaxonomyRound(
+                app: app,
+                entry: entry,
+                destinationName: destinationName,
+                navigationTitle: navigationTitle,
+                parentTitle: parentTitle,
+                pageIdentifier: pageIdentifier
+            )
+        }
+
+        var samples: [SettingsTaxonomyTransitionSample] = []
+        samples.reserveCapacity(20)
+        for _ in 0..<20 {
+            samples.append(measureOneSettingsTaxonomyRound(
+                app: app,
+                entry: entry,
+                destinationName: destinationName,
+                navigationTitle: navigationTitle,
+                parentTitle: parentTitle,
+                pageIdentifier: pageIdentifier
+            ))
+        }
+
+        let firstFrameValues = samples.map(\.tapToFirstFrameMilliseconds)
+        let tapToInteractiveValues = samples.map {
+            $0.tapToFirstFrameMilliseconds + $0.firstFrameToInteractiveMilliseconds
+        }
+        let backValues = samples.map(\.backToParentMilliseconds)
+        let summary = [
+            "destination": destinationName,
+            "fixture": "stats-performance-large",
+            "cold": try jsonString(cold),
+            "first_frame_p50_ms": formatted(percentile(firstFrameValues, 0.50)),
+            "first_frame_p95_ms": formatted(percentile(firstFrameValues, 0.95)),
+            "selection_to_interactive_p50_ms": formatted(
+                percentile(tapToInteractiveValues, 0.50)
+            ),
+            "selection_to_interactive_p95_ms": formatted(
+                percentile(tapToInteractiveValues, 0.95)
+            ),
+            "back_to_parent_p50_ms": formatted(percentile(backValues, 0.50)),
+            "back_to_parent_p95_ms": formatted(percentile(backValues, 0.95)),
+        ]
+        print("SIPPED_SETTINGS_TAXONOMY_UI_TIMING \(summary)")
+
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(samples),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "settings-\(destinationName)-20-warm-round-trip-samples.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        XCTAssertLessThan(
+            percentile(firstFrameValues, 0.95),
+            budget.tapToFirstFrameP95Milliseconds
+        )
+        XCTAssertLessThan(
+            percentile(tapToInteractiveValues, 0.95),
+            budget.tapToInteractiveP95Milliseconds
+        )
+        XCTAssertLessThan(
+            percentile(backValues, 0.95),
+            budget.backToParentP95Milliseconds
+        )
+        return summary
+    }
+
+    private func measureOneSettingsTaxonomyRound(
+        app: XCUIApplication,
+        entry: XCUIElement,
+        destinationName: String,
+        navigationTitle: String,
+        parentTitle: String,
+        pageIdentifier: String
+    ) -> SettingsTaxonomyTransitionSample {
+        let firstFrame = app.descendants(matching: .any)[
+            "settings.transition.\(destinationName).first-material-frame"
+        ]
+        let interactive = app.descendants(matching: .any)[
+            "settings.transition.\(destinationName).interactive-frame"
+        ]
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)[pageIdentifier].waitForExistence(timeout: 10)
+        )
+        let firstFrameMilliseconds = waitForPerformanceValue(firstFrame, timeout: 20)
+        let interactiveMilliseconds = waitForPerformanceValue(interactive, timeout: 20)
+
+        let backButton = app.navigationBars[navigationTitle].buttons[parentTitle]
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+        let parentNavigationBar = app.navigationBars[parentTitle]
+        let backStarted = CFAbsoluteTimeGetCurrent()
+        backButton.tap()
+        XCTAssertTrue(
+            waitUntilExists(parentNavigationBar, timeout: 10),
+            "Settings parent did not present after leaving \(destinationName)."
+        )
+        let backMilliseconds = (CFAbsoluteTimeGetCurrent() - backStarted) * 1_000
+        // Restore the next sample's exact starting condition outside the measured back interval.
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 10))
+        return SettingsTaxonomyTransitionSample(
+            tapToFirstFrameMilliseconds: firstFrameMilliseconds,
+            firstFrameToInteractiveMilliseconds: interactiveMilliseconds,
+            backToParentMilliseconds: backMilliseconds
+        )
+    }
+
+    private func waitUntilHittable(
+        _ element: XCUIElement,
+        timeout: TimeInterval
+    ) -> Bool {
+        let deadline = CFAbsoluteTimeGetCurrent() + timeout
+        repeat {
+            if element.exists, element.isHittable { return true }
+            // XCTWaiter polls UI predicates at a coarse cadence that added more than a second to
+            // every return sample. Pumping the test run loop keeps XCTest responsive while reducing
+            // measurement overhead to the accessibility query itself.
+            _ = RunLoop.current.run(
+                mode: .default,
+                before: Date().addingTimeInterval(0.01)
+            )
+        } while CFAbsoluteTimeGetCurrent() < deadline
+        return element.exists && element.isHittable
+    }
+
+    private func waitUntilExists(
+        _ element: XCUIElement,
+        timeout: TimeInterval
+    ) -> Bool {
+        let deadline = CFAbsoluteTimeGetCurrent() + timeout
+        repeat {
+            if element.exists { return true }
+            _ = RunLoop.current.run(
+                mode: .default,
+                before: Date().addingTimeInterval(0.01)
+            )
+        } while CFAbsoluteTimeGetCurrent() < deadline
+        return element.exists
+    }
+
+    private func scrollToHittable(_ element: XCUIElement, in app: XCUIApplication) {
+        // Settings preserves its ScrollView offset across pushes. A bounded search places the card
+        // before timing starts, so swipes never contaminate the destination or return samples.
+        for _ in 0..<12 where !element.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+
     private enum ShareDestination {
         case yearReview
         case sillyStats
@@ -454,6 +728,18 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
             "issue-190-\(fixture)-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+        return app
+    }
+
+    private func settingsTaxonomyPerformanceApplication() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        // The 1,000-record fixture supplies deterministic multi-brand relationships while the
+        // unit benchmark separately covers the accepted 280-tag high-density taxonomy matrix.
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-195-settings-taxonomy-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "stats-performance-large"
         app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
         return app
     }
@@ -631,6 +917,10 @@ final class MultiBrandPerformanceUITests: XCTestCase {
     }
 
     private func jsonString(_ sample: ShareDestinationSample) throws -> String {
+        String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
+    }
+
+    private func jsonString(_ sample: SettingsTaxonomyTransitionSample) throws -> String {
         String(data: try JSONEncoder().encode(sample), encoding: .utf8) ?? "{}"
     }
 }

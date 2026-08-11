@@ -16,6 +16,7 @@ struct RootView: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject private var dailyAppearanceController: DailyAppearanceController
+    @EnvironmentObject private var cloudAdoptionController: SippedCloudAdoptionController
     @AppStorage(SippedAppearanceMode.storageKey) private var appearanceModeRaw: String = SippedAppearanceMode.system.rawValue
     // RootView subscribes once and injects the value into every tab, destination, sheet and
     // notification observer so feature visibility changes stay coherent across open windows.
@@ -35,6 +36,9 @@ struct RootView: View {
     // chart-graph rebuild while its tab remains isolated by the system TabView selection.
     @StateObject private var statsDerivedResults = StatsDerivedResults()
     @StateObject private var statsPresentationReadiness = StatsPresentationReadiness()
+    // Settings is recreated when its tab is left, so Root owns the value-only taxonomy index and
+    // its field observers for the complete lifetime of this model-container epoch.
+    @StateObject private var settingsTaxonomyIndex = SettingsTaxonomyIndexStore()
     @State private var selectedTab: AppTab = .home
     @State private var hasMountedStats = false
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
@@ -92,6 +96,12 @@ struct RootView: View {
             // This task is owned by the RootView lifetime. Revisions cancel stale awaits, whose
             // opaque claim is released before a reconstructed root can acknowledge it.
             await consumePendingInboundRoutesIfReady()
+        }
+        .onChange(of: cloudAdoptionController.managedImportRevision) { _, _ in
+            // Managed CloudKit imports are store-level events and can legitimately produce no
+            // ModelContext save during reconciliation. Invalidate the Settings value index from the
+            // controller's explicit completion signal so same-row edits and photo hydration appear.
+            settingsTaxonomyIndex.invalidateAfterExternalStoreCommit()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -497,6 +507,7 @@ struct RootView: View {
                 // Explicit ownership avoids a fragile environment lookup while SwiftUI constructs this tab.
                 SettingsView(
                     notificationService: achievementNotificationService,
+                    settingsTaxonomyIndex: settingsTaxonomyIndex,
                     navigationPath: $settingsRouter.path,
                     selectedBrandID: selectedSettingsBrandID,
                     selectBrand: { brandID in

@@ -306,6 +306,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       )
     )
     XCTAssertEqual(controller.remoteReconciliationFailureMessage, "Offline test import")
+    XCTAssertEqual(controller.managedImportRevision, 0)
 
     let context = launch.container.mainContext
     context.insert(
@@ -337,6 +338,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     )
 
     eventObserver.emit(evidence)
+    XCTAssertEqual(controller.managedImportRevision, 1)
     try await waitUntil {
       controller.ledger?.lastCloudActivityAt == evidence.endedAt
     }
