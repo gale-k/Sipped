@@ -123,6 +123,7 @@ struct SettingsView: View {
     @Environment(\.sippedAccessibilityOverride) var accessibilityOverride
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
+    @ObservedObject private var settingsTaxonomyIndex: SettingsTaxonomyIndexStore
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject var appIconController: AppIconSelectionController
@@ -154,6 +155,12 @@ struct SettingsView: View {
     // Debug UI automation uses this one-shot guard to exercise the real preview without opening
     // the system document picker or touching a normal simulator collection.
     @State private var hasPreparedUITestBackupRestorePreview = false
+    // Each Settings presentation owns its own rendered-frame gate. The Root-owned index may stay
+    // warm across tab switches, but a required rebuild must never compete with the new first frame.
+    @State private var hasPresentedSettingsFrame = false
+    // A value-only token joins the initiating tap to destination frame probes without making the
+    // Tags or Missing Data content observe timing state or retain any SwiftData model.
+    @State private var taxonomyPerformanceTransition: SettingsTaxonomyPerformanceTransition?
     @State private var backupRestoreMessage: BackupRestoreMessage?
     @State var selectedEditionID: PersistentIdentifier?
     // Defaults deliberately start without a scope so changing a value can never accidentally
@@ -203,6 +210,7 @@ struct SettingsView: View {
 
     init(
         notificationService: AchievementNotificationService,
+        settingsTaxonomyIndex: SettingsTaxonomyIndexStore,
         navigationPath: Binding<[AppRoute]>,
         selectedBrandID: BrandID? = nil,
         selectBrand: @escaping (BrandID) -> Void = { _ in },
@@ -214,6 +222,7 @@ struct SettingsView: View {
         // ordinary app domain. This keeps even the initial theme draft isolated from personal data.
         _draftThemeRaw = State(initialValue: SippedProcessDefaults.current.string(forKey: SippedAppTheme.storageKey) ?? SippedAppTheme.classic.rawValue)
         _achievementNotificationService = ObservedObject(wrappedValue: notificationService)
+        _settingsTaxonomyIndex = ObservedObject(wrappedValue: settingsTaxonomyIndex)
         _navigationPath = navigationPath
         self.selectedBrandID = selectedBrandID
         self.selectBrand = selectBrand
@@ -367,6 +376,21 @@ struct SettingsView: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .overlay(alignment: .topLeading) {
+            // Index capture waits for this display-link callback so Settings can commit its first
+            // material frame before any relationship metadata is faulted from SwiftData.
+            SippedRenderedFrameProbe {
+                hasPresentedSettingsFrame = true
+            }
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
+        .onAppear {
+            settingsTaxonomyIndex.bindPrimaryContext(modelContext)
+        }
+        .task(id: settingsTaxonomySyncRequest) {
+            await refreshSettingsTaxonomyIndex(for: settingsTaxonomySyncRequest)
+        }
         // Keep the settings screen on the committed app theme so only the preview card shows the draft palette.
         .onChange(of: appThemeRaw) {
             // External theme changes should reset any uncommitted preview instead of leaving a stale draft selected.
@@ -631,13 +655,12 @@ struct SettingsView: View {
                 .displaySettings(for: brandID).showsStories
             if let category = MissingDataCategory(rawValue: categoryRaw),
                category.isAvailable(showsStories: showsStories) {
-                let brandCans = cans.filter { $0.resolvedBrandID == brandID }
                 MissingDataDrinkListView(
                     category: category,
-                    drinks: category.matchingCans(
-                        in: brandCans,
-                        showsStories: showsStories
-                    ),
+                    drinks: settingsTaxonomyIndex.snapshot
+                        .missingCanIDs(brandID: brandID, category: category)
+                        .compactMap(settingsTaxonomyIndex.can(for:)),
+                    isIndexReady: settingsTaxonomyIndex.snapshot.isReady,
                     openDrink: { can in
                         SippedHaptics.selection()
                         // Capture identity before mutating NavigationPath so SwiftUI's destination
@@ -648,6 +671,12 @@ struct SettingsView: View {
                         )
                     }
                 )
+                .accessibilityIdentifier("settings.page.missing-data.\(category.rawValue)")
+                .overlay(alignment: .topLeading) {
+                    if category == .image {
+                        taxonomyPerformanceOverlay(for: .missingImage)
+                    }
+                }
             } else {
                 UnsupportedAppRouteView(fallbackMessage: "This missing-data category is unavailable.")
             }
@@ -659,14 +688,15 @@ struct SettingsView: View {
                 in: cans
             ) {
                 let scopedCans = cans.filter { $0.resolvedBrandID == brandID }
-                let showsStories = brandPreferencesController.document
-                    .displaySettings(for: brandID).showsStories
                 CanDetailView(
                     can: can,
-                    cans: activeMissingDataCategory?.matchingCans(
-                        in: scopedCans,
-                        showsStories: showsStories
-                    ) ?? scopedCans,
+                    cans: activeMissingDataCategory.map { category in
+                        settingsTaxonomyIndex.snapshot.isReady
+                            ? settingsTaxonomyIndex.snapshot
+                                .missingCanIDs(brandID: brandID, category: category)
+                                .compactMap(settingsTaxonomyIndex.can(for:))
+                            : [can]
+                    } ?? scopedCans,
                     allCans: scopedCans,
                     navigationPath: settingsCanNavigationPath
                 )
@@ -725,11 +755,22 @@ struct SettingsView: View {
                 editFridge: { showingFridgeEditor = true }
             )
         case .tagsSettings:
-            TagsSettingsView(selectedBrandID: selectedBrandID)
+            TagsSettingsView(
+                selectedBrandID: selectedBrandID,
+                indexSnapshot: settingsTaxonomyIndex.snapshot,
+                resolveTag: settingsTaxonomyIndex.tag(for:)
+            )
+            .overlay(alignment: .topLeading) {
+                taxonomyPerformanceOverlay(for: .tags)
+            }
         case .drinkTagsSettings:
-            DrinkTagsSettingsView(selectedBrandID: selectedBrandID)
+            DrinkTagsSettingsView(
+                selectedBrandID: selectedBrandID,
+                indexSnapshot: settingsTaxonomyIndex.snapshot,
+                resolveTag: settingsTaxonomyIndex.tag(for:)
+            )
         case .contextTagsSettings:
-            ContextTagsSettingsView()
+            ContextTagsSettingsView(indexSnapshot: settingsTaxonomyIndex.snapshot)
         case .defaultsSettings:
             defaultsSettingsPage
         case .overallDefaultsSettings, .editionDefaultsSettings:
@@ -872,6 +913,7 @@ struct SettingsView: View {
                 subtitle: "Review drinks with incomplete collection details",
                 systemImage: "checklist"
             ) {
+                beginTaxonomyPerformanceTransition(to: .missingData)
                 navigationPath.append(.missingDataSettings)
             }
             .accessibilityIdentifier("settings.missing-data.open")
@@ -922,7 +964,15 @@ struct SettingsView: View {
                     subtitle: "Review incomplete details for \(settingsBrandName(selectedBrandID))"
                 ) {
                     SippedSettingsContentCard {
-                        MissingDataSettingsSection(brandID: selectedBrandID) { category in
+                        MissingDataSettingsSection(
+                            brandID: selectedBrandID,
+                            showsStories: brandPreferencesController.document
+                                .displaySettings(for: selectedBrandID).showsStories,
+                            indexSnapshot: settingsTaxonomyIndex.snapshot
+                        ) { category in
+                            if category == .image {
+                                beginTaxonomyPerformanceTransition(to: .missingImage)
+                            }
                             SippedHaptics.selection()
                             navigationPath.append(
                                 .missingData(brandID: selectedBrandID, categoryRaw: category.rawValue)
@@ -947,6 +997,9 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .overlay(alignment: .topLeading) {
+            taxonomyPerformanceOverlay(for: .missingData)
         }
     }
 
@@ -1282,6 +1335,7 @@ struct SettingsView: View {
                 subtitle: "Drink tags, moods and occasions",
                 systemImage: "tag.fill"
             ) {
+                beginTaxonomyPerformanceTransition(to: .tags)
                 navigationPath.append(.tagsSettings)
             }
             .accessibilityIdentifier("settings.tags.open")
@@ -1343,6 +1397,28 @@ struct SettingsView: View {
             .sippedPrimaryCardStyle()
         }
         .buttonStyle(.plain)
+    }
+
+    private func beginTaxonomyPerformanceTransition(
+        to destination: SettingsTaxonomyPerformanceDestination
+    ) {
+        if let active = taxonomyPerformanceTransition {
+            // Retire an interrupted route before reusing the single Settings-owned trace slot.
+            SettingsTaxonomyPerformanceTrace.cancelTransition(active)
+        }
+        taxonomyPerformanceTransition = SettingsTaxonomyPerformanceTrace.beginTransition(
+            to: destination
+        )
+    }
+
+    private func taxonomyPerformanceOverlay(
+        for destination: SettingsTaxonomyPerformanceDestination
+    ) -> some View {
+        SettingsTaxonomyTransitionPerformanceOverlay(
+            transition: taxonomyPerformanceTransition,
+            destination: destination,
+            isIndexReady: settingsTaxonomyIndex.snapshot.isReady
+        )
     }
 
     private var dataManagementSettingsCard: AnyView {
@@ -2350,6 +2426,7 @@ struct SettingsView: View {
                 }
             )
             modelContext.processPendingChanges()
+            settingsTaxonomyIndex.invalidateAfterExternalStoreCommit()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
             if let recoveryCheckpoint {
                 // Reuse the existing export success card so the local checkpoint can be copied to
@@ -2519,6 +2596,52 @@ struct SettingsView: View {
         }
     }
 
+    private var settingsTaxonomySyncRequest: SettingsTaxonomySyncRequest {
+        // Counts and the store's save-notification generation are O(1); unrelated Settings redraws
+        // no longer hash every Can and Tag merely to decide whether work may be required.
+        settingsTaxonomyIndex.synchronizationRequest(
+            canCount: cans.count,
+            tagCount: tags.count
+        )
+    }
+
+    private func refreshSettingsTaxonomyIndex(
+        for request: SettingsTaxonomySyncRequest
+    ) async {
+        // The display-link probe changes this state only after the current presentation has committed
+        // a material frame. Yielding keeps the wait cancellable without introducing a fixed delay.
+        while !hasPresentedSettingsFrame {
+            guard !Task.isCancelled else { return }
+            await Task.yield()
+        }
+        guard !Task.isCancelled,
+              settingsTaxonomyIndex.needsSynchronization(for: request) else { return }
+
+        let photoRecordIDs: Set<PersistentIdentifier>
+        do {
+            let descriptor = FetchDescriptor<Can>(
+                predicate: #Predicate<Can> { can in can.photoData != nil }
+            )
+            // Fetching identifiers evaluates photo presence in SQLite without materialising any
+            // external-storage blob or making another all-record model pass.
+            photoRecordIDs = Set(try modelContext.fetchIdentifiers(descriptor))
+        } catch {
+            // A failed SQLite predicate must not turn existing photos into missing data. This rare
+            // fallback preserves correctness while limiting blob reads to the error path only.
+            photoRecordIDs = Set(cans.filter { $0.photoData != nil }.map(\.persistentModelID))
+            #if DEBUG
+            print("Settings taxonomy photo-membership fetch failed: \(error.localizedDescription)")
+            #endif
+        }
+
+        await settingsTaxonomyIndex.synchronize(
+            cans: cans,
+            tags: tags,
+            photoRecordIDs: photoRecordIDs,
+            request: request
+        )
+    }
+
 }
 
 
@@ -2526,6 +2649,7 @@ struct SettingsView: View {
     @Previewable @State var path: [AppRoute] = []
     SettingsView(
         notificationService: AchievementNotificationService(),
+        settingsTaxonomyIndex: SettingsTaxonomyIndexStore(),
         navigationPath: $path,
         selectBrand: { _ in }
     )

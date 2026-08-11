@@ -473,7 +473,7 @@ struct SettingsActionLabel: View {
     }
 }
 
-enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
+nonisolated enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
     case image
     case flavourTags
     case rating
@@ -596,31 +596,16 @@ enum MissingDataCategory: String, CaseIterable, Identifiable, Hashable {
 }
 
 struct MissingDataSettingsSection: View {
-    // Keep the query beside the count UI so SwiftData invalidates this section whenever
-    // any persisted drink detail changes, rather than relying on a parent array snapshot.
-    @Query private var cans: [Can]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     let brandID: BrandID
+    let showsStories: Bool
+    let indexSnapshot: SettingsTaxonomyIndexSnapshot
     let onSelect: (MissingDataCategory) -> Void
 
-    private var brandCans: [Can] {
-        cans.filter { $0.resolvedBrandID == brandID }
-    }
-
     private var rows: [(category: MissingDataCategory, count: Int)] {
-        // Counts are derived live from the collection so the card updates after edits without extra state.
-        let showsStories = brandPreferencesController.document
-            .displaySettings(for: brandID).showsStories
-        return MissingDataCategory.availableCategories(showsStories: showsStories).map { category in
-            (
-                category,
-                category.matchingCans(
-                    in: brandCans,
-                    showsStories: showsStories
-                ).count
-            )
-        }
+        // Every category comes from the same immutable revision, so the badge and rows cannot mix
+        // counts from separate per-category scans during one SwiftUI evaluation.
+        indexSnapshot.missingRows(brandID: brandID, showsStories: showsStories)
     }
 
     private var totalMissing: Int {
@@ -629,18 +614,27 @@ struct MissingDataSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            missingDataSummary
+            if indexSnapshot.isReady {
+                missingDataSummary
 
-            VStack(spacing: 8) {
-                ForEach(rows, id: \.category) { row in
-                    Button {
-                        onSelect(row.category)
-                    } label: {
-                        MissingDataCategoryRow(category: row.category, count: row.count)
+                VStack(spacing: 8) {
+                    ForEach(rows, id: \.category) { row in
+                        Button {
+                            onSelect(row.category)
+                        } label: {
+                            MissingDataCategoryRow(category: row.category, count: row.count)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.missing-data.\(row.category.rawValue)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.missing-data.\(row.category.rawValue)")
                 }
+            } else {
+                // A cold direct route presents an honest loading state instead of publishing a
+                // transient "All tidy" result before the first complete index has arrived.
+                ProgressView("Checking collection…")
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -764,7 +758,20 @@ private struct MissingDataCategoryRow: View {
 struct MissingDataDrinkListView: View {
     let category: MissingDataCategory
     let drinks: [Can]
+    let isIndexReady: Bool
     let openDrink: (Can) -> Void
+
+    init(
+        category: MissingDataCategory,
+        drinks: [Can],
+        isIndexReady: Bool = true,
+        openDrink: @escaping (Can) -> Void
+    ) {
+        self.category = category
+        self.drinks = drinks
+        self.isIndexReady = isIndexReady
+        self.openDrink = openDrink
+    }
 
     var body: some View {
         ScrollView {
@@ -783,7 +790,10 @@ struct MissingDataDrinkListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
 
-                if drinks.isEmpty {
+                if !isIndexReady {
+                    ProgressView("Checking collection…")
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                } else if drinks.isEmpty {
                     MissingDataEmptyState(category: category)
                 } else {
                     VStack(spacing: 10) {

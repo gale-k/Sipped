@@ -119,6 +119,9 @@ final class SippedCloudAdoptionController: ObservableObject {
   @Published private(set) var additionalLocalDataReview: SippedAdditionalLocalDataReview?
   @Published private(set) var remoteReconciliationFailureMessage: String?
   @Published private(set) var managedExportFailureMessage: String?
+  // A successful managed import is a persistent-store event, not necessarily a ModelContext save.
+  // Consumers use this monotonic signal to invalidate value caches even when reconciliation is a no-op.
+  @Published private(set) var managedImportRevision: UInt64 = 0
 
   private let accountMonitor: SippedCloudAccountMonitor
   private let seedLeaseStore: any SippedCloudSeedLeaseProviding
@@ -1141,6 +1144,12 @@ final class SippedCloudAdoptionController: ObservableObject {
       }
       return
     }
+    guard ledger?.activeStore == .cloudV4,
+      ledger?.state == .available || ledger?.state == .additionalLocalData
+    else { return }
+    // Only the mounted cloud replica can invalidate Root-owned derived indexes. Managed imports
+    // from a dormant or pre-cutover container are irrelevant to the currently displayed store.
+    managedImportRevision &+= 1
     pendingRemoteImportEndedAt = max(
       pendingRemoteImportEndedAt ?? evidence.endedAt,
       evidence.endedAt

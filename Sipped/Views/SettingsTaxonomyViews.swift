@@ -135,7 +135,6 @@ struct ContextTagSelectionView: View {
 }
 
 struct ContextTagsSettingsView: View {
-  @Query private var cans: [Can]
   @AppStorage(ContextTagCatalogueStore.storageKey) private var catalogueData = Data()
 
   @State private var document = ContextTagCatalogueDocument.builtIn
@@ -153,9 +152,14 @@ struct ContextTagsSettingsView: View {
   // Embedded mode lets the Tags page reuse the complete management UI without adding another
   // scroll view, background, or navigation title around it.
   let isEmbedded: Bool
+  let indexSnapshot: SettingsTaxonomyIndexSnapshot
 
-  init(isEmbedded: Bool = false) {
+  init(
+    isEmbedded: Bool = false,
+    indexSnapshot: SettingsTaxonomyIndexSnapshot = .empty
+  ) {
     self.isEmbedded = isEmbedded
+    self.indexSnapshot = indexSnapshot
   }
 
   @ViewBuilder
@@ -206,10 +210,15 @@ struct ContextTagsSettingsView: View {
       titleVisibility: .visible
     ) {
       Button("Delete Preset", role: .destructive) { deletePendingPreset() }
+        .disabled(!indexSnapshot.isReady)
       Button("Cancel", role: .cancel) { pendingDeletion = nil }
     } message: {
       if let pendingDeletion {
-        Text("This preset is used by \(usageText(for: pendingDeletion)). Historical drinks will keep their saved value.")
+        if indexSnapshot.isReady {
+          Text("This preset is used by \(usageText(for: pendingDeletion)). Historical drinks will keep their saved value.")
+        } else {
+          Text("Usage is still being checked. Historical drinks will keep their saved value.")
+        }
       }
     }
   }
@@ -271,6 +280,9 @@ struct ContextTagsSettingsView: View {
           Image(systemName: "trash")
             .foregroundStyle(SippedThemeColor.dangerText)
         }
+        // Deletion fails closed until the first complete usage index is available; otherwise a
+        // direct route could briefly treat a used historical preset as unused.
+        .disabled(!indexSnapshot.isReady)
         .accessibilityLabel("Delete \(preset.name)")
       }
     }
@@ -302,12 +314,13 @@ struct ContextTagsSettingsView: View {
   }
 
   private func requestDeletion(_ preset: ContextTagPreset) {
+    guard indexSnapshot.isReady else { return }
     if usageCount(for: preset) > 0 { pendingDeletion = preset }
     else { remove(preset) }
   }
 
   private func deletePendingPreset() {
-    guard let pendingDeletion else { return }
+    guard indexSnapshot.isReady, let pendingDeletion else { return }
     remove(pendingDeletion)
     self.pendingDeletion = nil
   }
@@ -327,13 +340,13 @@ struct ContextTagsSettingsView: View {
   }
 
   private func usageCount(for preset: ContextTagPreset) -> Int {
-    cans.filter { can in
-      let values = preset.kind == .mood ? can.displayMoodTags : can.displayOccasionTags
-      return values.contains { $0.compare(preset.name, options: .caseInsensitive) == .orderedSame }
-    }.count
+    // The Root-owned index counts a context value at most once per drink and keeps mood and
+    // occasion roles separate, matching the historical case-insensitive scan exactly.
+    indexSnapshot.contextUsageCount(name: preset.name, kind: preset.kind)
   }
 
   private func usageText(for preset: ContextTagPreset) -> String {
+    guard indexSnapshot.isReady else { return "Checking usage…" }
     let count = usageCount(for: preset)
     return count == 1 ? "1 drink" : "\(count) drinks"
   }
@@ -344,8 +357,6 @@ struct ContextTagsSettingsView: View {
 struct DrinkTagsSettingsView: View {
   @Environment(\.modelContext) private var modelContext
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
-  @Query private var tags: [Tag]
-  @Query private var cans: [Can]
 
   @State private var selectedBrandID: BrandID?
   @State private var newEditionName = ""
@@ -363,10 +374,21 @@ struct DrinkTagsSettingsView: View {
 
   // Embedded mode keeps one parent scroll view when tag management appears directly on Tags.
   let isEmbedded: Bool
+  let indexSnapshot: SettingsTaxonomyIndexSnapshot
+  // The Root-owned MainActor observer store resolves only the indexed scope's stable IDs. This
+  // avoids rebuilding an all-tag dictionary on every SwiftUI destination evaluation.
+  let resolveTag: (PersistentIdentifier) -> Tag?
 
-  init(selectedBrandID: BrandID?, isEmbedded: Bool = false) {
+  init(
+    selectedBrandID: BrandID?,
+    isEmbedded: Bool = false,
+    indexSnapshot: SettingsTaxonomyIndexSnapshot = .empty,
+    resolveTag: @escaping (PersistentIdentifier) -> Tag? = { _ in nil }
+  ) {
     _selectedBrandID = State(initialValue: selectedBrandID)
     self.isEmbedded = isEmbedded
+    self.indexSnapshot = indexSnapshot
+    self.resolveTag = resolveTag
   }
 
   @ViewBuilder
@@ -443,10 +465,15 @@ struct DrinkTagsSettingsView: View {
       titleVisibility: .visible
     ) {
       Button("Delete Tag", role: .destructive) { deletePendingTag() }
+        .disabled(!indexSnapshot.isReady)
       Button("Cancel", role: .cancel) { pendingDeletion = nil }
     } message: {
       if let pendingDeletion {
-        Text("This removes the tag from \(usageText(for: pendingDeletion)) using it.")
+        if indexSnapshot.isReady {
+          Text("This removes the tag from \(usageText(for: pendingDeletion)) using it.")
+        } else {
+          Text("Usage is still being checked before this tag can be deleted.")
+        }
       }
     }
   }
@@ -490,10 +517,17 @@ struct DrinkTagsSettingsView: View {
             .onSubmit { addTag(kind: kind, name: newName) }
           Button("Add") { addTag(kind: kind, name: newName) }
             .sippedPrimaryAction()
-            .disabled(newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(
+              !indexSnapshot.isReady
+                || newName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
         }
 
-        if scopedTags.isEmpty {
+        if !indexSnapshot.isReady {
+          ProgressView("Loading tags…")
+            .font(.footnote)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+        } else if scopedTags.isEmpty {
           Text("No \(kind.pluralDisplayName.lowercased()) yet.")
             .font(.footnote)
             .foregroundStyle(SippedThemeColor.secondaryText)
@@ -550,10 +584,7 @@ struct DrinkTagsSettingsView: View {
 
   private var brandOptions: [BrandID] {
     var ids = Set(brandPreferencesController.document.brands.map(\.id))
-    ids.formUnion(tags.compactMap { tag in
-      guard tag.kind != .special, let rawValue = tag.brandIDRaw else { return nil }
-      return BrandID(rawValue: rawValue)
-    })
+    ids.formUnion(indexSnapshot.ownedTagBrandIDs)
     if let selectedBrandID { ids.insert(selectedBrandID) }
     let savedOrder = Dictionary(
       uniqueKeysWithValues: brandPreferencesController.document.orderedBrands.enumerated().map {
@@ -573,15 +604,16 @@ struct DrinkTagsSettingsView: View {
   }
 
   private func tagsForCurrentScope(kind: TagKind) -> [Tag] {
-    let brandIDRaw = kind == .special ? nil : selectedBrandID?.rawValue
-    return tags
-      .filter { $0.kind == kind && $0.brandIDRaw == brandIDRaw }
-      .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    indexSnapshot
+      .tagIDs(kind: kind, brandID: selectedBrandID)
+      .compactMap(resolveTag)
   }
 
   private func addTag(kind: TagKind, name: Binding<String>) {
     let trimmed = name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
+    // The button and return-key path share this fail-closed guard, so a cold index can never bypass
+    // duplicate validation merely by submitting the TextField directly.
+    guard indexSnapshot.isReady, !trimmed.isEmpty else { return }
     guard !tagsForCurrentScope(kind: kind).contains(where: {
       $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
     }) else {
@@ -610,7 +642,7 @@ struct DrinkTagsSettingsView: View {
 
   private func rename(_ tag: Tag) {
     let trimmed = editingName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
+    guard indexSnapshot.isReady, !trimmed.isEmpty else { return }
     guard !tagsForCurrentScope(kind: tag.kind).contains(where: {
       $0.persistentModelID != tag.persistentModelID
         && $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
@@ -625,7 +657,7 @@ struct DrinkTagsSettingsView: View {
   }
 
   private func deletePendingTag() {
-    guard let pendingDeletion else { return }
+    guard indexSnapshot.isReady, let pendingDeletion else { return }
     modelContext.delete(pendingDeletion)
     saveChanges()
     self.pendingDeletion = nil
@@ -641,19 +673,20 @@ struct DrinkTagsSettingsView: View {
   }
 
   private func usageText(for tag: Tag) -> String {
-    let count = cans.filter { can in
-      switch tag.kind {
-      case .edition: can.editionTags.contains { $0.persistentModelID == tag.persistentModelID }
-      case .flavour: can.flavourTags.contains { $0.persistentModelID == tag.persistentModelID }
-      case .special: can.specialTags.contains { $0.persistentModelID == tag.persistentModelID }
-      }
-    }.count
+    // Usage is indexed by both persistent identity and relationship role, preserving malformed
+    // legacy cross-scope relationships and equal visible names without conflating either one.
+    let count = indexSnapshot.usageCount(
+      tagID: tag.persistentModelID,
+      kind: tag.kind
+    )
     return count == 1 ? "1 drink" : "\(count) drinks"
   }
 }
 
 struct TagsSettingsView: View {
   let selectedBrandID: BrandID?
+  let indexSnapshot: SettingsTaxonomyIndexSnapshot
+  let resolveTag: (PersistentIdentifier) -> Tag?
 
   var body: some View {
     SippedSettingsPage(
@@ -664,7 +697,12 @@ struct TagsSettingsView: View {
         title: "Drink Tags",
         subtitle: "Edition, flavour and special tags"
       ) {
-        DrinkTagsSettingsView(selectedBrandID: selectedBrandID, isEmbedded: true)
+        DrinkTagsSettingsView(
+          selectedBrandID: selectedBrandID,
+          isEmbedded: true,
+          indexSnapshot: indexSnapshot,
+          resolveTag: resolveTag
+        )
       }
 
       SippedSettingsSectionDivider()
@@ -673,7 +711,7 @@ struct TagsSettingsView: View {
         title: "Context Tags",
         subtitle: "Moods and occasions"
       ) {
-        ContextTagsSettingsView(isEmbedded: true)
+        ContextTagsSettingsView(isEmbedded: true, indexSnapshot: indexSnapshot)
       }
     }
   }
