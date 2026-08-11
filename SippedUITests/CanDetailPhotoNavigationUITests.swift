@@ -22,10 +22,19 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.tap()
 
-        // Once the title changes, the old photo identity must already be absent; the new decode is
-        // allowed to still be pending, but stale artwork is never an acceptable placeholder.
-        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 5))
+        let bravoDetail = app.descendants(matching: .any)[
+            "drink-detail.\(fixtureBrandID).61000000-0000-4000-8000-000000000002"
+        ]
+        XCTAssertTrue(bravoDetail.waitForExistence(timeout: 5))
+        // Route-keyed fallback metadata is available in B's first hierarchy. The cancelled A cache
+        // must not remain visible inside B even while secondary analysis is still pending.
+        XCTAssertTrue(bravoDetail.staticTexts["Bravo Landscape"].exists)
+        XCTAssertFalse(bravoDetail.staticTexts["Alpha Portrait"].exists)
+        // The new decode is allowed to still be pending, but stale artwork is never acceptable.
         XCTAssertFalse(app.buttons["Photo of Alpha Portrait"].exists)
+        let thumbnailMarker = app.staticTexts["can-detail.thumbnail-ready"]
+        XCTAssertTrue(thumbnailMarker.waitForExistence(timeout: 5))
+        XCTAssertTrue(thumbnailMarker.label.hasPrefix("Can Detail thumbnail ready from"))
         next.tap()
 
         XCTAssertTrue(app.staticTexts["Charlie Portrait"].waitForExistence(timeout: 5))
@@ -45,6 +54,113 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.buttons["Previous drink"].tap()
         XCTAssertTrue(app.staticTexts["Charlie Portrait"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Photo of Charlie Portrait"].waitForExistence(timeout: 1))
+        // Returning to the prefetched decoded image exercises the synchronous-memory-hit path;
+        // readiness must still publish even when no later loader state change is available.
+        XCTAssertTrue(thumbnailMarker.waitForExistence(timeout: 1))
+        XCTAssertTrue(thumbnailMarker.label.hasPrefix("Can Detail thumbnail ready from"))
+    }
+
+    func testReadinessMarkersReportCorePhotoSecondaryAndDecorationPhases() throws {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+
+        let core = app.staticTexts["can-detail.core-metadata-visible"]
+        let photo = app.staticTexts["can-detail.thumbnail-ready"]
+        let secondary = app.staticTexts["can-detail.secondary-content-ready"]
+        let decoration = app.staticTexts["can-detail.decorative-complete"]
+        XCTAssertTrue(core.waitForExistence(timeout: 5))
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondary.waitForExistence(timeout: 5))
+        XCTAssertTrue(decoration.waitForExistence(timeout: 5))
+
+        let coreMilliseconds = try timingValue(from: core)
+        let photoMilliseconds = try timingValue(from: photo)
+        let secondaryMilliseconds = try timingValue(from: secondary)
+        let decorationMilliseconds = try timingValue(from: decoration)
+        XCTAssertGreaterThanOrEqual(coreMilliseconds, 0)
+        XCTAssertGreaterThanOrEqual(photoMilliseconds, 0)
+        XCTAssertGreaterThanOrEqual(secondaryMilliseconds, coreMilliseconds)
+        XCTAssertGreaterThanOrEqual(decorationMilliseconds, coreMilliseconds)
+        // Keep the exact observed phase boundaries in the xcresult so a passing UI run remains a
+        // useful performance artefact instead of proving only that every readiness marker existed.
+        XCTContext.runActivity(named: String(
+            format: "Can Detail readiness ms: core %.3f, thumbnail %.3f, secondary %.3f, decoration %.3f",
+            coreMilliseconds,
+            photoMilliseconds,
+            secondaryMilliseconds,
+            decorationMilliseconds
+        )) { _ in }
+
+        // The no-photo record is terminal immediately and must replace the prior photo outcome,
+        // rather than waiting for the anti-flicker threshold or retaining Alpha's cache phase.
+        let next = app.buttons["Next drink"]
+        next.tap()
+        next.tap()
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Delta No Photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertEqual(photo.label, "Can Detail has no photo")
+        let noPhotoMilliseconds = try timingValue(from: photo)
+        XCTAssertGreaterThanOrEqual(noPhotoMilliseconds, 0)
+        XCTContext.runActivity(named: String(
+            format: "Can Detail no-photo terminal ms: %.3f",
+            noPhotoMilliseconds
+        )) { _ in }
+    }
+
+    func testSavedStoryImmediatelyReplacesThePublishedDetailSnapshot() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+        // Wait for secondary publication first so this specifically covers editing after the
+        // immutable cache snapshot has become the detail screen's preferred display source.
+        XCTAssertTrue(
+            app.staticTexts["can-detail.secondary-content-ready"]
+                .waitForExistence(timeout: 5)
+        )
+
+        let emptyStory = app.staticTexts["Add the story printed on the back of this can"]
+        scrollToElement(emptyStory, in: app)
+        emptyStory.tap()
+
+        let editor = app.textViews["Can story"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let savedStory = "A freshly saved readiness story."
+        editor.tap()
+        editor.typeText(savedStory)
+        app.buttons["Save"].tap()
+
+        // Dismissal refreshes only Alpha's display values; it must not wait for or rerun the
+        // collection-wide secondary analysis before showing the newly persisted text.
+        XCTAssertTrue(app.staticTexts[savedStory].waitForExistence(timeout: 5))
+    }
+
+    func testSavedCoreEditImmediatelyReplacesThePublishedDetailSnapshot() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+        // Force the route into the exact state that used to be stale: the immutable secondary
+        // snapshot is already preferred before the edit form changes the live SwiftData object.
+        XCTAssertTrue(
+            app.staticTexts["can-detail.secondary-content-ready"]
+                .waitForExistence(timeout: 5)
+        )
+
+        app.buttons["Edit"].tap()
+        let nameField = app.textFields["Can name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.tap()
+        nameField.typeText(" Updated")
+        app.buttons["Save"].tap()
+
+        // Core display data refreshes locally during dismissal. Record badges and Similar Drinks
+        // may continue recomputing, but the saved name must never show the old snapshot meanwhile.
+        XCTAssertTrue(app.staticTexts["Alpha Portrait Updated"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Alpha Portrait"].exists)
     }
 
     func testSingleStepArrowsReturnAndRespectBoundaries() {
@@ -462,6 +578,11 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
             object: element
         )
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 3), .completed)
+    }
+
+    private func timingValue(from element: XCUIElement) throws -> Double {
+        let value = try XCTUnwrap(element.value as? String)
+        return try XCTUnwrap(Double(value))
     }
 
 }
