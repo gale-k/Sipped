@@ -1,6 +1,161 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import Combine
+import os
+
+// Detached import workers report through an operation-scoped relay. A cancelled or superseded
+// file can therefore never publish stale progress or replace the preview from a newer selection.
+final class ExpeditionImportProgressRelay: ObservableObject {
+    nonisolated private struct OperationBoundaryState: Sendable {
+        var operationID: UUID?
+        var isCancellable = false
+        var cancellationRequested = false
+    }
+
+    @Published private(set) var progress: ExpeditionImportProgress?
+    private var operationID: UUID?
+    private let operationBoundary = OSAllocatedUnfairLock(
+        initialState: OperationBoundaryState()
+    )
+
+    func begin(_ operationID: UUID, progress: ExpeditionImportProgress) {
+        self.operationID = operationID
+        self.progress = progress
+        operationBoundary.withLock { state in
+            state.operationID = operationID
+            state.isCancellable = progress.isCancellable
+            state.cancellationRequested = false
+        }
+    }
+
+    func update(_ progress: ExpeditionImportProgress, for operationID: UUID) {
+        guard self.operationID == operationID else { return }
+        self.progress = progress
+    }
+
+    func finish(_ operationID: UUID) {
+        guard self.operationID == operationID else { return }
+        self.operationID = nil
+        progress = nil
+        operationBoundary.withLock { state in
+            guard state.operationID == operationID else { return }
+            state = OperationBoundaryState()
+        }
+    }
+
+    func isCurrent(_ operationID: UUID) -> Bool {
+        self.operationID == operationID
+    }
+
+    nonisolated func report(_ progress: ExpeditionImportProgress, operationID: UUID) {
+        let belongsToCurrentOperation = operationBoundary.withLock { state in
+            guard state.operationID == operationID else { return false }
+            // The detached worker crosses its cancellation boundary synchronously here. A cancel
+            // request either wins this lock and is observed before mutation, or loses and cannot
+            // claim that the now-applying transaction was cancelled.
+            state.isCancellable = progress.isCancellable
+            return true
+        }
+        guard belongsToCurrentOperation else { return }
+        Task { @MainActor [weak self] in
+            self?.update(progress, for: operationID)
+        }
+    }
+
+    nonisolated func requestCancellation() -> Bool {
+        operationBoundary.withLock { state in
+            guard state.operationID != nil, state.isCancellable else { return false }
+            state.cancellationRequested = true
+            return true
+        }
+    }
+
+    nonisolated func cancellationWasRequested(for operationID: UUID) -> Bool {
+        operationBoundary.withLock { state in
+            state.operationID == operationID && state.cancellationRequested
+        }
+    }
+}
+
+// Matching uses a private context, so any other context save invalidates the values it indexed.
+// The lock is read synchronously by the worker immediately before mutation and durable save.
+private final class ExpeditionImportStoreChangeMonitor: @unchecked Sendable {
+    private let observedSave = OSAllocatedUnfairLock(initialState: false)
+    private let notificationCenter: NotificationCenter
+    private var observer: NSObjectProtocol?
+
+    init(notificationCenter: NotificationCenter = .default) {
+        self.notificationCenter = notificationCenter
+        observer = notificationCenter.addObserver(
+            forName: ModelContext.didSave,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.observedSave.withLock { $0 = true }
+        }
+    }
+
+    nonisolated var hasObservedSave: Bool {
+        observedSave.withLock { $0 }
+    }
+
+    deinit {
+        if let observer {
+            notificationCenter.removeObserver(observer)
+        }
+    }
+}
+
+private struct ExpeditionImportProgressOverlay: View {
+    let progress: ExpeditionImportProgress
+    let cancel: () -> Void
+
+    private var title: String {
+        switch progress.phase {
+        case .readingFile: "Reading expedition file…"
+        case .parsing: "Parsing expedition pack…"
+        case .validating: "Validating expedition pack…"
+        case .matching: "Matching collection drinks…"
+        case .applying: "Applying expedition import…"
+        case .saving: "Saving expedition import…"
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.black.opacity(0.24))
+                .ignoresSafeArea()
+            VStack(spacing: 14) {
+                ProgressView(
+                    value: Double(progress.completed),
+                    total: Double(max(progress.total, 1))
+                )
+                .sippedThemeTint()
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                    .multilineTextAlignment(.center)
+                if progress.isCancellable {
+                    Button("Cancel", role: .cancel, action: cancel)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("expedition.import.progress.cancel")
+                } else {
+                    Text("This final save cannot be cancelled safely.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(maxWidth: 320)
+            .padding(22)
+            .sippedGlassCardStyle(cornerRadius: 18)
+            .padding()
+        }
+        .accessibilityIdentifier("expedition.import.progress")
+    }
+}
 
 struct ExpeditionProgressSummary {
     let found: Int
@@ -35,11 +190,22 @@ struct ExpeditionProgressSummary {
 
     @MainActor
     init(pack: ExpeditionPack, cans: [Can], associations: [GlobalDrinkAssociation]) {
+        self.init(
+            pack: pack,
+            matchingIndex: ExpeditionStore.MatchingIndex(
+                cans: cans,
+                associations: associations
+            )
+        )
+    }
+
+    @MainActor
+    init(pack: ExpeditionPack, matchingIndex: ExpeditionStore.MatchingIndex) {
         var found = 0
         var wishlisted = 0
         var missing = 0
         for item in pack.items {
-            switch ExpeditionStore.match(item: item, cans: cans, associations: associations).state {
+            switch matchingIndex.match(item: item).state {
             case .found: found += 1
             case .wishlisted: wishlisted += 1
             case .missing: missing += 1
@@ -127,11 +293,13 @@ struct ExpeditionPacksView: View {
 
     @State private var showingFileImporter = false
     @State private var showingPasteImporter = false
-    @State private var pendingImport: PendingExpeditionImport?
+    @State private var pendingImport: PreparedExpeditionImport?
     @State private var forcedReplacement: ExpeditionPack?
     @State private var iconEditingPack: ExpeditionPack?
     @State private var packPendingDeletion: ExpeditionPack?
     @State private var message: String?
+    @State private var importTask: Task<Void, Never>?
+    @StateObject private var importProgressRelay = ExpeditionImportProgressRelay()
 
     private var brandPacks: [ExpeditionPack] {
         ExpeditionStore.packs(for: brandID, among: packs)
@@ -154,6 +322,12 @@ struct ExpeditionPacksView: View {
     }
 
     var body: some View {
+        // All pack cards share this owner-scoped projection for the current render, so adding a
+        // second pack does not rebuild or rescan the complete Can/association graph.
+        let matchingIndex = ExpeditionStore.MatchingIndex(
+            cans: cans,
+            associations: associations
+        )
         ScrollView {
             LazyVStack(spacing: 14) {
                 // Keep the navigation title short while preserving the selected-brand context in the screen itself.
@@ -171,7 +345,7 @@ struct ExpeditionPacksView: View {
                     .padding(.top, 70)
                 } else {
                     ForEach(orderedPacks) { pack in
-                        packCard(pack)
+                        packCard(pack, matchingIndex: matchingIndex)
                     }
                 }
             }
@@ -206,8 +380,9 @@ struct ExpeditionPacksView: View {
             handleFileImport(result)
         }
         .sheet(isPresented: $showingPasteImporter) {
-            PasteExpeditionJSONView { analysis in
-                acceptAnalysis(analysis)
+            PasteExpeditionJSONView { json in
+                showingPasteImporter = false
+                startPastedAnalysis(json)
             }
         }
         .sheet(item: $pendingImport) { pendingImport in
@@ -218,6 +393,8 @@ struct ExpeditionPacksView: View {
                     $0.packID == pendingImport.analysis.document.packID
                 },
                 forcedReplacement: forcedReplacement,
+                progress: importProgressRelay.progress,
+                onCancelOperation: cancelImportOperation,
                 onImport: { replacement in
                     importPack(pendingImport, replacing: replacement)
                 }
@@ -247,14 +424,26 @@ struct ExpeditionPacksView: View {
         } message: {
             Text(message ?? "")
         }
+        .overlay {
+            // Commit progress is rendered by the presented preview itself so it remains visible
+            // above the sheet. Analysis progress belongs to this owning screen.
+            if pendingImport == nil, let progress = importProgressRelay.progress {
+                ExpeditionImportProgressOverlay(
+                    progress: progress,
+                    cancel: cancelImportOperation
+                )
+            }
+        }
     }
 
-    private func packCard(_ pack: ExpeditionPack) -> some View {
+    private func packCard(
+        _ pack: ExpeditionPack,
+        matchingIndex: ExpeditionStore.MatchingIndex
+    ) -> some View {
         let isActive = ExpeditionStore.activePack(for: brandID, among: packs) === pack
         let summary = ExpeditionProgressSummary(
             pack: pack,
-            cans: cans,
-            associations: associations
+            matchingIndex: matchingIndex
         ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
@@ -391,59 +580,171 @@ struct ExpeditionPacksView: View {
     private func handleFileImport(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
-            let accessGranted = url.startAccessingSecurityScopedResource()
-            defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let analysis = try ExpeditionPackParser.analyze(at: url)
-                if let forcedReplacement, forcedReplacement.packID != analysis.document.packID {
-                    message = "Replacement JSON must use packID '\(forcedReplacement.packID)'."
-                } else {
-                    acceptAnalysis(analysis)
-                }
-            } catch {
-                message = error.localizedDescription
-            }
+            startFileAnalysis(at: url)
         case .failure(let error):
             message = error.localizedDescription
         }
     }
 
-    private func acceptAnalysis(_ analysis: ExpeditionImportAnalysis) {
-        do {
-            // Resolve portable pack provenance against every installed owner before previewing it.
-            // Display names never participate, so renaming either side cannot silently remap data.
-            let assignment = try ExpeditionStore.resolveBrandAssignment(
-                for: analysis,
-                ownerBrandID: brandID,
-                packs: packs,
-                associations: associations
-            )
-            pendingImport = PendingExpeditionImport(analysis: analysis, assignment: assignment)
-        } catch {
-            message = error.localizedDescription
+    private func startFileAnalysis(at url: URL) {
+        importTask?.cancel()
+        let operationID = UUID()
+        let ownerBrandID = brandID
+        let expectedReplacementPackID = forcedReplacement?.packID
+        let container = modelContext.container
+        let accessGranted = url.startAccessingSecurityScopedResource()
+        importProgressRelay.begin(
+            operationID,
+            progress: ExpeditionImportProgress(phase: .readingFile, completed: 0, total: 1)
+        )
+        let progressRelay = importProgressRelay
+        importTask = Task {
+            defer {
+                if accessGranted { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let prepared = try await ExpeditionStore.prepareImportInBackground(
+                    at: url,
+                    ownerBrandID: ownerBrandID,
+                    container: container,
+                    progress: { progress in
+                        progressRelay.report(progress, operationID: operationID)
+                    }
+                )
+                guard importProgressRelay.isCurrent(operationID) else { return }
+                if let expectedReplacementPackID,
+                   expectedReplacementPackID != prepared.analysis.document.packID {
+                    message = "Replacement JSON must use packID '\(expectedReplacementPackID)'."
+                } else {
+                    pendingImport = prepared
+                }
+                importProgressRelay.finish(operationID)
+                importTask = nil
+            } catch is CancellationError {
+                finishCancelledOperation(operationID)
+            } catch {
+                finishFailedOperation(operationID, error: error)
+            }
         }
     }
 
-    private func importPack(_ pendingImport: PendingExpeditionImport, replacing pack: ExpeditionPack?) {
-        do {
-            let imported = try ExpeditionStore.importPack(
-                pendingImport.analysis,
-                replacing: pack,
-                assignment: pendingImport.assignment,
-                context: modelContext
-            )
-            try ExpeditionStore.saveAutomaticMatches(
-                for: imported.items,
-                cans: cans,
-                associations: associations,
-                context: modelContext
-            )
-            self.pendingImport = nil
-            forcedReplacement = nil
-            message = pack == nil ? "Expedition pack imported." : "Expedition pack replaced."
-        } catch {
-            message = error.localizedDescription
+    private func startPastedAnalysis(_ json: String) {
+        importTask?.cancel()
+        let operationID = UUID()
+        let ownerBrandID = brandID
+        let expectedReplacementPackID = forcedReplacement?.packID
+        let container = modelContext.container
+        importProgressRelay.begin(
+            operationID,
+            progress: ExpeditionImportProgress(phase: .parsing, completed: 0, total: 1)
+        )
+        let progressRelay = importProgressRelay
+        importTask = Task {
+            do {
+                let prepared = try await ExpeditionStore.prepareImportInBackground(
+                    json: json,
+                    ownerBrandID: ownerBrandID,
+                    container: container,
+                    progress: { progress in
+                        progressRelay.report(progress, operationID: operationID)
+                    }
+                )
+                guard importProgressRelay.isCurrent(operationID) else { return }
+                if let expectedReplacementPackID,
+                   expectedReplacementPackID != prepared.analysis.document.packID {
+                    message = "Replacement JSON must use packID '\(expectedReplacementPackID)'."
+                } else {
+                    pendingImport = prepared
+                }
+                importProgressRelay.finish(operationID)
+                importTask = nil
+            } catch is CancellationError {
+                finishCancelledOperation(operationID)
+            } catch {
+                finishFailedOperation(operationID, error: error)
+            }
         }
+    }
+
+    private func importPack(
+        _ pendingImport: PreparedExpeditionImport,
+        replacing pack: ExpeditionPack?
+    ) {
+        importTask?.cancel()
+        let operationID = UUID()
+        let replacementPackInstanceID = pack?.instanceID
+        let isReplacement = replacementPackInstanceID != nil
+        let container = modelContext.container
+        let changeMonitor = ExpeditionImportStoreChangeMonitor()
+        importProgressRelay.begin(
+            operationID,
+            progress: ExpeditionImportProgress(
+                phase: .matching,
+                completed: 0,
+                total: max(pendingImport.analysis.document.items.count, 1)
+            )
+        )
+        let progressRelay = importProgressRelay
+        importTask = Task {
+            do {
+                let result = try await ExpeditionStore.commitImportInBackground(
+                    pendingImport,
+                    replacingPackInstanceID: replacementPackInstanceID,
+                    container: container,
+                    progress: { progress in
+                        progressRelay.report(progress, operationID: operationID)
+                    },
+                    shouldAbort: {
+                        changeMonitor.hasObservedSave
+                    },
+                    shouldCancel: {
+                        progressRelay.cancellationWasRequested(for: operationID)
+                    }
+                )
+                guard importProgressRelay.isCurrent(operationID) else { return }
+                modelContext.processPendingChanges()
+                importProgressRelay.finish(operationID)
+                importTask = nil
+                self.pendingImport = nil
+                forcedReplacement = nil
+                if result.didChangeStore {
+                    message = isReplacement
+                        ? "Expedition pack replaced."
+                        : "Expedition pack imported."
+                } else {
+                    message = "This expedition pack is already up to date."
+                }
+            } catch is CancellationError {
+                // Cancellation is observed only before the `.applying` boundary, so the preview
+                // remains open and the user can retry without any partial stored state.
+                finishCancelledOperation(operationID)
+            } catch {
+                guard importProgressRelay.isCurrent(operationID) else { return }
+                importProgressRelay.finish(operationID)
+                importTask = nil
+                self.pendingImport = nil
+                forcedReplacement = nil
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancelImportOperation() {
+        guard importProgressRelay.requestCancellation() else { return }
+        importTask?.cancel()
+    }
+
+    private func finishCancelledOperation(_ operationID: UUID) {
+        guard importProgressRelay.isCurrent(operationID) else { return }
+        importProgressRelay.finish(operationID)
+        importTask = nil
+    }
+
+    private func finishFailedOperation(_ operationID: UUID, error: Error) {
+        guard importProgressRelay.isCurrent(operationID) else { return }
+        importProgressRelay.finish(operationID)
+        importTask = nil
+        message = error.localizedDescription
     }
 
     private func setActive(_ pack: ExpeditionPack?) {
@@ -471,14 +772,6 @@ struct ExpeditionPacksView: View {
     }
 }
 
-// The preview must carry the exact assignment that passed preflight so its confirmation cannot
-// accidentally recompute identity from an editable display name or from a later UI selection.
-private struct PendingExpeditionImport: Identifiable {
-    let analysis: ExpeditionImportAnalysis
-    let assignment: ExpeditionBrandAssignment
-    var id: UUID { analysis.id }
-}
-
 private struct ExpeditionImportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
@@ -486,6 +779,8 @@ private struct ExpeditionImportPreviewView: View {
     let assignment: ExpeditionBrandAssignment
     let matchingPacks: [ExpeditionPack]
     let forcedReplacement: ExpeditionPack?
+    let progress: ExpeditionImportProgress?
+    let onCancelOperation: () -> Void
     let onImport: (ExpeditionPack?) -> Void
     @State private var selectedReplacementID: UUID?
 
@@ -569,21 +864,25 @@ private struct ExpeditionImportPreviewView: View {
             .navigationTitle("Import Preview")
             .sippedInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(progress != nil)
+                }
                 ToolbarItemGroup(placement: .confirmationAction) {
                     if matchingPacks.isEmpty {
-                        Button("Import into \(ownerBrandName)") { onImport(nil); dismiss() }
+                        Button("Import into \(ownerBrandName)") { onImport(nil) }
+                            .disabled(progress != nil)
                             .accessibilityIdentifier("expedition.import.preview.confirm")
                     } else {
                         Menu {
                             Button("Replace Existing") {
                                 onImport(selectedReplacement)
-                                dismiss()
                             }
-                            Button("Keep Both") { onImport(nil); dismiss() }
+                            Button("Keep Both") { onImport(nil) }
                         } label: {
                             Text("Import into \(ownerBrandName)")
                         }
+                        .disabled(progress != nil)
                         .accessibilityIdentifier("expedition.import.preview.confirm")
                     }
                 }
@@ -593,7 +892,16 @@ private struct ExpeditionImportPreviewView: View {
                     ?? matchingPacks.first(where: \ExpeditionPack.isActive)?.instanceID
                     ?? matchingPacks.max(by: { $0.importedAt < $1.importedAt })?.instanceID
             }
+            .overlay {
+                if let progress {
+                    ExpeditionImportProgressOverlay(
+                        progress: progress,
+                        cancel: onCancelOperation
+                    )
+                }
+            }
         }
+        .interactiveDismissDisabled(progress != nil)
     }
 
     private var selectedReplacement: ExpeditionPack? {
@@ -619,9 +927,8 @@ private struct ExpeditionImportPreviewView: View {
 
 private struct PasteExpeditionJSONView: View {
     @Environment(\.dismiss) private var dismiss
-    let onAnalysis: (ExpeditionImportAnalysis) -> Void
+    let onPreview: (String) -> Void
     @State private var json = ""
-    @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -635,9 +942,6 @@ private struct PasteExpeditionJSONView: View {
                     .scrollContentBackground(.hidden)
                     .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("expedition.import.paste.editor")
-                if let errorMessage {
-                    Text(errorMessage).font(.footnote).foregroundStyle(SippedThemeColor.dangerText)
-                }
             }
             .padding()
             .sippedScreenBackground()
@@ -655,13 +959,10 @@ private struct PasteExpeditionJSONView: View {
     }
 
     private func preview() {
-        do {
-            let analysis = try ExpeditionPackParser.analyze(data: Data(json.utf8))
-            onAnalysis(analysis)
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        // The parent owns the detached task and progress relay; this sheet contributes only the
+        // immutable source string, then dismisses so analysis progress remains visible.
+        onPreview(json)
+        dismiss()
     }
 }
 
@@ -695,13 +996,15 @@ struct ExpeditionPackDetailView: View {
     @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
 
-    private var rows: [ExpeditionDisplayRow] {
+    private func rows(
+        using matchingIndex: ExpeditionStore.MatchingIndex
+    ) -> [ExpeditionDisplayRow] {
         let mapped = pack.items.map { item in
-            let match = ExpeditionStore.match(item: item, cans: cans, associations: associations)
+            let resolution = matchingIndex.resolve(item: item)
             return ExpeditionDisplayRow(
                 item: item,
-                match: match,
-                can: match.drinkBackupID.flatMap { id in cans.first { $0.backupID == id } }
+                match: resolution.result,
+                can: resolution.can
             )
         }
         let filtered = mapped.filter { row in
@@ -723,11 +1026,20 @@ struct ExpeditionPackDetailView: View {
     }
 
     var body: some View {
+        // Rows, header counts and link actions share one immutable projection for this render.
+        // This keeps navigation proportional to the number of models instead of their cross-product.
+        let matchingIndex = ExpeditionStore.MatchingIndex(
+            cans: cans,
+            associations: associations
+        )
+        let visibleRows = rows(using: matchingIndex)
         ScrollView {
             LazyVStack(spacing: 14) {
-                header
+                header(matchingIndex: matchingIndex)
                 filterBar
-                ForEach(rows) { row in itemCard(row) }
+                ForEach(visibleRows) { row in
+                    itemCard(row, matchingIndex: matchingIndex)
+                }
             }
             .padding()
         }
@@ -750,13 +1062,20 @@ struct ExpeditionPackDetailView: View {
                 }
             }
         }
-        .task {
-            try? ExpeditionStore.saveAutomaticMatches(
-                for: pack.items,
-                cans: cans,
-                associations: associations,
-                context: modelContext
-            )
+        .task(id: pack.instanceID) {
+            let changeMonitor = ExpeditionImportStoreChangeMonitor()
+            do {
+                _ = try await ExpeditionStore.saveAutomaticMatchesInBackground(
+                    forPackInstanceID: pack.instanceID,
+                    container: modelContext.container,
+                    shouldAbort: { changeMonitor.hasObservedSave }
+                )
+                modelContext.processPendingChanges()
+            } catch is CancellationError {
+                // Leaving Pack Detail cancels planning before any private-context mutation begins.
+            } catch {
+                message = error.localizedDescription
+            }
         }
         .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
             // A previously selected wishlist-only filter falls back to Missing, where those
@@ -802,11 +1121,12 @@ struct ExpeditionPackDetailView: View {
         } message: { Text(message ?? "") }
     }
 
-    private var header: some View {
+    private func header(
+        matchingIndex: ExpeditionStore.MatchingIndex
+    ) -> some View {
         let summary = ExpeditionProgressSummary(
             pack: pack,
-            cans: cans,
-            associations: associations
+            matchingIndex: matchingIndex
         ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
@@ -860,7 +1180,10 @@ struct ExpeditionPackDetailView: View {
         }
     }
 
-    private func itemCard(_ row: ExpeditionDisplayRow) -> some View {
+    private func itemCard(
+        _ row: ExpeditionDisplayRow,
+        matchingIndex: ExpeditionStore.MatchingIndex
+    ) -> some View {
         let state = presentedState(for: row)
         return VStack(alignment: .leading, spacing: 12) {
             Button {
@@ -909,7 +1232,9 @@ struct ExpeditionPackDetailView: View {
                             Button("Add to Wishlist", systemImage: "star.fill") { presentedSheet = .add(.init(item: row.item, status: .wishlist)) }
                         }
                         Divider()
-                        Button("Link to Existing Drink", systemImage: "link") { presentedSheet = .link(linkRequest(for: row.item)) }
+                        Button("Link to Existing Drink", systemImage: "link") {
+                            presentedSheet = .link(linkRequest(for: row.item, matchingIndex: matchingIndex))
+                        }
                         Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
                     } label: {
                         ExpeditionMenuPillLabel(title: "Add or Link")
@@ -921,7 +1246,9 @@ struct ExpeditionPackDetailView: View {
                 GlassEffectContainer {
                     Menu {
                         if let can = row.can { Button("View \(can.name)", systemImage: "arrow.right.circle") { openCan(can) } }
-                        Button("Change Linked Drink", systemImage: "link.badge.plus") { presentedSheet = .link(linkRequest(for: row.item)) }
+                        Button("Change Linked Drink", systemImage: "link.badge.plus") {
+                            presentedSheet = .link(linkRequest(for: row.item, matchingIndex: matchingIndex))
+                        }
                         Button("Remove Association", systemImage: "link.badge.minus", role: .destructive) { removeLink(row.item) }
                         Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
                     } label: {
@@ -979,11 +1306,14 @@ struct ExpeditionPackDetailView: View {
         return "\(item.availability) • \(presentation.availabilityText)"
     }
 
-    private func linkRequest(for item: ExpeditionItem) -> ExpeditionLinkRequest {
+    private func linkRequest(
+        for item: ExpeditionItem,
+        matchingIndex: ExpeditionStore.MatchingIndex
+    ) -> ExpeditionLinkRequest {
         ExpeditionLinkRequest(
             ownerBrandID: item.resolvedBrandID ?? pack.resolvedBrandID,
             globalDrinkKey: item.globalDrinkKey,
-            currentDrinkBackupID: ExpeditionStore.linkedCan(for: item, cans: cans, associations: associations)?.backupID
+            currentDrinkBackupID: matchingIndex.linkedCan(for: item)?.backupID
         )
     }
 

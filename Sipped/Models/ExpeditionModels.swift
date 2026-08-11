@@ -332,6 +332,38 @@ nonisolated struct ExpeditionImportAnalysis: Identifiable, Sendable {
     var resolvedBrandID: BrandID? { sourceBrandID }
 }
 
+// Import work reports value-only phase snapshots so a detached parser or matcher can update the
+// UI without carrying SwiftData models across executors. Applying and saving form one atomic,
+// deliberately non-cancellable boundary; every earlier phase may be cancelled safely.
+nonisolated struct ExpeditionImportProgress: Equatable, Sendable {
+    nonisolated enum Phase: String, Sendable {
+        case readingFile
+        case parsing
+        case validating
+        case matching
+        case applying
+        case saving
+    }
+
+    let phase: Phase
+    let completed: Int
+    let total: Int
+
+    var isCancellable: Bool {
+        phase != .applying && phase != .saving
+    }
+}
+
+// Preparation publishes only portable values. The assignment is resolved against a background
+// context and is revalidated immediately before commit so a long-lived preview cannot bypass the
+// one-source-to-one-owner ledger established by issues #183 and #184.
+nonisolated struct PreparedExpeditionImport: Identifiable, Sendable {
+    let analysis: ExpeditionImportAnalysis
+    let assignment: ExpeditionBrandAssignment
+
+    var id: UUID { analysis.id }
+}
+
 nonisolated enum ExpeditionImportError: LocalizedError, Equatable {
     case unreadableFile
     case invalidJSON(String)
@@ -360,6 +392,15 @@ nonisolated enum ExpeditionPackParser {
     ]
 
     static func analyze(data: Data) throws -> ExpeditionImportAnalysis {
+        try analyze(data: data, progress: { _ in })
+    }
+
+    static func analyze(
+        data: Data,
+        progress: @escaping @Sendable (ExpeditionImportProgress) -> Void
+    ) throws -> ExpeditionImportAnalysis {
+        try Task.checkCancellation()
+        progress(ExpeditionImportProgress(phase: .parsing, completed: 0, total: 1))
         let document: ExpeditionPackDocument
         do {
             document = try JSONDecoder().decode(ExpeditionPackDocument.self, from: data)
@@ -367,8 +408,11 @@ nonisolated enum ExpeditionPackParser {
             throw ExpeditionImportError.invalidJSON(error.localizedDescription)
         }
 
+        try Task.checkCancellation()
+
         var errors: [String] = []
         var warnings: [String] = unknownKeyWarnings(in: data)
+        progress(ExpeditionImportProgress(phase: .parsing, completed: 1, total: 1))
         let trimmedPackID = document.packID.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedTitle = document.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let geography = document.countryOrRegion?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -410,9 +454,23 @@ nonisolated enum ExpeditionPackParser {
             warnings.append("lastUpdated is in the future.")
         }
 
+        let validationTotal = max(document.items.count, 1)
+        progress(ExpeditionImportProgress(
+            phase: .validating,
+            completed: 0,
+            total: validationTotal
+        ))
         var itemIDs: Set<String> = []
         var globalKeys: Set<String> = []
         for (index, item) in document.items.enumerated() {
+            if index.isMultiple(of: 32) {
+                try Task.checkCancellation()
+                progress(ExpeditionImportProgress(
+                    phase: .validating,
+                    completed: index,
+                    total: validationTotal
+                ))
+            }
             let label = "items[\(index)]"
             let itemID = item.itemID.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = item.globalDrinkKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -450,12 +508,28 @@ nonisolated enum ExpeditionPackParser {
         }
 
         guard errors.isEmpty else { throw ExpeditionImportError.validation(errors) }
+        progress(ExpeditionImportProgress(
+            phase: .validating,
+            completed: validationTotal,
+            total: validationTotal
+        ))
         return ExpeditionImportAnalysis(document: document, lastUpdated: lastUpdated, warnings: warnings)
     }
 
     static func analyze(at url: URL) throws -> ExpeditionImportAnalysis {
+        try analyze(at: url, progress: { _ in })
+    }
+
+    static func analyze(
+        at url: URL,
+        progress: @escaping @Sendable (ExpeditionImportProgress) -> Void
+    ) throws -> ExpeditionImportAnalysis {
+        try Task.checkCancellation()
+        progress(ExpeditionImportProgress(phase: .readingFile, completed: 0, total: 1))
         guard let data = try? Data(contentsOf: url) else { throw ExpeditionImportError.unreadableFile }
-        return try analyze(data: data)
+        try Task.checkCancellation()
+        progress(ExpeditionImportProgress(phase: .readingFile, completed: 1, total: 1))
+        return try analyze(data: data, progress: progress)
     }
 
     private static func isValidGlobalDrinkKey(_ value: String) -> Bool {
@@ -520,6 +594,268 @@ nonisolated struct ExpeditionMatchResult: Sendable, Equatable {
     let isAmbiguous: Bool
 }
 
+// These immutable inputs preserve stable Can identity while the import worker builds its matching
+// plan. A backup ID is not sufficient because legitimate collection rows may share one legacy ID.
+nonisolated struct ExpeditionAutomaticMatchItemInput: Sendable, Equatable {
+    let ownerBrandIDRaw: String?
+    let item: ExpeditionItemSnapshot
+}
+
+nonisolated struct ExpeditionAutomaticMatchCanInput: Sendable, Equatable {
+    let syncID: UUID
+    let backupID: UUID
+    let ownerBrandIDRaw: String?
+    let name: String
+    let statusRawValue: String
+}
+
+nonisolated struct ExpeditionAutomaticMatchAssociationInput: Sendable, Equatable {
+    let ownerBrandIDRaw: String?
+    let globalDrinkKey: String
+    let targetCanSyncID: UUID?
+    let requiresResolution: Bool
+}
+
+nonisolated struct ExpeditionAutomaticMatchLink: Sendable, Equatable {
+    let ownerBrandIDRaw: String
+    let globalDrinkKey: String
+    let targetCanSyncID: UUID
+    let targetDrinkBackupID: UUID
+    let lastKnownDrinkName: String
+}
+
+nonisolated struct ExpeditionAutomaticMatchStatistics: Sendable, Equatable {
+    let itemCount: Int
+    let canCount: Int
+    let associationCount: Int
+    let candidateLookupCount: Int
+    let matchedCount: Int
+    let ambiguousCount: Int
+    let noMatchCount: Int
+    let existingAssociationCount: Int
+    let alreadyLinkedTargetCount: Int
+}
+
+nonisolated struct ExpeditionAutomaticMatchPlan: Sendable, Equatable {
+    let links: [ExpeditionAutomaticMatchLink]
+    let statistics: ExpeditionAutomaticMatchStatistics
+}
+
+// One owner/name index replaces the former per-item collection scans. Planning is deterministic:
+// source order wins only after originalOrder and the portable global key have established a stable
+// ordering, and two distinct Can sync IDs always remain ambiguous even if backup IDs are equal.
+nonisolated enum ExpeditionAutomaticMatchPlanner {
+    private struct OwnerNameKey: Hashable {
+        let ownerBrandIDRaw: String
+        let normalizedName: String
+    }
+
+    private struct AssociationKey: Hashable {
+        let ownerBrandIDRaw: String
+        let globalDrinkKey: String
+    }
+
+    // A bucket never retains an unbounded candidate list. Its second record permanently changes
+    // the key to ambiguous, which keeps repeated-name inputs linear and treats duplicate sync IDs
+    // as corrupt identities rather than silently collapsing two stored Cans into one.
+    private enum NameBucket {
+        case unique(UUID)
+        case ambiguous
+
+        mutating func insert(_ syncID: UUID) {
+            switch self {
+            case .unique:
+                self = .ambiguous
+            case .ambiguous:
+                break
+            }
+        }
+    }
+
+    private enum StableIdentityBucket {
+        case unique(ExpeditionAutomaticMatchCanInput)
+        case ambiguous
+
+        mutating func insert(_ can: ExpeditionAutomaticMatchCanInput) {
+            switch self {
+            case .unique:
+                self = .ambiguous
+            case .ambiguous:
+                break
+            }
+        }
+    }
+
+    static func makePlan(
+        items: [ExpeditionAutomaticMatchItemInput],
+        cans: [ExpeditionAutomaticMatchCanInput],
+        associations: [ExpeditionAutomaticMatchAssociationInput],
+        progress: @escaping @Sendable (ExpeditionImportProgress) -> Void = { _ in }
+    ) throws -> ExpeditionAutomaticMatchPlan {
+        try Task.checkCancellation()
+        var cansBySyncID: [UUID: StableIdentityBucket] = [:]
+        var cansByOwnerAndName: [OwnerNameKey: NameBucket] = [:]
+        cansBySyncID.reserveCapacity(cans.count)
+        for (index, can) in cans.enumerated() {
+            if index.isMultiple(of: 64) { try Task.checkCancellation() }
+            if var bucket = cansBySyncID[can.syncID] {
+                bucket.insert(can)
+                cansBySyncID[can.syncID] = bucket
+            } else {
+                cansBySyncID[can.syncID] = .unique(can)
+            }
+            guard let ownerBrandIDRaw = can.ownerBrandIDRaw else { continue }
+            let normalizedName = ExpeditionMatchingEngine.normalizedName(can.name)
+            guard !normalizedName.isEmpty else { continue }
+            let key = OwnerNameKey(
+                ownerBrandIDRaw: ownerBrandIDRaw,
+                normalizedName: normalizedName
+            )
+            if var bucket = cansByOwnerAndName[key] {
+                bucket.insert(can.syncID)
+                cansByOwnerAndName[key] = bucket
+            } else {
+                cansByOwnerAndName[key] = .unique(can.syncID)
+            }
+        }
+
+        var knownAssociations: Set<AssociationKey> = []
+        var linkedTargets: Set<UUID> = []
+        knownAssociations.reserveCapacity(associations.count)
+        linkedTargets.reserveCapacity(associations.count)
+        for association in associations {
+            if let ownerBrandIDRaw = association.ownerBrandIDRaw {
+                knownAssociations.insert(AssociationKey(
+                    ownerBrandIDRaw: ownerBrandIDRaw,
+                    globalDrinkKey: association.globalDrinkKey
+                ))
+            }
+            if !association.requiresResolution, let targetCanSyncID = association.targetCanSyncID {
+                linkedTargets.insert(targetCanSyncID)
+            }
+        }
+
+        let orderedItems = items.sorted { lhs, rhs in
+            if lhs.item.originalOrder != rhs.item.originalOrder {
+                return lhs.item.originalOrder < rhs.item.originalOrder
+            }
+            return lhs.item.globalDrinkKey < rhs.item.globalDrinkKey
+        }
+        let total = max(orderedItems.count, 1)
+        var links: [ExpeditionAutomaticMatchLink] = []
+        var candidateLookupCount = 0
+        var ambiguousCount = 0
+        var noMatchCount = 0
+        var existingAssociationCount = 0
+        var alreadyLinkedTargetCount = 0
+        progress(ExpeditionImportProgress(phase: .matching, completed: 0, total: total))
+
+        for (index, input) in orderedItems.enumerated() {
+            if index.isMultiple(of: 32) {
+                try Task.checkCancellation()
+                progress(ExpeditionImportProgress(
+                    phase: .matching,
+                    completed: index,
+                    total: total
+                ))
+            }
+            guard let ownerBrandIDRaw = input.ownerBrandIDRaw else {
+                noMatchCount += 1
+                continue
+            }
+            let associationKey = AssociationKey(
+                ownerBrandIDRaw: ownerBrandIDRaw,
+                globalDrinkKey: input.item.globalDrinkKey
+            )
+            guard !knownAssociations.contains(associationKey) else {
+                existingAssociationCount += 1
+                continue
+            }
+
+            let candidateNames = ExpeditionMatchingEngine.candidateNames(for: input.item)
+            candidateLookupCount += candidateNames.count
+            var candidateSyncID: UUID?
+            var candidatesAreAmbiguous = false
+            for candidateName in candidateNames {
+                guard let bucket = cansByOwnerAndName[
+                    OwnerNameKey(
+                        ownerBrandIDRaw: ownerBrandIDRaw,
+                        normalizedName: candidateName
+                    )
+                ] else {
+                    continue
+                }
+                switch bucket {
+                case .unique(let syncID):
+                    if let candidateSyncID, candidateSyncID != syncID {
+                        candidatesAreAmbiguous = true
+                    } else {
+                        candidateSyncID = syncID
+                    }
+                case .ambiguous:
+                    candidatesAreAmbiguous = true
+                }
+            }
+            var target: ExpeditionAutomaticMatchCanInput?
+            if !candidatesAreAmbiguous, let candidateSyncID {
+                switch cansBySyncID[candidateSyncID] {
+                case .unique(let unique):
+                    target = unique
+                case .ambiguous:
+                    // Two stored records carrying one supposedly stable identity are still two
+                    // candidates and must remain unresolved.
+                    candidatesAreAmbiguous = true
+                case nil:
+                    break
+                }
+            }
+            guard !candidatesAreAmbiguous, let target else {
+                if candidatesAreAmbiguous {
+                    ambiguousCount += 1
+                } else {
+                    noMatchCount += 1
+                }
+                continue
+            }
+            guard !linkedTargets.contains(target.syncID) else {
+                alreadyLinkedTargetCount += 1
+                continue
+            }
+
+            links.append(ExpeditionAutomaticMatchLink(
+                ownerBrandIDRaw: ownerBrandIDRaw,
+                globalDrinkKey: input.item.globalDrinkKey,
+                targetCanSyncID: target.syncID,
+                targetDrinkBackupID: target.backupID,
+                lastKnownDrinkName: target.name
+            ))
+            knownAssociations.insert(associationKey)
+            linkedTargets.insert(target.syncID)
+        }
+
+        try Task.checkCancellation()
+        progress(ExpeditionImportProgress(
+            phase: .matching,
+            completed: total,
+            total: total
+        ))
+        return ExpeditionAutomaticMatchPlan(
+            links: links,
+            statistics: ExpeditionAutomaticMatchStatistics(
+                itemCount: items.count,
+                canCount: cans.count,
+                associationCount: associations.count,
+                candidateLookupCount: candidateLookupCount,
+                matchedCount: links.count,
+                ambiguousCount: ambiguousCount,
+                noMatchCount: noMatchCount,
+                existingAssociationCount: existingAssociationCount,
+                alreadyLinkedTargetCount: alreadyLinkedTargetCount
+            )
+        )
+    }
+}
+
 // Fuzzy results are suggestions only. The UI must ask the user before turning one into an association.
 nonisolated struct ExpeditionFuzzyMatchCandidate: Sendable, Equatable {
     let drinkBackupID: UUID
@@ -540,11 +876,7 @@ nonisolated enum ExpeditionMatchingEngine {
             return result(for: drink, usedSavedAssociation: true)
         }
 
-        let candidateNames = Set(
-            ([item.canonicalName, "\(item.brand) \(item.canonicalName)"] + item.aliases + item.aliases.map { "\(item.brand) \($0)" })
-                .map(normalizedName)
-                .filter { !$0.isEmpty }
-        )
+        let candidateNames = candidateNames(for: item)
         let candidates = drinks.filter { candidateNames.contains(normalizedName($0.name)) }
         guard candidates.count == 1, let drink = candidates.first else {
             return ExpeditionMatchResult(state: .missing, drinkBackupID: nil, usedSavedAssociation: false, isAmbiguous: candidates.count > 1)
@@ -609,6 +941,18 @@ nonisolated enum ExpeditionMatchingEngine {
         return tokens.joined(separator: " ")
     }
 
+    // Exact and indexed matching must derive precisely the same names. Keeping the expansion in
+    // one value-only helper prevents the performance path from drifting from established aliases.
+    static func candidateNames(for item: ExpeditionItemSnapshot) -> Set<String> {
+        Set(
+            ([item.canonicalName, "\(item.brand) \(item.canonicalName)"]
+                + item.aliases
+                + item.aliases.map { "\(item.brand) \($0)" })
+                .map(normalizedName)
+                .filter { !$0.isEmpty }
+        )
+    }
+
     private static func fuzzySimilarity(_ lhs: String, _ rhs: String) -> Double {
         if lhs == rhs { return 1 }
         let lhsCharacters = Array(lhs)
@@ -641,7 +985,9 @@ nonisolated enum ExpeditionMatchingEngine {
         return max(editSimilarity, tokenSimilarity * 0.95)
     }
 
-    private static func result(for drink: ExpeditionDrinkSnapshot, usedSavedAssociation: Bool) -> ExpeditionMatchResult {
+    // Indexed store projections use the same status mapping as the value-only matcher so the
+    // performance path cannot silently disagree with existing wishlist/found presentation.
+    static func result(for drink: ExpeditionDrinkSnapshot, usedSavedAssociation: Bool) -> ExpeditionMatchResult {
         let state: ExpeditionItemState = drink.statusRawValue == "Wishlist" ? .wishlisted : .found
         return ExpeditionMatchResult(
             state: state,
