@@ -145,6 +145,36 @@ struct RootView: View {
         .environment(\.wishlistFeaturesEnabled, wishlistFeaturesEnabled)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
+        .overlay(alignment: .topLeading) {
+            uiTestQuiescenceProbe
+        }
+    }
+
+    @ViewBuilder
+    private var uiTestQuiescenceProbe: some View {
+        #if DEBUG
+        if SippedUITestConfiguration.isActive,
+           ProcessInfo.processInfo.environment[
+               "SIPPED_TEST_BACKGROUND_QUIESCENCE_PROBE"
+           ] == "1" {
+            // This opt-in button performs no mutation, navigation or animation. Its transparent
+            // 44-point target isolates XCTest event delivery and idle waiting from product work.
+            Button(action: {}) {
+                Rectangle()
+                    .fill(Color.black.opacity(0.02))
+                    .frame(width: 44, height: 44)
+                    .overlay {
+                        Text("Automation no-op")
+                            .font(.system(size: 1))
+                            .opacity(0.01)
+                    }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 72)
+            .padding(.leading, 8)
+            .accessibilityIdentifier("sipped.background.no-op")
+        }
+        #endif
     }
 
     private var dailyAccessibilityProfile: DailyAppearanceAccessibilityProfile {

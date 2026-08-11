@@ -166,6 +166,14 @@ struct SippedApp: App {
                 brandPreferencesController.themeProjection
             )
             #if DEBUG
+            // All themed backgrounds consume one transient process policy. Normal DEBUG and every
+            // Release launch retain production motion; isolated UI tests freeze unless opted in.
+            .environment(
+                \.sippedBackgroundMotionExecutionContext,
+                SippedBackgroundMotionExecutionContext.resolve(
+                    environment: ProcessInfo.processInfo.environment
+                )
+            )
             // UI audits inject accessibility values before the first SwiftUI view is built. This
             // avoids UIKit applying launch-default overrides midway through NavigationStack mount.
             .modifier(SippedUITestAccessibilityEnvironmentModifier())
