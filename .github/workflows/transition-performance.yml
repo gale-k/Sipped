@@ -69,7 +69,7 @@ jobs:
             -parallel-testing-enabled NO \
             build-for-testing
 
-      - name: Run representative transition distributions
+      - name: Configure transition test environment
         run: |
           # Xcode does not forward arbitrary shell variables into the XCTest runner. Inject the
           # exact CI contract into its generated run specification before test-without-building.
@@ -80,6 +80,7 @@ jobs:
             echo "No generated xctestrun file was found." >&2
             exit 66
           fi
+          echo "SIPPED_XCTESTRUN_PATH=$xctestrun_path" >> "$GITHUB_ENV"
           environment_path="TestConfigurations.0.TestTargets.0.EnvironmentVariables"
           plutil -insert "$environment_path.SIPPED_TRANSITION_SAMPLE_COUNT" \
             -string "20" "$xctestrun_path"
@@ -92,21 +93,48 @@ jobs:
           plutil -p "$xctestrun_path" | grep -E \
             'SIPPED_TRANSITION_(SAMPLE_COUNT|HOSTED_CI|CONFIGURATION|GIT_SHA)'
 
+      - name: Run warm launch distribution
+        id: warm_launch
+        continue-on-error: true
+        run: |
+          # Warm launch runs in its own fresh XCTest process before the long representative loop.
+          # This prevents accumulated simulator/test-runner state from contaminating launch time.
           xcodebuild \
-            -xctestrun "$xctestrun_path" \
+            -xctestrun "$SIPPED_XCTESTRUN_PATH" \
+            -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
+            -resultBundlePath "$RUNNER_TEMP/SippedTransitionWarm.xcresult" \
+            -parallel-testing-enabled NO \
+            test-without-building \
+            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests/testWarmLaunchMetricsUseFiveExplicitIterations
+
+      - name: Run representative transition distributions
+        id: representative_transitions
+        continue-on-error: true
+        run: |
+          xcodebuild \
+            -xctestrun "$SIPPED_XCTESTRUN_PATH" \
             -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
             -resultBundlePath "$RUNNER_TEMP/SippedTransitionUI.xcresult" \
             -parallel-testing-enabled NO \
             test-without-building \
-            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests
+            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests/testRepresentativeFrameBasedTransitions
 
-      - name: Export machine-readable evidence
+      - name: Export warm launch evidence
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/SippedTransitionWarm.xcresult" ]]; then
+            scripts/export_transition_performance_artifacts.sh \
+              "$RUNNER_TEMP/SippedTransitionWarm.xcresult" \
+              "$RUNNER_TEMP/SippedTransitionEvidence/warm-launch"
+          fi
+
+      - name: Export representative transition evidence
         if: always()
         run: |
           if [[ -d "$RUNNER_TEMP/SippedTransitionUI.xcresult" ]]; then
             scripts/export_transition_performance_artifacts.sh \
               "$RUNNER_TEMP/SippedTransitionUI.xcresult" \
-              "$RUNNER_TEMP/SippedTransitionEvidence"
+              "$RUNNER_TEMP/SippedTransitionEvidence/representative-transitions"
           fi
 
       - name: Upload transition reports
@@ -119,3 +147,13 @@ jobs:
           path: ${{ runner.temp }}/SippedTransitionEvidence
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce transition performance result
+        if: always()
+        run: |
+          if [[ "${{ steps.warm_launch.outcome }}" != "success" \
+            || "${{ steps.representative_transitions.outcome }}" != "success" ]]; then
+            echo "Warm launch outcome: ${{ steps.warm_launch.outcome }}" >&2
+            echo "Representative transition outcome: ${{ steps.representative_transitions.outcome }}" >&2
+            exit 1
+          fi

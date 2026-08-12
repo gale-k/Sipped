@@ -191,8 +191,8 @@ nonisolated struct SippedTransitionPerformanceReport: Codable, Equatable, Sendab
 }
 
 // CI reports every descriptive statistic even though gates use robust medians and a permitted
-// minority of slow runs. That makes variability visible without failing on one noisy simulator
-// frame, which would be equivalent to a five-sample p95/max gate.
+// minority of severe tail runs. The tail threshold is deliberately higher than the median budget:
+// using the same ceiling for both made ordinary hosted-runner jitter override a healthy median.
 nonisolated struct SippedTransitionDistribution: Codable, Equatable, Sendable {
     let sampleCount: Int
     let minimum: Double
@@ -231,6 +231,7 @@ nonisolated struct SippedTransitionPerformanceBudget: Equatable, Sendable {
     let maximumDecorativeMedianMilliseconds: Double?
     let maximumMedianOfRunMaximumFrameGapMilliseconds: Double
     let maximumSlowRunFraction: Double
+    let severeTailBudgetMultiplier: Double
 }
 
 nonisolated enum SippedTransitionGateFailure: String, Codable, Equatable, Hashable, Sendable {
@@ -269,6 +270,7 @@ nonisolated enum SippedTransitionPerformanceGate {
             values: reports.compactMap { $0.phases.firstMaterialFrame?.milliseconds },
             limit: budget.maximumFirstMaterialMedianMilliseconds,
             allowedSlowFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             failure: .firstMaterialFrame,
             to: &failures
         )
@@ -276,6 +278,7 @@ nonisolated enum SippedTransitionPerformanceGate {
             values: reports.compactMap { $0.phases.materialMotionEnd?.milliseconds },
             limit: budget.maximumMotionEndMedianMilliseconds,
             allowedSlowFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             failure: .materialMotion,
             to: &failures
         )
@@ -283,6 +286,7 @@ nonisolated enum SippedTransitionPerformanceGate {
             values: reports.compactMap { $0.phases.interactiveReady?.milliseconds },
             limit: budget.maximumInteractiveMedianMilliseconds,
             allowedSlowFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             failure: .interactiveReadiness,
             to: &failures
         )
@@ -291,6 +295,7 @@ nonisolated enum SippedTransitionPerformanceGate {
                 values: reports.compactMap { $0.phases.asyncContentComplete.milliseconds },
                 limit: limit,
                 allowedSlowFraction: budget.maximumSlowRunFraction,
+                severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
                 failure: .asyncContent,
                 to: &failures
             )
@@ -300,6 +305,7 @@ nonisolated enum SippedTransitionPerformanceGate {
                 values: reports.compactMap { $0.phases.decorativeAnimationComplete.milliseconds },
                 limit: limit,
                 allowedSlowFraction: budget.maximumSlowRunFraction,
+                severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
                 failure: .decorativeAnimation,
                 to: &failures
             )
@@ -308,6 +314,7 @@ nonisolated enum SippedTransitionPerformanceGate {
             values: reports.map { $0.frameAnalysis.maximumFrameIntervalMilliseconds },
             limit: budget.maximumMedianOfRunMaximumFrameGapMilliseconds,
             allowedSlowFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             failure: .frameCadence,
             to: &failures
         )
@@ -318,6 +325,7 @@ nonisolated enum SippedTransitionPerformanceGate {
         values: [Double],
         limit: Double,
         allowedSlowFraction: Double,
+        severeTailBudgetMultiplier: Double,
         failure: SippedTransitionGateFailure,
         to failures: inout [SippedTransitionGateFailure]
     ) {
@@ -326,11 +334,12 @@ nonisolated enum SippedTransitionPerformanceGate {
             return
         }
         let distribution = SippedTransitionDistribution(values)
-        let slowCount = values.filter { $0 > limit }.count
+        let severeTailLimit = limit * max(severeTailBudgetMultiplier, 1)
+        let severeTailCount = values.filter { $0 > severeTailLimit }.count
         let permittedSlowCount = max(Int(floor(Double(values.count) * allowedSlowFraction)), 1)
-        // Both conditions are distribution-based: a single isolated spike is retained in max/p95
-        // evidence but cannot fail a run whose median and remaining population stay within budget.
-        if distribution.median > limit || slowCount > permittedSlowCount {
+        // The median remains the product budget. A separate severe-tail ceiling catches repeated
+        // stalls without treating a moderate shared-runner tail as a population-wide regression.
+        if distribution.median > limit || severeTailCount > permittedSlowCount {
             failures.append(failure)
         }
     }

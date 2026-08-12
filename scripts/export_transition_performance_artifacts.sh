@@ -40,6 +40,18 @@ while true; do
   sleep 1
 done
 
+# Failed UI tests can attach hundreds of megabytes of screen recording even though the transition
+# contract is fully represented by its JSON samples. Filter both the files and manifest before CI
+# uploads the directory so a useful failure artefact remains small enough to inspect and retain.
+attachment_manifest="$output_directory/attachments/manifest.json"
+filtered_manifest="$output_directory/attachments/manifest.filtered.json"
+jq '
+  map(.attachments |= map(select(.exportedFileName | endswith(".json"))))
+  | map(select(.attachments | length > 0))
+' "$attachment_manifest" > "$filtered_manifest"
+mv "$filtered_manifest" "$attachment_manifest"
+find "$output_directory/attachments" -type f ! -name '*.json' -delete
+
 # The XCTest summary supplies the runner/test outcome alongside the app-clock samples. Keeping it
 # as JSON makes the uploaded artefact usable without opening Xcode or scraping console text.
 xcrun xcresulttool get test-results summary \

@@ -56,6 +56,34 @@ final class TransitionPerformanceHarnessTests: XCTestCase {
         XCTAssertTrue(failures.contains(.interactiveReadiness))
     }
 
+    func testModerateTailAboveMedianBudgetDoesNotOverrideHealthyMedian() {
+        let reports = [280, 300, 320, 700, 720, 740].map {
+            report(readiness: Double($0), motionEnd: 360)
+        }
+
+        let failures = SippedTransitionPerformanceGate.failures(
+            reports: reports,
+            scenario: .collectionPush,
+            budget: budget
+        )
+
+        XCTAssertFalse(failures.contains(.interactiveReadiness))
+    }
+
+    func testRepeatedSevereTailStillFailsWithHealthyMedian() {
+        let reports = [280, 300, 320, 340, 1_100, 1_200].map {
+            report(readiness: Double($0), motionEnd: 360)
+        }
+
+        let failures = SippedTransitionPerformanceGate.failures(
+            reports: reports,
+            scenario: .collectionPush,
+            budget: budget
+        )
+
+        XCTAssertTrue(failures.contains(.interactiveReadiness))
+    }
+
     func testProlongedVisibleMotionFailsEvenWhenReadinessIsUnchanged() {
         let reports = (0..<6).map { _ in report(readiness: 280, motionEnd: 900) }
 
@@ -107,7 +135,8 @@ final class TransitionPerformanceHarnessTests: XCTestCase {
             maximumAsyncMedianMilliseconds: 900,
             maximumDecorativeMedianMilliseconds: nil,
             maximumMedianOfRunMaximumFrameGapMilliseconds: 120,
-            maximumSlowRunFraction: 0.20
+            maximumSlowRunFraction: 0.20,
+            severeTailBudgetMultiplier: 1.50
         )
     }
 

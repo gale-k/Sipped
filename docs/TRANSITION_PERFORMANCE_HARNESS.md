@@ -23,6 +23,11 @@ Phases that do not exist for a scenario encode `{ "status": "not_applicable", "m
 null }`; a required phase that never arrives prevents the report from completing and fails the UI
 test. No missing phase is converted to zero.
 
+XCTest waits for each completed report through a compact monotonically increasing accessibility
+token, then reads the full JSON once. A missing transport publication invalidates the whole partial
+round: the harness recreates the fixture in a fresh app process, records the rejected attempt in
+the suite summary and fails closed after two rejected rounds.
+
 While a run is active, one `CADisplayLink` records the actual target duration, callback timestamp,
 callback delay and whether system material motion is active. The analyser derives median, p95 and
 maximum frame intervals, long-frame count, estimated missed refresh opportunities, material-motion
@@ -55,7 +60,9 @@ the job output and each run's JSON environment. CI inserts its sample count, hos
 configuration and exact SHA into Xcode's generated `.xctestrun` environment before
 `test-without-building`; this guarantees every scenario discards two warm-ups and retains 20
 samples even though Xcode does not forward arbitrary shell variables into XCTest. A local focused
-run retains five. Warm launch uses five explicit iterations after priming the same test store once.
+run retains five. Warm launch uses five explicit iterations after priming the same test store once,
+and CI runs it in a separate fresh XCTest invocation before the longer representative journey so
+accumulated runner state cannot inflate the launch population.
 
 The issue #197 acceptance run on 11 August 2026 used Debug, the `photo-navigation` fixture, an
 iPhone 17 Pro Max simulator on iOS 26.5 (23F77), two discarded warm-ups and five retained samples.
@@ -81,9 +88,10 @@ The separate `photo-navigation` warm-launch acceptance sample measured 2.929–2
 five retained iterations, with a 2.954-second median, 7.906 ms median absolute deviation and
 0.431% coefficient of variation. One XCTest calibration invocation and one explicit priming launch
 are excluded from those retained values. Its distribution gate requires a median at or below five
-seconds and permits at most 20% slow runs. XCTest launch and automation setup are part of that clock
-boundary (`XCUIApplication.launch` to `sipped.ready`); app-owned transition values above
-deliberately are not, so the two datasets must not be compared as if they shared a boundary.
+seconds and permits at most 20% severe tail runs above 1.5 times that budget. XCTest launch and
+automation setup are part of that clock boundary (`XCUIApplication.launch` to `sipped.ready`);
+app-owned transition values above deliberately are not, so the two datasets must not be compared as
+if they shared a boundary.
 
 Run the analyser unit tests locally:
 
@@ -94,7 +102,7 @@ xcodebuild -project Sipped.xcodeproj -scheme Sipped \
   test -only-testing:SippedTests/TransitionPerformanceHarnessTests
 ```
 
-Run the complete representative journey with five retained samples:
+Run the warm-launch and representative journeys in separate invocations with five retained samples:
 
 ```sh
 xcodebuild -project Sipped.xcodeproj -scheme SippedUITests \
@@ -102,7 +110,14 @@ xcodebuild -project Sipped.xcodeproj -scheme SippedUITests \
   -derivedDataPath /private/tmp/SippedTransitionUI \
   -resultBundlePath /private/tmp/SippedTransitionUI.xcresult \
   -parallel-testing-enabled NO test \
-  -only-testing:SippedUITests/TransitionPerformanceHarnessUITests
+  -only-testing:SippedUITests/TransitionPerformanceHarnessUITests/testWarmLaunchMetricsUseFiveExplicitIterations
+
+xcodebuild -project Sipped.xcodeproj -scheme SippedUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' \
+  -derivedDataPath /private/tmp/SippedTransitionUI \
+  -resultBundlePath /private/tmp/SippedTransitionRepresentative.xcresult \
+  -parallel-testing-enabled NO test \
+  -only-testing:SippedUITests/TransitionPerformanceHarnessUITests/testRepresentativeFrameBasedTransitions
 ```
 
 Export its raw samples and summary without writing generated files into the repository:
@@ -110,7 +125,11 @@ Export its raw samples and summary without writing generated files into the repo
 ```sh
 scripts/export_transition_performance_artifacts.sh \
   /private/tmp/SippedTransitionUI.xcresult \
-  /private/tmp/SippedTransitionEvidence
+  /private/tmp/SippedTransitionEvidence/warm-launch
+
+scripts/export_transition_performance_artifacts.sh \
+  /private/tmp/SippedTransitionRepresentative.xcresult \
+  /private/tmp/SippedTransitionEvidence/representative-transitions
 ```
 
 ## Distribution and gate contract
@@ -120,10 +139,12 @@ version, UUID, scenario, environment, every phase, every frame callback and deri
 The summary includes sample count, discarded warm-up count, configured budgets, minimum, median,
 p95, maximum, range, median absolute deviation and coefficient of variation.
 
-Gates use a fixed median limit plus a maximum 20 percent slow-run population. One noisy retained
+Gates use a fixed median limit plus a severe-tail limit at 1.5 times that budget. One noisy retained
 sample remains visible in raw, maximum and p95 evidence but cannot fail an otherwise stable
-distribution. More than that allowance, or a median beyond the budget, fails. System-motion
-scenarios additionally fail when no material-motion display-link frames were observed.
+distribution. A median beyond the normal budget, or more than 20 percent of samples beyond the
+severe-tail limit, fails. This keeps hosted-runner scheduling jitter observable without allowing
+repeated stalls to pass. System-motion scenarios additionally fail when no material-motion
+display-link frames were observed.
 
 | Scenario | First frame | Motion end | Interactive | Async | Decoration | Median of run max frame gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -136,8 +157,8 @@ scenarios additionally fail when no material-motion display-link frames were obs
 
 Warm launch retains its 5,000 ms local ceiling and uses a documented 6,500 ms ceiling on the
 shared GitHub runner. The hosted cadence/launch allowances reflect its first clean population,
-while the same 20 percent slow-run rule still rejects a shifted distribution rather than one noisy
-sample. The app-owned phase budgets remain identical on local and hosted simulators.
+while the same 20 percent severe-tail rule still rejects repeated 1.5-times-budget stalls rather
+than one noisy sample. The app-owned phase budgets remain identical on local and hosted simulators.
 
 `TransitionPerformanceHarnessTests` proves the production analyser counts missed refresh
 opportunities from observed cadence, retains one noisy sample, rejects a population-wide readiness
@@ -148,9 +169,9 @@ delayed usable content.
 
 ## Artefact lifecycle
 
-Derived Data, result bundles, raw JSON and any future recordings belong under `/private/tmp` for
-local work and `$RUNNER_TEMP` in CI. CI uploads the exported attachment manifest, raw per-scenario
-JSON, distribution summary and XCTest summary for 14 days. Multi-gigabyte result bundles remain
-ephemeral because the exported evidence contains every frame/phase sample needed for comparison.
-`.gitignore` also rejects `DerivedData`, `xcresult`, Instruments trace and MP4 output as a final
-repository-safety boundary.
+Derived Data, result bundles, raw JSON and any recordings belong under `/private/tmp` for local work
+and `$RUNNER_TEMP` in CI. CI uploads the JSON-only attachment manifest, raw per-scenario JSON,
+distribution summary and XCTest summary for 14 days. Failure videos and multi-gigabyte result
+bundles remain ephemeral because the exported evidence contains every frame/phase sample needed for
+comparison. `.gitignore` also rejects `DerivedData`, `xcresult`, Instruments trace and MP4 output as
+a final repository-safety boundary.

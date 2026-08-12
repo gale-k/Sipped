@@ -18,6 +18,7 @@ final class SippedTransitionPerformanceRecorder: NSObject, ObservableObject {
     @Published private(set) var activeRunID: UUID?
     @Published private(set) var activeScenario: SippedTransitionScenario?
     @Published private(set) var latestReportJSON = "pending"
+    @Published private(set) var latestReportSequence = 0
 
     private struct ActiveRun {
         let runID: UUID
@@ -200,6 +201,10 @@ final class SippedTransitionPerformanceRecorder: NSObject, ObservableObject {
         guard let data = try? JSONEncoder().encode(report),
               let json = String(data: data, encoding: .utf8) else { return }
         latestReportJSON = json
+        // XCTest waits on this compact token before reading the full frame-series payload. Asking
+        // Accessibility to compare two large JSON strings on every poll caused false missing-report
+        // timeouts on loaded hosted simulators even though the app had completed the measurement.
+        latestReportSequence += 1
         #if DEBUG
         print("SIPPED_TRANSITION_REPORT \(json)")
         #endif
@@ -359,13 +364,19 @@ struct SippedTransitionPerformanceTransportOverlay: View {
     var body: some View {
         #if DEBUG
         if recorder.isEnabled {
-            Text("Transition performance report")
-                .font(.system(size: 1))
-                .frame(width: 1, height: 1)
-                .opacity(0.01)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("sipped.transition-performance.report")
-                .accessibilityValue(recorder.latestReportJSON)
+            ZStack {
+                Text("Transition performance report")
+                    .accessibilityIdentifier("sipped.transition-performance.report")
+                    .accessibilityValue(recorder.latestReportJSON)
+
+                Text("Transition performance report sequence")
+                    .accessibilityIdentifier("sipped.transition-performance.sequence")
+                    .accessibilityValue("\(recorder.latestReportSequence)")
+            }
+            .font(.system(size: 1))
+            .frame(width: 1, height: 1)
+            .opacity(0.01)
+            .allowsHitTesting(false)
         }
         #endif
     }
