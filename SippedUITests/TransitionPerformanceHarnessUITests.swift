@@ -172,6 +172,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
     private struct WarmLaunchRun: Codable {
         let sample: Int
         let milliseconds: Double
+        let automationObservationMilliseconds: Double
         let environment: WarmLaunchEnvironment
     }
 
@@ -185,6 +186,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         let maximumSlowRunFraction: Double
         let severeTailBudgetMultiplier: Double
         let distribution: Distribution
+        let automationObservationDistribution: Distribution
         let gateFailures: [String]
     }
 
@@ -303,7 +305,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         keepJSONAttachment(suite, named: "transition-performance-summary.json")
     }
 
-    func testWarmLaunchMetricsUseFiveExplicitIterations() {
+    func testWarmLaunchMetricsUseFiveExplicitIterations() throws {
         let fixture = "photo-navigation"
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
@@ -320,25 +322,25 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
         app.terminate()
 
-        let options = XCTMeasureOptions()
-        options.iterationCount = 5
-        options.invocationOptions = [.manuallyStart, .manuallyStop]
         var observedMilliseconds: [Double] = []
-        measure(metrics: [XCTClockMetric()], options: options) {
-            startMeasuring()
+        var automationObservationMilliseconds: [Double] = []
+        for _ in 0..<5 {
+            // Inject the shared monotonic timestamp immediately before launch. The app records its
+            // readiness against that exact boundary before XCTest/Accessibility notices the marker.
             let startedAt = ProcessInfo.processInfo.systemUptime
+            app.launchEnvironment["SIPPED_TEST_LAUNCH_STARTED_AT"] = String(startedAt)
             app.launch()
-            XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
-            let elapsed = (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
-            stopMeasuring()
-            observedMilliseconds.append(elapsed)
+            let readyMarker = app.otherElements["sipped.ready"]
+            XCTAssertTrue(readyMarker.waitForExistence(timeout: 30))
+            let rawElapsed = try XCTUnwrap(readyMarker.value as? String)
+            observedMilliseconds.append(try XCTUnwrap(Double(rawElapsed)))
+            automationObservationMilliseconds.append(
+                (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
+            )
             app.terminate()
         }
 
-        // XCTest performs one untimed calibration invocation before the five configured Clock
-        // samples on current Xcode versions. Keeping the last five makes the JSON describe the
-        // same retained population while still reporting any discarded invocation explicitly.
-        let retainedMilliseconds = Array(observedMilliseconds.suffix(5))
+        let retainedMilliseconds = observedMilliseconds
         XCTAssertEqual(retainedMilliseconds.count, 5)
         let processEnvironment = ProcessInfo.processInfo.environment
         let deviceName = processEnvironment["SIMULATOR_DEVICE_NAME"] ?? "iOS Simulator"
@@ -349,19 +351,19 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
             device: "\(deviceName) (\(deviceModel))",
             gitCommit: configuredGitCommit,
-            boundary: "XCUIApplication.launch to sipped.ready"
+            boundary: "pre-XCUIApplication.launch monotonic dispatch to in-app sipped.ready"
         )
         let runs = retainedMilliseconds.enumerated().map { index, milliseconds in
             WarmLaunchRun(
                 sample: index + 1,
                 milliseconds: milliseconds,
+                automationObservationMilliseconds: automationObservationMilliseconds[index],
                 environment: environment
             )
         }
         let distribution = Distribution(retainedMilliseconds)
-        // The shared hosted runner is intentionally looser than the local simulator baseline. Its
-        // first clean execution measured a stable 5.32-second population, while local warm launch
-        // remains protected by the original five-second ceiling.
+        // The app-owned timestamp removes only post-readiness XCTest polling and scheduling. The
+        // gate still includes process launch, pre-main work, fixture-store opening and UI readiness.
         let budgetMilliseconds = usesHostedCIBudgets ? 6_500.0 : 5_000.0
         let maximumSlowRunFraction = 0.20
         let severeTailBudgetMultiplier = 1.50
@@ -377,15 +379,18 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
             || severeTailCount > permittedSlowRuns
             ? ["warm_launch"] : []
         let summary = WarmLaunchSummary(
-            schemaVersion: 2,
+            schemaVersion: 3,
             retainedSampleCount: retainedMilliseconds.count,
             primingLaunchCount: 1,
-            discardedXCTestInvocations: max(observedMilliseconds.count - retainedMilliseconds.count, 0),
+            discardedXCTestInvocations: 0,
             environment: environment,
             budgetMilliseconds: budgetMilliseconds,
             maximumSlowRunFraction: maximumSlowRunFraction,
             severeTailBudgetMultiplier: severeTailBudgetMultiplier,
             distribution: distribution,
+            automationObservationDistribution: Distribution(
+                automationObservationMilliseconds
+            ),
             gateFailures: gateFailures
         )
         keepJSONAttachment(runs, named: "transition-warm-launch-raw-samples.json")

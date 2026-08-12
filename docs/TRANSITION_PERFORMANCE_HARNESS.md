@@ -64,6 +64,13 @@ run retains five. Warm launch uses five explicit iterations after priming the sa
 and CI runs it in a separate fresh XCTest invocation before the longer representative journey so
 accumulated runner state cannot inflate the launch population.
 
+Each warm iteration injects the UI-test process's monotonic uptime immediately before
+`XCUIApplication.launch`. The app records elapsed time at the instant it publishes `sipped.ready`;
+simulator processes share that clock, so the gated value includes launch dispatch, process/pre-main
+work, store opening and interface preparation, but excludes the later delay before Accessibility
+and XCTest happen to observe readiness. That automation-observed duration is retained as a separate
+diagnostic distribution and is never substituted for app launch time.
+
 The issue #197 acceptance run on 11 August 2026 used Debug, the `photo-navigation` fixture, an
 iPhone 17 Pro Max simulator on iOS 26.5 (23F77), two discarded warm-ups and five retained samples.
 These are app-clock medians in milliseconds; `—` means the phase is explicitly not applicable.
@@ -84,14 +91,17 @@ coefficient of variation rather than reducing the evidence to this baseline tabl
 | Timeline present | 150.1 | 623.2 | 150.1 | — | — | 19.4 | 0 |
 | Timeline dismiss | 101.4 | 588.9 | 101.4 | — | — | 20.9 | 0 |
 
-The separate `photo-navigation` warm-launch acceptance sample measured 2.929–2.966 seconds across
-five retained iterations, with a 2.954-second median, 7.906 ms median absolute deviation and
-0.431% coefficient of variation. One XCTest calibration invocation and one explicit priming launch
-are excluded from those retained values. Its distribution gate requires a median at or below five
+The separate `photo-navigation` warm-launch acceptance sample on 12 August 2026 measured
+1.521–1.605 seconds across five retained iterations, with a 1.555-second median, 28.699 ms median
+absolute deviation and 2.060% coefficient of variation. XCTest observed the same ready markers at
+2.989–3.033 seconds, with a 2.993-second median; that diagnostic gap is deliberately excluded from
+the launch metric because the app had already published readiness. One explicit priming launch is
+excluded from those retained values. Its distribution gate requires a median at or below five
 seconds and permits at most 20% severe tail runs above 1.5 times that budget. XCTest launch and
-automation setup are part of that clock boundary (`XCUIApplication.launch` to `sipped.ready`);
-app-owned transition values above deliberately are not, so the two datasets must not be compared as
-if they shared a boundary.
+process launch and pre-main setup are part of that clock boundary (monotonic dispatch immediately
+before `XCUIApplication.launch` to in-app publication of `sipped.ready`); post-readiness XCTest
+polling is not. App-owned transition values above deliberately use different source actions, so the
+two datasets must not be compared as if they shared a boundary.
 
 Run the analyser unit tests locally:
 

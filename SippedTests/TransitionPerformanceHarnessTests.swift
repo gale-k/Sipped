@@ -2,6 +2,36 @@ import XCTest
 @testable import Sipped
 
 final class TransitionPerformanceHarnessTests: XCTestCase {
+    func testLaunchClockUsesInjectedCrossProcessUptimeBoundary() {
+        let elapsed = SippedLaunchPerformanceClock.elapsedMilliseconds(
+            completedAt: 103.25,
+            environment: [
+                SippedLaunchPerformanceClock.startUptimeEnvironmentKey: "101.75"
+            ]
+        )
+
+        XCTAssertEqual(elapsed, 1_500)
+    }
+
+    func testLaunchClockRejectsMissingMalformedAndFutureBoundaries() {
+        XCTAssertNil(SippedLaunchPerformanceClock.elapsedMilliseconds(
+            completedAt: 100,
+            environment: [:]
+        ))
+        XCTAssertNil(SippedLaunchPerformanceClock.elapsedMilliseconds(
+            completedAt: 100,
+            environment: [
+                SippedLaunchPerformanceClock.startUptimeEnvironmentKey: "not-a-clock"
+            ]
+        ))
+        XCTAssertNil(SippedLaunchPerformanceClock.elapsedMilliseconds(
+            completedAt: 100,
+            environment: [
+                SippedLaunchPerformanceClock.startUptimeEnvironmentKey: "101"
+            ]
+        ))
+    }
+
     func testFrameAnalyzerDerivesCadenceAndMissedOpportunitiesFromObservedRefreshRate() {
         let samples = [0.0, 8.3, 16.7, 41.7, 50.0].enumerated().map { index, elapsed in
             SippedTransitionFrameSample(

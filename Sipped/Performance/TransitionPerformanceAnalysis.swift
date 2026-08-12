@@ -1,5 +1,24 @@
 import Foundation
 
+// XCTest and the app run as separate simulator processes but share the same monotonic system
+// uptime. Passing the dispatch timestamp into the app lets readiness capture the true launch
+// boundary before Accessibility/XCTest scheduling delay can inflate the observed duration.
+nonisolated enum SippedLaunchPerformanceClock {
+    static let startUptimeEnvironmentKey = "SIPPED_TEST_LAUNCH_STARTED_AT"
+
+    static func elapsedMilliseconds(
+        completedAt: TimeInterval,
+        environment: [String: String]
+    ) -> Double? {
+        guard let rawStart = environment[startUptimeEnvironmentKey],
+              let startedAt = TimeInterval(rawStart),
+              startedAt.isFinite,
+              startedAt > 0,
+              completedAt >= startedAt else { return nil }
+        return (completedAt - startedAt) * 1_000
+    }
+}
+
 // These identifiers are stable report keys, not display copy. Keeping them in the app target lets
 // UI traces, unit tests, CI artefacts, and Instruments refer to the same transition without guessing
 // from a navigation title that may be localised.
