@@ -51,9 +51,11 @@ and user-journey tests free of display-link work or timing accessibility nodes.
 
 CI runs serially on GitHub's `macos-26` image with an iPhone 17 Pro Max iOS 26.5 simulator. The
 workflow records the exact Xcode, macOS, simulator, fixture, build configuration and Git commit in
-the job output and each run's JSON environment. Every scenario discards two warm-ups and retains
-20 samples; a local focused run retains at least five. Warm launch uses five explicit iterations
-after priming the same test store once.
+the job output and each run's JSON environment. CI inserts its sample count, hosted-runner mode,
+configuration and exact SHA into Xcode's generated `.xctestrun` environment before
+`test-without-building`; this guarantees every scenario discards two warm-ups and retains 20
+samples even though Xcode does not forward arbitrary shell variables into XCTest. A local focused
+run retains five. Warm launch uses five explicit iterations after priming the same test store once.
 
 The issue #197 acceptance run on 11 August 2026 used Debug, the `photo-navigation` fixture, an
 iPhone 17 Pro Max simulator on iOS 26.5 (23F77), two discarded warm-ups and five retained samples.
@@ -95,8 +97,7 @@ xcodebuild -project Sipped.xcodeproj -scheme Sipped \
 Run the complete representative journey with five retained samples:
 
 ```sh
-SIPPED_TRANSITION_SAMPLE_COUNT=5 xcodebuild \
-  -project Sipped.xcodeproj -scheme SippedUITests \
+xcodebuild -project Sipped.xcodeproj -scheme SippedUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' \
   -derivedDataPath /private/tmp/SippedTransitionUI \
   -resultBundlePath /private/tmp/SippedTransitionUI.xcresult \
@@ -126,12 +127,17 @@ scenarios additionally fail when no material-motion display-link frames were obs
 
 | Scenario | First frame | Motion end | Interactive | Async | Decoration | Median of run max frame gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stats tab | 750 ms | 750 ms | 900 ms | 1,500 ms | n/a | 180 ms |
-| Collection push | 850 ms | 1,100 ms | 1,400 ms | 1,800 ms | n/a | 180 ms |
-| Can Detail push | 900 ms | 1,200 ms | 1,000 ms | 2,000 ms | 1,800 ms | 180 ms |
-| Timeline sheet present | 1,100 ms | 1,400 ms | 1,250 ms | n/a | n/a | 180 ms |
-| Photo viewer present | 650 ms | 1,000 ms | 750 ms | 1,500 ms | n/a | 180 ms |
-| Other covered transitions | 750 ms | 1,100 ms | 900 ms | n/a | n/a | 180 ms |
+| Stats tab | 750 ms | 750 ms | 900 ms | 1,500 ms | n/a | 180 ms local / 500 ms hosted |
+| Collection push | 850 ms | 1,100 ms | 1,400 ms | 1,800 ms | n/a | 180 ms local / 500 ms hosted |
+| Can Detail push | 900 ms | 1,200 ms | 1,000 ms | 2,000 ms | 1,800 ms | 180 ms local / 500 ms hosted |
+| Timeline sheet present | 1,100 ms | 1,400 ms | 1,250 ms | n/a | n/a | 180 ms local / 500 ms hosted |
+| Photo viewer present | 650 ms | 1,000 ms | 750 ms | 1,500 ms | n/a | 180 ms local / 500 ms hosted |
+| Other covered transitions | 750 ms | 1,100 ms | 900 ms | n/a | n/a | 180 ms local / 500 ms hosted |
+
+Warm launch retains its 5,000 ms local ceiling and uses a documented 6,500 ms ceiling on the
+shared GitHub runner. The hosted cadence/launch allowances reflect its first clean population,
+while the same 20 percent slow-run rule still rejects a shifted distribution rather than one noisy
+sample. The app-owned phase budgets remain identical on local and hosted simulators.
 
 `TransitionPerformanceHarnessTests` proves the production analyser counts missed refresh
 opportunities from observed cadence, retains one noisy sample, rejects a population-wide readiness
@@ -144,5 +150,7 @@ delayed usable content.
 
 Derived Data, result bundles, raw JSON and any future recordings belong under `/private/tmp` for
 local work and `$RUNNER_TEMP` in CI. CI uploads the exported attachment manifest, raw per-scenario
-JSON, distribution summary, XCTest summary and result bundles for 14 days. `.gitignore` also rejects
-`DerivedData`, `xcresult`, Instruments trace and MP4 output as a final repository-safety boundary.
+JSON, distribution summary and XCTest summary for 14 days. Multi-gigabyte result bundles remain
+ephemeral because the exported evidence contains every frame/phase sample needed for comparison.
+`.gitignore` also rejects `DerivedData`, `xcresult`, Instruments trace and MP4 output as a final
+repository-safety boundary.

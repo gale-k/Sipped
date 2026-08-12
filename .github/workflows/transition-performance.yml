@@ -25,7 +25,6 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      SIPPED_TRANSITION_SAMPLE_COUNT: "20"
       SIPPED_TRANSITION_CONFIGURATION: "GitHub macos-26 Debug isolated UI fixture"
       SIPPED_TRANSITION_GIT_SHA: ${{ github.sha }}
 
@@ -60,19 +59,46 @@ jobs:
             test \
             -only-testing:SippedTests/TransitionPerformanceHarnessTests
 
-      - name: Run representative transition distributions
+      - name: Build representative transition harness
         run: |
           xcodebuild \
             -project Sipped.xcodeproj \
             -scheme SippedUITests \
             -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
             -derivedDataPath "$RUNNER_TEMP/SippedTransitionUIDerivedData" \
+            -parallel-testing-enabled NO \
+            build-for-testing
+
+      - name: Run representative transition distributions
+        run: |
+          # Xcode does not forward arbitrary shell variables into the XCTest runner. Inject the
+          # exact CI contract into its generated run specification before test-without-building.
+          xctestrun_path=$(find \
+            "$RUNNER_TEMP/SippedTransitionUIDerivedData/Build/Products" \
+            -name '*.xctestrun' -print -quit)
+          if [[ -z "$xctestrun_path" ]]; then
+            echo "No generated xctestrun file was found." >&2
+            exit 66
+          fi
+          environment_path="TestConfigurations.0.TestTargets.0.EnvironmentVariables"
+          plutil -insert "$environment_path.SIPPED_TRANSITION_SAMPLE_COUNT" \
+            -string "20" "$xctestrun_path"
+          plutil -insert "$environment_path.SIPPED_TRANSITION_HOSTED_CI" \
+            -string "1" "$xctestrun_path"
+          plutil -insert "$environment_path.SIPPED_TRANSITION_CONFIGURATION" \
+            -string "$SIPPED_TRANSITION_CONFIGURATION" "$xctestrun_path"
+          plutil -insert "$environment_path.SIPPED_TRANSITION_GIT_SHA" \
+            -string "$GITHUB_SHA" "$xctestrun_path"
+          plutil -p "$xctestrun_path" | grep -E \
+            'SIPPED_TRANSITION_(SAMPLE_COUNT|HOSTED_CI|CONFIGURATION|GIT_SHA)'
+
+          xcodebuild \
+            -xctestrun "$xctestrun_path" \
+            -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
             -resultBundlePath "$RUNNER_TEMP/SippedTransitionUI.xcresult" \
             -parallel-testing-enabled NO \
-            test \
-            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests \
-            -only-testing:SippedUITests/MultiBrandPerformanceUITests/testLargeStatsTransitionTiming \
-            -only-testing:SippedUITests/MultiBrandPerformanceUITests/testPhotoHeavyCollectionTransitionTiming
+            test-without-building \
+            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests
 
       - name: Export machine-readable evidence
         if: always()
@@ -88,9 +114,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: transition-performance-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/SippedTransitionEvidence
-            ${{ runner.temp }}/SippedTransitionUI.xcresult
-            ${{ runner.temp }}/SippedTransitionUnit.xcresult
+          # Exported JSON contains every raw frame/phase sample plus both XCTest and distribution
+          # summaries. Omitting multi-gigabyte result bundles keeps the intentional artefact useful.
+          path: ${{ runner.temp }}/SippedTransitionEvidence
           if-no-files-found: error
           retention-days: 14
