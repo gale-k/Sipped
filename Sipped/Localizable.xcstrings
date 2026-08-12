@@ -1,25 +1,2552 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "" : {
+
+    },
+    " " : {
+
+    },
+    " · %lld tracked · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : " · %1$lld tracked · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ • %lld drinks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ • %2$lld drinks"
+          }
+        }
+      }
+    },
+    "%@ • updated %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ • updated %2$@"
+          }
+        }
+      }
+    },
+    "%@ can design" : {
+
+    },
+    "%@ favourite colour" : {
+
+    },
+    "%@ filter" : {
+
+    },
+    "%@ out of %lld stars" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ out of %2$lld stars"
+          }
+        }
+      }
+    },
+    "%@ Silly Scorecard" : {
+
+    },
+    "%@ The existing file has not been overwritten." : {
+
+    },
+    "%@ theme preview" : {
+
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@, %@, %lld of %lld found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@, %3$lld of %4$lld found"
+          }
+        }
+      }
+    },
+    "%@, %lld drink%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$lld drink%3$@"
+          }
+        }
+      }
+    },
+    "%@, %lld logs, %lld percent, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$lld logs, %3$lld percent, %4$@"
+          }
+        }
+      }
+    },
+    "%@, Taste %@, Chaos %@, Buy Again %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, Taste %2$@, Chaos %3$@, Buy Again %4$@"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "%lld / %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "%lld active filter%@ • %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld active filter%2$@ • %3$@"
+          }
+        }
+      }
+    },
+    "%lld active filters" : {
+
+    },
+    "%lld award%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld award%2$@"
+          }
+        }
+      }
+    },
+    "%lld Bought" : {
+
+    },
+    "%lld brands" : {
+
+    },
+    "%lld can%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld can%2$@"
+          }
+        }
+      }
+    },
+    "%lld characters" : {
+
+    },
+    "%lld content identities already exist in both copies. Those records will stay in the preserved local copy rather than overwrite iCloud." : {
+
+    },
+    "%lld distinct pairings · %lld used once" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld distinct pairings · %2$lld used once"
+          }
+        }
+      }
+    },
+    "%lld drank" : {
+
+    },
+    "%lld Drank" : {
+
+    },
+    "%lld drank of %lld tracked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld drank of %2$lld tracked"
+          }
+        }
+      }
+    },
+    "%lld drank, %lld tracked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld drank, %2$lld tracked"
+          }
+        }
+      }
+    },
+    "%lld exact records were already written by the approved import. Sipped can safely resume the remaining work." : {
+
+    },
+    "%lld filter%@ active" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld filter%2$@ active"
+          }
+        }
+      }
+    },
+    "%lld log%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld log%2$@"
+          }
+        }
+      }
+    },
+    "%lld logged" : {
+
+    },
+    "%lld logs" : {
+
+    },
+    "%lld logs with context, %lld logs without context" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld logs with context, %2$lld logs without context"
+          }
+        }
+      }
+    },
+    "%lld match%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld match%2$@"
+          }
+        }
+      }
+    },
+    "%lld ml" : {
+
+    },
+    "%lld new flavours" : {
+
+    },
+    "%lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld percent, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld percent, %2$@"
+          }
+        }
+      }
+    },
+    "%lld preference identities already exist in iCloud. This choice affects themes, fridge layout and other portable settings only; device navigation and notifications stay local." : {
+
+    },
+    "%lld rated drink%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld rated drink%2$@"
+          }
+        }
+      }
+    },
+    "%lld replace, %lld skip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld replace, %2$lld skip"
+          }
+        }
+      }
+    },
+    "%lld selected" : {
+
+    },
+    "%lld still locked, %lld almost there" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld still locked, %2$lld almost there"
+          }
+        }
+      }
+    },
+    "%lld tagged" : {
+
+    },
+    "%lld to review" : {
+
+    },
+    "%lld tracked • %lld drank" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld tracked • %2$lld drank"
+          }
+        }
+      }
+    },
+    "%lld tracked, %lld logged, %lld favourites, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld tracked, %2$lld logged, %3$lld favourites, %4$@"
+          }
+        }
+      }
+    },
+    "%lld unlocked" : {
+
+    },
+    "%lld without" : {
+
+    },
+    "%lld word%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld word%2$@"
+          }
+        }
+      }
+    },
+    "%lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "%lld%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld%2$@"
+          }
+        }
+      }
+    },
+    "%lld%%" : {
+
+    },
+    "%lld%% complete" : {
+
+    },
+    "%lld%% name similarity. Sipped will only save this global link if you confirm it." : {
+
+    },
+    "%lld★" : {
+
+    },
+    "• %@" : {
+
+    },
+    "+ %lld more" : {
+
+    },
+    "+%lld" : {
+
+    },
+    "+%lld more" : {
+
+    },
+    "£" : {
+
+    },
+    "0.00" : {
+
+    },
+    "A–Z" : {
+
+    },
+    "Achievement scope: %@" : {
+
+    },
+    "Achievement status" : {
+
+    },
+    "Achievements" : {
+
+    },
+    "Actions" : {
+
+    },
+    "Active" : {
+
+    },
+    "Active brand: %@" : {
+
+    },
+    "Active Expedition — Tap to Deactivate" : {
+
+    },
+    "Add" : {
+
+    },
+    "Add %@" : {
+
+    },
+    "Add %@…" : {
+
+    },
+    "Add a brand" : {
+
+    },
+    "Add a brand first" : {
+
+    },
+    "Add a mood or occasion when logging a drink to see patterns here." : {
+
+    },
+    "Add a name before saving." : {
+
+    },
+    "Add a note…" : {
+
+    },
+    "Add a photo to unlock the full hero." : {
+
+    },
+    "Add an Edition tag before setting custom caffeine, taurine, and sugar values." : {
+
+    },
+    "Add an enabled hidden brand below. Your saved collection is unchanged." : {
+
+    },
+    "Add as Bought" : {
+
+    },
+    "Add Brand" : {
+
+    },
+    "Add Can" : {
+
+    },
+    "Add Can Story" : {
+
+    },
+    "Add cans before using random." : {
+
+    },
+    "Add favourite" : {
+
+    },
+    "Add filters to narrow down what random can pick." : {
+
+    },
+    "Add Note" : {
+
+    },
+    "Add notes…" : {
+
+    },
+    "Add some cans to see your collection breakdown." : {
+
+    },
+    "Add some cans to start unlocking achievements." : {
+
+    },
+    "Add taste, design, chaos, or emotional attachment ratings to unlock this section." : {
+
+    },
+    "Add the story printed on the back of this can" : {
+
+    },
+    "Add to Collection" : {
+
+    },
+    "Add to Wishlist" : {
+
+    },
+    "Added %@" : {
+
+    },
     "Added to favourites" : {
       "comment" : "Confirmation after favouriting a can",
       "extractionState" : "manual"
+    },
+    "Additional supported brands can be enabled from Brand & Fridge in Settings." : {
+
+    },
+    "Adds the flavour cloud button to the stats toolbar." : {
+
+    },
+    "Adds this context to the drink." : {
+
+    },
+    "After" : {
+
+    },
+    "After date" : {
+
+    },
+    "After must be on or before Before." : {
+
+    },
+    "Aliases" : {
+
+    },
+    "All" : {
+
+    },
+    "All brands display fridge" : {
+
+    },
+    "All brands together" : {
+
+    },
+    "All tags (AND)" : {
+
+    },
+    "All tidy" : {
+
+    },
+    "Allows system notifications for silly-rating achievement unlocks." : {
+
+    },
+    "Allows system notifications for standard achievement unlocks." : {
+
+    },
+    "Already Drank" : {
+
+    },
+    "Any" : {
+
+    },
+    "Any Occasion" : {
+
+    },
+    "Any tag (OR)" : {
+
+    },
+    "App Icon" : {
+
+    },
+    "App icon selection is unavailable on this platform." : {
+
+    },
+    "Appearance" : {
+
+    },
+    "Applies the can texture treatment to every drink in this brand." : {
+
+    },
+    "Apply" : {
+
+    },
+    "Apply Theme" : {
+
+    },
+    "Applying changes to %lld can%@. Toggle each field you want to update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Applying changes to %1$lld can%2$@. Toggle each field you want to update."
+          }
+        }
+      }
+    },
+    "Applying icon…" : {
+
+    },
+    "Ascending" : {
+
+    },
+    "Auto-detected from collection (%lld can%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Auto-detected from collection (%1$lld can%2$@)"
+          }
+        }
+      }
+    },
+    "Average Rating" : {
+
+    },
+    "Back" : {
+
+    },
+    "Backup saved" : {
+
+    },
+    "Backup type" : {
+
+    },
+    "Backup v%lld, created %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Backup v%1$lld, created %2$@."
+          }
+        }
+      }
+    },
+    "Barcode matches %lld drinks — choose one" : {
+
+    },
+    "Barcode matches %lld Monsters — choose one" : {
+
+    },
+    "Before" : {
+
+    },
+    "Before date" : {
+
+    },
+    "Bought" : {
+
+    },
+    "Boundary" : {
+
+    },
+    "Brand" : {
+
+    },
+    "Brand comparison" : {
+
+    },
+    "Brand display colour" : {
+
+    },
+    "Brand display fridges" : {
+
+    },
+    "Brand emoji" : {
+
+    },
+    "Brand fridge" : {
+
+    },
+    "Brand is enabled" : {
+
+    },
+    "Brand name" : {
+
+    },
+    "Brand Settings" : {
+
+    },
+    "Brand settings unavailable" : {
+
+    },
+    "Brand symbol" : {
+
+    },
+    "Brand, %@" : {
+
+    },
+    "Brands" : {
+
+    },
+    "Buy again" : {
+
+    },
+    "Buy Again" : {
+
+    },
+    "Buy Again?" : {
+
+    },
+    "Calculating statistics…" : {
+
+    },
+    "Can Design" : {
+
+    },
+    "Can Design, %@, %@ second colour" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Can Design, %1$@, %2$@ second colour"
+          }
+        }
+      }
+    },
+    "Can detail header style" : {
+
+    },
+    "Can name" : {
+
+    },
+    "Can Note" : {
+
+    },
+    "Can story" : {
+
+    },
+    "Can Story" : {
+
+    },
+    "can%@" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel Changes" : {
+
+    },
+    "Cancel Setup" : {
+
+    },
+    "Cans" : {
+
+    },
+    "Catalogue availability" : {
+
+    },
+    "Catalogue-only drinks cannot be selected for personal record actions." : {
+
+    },
+    "Change Linked Drink" : {
+
+    },
+    "Change Photo" : {
+
+    },
+    "Changed records with the same stable ID" : {
+
+    },
+    "Changed: %@" : {
+
+    },
+    "Changes the Sipped app icon on this device." : {
+
+    },
+    "Choose a brand" : {
+
+    },
+    "Choose a brand to edit its overall and edition defaults." : {
+
+    },
+    "Choose a brand to import, replace or manage its expedition packs." : {
+
+    },
+    "Choose a personal size before catalogue nutrition can be matched exactly." : {
+
+    },
+    "Choose Filters" : {
+
+    },
+    "Choose how each drink opens on its detail page." : {
+
+    },
+    "Choose JSON File" : {
+
+    },
+    "Choose one emoji or symbol. It will override the automatic flag or pack-type icon." : {
+
+    },
+    "Choose one of your logged occasions, or keep normal random selection." : {
+
+    },
+    "Choose or clear the country or region you consider home." : {
+
+    },
+    "Choose Photo" : {
+
+    },
+    "Choose the colour used to highlight favourite cans in your collection." : {
+
+    },
+    "Choose the country or region you consider home. Sipped uses this only to tailor expedition wording and does not access your location." : {
+
+    },
+    "Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled." : {
+
+    },
+    "Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data." : {
+
+    },
+    "Choosing for you..." : {
+
+    },
+    "Clear" : {
+
+    },
+    "Clear filters" : {
+
+    },
+    "Clear Occasion" : {
+
+    },
+    "Click an award to see how to unlock it or why it was chosen." : {
+
+    },
+    "Close" : {
+
+    },
+    "Close photo viewer" : {
+
+    },
+    "Cloud style" : {
+
+    },
+    "Collapsed" : {
+
+    },
+    "Collapses this settings section." : {
+
+    },
+    "Collapses this tag type." : {
+
+    },
+    "Collection actions" : {
+
+    },
+    "Collection backups may contain dates, ratings, prices, notes, stories and photos. App icon selection, system permissions and recent activity are excluded." : {
+
+    },
+    "Collection drink" : {
+
+    },
+    "Collection drinks and global drink links will be preserved." : {
+
+    },
+    "Collection shelf view" : {
+
+    },
+    "Colour hex, for example #7A5CFA" : {
+
+    },
+    "Compare each drink's main rating with its average silly score." : {
+
+    },
+    "Confirm Link" : {
+
+    },
+    "Confirm Match" : {
+
+    },
+    "Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand." : {
+
+    },
+    "Context insight type" : {
+
+    },
+    "Context tag name" : {
+
+    },
+    "Context view" : {
+
+    },
+    "Continue to Delete" : {
+
+    },
+    "COOLER" : {
+
+    },
+    "Could Not Link Drink" : {
+
+    },
+    "Could not load collection" : {
+
+    },
+    "Could not load Sipped" : {
+
+    },
+    "Could not save can" : {
+
+    },
+    "Could not save changes" : {
+
+    },
+    "Could Not Save Icon" : {
+
+    },
+    "Could Not Save Match" : {
+
+    },
+    "Could not save note" : {
+
+    },
+    "Could not save story" : {
+
+    },
+    "Could not update drink" : {
+
+    },
+    "Couldn’t Move Brand Data" : {
+
+    },
+    "Couldn’t Save Brand" : {
+
+    },
+    "Couldn’t save brand settings" : {
+
+    },
+    "Couldn’t save fridge" : {
+
+    },
+    "Couldn’t save startup preference" : {
+
+    },
+    "Count" : {
+
+    },
+    "Countries" : {
+
+    },
+    "Create a brand before exporting a selected-brand backup." : {
+
+    },
+    "Create a brand in Brand & Fridge before adding drink tags." : {
+
+    },
+    "Create a complete, one-brand or preferences-only backup and restore it into Sipped. Data currently available on this device." : {
+
+    },
+    "Create Backup" : {
+
+    },
+    "Create your first brand from Brand & Fridge in Settings. Sipped does not add or suggest a real-world brand for you." : {
+
+    },
+    "Created %@" : {
+
+    },
+    "Creates one personal tracking record after you review and save the form" : {
+
+    },
+    "Criteria: %@" : {
+
+    },
+    "Current status" : {
+
+    },
+    "Custom ml" : {
+
+    },
+    "Custom total set" : {
+
+    },
+    "Customise Icon" : {
+
+    },
+    "Daily mode is controlling Theme, Can Detail Header and Collection Appearance. Your manual choices remain saved underneath." : {
+
+    },
+    "Danger Zone" : {
+
+    },
+    "Date" : {
+
+    },
+    "Date Added" : {
+
+    },
+    "Date Bought" : {
+
+    },
+    "Date Bought applies to Bought and Drank cans only." : {
+
+    },
+    "Date Drank applies to Drank cans only." : {
+
+    },
+    "Date unknown" : {
+
+    },
+    "Deactivate" : {
+
+    },
+    "Default £%@" : {
+
+    },
+    "Default cost" : {
+
+    },
+    "Default size" : {
+
+    },
+    "Default Size" : {
+
+    },
+    "Delete %@" : {
+
+    },
+    "Delete %@?" : {
+
+    },
+    "Delete %lld can%@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$lld can%2$@?"
+          }
+        }
+      }
+    },
+    "Delete Brand" : {
+
+    },
+    "Delete Brand and Associated Data" : {
+
+    },
+    "Delete Can" : {
+
+    },
+    "Delete Entire Collection" : {
+
+    },
+    "Delete Pack" : {
+
+    },
+    "Delete Permanently" : {
+
+    },
+    "Delete Preset" : {
+
+    },
+    "Delete Selected Cans" : {
+
+    },
+    "Delete Tag" : {
+
+    },
+    "Delete this can?" : {
+
+    },
+    "Delete your entire Sipped collection from this device." : {
+
+    },
+    "Delete your whole collection?" : {
+
+    },
+    "Descending" : {
+
+    },
+    "Description (optional)" : {
+
+    },
+    "Designs" : {
+
+    },
+    "Destination Unavailable" : {
+
+    },
+    "Details" : {
+
+    },
+    "Direction" : {
+
+    },
+    "Disable Brand" : {
+
+    },
+    "Discard Draft" : {
+
+    },
+    "Done" : {
+
+    },
+    "Drag brands or use the move controls. Changes stay in this draft until you choose Done; Cancel leaves your saved fridge untouched." : {
+
+    },
+    "Drank" : {
+
+    },
+    "Drank date" : {
+
+    },
+    "Drink" : {
+
+    },
+    "Drink %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Drink %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Drink Log" : {
+
+    },
+    "Duplicate Action" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Edit %@" : {
+
+    },
+    "Edit Brand" : {
+
+    },
+    "Edit Can" : {
+
+    },
+    "Edit Can Story" : {
+
+    },
+    "Edit Note" : {
+
+    },
+    "Edition" : {
+
+    },
+    "Edition default %lldg" : {
+
+    },
+    "Edition default %lldmg" : {
+
+    },
+    "Emoji (optional)" : {
+
+    },
+    "Enable a brand before adding an expedition pack." : {
+
+    },
+    "Enable a brand before using its missing-data tools." : {
+
+    },
+    "Enable and Open" : {
+
+    },
+    "Enter a non-negative amount before applying." : {
+
+    },
+    "Existing Pack" : {
+
+    },
+    "Expanded" : {
+
+    },
+    "Expands this settings section." : {
+
+    },
+    "Expands this tag type." : {
+
+    },
+    "Expedition" : {
+
+    },
+    "Expedition drink" : {
+
+    },
+    "Expedition Pack Action" : {
+
+    },
+    "Expedition packs" : {
+
+    },
+    "Expedition Packs" : {
+
+    },
+    "Expeditions" : {
+
+    },
+    "Export Again" : {
+
+    },
+    "Export ZIP Backup First" : {
+
+    },
+    "Favourite" : {
+
+    },
+    "Favourite Colour" : {
+
+    },
+    "Favourites only" : {
+
+    },
+    "Field" : {
+
+    },
+    "Filter & Sort" : {
+
+    },
+    "Filter and sort" : {
+
+    },
+    "Filter and Sort" : {
+
+    },
+    "Filters" : {
+
+    },
+    "Filters the current brand scope without changing stored records" : {
+
+    },
+    "Final warning" : {
+
+    },
+    "Find drinks that could use a little more collection detail." : {
+
+    },
+    "Finish Selecting" : {
+
+    },
+    "Flavour" : {
+
+    },
+    "Flavour Cloud" : {
+
+    },
+    "Flavour tag cloud" : {
+
+    },
+    "Flavour tag source" : {
+
+    },
+    "Fridge" : {
+
+    },
+    "Fridge Style" : {
+
+    },
+    "From" : {
+
+    },
+    "Give Sipped a different theme, can header and collection shelf style each day." : {
+
+    },
+    "Global Drink Links" : {
+
+    },
+    "Hide" : {
+
+    },
+    "Hide from Fridge" : {
+
+    },
+    "Hiding a brand from the fridge does not disable it." : {
+
+    },
+    "Hiding a brand never disables it or deletes its drinks." : {
+
+    },
+    "Highest rated drink in the collection" : {
+
+    },
+    "Home Base" : {
+
+    },
+    "iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state." : {
+
+    },
+    "Identity" : {
+
+    },
+    "If iCloud Sync is active, restored uploads and deletions can propagate to your other devices. Sipped does not wait for iCloud to become idle." : {
+
+    },
+    "Import a %@ JSON checklist to start exploring." : {
+
+    },
+    "Import a recognised country or region expedition pack to add Home Base choices." : {
+
+    },
+    "Import into %@" : {
+
+    },
+    "Import into: %@" : {
+
+    },
+    "Import Pack" : {
+
+    },
+    "Import Preview" : {
+
+    },
+    "In Per Brand mode, this theme is used while browsing this brand. Global inherits the app-wide choice." : {
+
+    },
+    "Include untracked catalogue drinks" : {
+
+    },
+    "Included brands" : {
+
+    },
+    "Intensity" : {
+
+    },
+    "Keep Both" : {
+
+    },
+    "Keep Mine" : {
+
+    },
+    "Keep On This Device" : {
+
+    },
+    "Keeps its saved catalogue identity" : {
+
+    },
+    "Keeps the background still and respects Accessibility motion features." : {
+
+    },
+    "Keeps the brand enabled and preserves all saved data." : {
+
+    },
+    "Lifetime charts hidden. Scoped statistics use %@." : {
+
+    },
+    "Link Drink" : {
+
+    },
+    "Link to %@" : {
+
+    },
+    "Link to Existing Drink" : {
+
+    },
+    "Live preview of the %@ can design" : {
+
+    },
+    "Live shelf preview" : {
+
+    },
+    "loading" : {
+
+    },
+    "Loading catalogue drink…" : {
+
+    },
+    "Loading collection…" : {
+
+    },
+    "Loading photo" : {
+
+    },
+    "Loading photo…" : {
+
+    },
+    "Loading progress" : {
+
+    },
+    "Locked" : {
+
+    },
+    "Locked for now. Keep using the app and this one will light up when you hit the requirement." : {
+
+    },
+    "Log an occasion on a consumed drink to unlock context-aware picks." : {
+
+    },
+    "Longest streak %lld days · %@ · %lld logs missing nutrition or price" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Longest streak %1$lld days · %2$@ · %3$lld logs missing nutrition or price"
+          }
+        }
+      }
+    },
+    "Main" : {
+
+    },
+    "Main rating compared with average silly score" : {
+
+    },
+    "Make Active" : {
+
+    },
+    "Manage" : {
+
+    },
+    "Manage Brands" : {
+
+    },
+    "Manage Links" : {
+
+    },
+    "Manage reusable moods and occasions here. Renaming or deleting a preset never changes context already saved on a drink." : {
+
+    },
+    "Manual barcodes" : {
+
+    },
+    "Mark as Bought" : {
+
+    },
+    "Mark as Drank" : {
+
+    },
+    "Mark Drank" : {
+
+    },
+    "Mass Edit" : {
+
+    },
+    "Mass Edit…" : {
+
+    },
+    "Match Mode" : {
+
+    },
+    "Matching backup IDs remain separate records. Adoption uses immutable sync IDs instead." : {
+
+    },
+    "Merge" : {
+
+    },
+    "Merge keeps local-only records and reconciles matching stable sync IDs." : {
+
+    },
+    "Minimum rating" : {
+
+    },
+    "Minimum rating: %@" : {
+
+    },
+    "Missing personal data only" : {
+
+    },
+    "Monster fact" : {
+
+    },
+    "Monthly Breakdown" : {
+
+    },
+    "Monthly report" : {
+
+    },
+    "Monthly Report" : {
+
+    },
+    "Move %@" : {
+
+    },
+    "Move %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Move %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Move Data to Another Brand" : {
+
+    },
+    "Move down" : {
+
+    },
+    "Move left" : {
+
+    },
+    "Move right" : {
+
+    },
+    "Move to" : {
+
+    },
+    "Move up" : {
+
+    },
+    "Name" : {
+
+    },
+    "Near completion" : {
+
+    },
+    "New %@" : {
+
+    },
+    "New %@ tag" : {
+
+    },
+    "New Can" : {
+
+    },
+    "Next" : {
+
+    },
+    "Next drink" : {
+
+    },
+    "No %@ Expedition Packs" : {
+
+    },
+    "No %@ yet." : {
+
+    },
+    "No achievements match those filters" : {
+
+    },
+    "No achievements yet" : {
+
+    },
+    "No brands yet" : {
+
+    },
+    "No collection entries" : {
+
+    },
+    "No context insights yet" : {
+
+    },
+    "No context tags have been created yet. Add context tags in Settings." : {
+
+    },
+    "No drink log yet" : {
+
+    },
+    "No Drinks Found" : {
+
+    },
+    "No drinks match these filters." : {
+
+    },
+    "No drinks match this flavour in the current source mode." : {
+
+    },
+    "No enabled brands" : {
+
+    },
+    "No enabled brands are currently shown. Your saved drinks are still safe; change fridge visibility from Brand & Fridge in Settings." : {
+
+    },
+    "No enabled brands are hidden. Set up more brands in Settings, then return here to place them." : {
+
+    },
+    "No exact catalogue definition is attached. Personal data is preserved without guessed brand defaults." : {
+
+    },
+    "No filters active" : {
+
+    },
+    "No Global Drink Links" : {
+
+    },
+    "No matching context in this view." : {
+
+    },
+    "No matching drinks" : {
+
+    },
+    "No photo" : {
+
+    },
+    "No photo yet" : {
+
+    },
+    "No rated drank drinks match the current filters." : {
+
+    },
+    "No rated drinks in current filter." : {
+
+    },
+    "No stats yet" : {
+
+    },
+    "No tags" : {
+
+    },
+    "No unlocked awards yet." : {
+
+    },
+    "No visible brands" : {
+
+    },
+    "Normal achievement notifications" : {
+
+    },
+    "Not a Match" : {
+
+    },
+    "Not enough %@ history yet, so this pick uses your normal random settings." : {
+
+    },
+    "Not enough rated logs yet." : {
+
+    },
+    "Not favourite" : {
+
+    },
+    "Not rated" : {
+
+    },
+    "Not selected" : {
+
+    },
+    "Not Set" : {
+
+    },
+    "Not tracked" : {
+
+    },
+    "Notes" : {
+
+    },
+    "Nothing needs attention here right now." : {
+
+    },
+    "Notifications are blocked in system settings." : {
+
+    },
+    "Number of Cans" : {
+
+    },
+    "Occasion preference" : {
+
+    },
+    "Occasion: %@" : {
+
+    },
+    "OK" : {
+
+    },
+    "One recognised alias per line" : {
+
+    },
+    "One verified barcode per line" : {
+
+    },
+    "Open" : {
+
+    },
+    "Open %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Open %@, Monster Energy" : {
+
+    },
+    "Open Detail" : {
+
+    },
+    "Open factual source" : {
+
+    },
+    "Opens achievement notification preferences and tools." : {
+
+    },
+    "Opens all brand and fridge settings." : {
+
+    },
+    "Opens drink and context tag management." : {
+
+    },
+    "Opens expedition packs and import tools for this brand." : {
+
+    },
+    "Opens factual catalogue details." : {
+
+    },
+    "Opens Home Base and expedition pack settings." : {
+
+    },
+    "Opens iCloud sync, backup and restore, and danger zone settings." : {
+
+    },
+    "Opens missing collection detail tools." : {
+
+    },
+    "Opens overall and edition defaults." : {
+
+    },
+    "Opens playful ratings, awards, and comparison charts." : {
+
+    },
+    "Opens reusable can designs for this brand." : {
+
+    },
+    "Opens the %@ collection." : {
+
+    },
+    "Opens the brand menu." : {
+
+    },
+    "Opens the drinks logged on this date." : {
+
+    },
+    "Opens the full-screen photo viewer." : {
+
+    },
+    "Opens the story editor" : {
+
+    },
+    "Opens the system settings where Sipped notification permission can be changed." : {
+
+    },
+    "Opens the tracked drink record." : {
+
+    },
+    "Opens themes, icons and visual presentation settings." : {
+
+    },
+    "Opens this story for editing" : {
+
+    },
+    "Optional personal caffeine mg" : {
+
+    },
+    "Optional personal price" : {
+
+    },
+    "Optional personal sugar g" : {
+
+    },
+    "Optional personal taurine mg" : {
+
+    },
+    "Optional vibe ratings" : {
+
+    },
+    "Overview" : {
+
+    },
+    "Pack Icon" : {
+
+    },
+    "Pack identity: %@" : {
+
+    },
+    "Paragraph breaks and punctuation will appear exactly as written on the can profile." : {
+
+    },
+    "Paste a complete schemaVersion 2 pack, or a proven legacy Monster version 1 pack." : {
+
+    },
+    "Paste an emoji" : {
+
+    },
+    "Paste JSON" : {
+
+    },
+    "Paste Raw JSON" : {
+
+    },
+    "Per-device app icon selection and system notification permission are never restored." : {
+
+    },
+    "Permission will be requested when you enable either option." : {
+
+    },
+    "Photos gently pick up the active theme accent without losing detail." : {
+
+    },
+    "Pick a brand to open its collection." : {
+
+    },
+    "Pick a drink" : {
+
+    },
+    "Pick a Drink" : {
+
+    },
+    "Pick two drinks to compare rating, dates, tags, size, and price." : {
+
+    },
+    "Pinch or double-tap to zoom. Drag to move around when zoomed." : {
+
+    },
+    "Pins this expedition and shows its progress on the Collection tab." : {
+
+    },
+    "Possible Picks" : {
+
+    },
+    "Preferred theme" : {
+
+    },
+    "Preparing calendar" : {
+
+    },
+    "Preparing your stats…" : {
+
+    },
+    "Preview" : {
+
+    },
+    "Preview every Sipped backup before merging or replacing its scope. Exact sync-ID matches never create blind duplicates." : {
+
+    },
+    "Previous" : {
+
+    },
+    "Previous drink" : {
+
+    },
+    "Previously rated %@ out of 5 across %lld %@ logs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Previously rated %1$@ out of 5 across %2$lld %3$@ logs."
+          }
+        }
+      }
+    },
+    "Previously rated %@★ across %lld %@ logs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Previously rated %1$@★ across %2$lld %3$@ logs."
+          }
+        }
+      }
+    },
+    "Priority %lld" : {
+
+    },
+    "Privacy" : {
+
+    },
+    "Random" : {
+
+    },
+    "Random Appearance Each Day" : {
+
+    },
+    "Random will choose from your filtered matches." : {
+
+    },
+    "Rating" : {
+
+    },
+    "Rating vs Silly Avg" : {
+
+    },
+    "Ready to stock" : {
+
+    },
+    "Recommended for %@" : {
+
+    },
+    "Recreate as New Can" : {
+
+    },
+    "Reduce motion" : {
+
+    },
+    "Regions" : {
+
+    },
+    "Remove Association" : {
+
+    },
+    "Remove favourite" : {
+
+    },
+    "Remove Photo" : {
+
+    },
+    "Remove this photo?" : {
+
     },
     "Removed from favourites" : {
       "comment" : "Confirmation after unfavouriting a can",
       "extractionState" : "manual"
     },
+    "Removes this context from the drink." : {
+
+    },
+    "Rename %@" : {
+
+    },
+    "Replace" : {
+
+    },
+    "Replace All Conflicts" : {
+
+    },
+    "Replace backup scope" : {
+
+    },
+    "Replace Existing" : {
+
+    },
+    "Replace from JSON" : {
+
+    },
+    "Replace iCloud portable preferences with this device’s choices" : {
+
+    },
+    "Replace keeps the selected pack's active state. Keep Both creates another local copy." : {
+
+    },
+    "Replace removes records in this backup’s scope that are absent from the ZIP. A verified local recovery ZIP is created first." : {
+
+    },
+    "Replace swaps the complete pack definition and its items. It does not delete collection records." : {
+
+    },
+    "Replace swaps the complete tracking record, including notes, story, photo, dates and personal fields shown in the change summary." : {
+
+    },
+    "Replace Synced Data" : {
+
+    },
+    "Replace synced data?" : {
+
+    },
+    "Required" : {
+
+    },
+    "Reroll" : {
+
+    },
+    "Rerun Automatic Matching" : {
+
+    },
+    "Reset" : {
+
+    },
+    "Reset All Appearance Settings" : {
+
+    },
+    "Reset all appearance settings?" : {
+
+    },
     "Reset Wishlist Features" : {
       "comment" : "Button that restores the optional wishlist UI preference to its default enabled state",
+      "extractionState" : "manual"
+    },
+    "Restore" : {
+
+    },
+    "Restore behaviour" : {
+
+    },
+    "Restore complete" : {
+
+    },
+    "Restore Default Layout" : {
+
+    },
+    "Restore failed" : {
+
+    },
+    "Restore Preview" : {
+
+    },
+    "Restore the default fridge layout?" : {
+
+    },
+    "Restore the previous local copy?" : {
+
+    },
+    "Restore themes, fridge and preferences" : {
+
+    },
+    "Restores visual defaults without changing your collection or logs." : {
+
+    },
+    "Retries opening the local store and verifying its safety backup" : {
+
+    },
+    "Retry Photo" : {
+
+    },
+    "Returns expedition wording to its neutral state." : {
+
+    },
+    "Returns to the can details." : {
+
+    },
+    "Review Changes" : {
+
+    },
+    "Review Local Data" : {
+
+    },
+    "Review Match" : {
+
+    },
+    "Route recovery" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save Changes" : {
+
+    },
+    "Save Copy" : {
+
+    },
+    "Save Local Safety Backup" : {
+
+    },
+    "Save Safety Backup" : {
+
+    },
+    "Save Verified Safety Backup" : {
+
+    },
+    "Saved data" : {
+
+    },
+    "Saved user data exists" : {
+
+    },
+    "Score" : {
+
+    },
+    "Score Type" : {
+
+    },
+    "Search achievements" : {
+
+    },
+    "Search collection" : {
+
+    },
+    "Search drinks" : {
+
+    },
+    "Search names, notes, tags or barcodes" : {
+
+    },
+    "Second colour" : {
+
+    },
+    "Select" : {
+
+    },
+    "Select %@" : {
+
+    },
+    "Select Cans" : {
+
+    },
+    "Select cans to edit together" : {
+
+    },
+    "Select drinks" : {
+
+    },
+    "Select Drinks" : {
+
+    },
+    "Selected" : {
+
+    },
+    "Selected date" : {
+
+    },
+    "Selection actions" : {
+
+    },
+    "Selects the brand whose Edition and Flavour tags are shown." : {
+
+    },
+    "Selects the brand whose overall and edition defaults are shown." : {
+
+    },
+    "Separate local data found" : {
+
+    },
+    "Set %@" : {
+
+    },
+    "Set as Active Expedition" : {
+
+    },
+    "Sets the estimated price used when a drink has no custom price." : {
+
+    },
+    "Sets the size used when a drink has no custom size." : {
+
+    },
+    "Settings" : {
+
+    },
+    "SF Symbol name (optional)" : {
+
+    },
+    "Share this nonsense" : {
+
+    },
+    "Share This Nonsense" : {
+
+    },
+    "Share Year in Review" : {
+
+    },
+    "Shared across all brands" : {
+
+    },
+    "Shares the verified backup created before migration" : {
+
+    },
+    "Show" : {
+
+    },
+    "Show All" : {
+
+    },
+    "Show can texture" : {
+
+    },
+    "Show drink stories" : {
+
+    },
+    "Show drinks as collectible shelf cards with tried/untried visual states." : {
+
+    },
+    "Show flavour tag cloud" : {
+
+    },
+    "Show in fridge" : {
+
+    },
+    "Show Less" : {
+
+    },
+    "Show wishlist controls, filters, and collection information throughout the app." : {
+      "comment" : "Explanation below the optional wishlist UI toggle",
       "extractionState" : "manual"
     },
     "Show Wishlist Features" : {
       "comment" : "Settings toggle that controls whether wishlist-specific UI is visible",
       "extractionState" : "manual"
     },
-    "Show wishlist controls, filters, and collection information throughout the app." : {
-      "comment" : "Explanation below the optional wishlist UI toggle",
-      "extractionState" : "manual"
+    "Showing %lld achievements with the current filters" : {
+
+    },
+    "Shows award details below the awards grid" : {
+
+    },
+    "Shows or hides stories for every drink in this brand." : {
+
+    },
+    "Shows the enabled brand without changing or creating collection data." : {
+
+    },
+    "Shuffle Today’s Appearance" : {
+
+    },
+    "Shuffling..." : {
+
+    },
+    "Silly achievement notifications" : {
+
+    },
+    "Silly Awards" : {
+
+    },
+    "Silly Scorecard" : {
+
+    },
+    "Silly Stats" : {
+
+    },
+    "Similar Drinks" : {
+
+    },
+    "Sipped" : {
+
+    },
+    "Sipped %lld Review" : {
+
+    },
+    "Sipped Collection" : {
+
+    },
+    "SIPPED COOLER" : {
+
+    },
+    "SIPPED DISPLAY FRIDGE" : {
+
+    },
+    "Sipped has preserved this legacy brand’s identity. Unsupported controls remain hidden and its associated data is untouched." : {
+
+    },
+    "Sipped needs a brand before it can log a new can." : {
+
+    },
+    "Sipped restored the private iCloud copy first. These preserved local records remain held back until you choose whether to add them." : {
+
+    },
+    "Sipped will first create and verify a local recovery ZIP. It will then delete data absent from this backup’s scope; those deletions may sync to your other devices." : {
+
+    },
+    "Sipped will first refresh and verify a v13 ZIP backup, then add this device's stable V4 records to your private iCloud database once. Other devices must restore before uploading any separate local data." : {
+
+    },
+    "Sipped will never guess which brand or drink this barcode belongs to." : {
+
+    },
+    "Sipped will not choose a drink when barcode records conflict." : {
+
+    },
+    "Size" : {
+
+    },
+    "Skip" : {
+
+    },
+    "Skip All Conflicts" : {
+
+    },
+    "Sort" : {
+
+    },
+    "Sort by" : {
+
+    },
+    "Sort direction" : {
+
+    },
+    "Sort: %@" : {
+
+    },
+    "Stable ID: %@" : {
+
+    },
+    "Stable pack ID: %@" : {
+
+    },
+    "Statistics scope: %@" : {
+
+    },
+    "Stats" : {
+
+    },
+    "Status" : {
+
+    },
+    "Stops showing this expedition on the Collection tab." : {
+
+    },
+    "Suggested Name Match" : {
+
+    },
+    "Swipe up or down to change the rating by half a star." : {
+
+    },
+    "System notifications are allowed." : {
+
+    },
+    "Tag name" : {
+
+    },
+    "Tap a flavour to see the matching drinks." : {
+
+    },
+    "Tap a point to identify the drink" : {
+
+    },
+    "Tap cards to build a batch, then use the action bar below." : {
+
+    },
+    "Tap to add" : {
+
+    },
+    "Temperature" : {
+
+    },
+    "The brand colour for %@ and selected second colour update every design immediately." : {
+
+    },
+    "The linked catalogue entry is unavailable. Your personal tracking data remains unchanged." : {
+
+    },
+    "The saved design “%@” is unavailable in this version. Classic is shown safely until you choose another design." : {
+
+    },
+    "The saved second colour “%@” is unavailable. White / Black is shown safely until you choose another option." : {
+
+    },
+    "The scoped overview above uses %@ consumption logs. Lifetime collection charts are hidden until All Time is selected so their totals cannot be mistaken for filtered results." : {
+
+    },
+    "The tale printed on the back of the can" : {
+
+    },
+    "Theme behaviour" : {
+
+    },
+    "Themes, colours, icons and visual preferences" : {
+
+    },
+    "This bundled definition contains factual catalogue data only. Personal status, ratings, notes and history are stored only when you create a tracking record." : {
+
+    },
+    "This can changed on another device while you were editing it. Sipped will keep non-overlapping changes automatically. Choose which version should win for the fields below." : {
+
+    },
+    "This can was deleted on another device while the editor was open. Deletion wins, so Sipped will not restore the deleted sync record automatically." : {
+
+    },
+    "This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values." : {
+
+    },
+    "This cannot be undone." : {
+
+    },
+    "This changes which preserved store Sipped opens. It does not delete or reset any iCloud records." : {
+
+    },
+    "This permanently removes the can from your collection." : {
+
+    },
+    "This preset is used by %@. Historical drinks will keep their saved value." : {
+
+    },
+    "This record cannot open until its duplicate identity is repaired." : {
+
+    },
+    "This record stays inside this brand's tracking history." : {
+
+    },
+    "This removes every drink and tag, including photos, ratings, dates, notes, shelves, contexts, and custom values. Export a ZIP backup first unless you are absolutely sure." : {
+
+    },
+    "This removes the photo from this can." : {
+
+    },
+    "This removes the tag from %@ using it." : {
+
+    },
+    "This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed." : {
+
+    },
+    "This saved record cannot open until its identity is repaired." : {
+
+    },
+    "This will remove %@. Export first if there is any chance you might want this collection back." : {
+
+    },
+    "Time range" : {
+
+    },
+    "Tint images with theme colour" : {
+
+    },
+    "To" : {
+
+    },
+    "Today" : {
+
+    },
+    "Total cans" : {
+
+    },
+    "Track another can" : {
+
+    },
+    "Track this brand" : {
+
+    },
+    "Track this drink" : {
+
+    },
+    "Tracking status" : {
+
+    },
+    "Tracking view" : {
+
+    },
+    "Tried" : {
+
+    },
+    "Tries the local cache and hydrated iCloud asset again." : {
+
+    },
+    "Try Again" : {
+
+    },
+    "Try another category, clear the status filter, or search something broader." : {
+
+    },
+    "Try another collection search." : {
+
+    },
+    "Type" : {
+
+    },
+    "Unavailable" : {
+
+    },
+    "Unavailable for this brand (%@)" : {
+
+    },
+    "Unfavourite" : {
+
+    },
+    "Unique automatic and manual matches will appear here." : {
+
+    },
+    "Unlocked" : {
+
+    },
+    "Unlocked %@" : {
+
+    },
+    "Unlocked on %@." : {
+
+    },
+    "Untracked" : {
+
+    },
+    "Untried" : {
+
+    },
+    "Updated %@" : {
+
+    },
+    "Use Add Brand above to start building a fridge." : {
+
+    },
+    "Use Automatic Icon" : {
+
+    },
+    "Use global app theme" : {
+
+    },
+    "Use one of the defaults above, or type a custom millilitre amount." : {
+
+    },
+    "Use Previous Local Copy" : {
+
+    },
+    "Use Remote" : {
+
+    },
+    "Use This Device as Initial Copy" : {
+
+    },
+    "Use this device for the first iCloud copy?" : {
+
+    },
+    "View %@" : {
+
+    },
+    "View full breakdown" : {
+
+    },
+    "Visible brands will return to their logical brand order. Hidden brands and saved data stay unchanged." : {
+
+    },
+    "What is this for?" : {
+
+    },
+    "When Sipped opens" : {
+
+    },
+    "Write the can's story here…" : {
+
+    },
+    "Year in Review" : {
+
+    },
+    "You can recreate the draft as a completely new can with a new sync identity, or discard it." : {
+
+    },
+    "You're %lld%% of the way there." : {
+
+    },
+    "Your brands" : {
+
+    },
+    "Your collection has not been opened in a partially migrated state." : {
+
+    },
+    "Your collection is ready; charts and insights are being calculated." : {
+
+    },
+    "Your fridge" : {
+
+    },
+    "Your fridge is empty" : {
+
+    },
+    "Z–A" : {
+
+    },
+    "Zoom %lld percent" : {
+
     }
   },
   "version" : "1.0"

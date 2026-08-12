@@ -228,6 +228,16 @@ struct LaunchLoadingView: View {
             // ready, so the first uncovered frame already carries the final resolved theme.
             launchOverlayState.progress = nil
             launchState = .running(container: container, overlayProgress: nil)
+            #if DEBUG
+            // Capture readiness inside the app process before XCTest observes the accessibility
+            // marker. Both processes share simulator uptime, so this includes launch/pre-main work
+            // without including arbitrary automation polling or test-runner scheduling afterward.
+            launchOverlayState.readyElapsedMilliseconds =
+                SippedLaunchPerformanceClock.elapsedMilliseconds(
+                    completedAt: ProcessInfo.processInfo.systemUptime,
+                    environment: ProcessInfo.processInfo.environment
+                )
+            #endif
             launchOverlayState.isReady = true
             finishProgressPrediction()
         } catch is CancellationError {
@@ -268,6 +278,7 @@ struct LaunchLoadingView: View {
     private func showLoading(progress: LaunchProgress) {
         launchOverlayState.progress = progress
         launchOverlayState.isReady = false
+        launchOverlayState.readyElapsedMilliseconds = nil
         launchState = .loading(progress: progress)
         beginPredictionPhase()
     }
@@ -402,16 +413,25 @@ private final class LaunchProgressDisplay {
 private final class LaunchOverlayState {
     var progress: LaunchProgress? = .starting
     var isReady = false
+    // This DEBUG-only test payload stays nil in production launches because no dispatch timestamp
+    // is injected. Keeping it on the leaf state avoids rebuilding the mounted RootView.
+    var readyElapsedMilliseconds: Double?
 }
 
 private struct LaunchReadinessMarker: View {
     let state: LaunchOverlayState
+
+    private var elapsedValue: String {
+        guard let milliseconds = state.readyElapsedMilliseconds else { return "unavailable" }
+        return String(milliseconds)
+    }
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .accessibilityElement()
             .accessibilityIdentifier(state.isReady ? "sipped.ready" : "sipped.loading")
+            .accessibilityValue(elapsedValue)
     }
 }
 

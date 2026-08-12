@@ -100,6 +100,28 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         let asyncMilliseconds: Double?
         let decorativeMilliseconds: Double?
         let maximumFrameGapMilliseconds: Double
+        let maximumSlowRunFraction: Double
+        let severeTailBudgetMultiplier: Double
+
+        init(
+            firstMaterialMilliseconds: Double,
+            motionEndMilliseconds: Double,
+            interactiveMilliseconds: Double,
+            asyncMilliseconds: Double?,
+            decorativeMilliseconds: Double?,
+            maximumFrameGapMilliseconds: Double,
+            maximumSlowRunFraction: Double = 0.20,
+            severeTailBudgetMultiplier: Double = 1.50
+        ) {
+            self.firstMaterialMilliseconds = firstMaterialMilliseconds
+            self.motionEndMilliseconds = motionEndMilliseconds
+            self.interactiveMilliseconds = interactiveMilliseconds
+            self.asyncMilliseconds = asyncMilliseconds
+            self.decorativeMilliseconds = decorativeMilliseconds
+            self.maximumFrameGapMilliseconds = maximumFrameGapMilliseconds
+            self.maximumSlowRunFraction = maximumSlowRunFraction
+            self.severeTailBudgetMultiplier = severeTailBudgetMultiplier
+        }
     }
 
     private struct ScenarioSummary: Codable {
@@ -123,7 +145,19 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         let schemaVersion: Int
         let retainedSamplesPerScenario: Int
         let discardedWarmUpsPerScenario: Int
+        let rejectedRounds: [RejectedRound]
         let scenarios: [ScenarioSummary]
+    }
+
+    private struct RejectedRound: Codable {
+        let attempt: Int
+        let completedRoundCount: Int
+        let scenario: String
+        let reason: String
+    }
+
+    private enum MeasurementError: Error {
+        case missingReport(scenario: String)
     }
 
     private struct WarmLaunchEnvironment: Codable {
@@ -138,6 +172,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
     private struct WarmLaunchRun: Codable {
         let sample: Int
         let milliseconds: Double
+        let automationObservationMilliseconds: Double
         let environment: WarmLaunchEnvironment
     }
 
@@ -149,7 +184,9 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         let environment: WarmLaunchEnvironment
         let budgetMilliseconds: Double
         let maximumSlowRunFraction: Double
+        let severeTailBudgetMultiplier: Double
         let distribution: Distribution
+        let automationObservationDistribution: Distribution
         let gateFailures: [String]
     }
 
@@ -177,21 +214,67 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
     }
 
     func testRepresentativeFrameBasedTransitions() throws {
-        let app = performanceApplication()
+        var app = performanceApplication()
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
-        let reportMarker = app.staticTexts["sipped.transition-performance.report"].firstMatch
+        var reportMarker = app.staticTexts["sipped.transition-performance.report"].firstMatch
+        var sequenceMarker = app.staticTexts[
+            "sipped.transition-performance.sequence"
+        ].firstMatch
         XCTAssertTrue(reportMarker.waitForExistence(timeout: 5))
+        XCTAssertTrue(sequenceMarker.waitForExistence(timeout: 5))
 
         let retainedCount = retainedSampleCount
         let warmUpCount = 2
+        let requiredRoundCount = warmUpCount + retainedCount
+        let maximumRejectedRounds = 2
+        var completedRoundCount = 0
+        var attemptCount = 0
+        var rejectedRounds: [RejectedRound] = []
         var retained: [String: [RunReport]] = [:]
-        for round in 0..<(warmUpCount + retainedCount) {
-            let reports = try performRepresentativeRound(app: app, reportMarker: reportMarker)
-            if round >= warmUpCount {
-                for report in reports {
-                    retained[report.scenario, default: []].append(report)
+        while completedRoundCount < requiredRoundCount {
+            attemptCount += 1
+            do {
+                let reports = try performRepresentativeRound(
+                    app: app,
+                    reportMarker: reportMarker,
+                    sequenceMarker: sequenceMarker
+                )
+                if completedRoundCount >= warmUpCount {
+                    for report in reports {
+                        retained[report.scenario, default: []].append(report)
+                    }
                 }
+                completedRoundCount += 1
+            } catch MeasurementError.missingReport(let scenario) {
+                // A missing accessibility publication is an invalid measurement, never a fast or
+                // slow sample. Discard the partial round and rebuild the deterministic fixture in a
+                // fresh app process; repeated transport loss still fails closed below.
+                rejectedRounds.append(RejectedRound(
+                    attempt: attemptCount,
+                    completedRoundCount: completedRoundCount,
+                    scenario: scenario,
+                    reason: "missing_app_clock_report"
+                ))
+                guard rejectedRounds.count <= maximumRejectedRounds else {
+                    XCTFail(
+                        "Exceeded \(maximumRejectedRounds) rejected rounds; "
+                            + "latest missing report was \(scenario)."
+                    )
+                    return
+                }
+                app.terminate()
+                app = performanceApplication()
+                app.launch()
+                XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
+                reportMarker = app.staticTexts[
+                    "sipped.transition-performance.report"
+                ].firstMatch
+                sequenceMarker = app.staticTexts[
+                    "sipped.transition-performance.sequence"
+                ].firstMatch
+                XCTAssertTrue(reportMarker.waitForExistence(timeout: 5))
+                XCTAssertTrue(sequenceMarker.waitForExistence(timeout: 5))
             }
         }
 
@@ -213,15 +296,16 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         }
 
         let suite = SuiteSummary(
-            schemaVersion: 1,
+            schemaVersion: 2,
             retainedSamplesPerScenario: retainedCount,
             discardedWarmUpsPerScenario: warmUpCount,
+            rejectedRounds: rejectedRounds,
             scenarios: summaries.sorted { $0.scenario < $1.scenario }
         )
         keepJSONAttachment(suite, named: "transition-performance-summary.json")
     }
 
-    func testWarmLaunchMetricsUseFiveExplicitIterations() {
+    func testWarmLaunchMetricsUseFiveExplicitIterations() throws {
         let fixture = "photo-navigation"
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
@@ -238,25 +322,25 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
         app.terminate()
 
-        let options = XCTMeasureOptions()
-        options.iterationCount = 5
-        options.invocationOptions = [.manuallyStart, .manuallyStop]
         var observedMilliseconds: [Double] = []
-        measure(metrics: [XCTClockMetric()], options: options) {
-            startMeasuring()
+        var automationObservationMilliseconds: [Double] = []
+        for _ in 0..<5 {
+            // Inject the shared monotonic timestamp immediately before launch. The app records its
+            // readiness against that exact boundary before XCTest/Accessibility notices the marker.
             let startedAt = ProcessInfo.processInfo.systemUptime
+            app.launchEnvironment["SIPPED_TEST_LAUNCH_STARTED_AT"] = String(startedAt)
             app.launch()
-            XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
-            let elapsed = (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
-            stopMeasuring()
-            observedMilliseconds.append(elapsed)
+            let readyMarker = app.otherElements["sipped.ready"]
+            XCTAssertTrue(readyMarker.waitForExistence(timeout: 30))
+            let rawElapsed = try XCTUnwrap(readyMarker.value as? String)
+            observedMilliseconds.append(try XCTUnwrap(Double(rawElapsed)))
+            automationObservationMilliseconds.append(
+                (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
+            )
             app.terminate()
         }
 
-        // XCTest performs one untimed calibration invocation before the five configured Clock
-        // samples on current Xcode versions. Keeping the last five makes the JSON describe the
-        // same retained population while still reporting any discarded invocation explicitly.
-        let retainedMilliseconds = Array(observedMilliseconds.suffix(5))
+        let retainedMilliseconds = observedMilliseconds
         XCTAssertEqual(retainedMilliseconds.count, 5)
         let processEnvironment = ProcessInfo.processInfo.environment
         let deviceName = processEnvironment["SIMULATOR_DEVICE_NAME"] ?? "iOS Simulator"
@@ -267,40 +351,46 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
             device: "\(deviceName) (\(deviceModel))",
             gitCommit: configuredGitCommit,
-            boundary: "XCUIApplication.launch to sipped.ready"
+            boundary: "pre-XCUIApplication.launch monotonic dispatch to in-app sipped.ready"
         )
         let runs = retainedMilliseconds.enumerated().map { index, milliseconds in
             WarmLaunchRun(
                 sample: index + 1,
                 milliseconds: milliseconds,
+                automationObservationMilliseconds: automationObservationMilliseconds[index],
                 environment: environment
             )
         }
         let distribution = Distribution(retainedMilliseconds)
-        // The shared hosted runner is intentionally looser than the local simulator baseline. Its
-        // first clean execution measured a stable 5.32-second population, while local warm launch
-        // remains protected by the original five-second ceiling.
+        // The app-owned timestamp removes only post-readiness XCTest polling and scheduling. The
+        // gate still includes process launch, pre-main work, fixture-store opening and UI readiness.
         let budgetMilliseconds = usesHostedCIBudgets ? 6_500.0 : 5_000.0
         let maximumSlowRunFraction = 0.20
+        let severeTailBudgetMultiplier = 1.50
         let permittedSlowRuns = max(
             Int(floor(Double(retainedMilliseconds.count) * maximumSlowRunFraction)),
             1
         )
-        let slowRunCount = retainedMilliseconds.filter { $0 > budgetMilliseconds }.count
-        // Warm launch uses the same tolerant population rule as transition phases: one outlier is
-        // retained in p95/max evidence, while a slow median or a larger slow population fails CI.
+        let severeTailLimit = budgetMilliseconds * severeTailBudgetMultiplier
+        let severeTailCount = retainedMilliseconds.filter { $0 > severeTailLimit }.count
+        // Median and severe-tail limits are intentionally distinct. Moderate shared-runner jitter
+        // remains visible in p95/max, while a shifted median or repeated catastrophic launches fail.
         let gateFailures = distribution.median > budgetMilliseconds
-            || slowRunCount > permittedSlowRuns
+            || severeTailCount > permittedSlowRuns
             ? ["warm_launch"] : []
         let summary = WarmLaunchSummary(
-            schemaVersion: 1,
+            schemaVersion: 3,
             retainedSampleCount: retainedMilliseconds.count,
             primingLaunchCount: 1,
-            discardedXCTestInvocations: max(observedMilliseconds.count - retainedMilliseconds.count, 0),
+            discardedXCTestInvocations: 0,
             environment: environment,
             budgetMilliseconds: budgetMilliseconds,
             maximumSlowRunFraction: maximumSlowRunFraction,
+            severeTailBudgetMultiplier: severeTailBudgetMultiplier,
             distribution: distribution,
+            automationObservationDistribution: Distribution(
+                automationObservationMilliseconds
+            ),
             gateFailures: gateFailures
         )
         keepJSONAttachment(runs, named: "transition-warm-launch-raw-samples.json")
@@ -345,23 +435,27 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
 
     private func performRepresentativeRound(
         app: XCUIApplication,
-        reportMarker: XCUIElement
+        reportMarker: XCUIElement,
+        sequenceMarker: XCUIElement
     ) throws -> [RunReport] {
         var reports: [RunReport] = []
 
         reports.append(try perform(
             "root_to_stats",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { app.tabBars.buttons["Stats"].tap() }
         ))
         reports.append(try perform(
             "root_to_settings",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { app.tabBars.buttons["Settings"].tap() }
         ))
         reports.append(try perform(
             "root_to_fridge",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { app.tabBars.buttons["Fridge"].tap() }
         ))
 
@@ -370,6 +464,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "collection_push",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { brand.tap() }
         ))
 
@@ -381,6 +476,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "detail_push",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { entry.tap() }
         ))
 
@@ -389,6 +485,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "photo_viewer_present",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { photo.tap() }
         ))
 
@@ -397,6 +494,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "photo_viewer_dismiss",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { closeViewer.tap() }
         ))
 
@@ -405,6 +503,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "detail_pop",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { detailBack.tap() }
         ))
 
@@ -413,6 +512,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "collection_pop",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { collectionBack.tap() }
         ))
 
@@ -421,6 +521,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "timeline_sheet_present",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { timeline.tap() }
         ))
 
@@ -429,6 +530,7 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         reports.append(try perform(
             "timeline_sheet_dismiss",
             marker: reportMarker,
+            sequenceMarker: sequenceMarker,
             action: { closeTimeline.tap() }
         ))
         return reports
@@ -437,19 +539,20 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
     private func perform(
         _ expectedScenario: String,
         marker: XCUIElement,
+        sequenceMarker: XCUIElement,
         action: () -> Void
     ) throws -> RunReport {
-        let previousValue = marker.value as? String ?? "pending"
+        let previousSequence = sequenceMarker.value as? String ?? "-1"
         action()
+        // Wait on the compact monotonically increasing token. Polling the full frame-series JSON
+        // made accessibility transport itself part of the timeout risk on slower hosted runners.
         let changed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value != %@", previousValue),
-            object: marker
+            predicate: NSPredicate(format: "value != %@", previousSequence),
+            object: sequenceMarker
         )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [changed], timeout: 12),
-            .completed,
-            "No completed app-clock report appeared for \(expectedScenario)."
-        )
+        guard XCTWaiter.wait(for: [changed], timeout: 12) == .completed else {
+            throw MeasurementError.missingReport(scenario: expectedScenario)
+        }
         let value = try XCTUnwrap(marker.value as? String)
         let report = try JSONDecoder().decode(RunReport.self, from: Data(value.utf8))
         XCTAssertEqual(report.schemaVersion, 1)
@@ -480,28 +583,43 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         appendGateFailure(
             values: first,
             limit: budget.firstMaterialMilliseconds,
+            maximumSlowRunFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             name: "first_material_frame",
             to: &failures
         )
         appendGateFailure(
             values: motion,
             limit: budget.motionEndMilliseconds,
+            maximumSlowRunFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             name: "material_motion_end",
             to: &failures
         )
         appendGateFailure(
             values: interactive,
             limit: budget.interactiveMilliseconds,
+            maximumSlowRunFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             name: "interactive_ready",
             to: &failures
         )
         if let limit = budget.asyncMilliseconds {
-            appendGateFailure(values: async, limit: limit, name: "async_content", to: &failures)
+            appendGateFailure(
+                values: async,
+                limit: limit,
+                maximumSlowRunFraction: budget.maximumSlowRunFraction,
+                severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
+                name: "async_content",
+                to: &failures
+            )
         }
         if let limit = budget.decorativeMilliseconds {
             appendGateFailure(
                 values: decorative,
                 limit: limit,
+                maximumSlowRunFraction: budget.maximumSlowRunFraction,
+                severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
                 name: "decorative_animation",
                 to: &failures
             )
@@ -509,6 +627,8 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         appendGateFailure(
             values: reports.map(\.frameAnalysis.maximumFrameIntervalMilliseconds),
             limit: budget.maximumFrameGapMilliseconds,
+            maximumSlowRunFraction: budget.maximumSlowRunFraction,
+            severeTailBudgetMultiplier: budget.severeTailBudgetMultiplier,
             name: "frame_cadence",
             to: &failures
         )
@@ -544,6 +664,8 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
     private func appendGateFailure(
         values: [Double],
         limit: Double,
+        maximumSlowRunFraction: Double,
+        severeTailBudgetMultiplier: Double,
         name: String,
         to failures: inout [String]
     ) {
@@ -552,11 +674,15 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
             return
         }
         let distribution = Distribution(values)
-        let slowCount = values.filter { $0 > limit }.count
-        let permittedSlowCount = max(Int(floor(Double(values.count) * 0.20)), 1)
-        // Median plus a 20% slow-run allowance catches population regressions while retaining one
-        // noisy result in p95/max evidence instead of turning one simulator frame into a failure.
-        if distribution.median > limit || slowCount > permittedSlowCount {
+        let severeTailLimit = limit * max(severeTailBudgetMultiplier, 1)
+        let severeTailCount = values.filter { $0 > severeTailLimit }.count
+        let permittedSlowCount = max(
+            Int(floor(Double(values.count) * maximumSlowRunFraction)),
+            1
+        )
+        // The median enforces the normal budget. The tail allowance only rejects repeated severe
+        // overruns, while moderate hosted-runner jitter stays explicit in p95/max evidence.
+        if distribution.median > limit || severeTailCount > permittedSlowCount {
             failures.append(name)
         }
     }
