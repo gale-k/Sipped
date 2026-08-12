@@ -79,6 +79,19 @@ struct RootView: View {
         )
     }
 
+    private var measuredHomePathBinding: Binding<[AppRoute]> {
+        Binding(
+            get: { homeRouter.path },
+            set: { newPath in
+                // NavigationStack writes a shortened path for system Back and swipe-to-go-back.
+                // Start from that binding dispatch, before mutating router state, so pop samples do
+                // not omit the SwiftUI update that the user's navigation action actually caused.
+                beginHomePopTraceIfNeeded(from: homeRouter.path, to: newPath)
+                homeRouter.path = newPath
+            }
+        )
+    }
+
     var body: some View {
         let lifecycleContent = rootContent
         .onPreferenceChange(SipLogLandingTargetPreferenceKey.self) { frame in
@@ -147,6 +160,9 @@ struct RootView: View {
         .preferredColorScheme(appearanceMode.colorScheme)
         .overlay(alignment: .topLeading) {
             uiTestQuiescenceProbe
+        }
+        .overlay(alignment: .topTrailing) {
+            SippedTransitionPerformanceTransportOverlay()
         }
     }
 
@@ -394,13 +410,29 @@ struct RootView: View {
         }
         .sheet(item: presentedFridgeFeatureBinding) { feature in
             fridgeFeatureSheet(feature)
+                .overlay(alignment: .topLeading) {
+                    ZStack {
+                        SippedTransitionPerformanceTransportOverlay()
+                        SippedTransitionDestinationProbe(
+                            scenarios: [.timelineSheetPresent],
+                            marksFirstFrameAndInteractive: true
+                        )
+                    }
+                }
         }
     }
 
     private var presentedFridgeFeatureBinding: Binding<FridgeFeaturePresentation?> {
         Binding(
             get: { isStartupCovered ? nil : presentedFridgeFeature },
-            set: { presentedFridgeFeature = $0 }
+            set: { nextPresentation in
+                // Interactive/system dismissal reaches this binding instead of the explicit Close
+                // closure. Preserve the same app-side t0 for either supported dismissal route.
+                if presentedFridgeFeature == .log, nextPresentation == nil {
+                    SippedTransitionPerformance.begin(.timelineSheetDismiss)
+                }
+                presentedFridgeFeature = nextPresentation
+            }
         )
     }
 
@@ -408,7 +440,7 @@ struct RootView: View {
         Group {
             if selectedTab == .home {
                 FridgeHomeView(
-                    navigationPath: $homeRouter.path,
+                    navigationPath: measuredHomePathBinding,
                     activeScope: homeRouter.scope,
                     selectScope: { selectScope($0, in: .home) },
                     manageBrands: openBrandManagement,
@@ -418,6 +450,12 @@ struct RootView: View {
                     openTimeline: { presentFridgeFeature(.log) },
                     openRandom: { presentFridgeFeature(.random) }
                 )
+                .overlay(alignment: .topLeading) {
+                    SippedTransitionDestinationProbe(
+                        scenarios: [.rootToFridge, .collectionPop, .timelineSheetDismiss],
+                        marksFirstFrameAndInteractive: true
+                    )
+                }
                 .onAppear {
                     navigationTransitionCoordinator.acknowledgeMounted(.home)
                 }
@@ -462,6 +500,11 @@ struct RootView: View {
     }
 
     private func presentFridgeFeature(_ feature: FridgeFeaturePresentation) {
+        if feature == .log {
+            // Timeline is the representative sheet route in the permanent harness. Random keeps
+            // its ordinary behaviour without opening an unconsumed timing run.
+            SippedTransitionPerformance.begin(.timelineSheetPresent)
+        }
         let tab: AppTab = switch feature {
         case .log: .log
         case .random: .random
@@ -481,6 +524,9 @@ struct RootView: View {
     }
 
     private func dismissFridgeFeature() {
+        if presentedFridgeFeature == .log {
+            SippedTransitionPerformance.begin(.timelineSheetDismiss)
+        }
         presentedFridgeFeature = nil
     }
 
@@ -552,6 +598,12 @@ struct RootView: View {
                         if !isPresented { routeInbox.wakeConsumer(routeConsumerID) }
                     }
                 )
+                .overlay(alignment: .topLeading) {
+                    SippedTransitionDestinationProbe(
+                        scenarios: [.rootToSettings],
+                        marksFirstFrameAndInteractive: true
+                    )
+                }
                 .onAppear { navigationTransitionCoordinator.acknowledgeMounted(.settings) }
             } else {
                 // Only the selected tab owns a live NavigationStack. Keeping inactive shells inert
@@ -605,8 +657,30 @@ struct RootView: View {
         // NavigationStack. Treating that callback as a reselect used to reset scope and path in
         // the same frame as the stack's own mount request, producing QA-016's warning.
         guard newTab != selectedTab else { return }
+        switch newTab {
+        case .home:
+            SippedTransitionPerformance.begin(.rootToFridge)
+        case .stats:
+            SippedTransitionPerformance.begin(.rootToStats)
+        case .settings:
+            SippedTransitionPerformance.begin(.rootToSettings)
+        case .log, .random:
+            break
+        }
         prepareStatsLifecycleChange(from: selectedTab, to: newTab)
         selectedTab = newTab
+    }
+
+    private func beginHomePopTraceIfNeeded(from oldPath: [AppRoute], to newPath: [AppRoute]) {
+        guard newPath.count < oldPath.count, let removedRoute = oldPath.last else { return }
+        switch removedRoute {
+        case .drink:
+            SippedTransitionPerformance.begin(.detailPop)
+        case .brandCollection, .allEnabledCollection, .wishlist:
+            SippedTransitionPerformance.begin(.collectionPop)
+        default:
+            break
+        }
     }
 
     private func prepareStatsLifecycleChange(from oldTab: AppTab, to newTab: AppTab) {

@@ -181,6 +181,7 @@ struct FridgeHomeView: View {
   private func openTrackedDrink(_ can: Can) {
     // The hint distinguishes duplicate legacy IDs only for this live stack. Persisted navigation
     // remains value-only and therefore continues to fail closed if identity is ambiguous.
+    SippedTransitionPerformance.begin(.detailPush)
     trackingSelectionHint = TrackingRouteSelectionHint(can: can)
     navigationPath.append(
       .drink(brandID: can.resolvedBrandID, backupID: can.backupID)

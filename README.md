@@ -9,6 +9,12 @@ under the same stable identifiers.
 Card-oriented screens share one responsive 680-point content lane across iPhone, iPad, and macOS.
 See [Primary Content Layout](docs/PRIMARY_CONTENT_LAYOUT.md) before adding or resizing a page.
 
+Transition changes are protected by an opt-in frame-based regression harness that distinguishes
+app action dispatch, committed material frames, system motion completion, semantic readiness,
+async work, decoration and display-link stalls across representative tabs, pushes, pops, sheets and
+the photo viewer. See the [Transition Performance Harness](docs/TRANSITION_PERFORMANCE_HARNESS.md)
+for the fixture, phase schema, robust distribution gates, CI job and artefact lifecycle.
+
 The post-verification runtime refactor isolates broad SwiftData observation from the three-tab shell,
 moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
 without changing features or storage semantics. See
