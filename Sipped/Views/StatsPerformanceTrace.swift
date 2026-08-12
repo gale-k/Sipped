@@ -461,6 +461,9 @@ enum StatsPerformanceTrace {
             phase: "tap_to_first_material_frame",
             milliseconds: duration
         )
+        // The permanent harness shares this exact two-display-link boundary rather than adding a
+        // second Stats-specific approximation or exposing XCTest polling latency as app time.
+        SippedTransitionPerformance.markFirstMaterialFrame(.rootToStats)
         return duration
     }
 
@@ -474,6 +477,7 @@ enum StatsPerformanceTrace {
             phase: "first_frame_to_interactive",
             milliseconds: duration
         )
+        SippedTransitionPerformance.markInteractiveReady(.rootToStats)
         return duration
     }
 
@@ -570,6 +574,9 @@ enum StatsPerformanceTrace {
         // callbacks can arrive after analytics on a fast cache hit and still need the start time.
         transition.analyticsCompletionMilliseconds = duration
         transitions[transitionID] = transition
+        // Core and scoped analytics are the semantic async completion for this tab. They may
+        // legitimately publish before its first material frame and remain independently timed.
+        SippedTransitionPerformance.markAsyncContentComplete(.rootToStats)
         return duration
     }
 

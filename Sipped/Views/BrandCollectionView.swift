@@ -542,10 +542,29 @@ private struct UnifiedBrandCollectionView: View {
     }
     .sippedNavBarStyle()
     .overlay(alignment: .topLeading) {
-      CollectionTransitionPerformanceOverlay(
-        readiness: presentationReadiness,
-        transitionID: transitionID
-      )
+      ZStack {
+        CollectionTransitionPerformanceOverlay(
+          readiness: presentationReadiness,
+          transitionID: transitionID
+        )
+        // Collection's own overlay reports rich push readiness. The shared probes add the system
+        // motion boundary for that push, material readiness when a Detail pop returns here, and a
+        // source-side coordinator hook for the final pop. The root view is already mounted behind
+        // Collection, so its tiny representable cannot reliably join the NavigationStack's pop
+        // coordinator; the disappearing Collection controller can.
+        SippedTransitionDestinationProbe(
+          scenarios: [.collectionPush],
+          marksFirstFrameAndInteractive: false
+        )
+        SippedTransitionDestinationProbe(
+          scenarios: [.detailPop],
+          marksFirstFrameAndInteractive: true
+        )
+        SippedTransitionDestinationProbe(
+          scenarios: [.collectionPop],
+          marksFirstFrameAndInteractive: false
+        )
+      }
     }
     .onDisappear {
       if let transitionID {

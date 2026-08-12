@@ -61,6 +61,7 @@ nonisolated enum CanPhotoViewerGeometry {
 struct CanPhotoViewer: View {
     let presentation: CanPhotoViewerPresentation
     let transitionNamespace: Namespace.ID
+    let onDismissRequested: (() -> Void)?
     let onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -74,10 +75,12 @@ struct CanPhotoViewer: View {
     init(
         presentation: CanPhotoViewerPresentation,
         transitionNamespace: Namespace.ID,
+        onDismissRequested: (() -> Void)? = nil,
         onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil
     ) {
         self.presentation = presentation
         self.transitionNamespace = transitionNamespace
+        self.onDismissRequested = onDismissRequested
         self.onImagePhaseChange = onImagePhaseChange
     }
 
@@ -154,7 +157,18 @@ struct CanPhotoViewer: View {
             // separate 4096-pixel viewer request has actually become ready or unavailable.
             onImagePhaseChange?(newPhase)
         }
-        .photoViewerExitCommand(perform: dismiss.callAsFunction)
+        .overlay(alignment: .topLeading) {
+            // The fitted preview is immediately useful; the separate image callback above records
+            // completion of the full-resolution async upgrade without blocking interactivity.
+            ZStack {
+                SippedTransitionPerformanceTransportOverlay()
+                SippedTransitionDestinationProbe(
+                    scenarios: [.photoViewerPresent],
+                    marksFirstFrameAndInteractive: true
+                )
+            }
+        }
+        .photoViewerExitCommand(perform: dismissViewer)
         .photoViewerNavigationTransition(
             sourceID: presentation.id,
             namespace: transitionNamespace
@@ -163,7 +177,7 @@ struct CanPhotoViewer: View {
 
     private var closeButton: some View {
         Button {
-            dismiss()
+            dismissViewer()
         } label: {
             Image(systemName: "xmark")
                 .font(.headline.weight(.bold))
@@ -177,6 +191,13 @@ struct CanPhotoViewer: View {
         .accessibilityLabel("Close photo viewer")
         .accessibilityHint("Returns to the can details.")
         .accessibilityIdentifier("can-photo-viewer.close")
+    }
+
+    private func dismissViewer() {
+        // Start the dismissal trace before changing presentation state. Can Detail's still-mounted
+        // destination probe will report the returning frame and UIKit coordinator completion.
+        onDismissRequested?()
+        dismiss()
     }
 
     private func magnifyGesture(imageSize: CGSize, viewportSize: CGSize) -> some Gesture {

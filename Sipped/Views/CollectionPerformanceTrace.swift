@@ -62,6 +62,9 @@ enum CollectionPerformanceTrace {
 
   @discardableResult
   static func beginTransition(scope: BrandScope) -> UUID {
+    // Fridge calls this at the source action before NavigationStack constructs the Collection.
+    // Starting the shared frame trace here preserves the same app-side dispatch boundary.
+    SippedTransitionPerformance.begin(.collectionPush)
     if let previousID = pendingTransitionByScope[scope] {
       cancelTransition(previousID)
     }
@@ -112,6 +115,7 @@ enum CollectionPerformanceTrace {
       phase: "tap_to_first_material_frame",
       milliseconds: milliseconds
     )
+    SippedTransitionPerformance.markFirstMaterialFrame(.collectionPush)
     return milliseconds
   }
 
@@ -127,6 +131,7 @@ enum CollectionPerformanceTrace {
       phase: "tap_to_results",
       milliseconds: milliseconds
     )
+    SippedTransitionPerformance.markAsyncContentComplete(.collectionPush)
     return milliseconds
   }
 
@@ -143,6 +148,7 @@ enum CollectionPerformanceTrace {
       phase: "first_frame_to_interactive",
       milliseconds: milliseconds
     )
+    SippedTransitionPerformance.markInteractiveReady(.collectionPush)
     return milliseconds
   }
 

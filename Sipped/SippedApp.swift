@@ -929,11 +929,13 @@ enum SippedUITestConfiguration {
             color: .systemGreen,
             stripeFraction: 0.70
         )
-        let fixtures: [(name: String, id: String, photoData: Data?)] = [
-            ("Alpha Portrait", "61000000-0000-4000-8000-000000000001", portraitRed),
-            ("Bravo Landscape", "61000000-0000-4000-8000-000000000002", landscapeBlue),
-            ("Charlie Portrait", "61000000-0000-4000-8000-000000000003", portraitGreen),
-            ("Delta No Photo", "61000000-0000-4000-8000-000000000004", nil),
+        let fixtures: [(name: String, id: String, photoData: Data?, rating: Double)] = [
+            // Alpha's visible rating gives the transition harness a deterministic programmed
+            // decoration whose actual terminal spring can be measured on every retained run.
+            ("Alpha Portrait", "61000000-0000-4000-8000-000000000001", portraitRed, 4.5),
+            ("Bravo Landscape", "61000000-0000-4000-8000-000000000002", landscapeBlue, 0),
+            ("Charlie Portrait", "61000000-0000-4000-8000-000000000003", portraitGreen, 0),
+            ("Delta No Photo", "61000000-0000-4000-8000-000000000004", nil, 0),
         ]
 
         for (offset, fixture) in fixtures.enumerated() {
@@ -945,6 +947,7 @@ enum SippedUITestConfiguration {
                 backupID: UUID(uuidString: fixture.id)!,
                 brandIDRaw: brandIDRaw,
                 status: .drank,
+                rating: fixture.rating,
                 photoData: fixture.photoData,
                 dateAdded: Date(timeIntervalSince1970: 1_700_001_000 + Double(offset)),
                 dateDrank: Date(timeIntervalSince1970: 1_700_001_000 - Double(offset))

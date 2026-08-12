@@ -1,0 +1,96 @@
+name: Transition performance regression
+
+on:
+  pull_request:
+    paths:
+      - "Sipped/**"
+      - "SippedTests/**"
+      - "SippedUITests/**"
+      - "scripts/export_transition_performance_artifacts.sh"
+      - ".github/workflows/transition-performance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Simulator performance jobs are deliberately serialized. Two jobs competing for the same host's
+# CPU/GPU would make frame-gap distributions describe CI contention instead of the app transition.
+concurrency:
+  group: transition-performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  transition-performance:
+    name: iPhone 17 Pro Max frame and readiness gates
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      SIPPED_TRANSITION_SAMPLE_COUNT: "20"
+      SIPPED_TRANSITION_CONFIGURATION: "GitHub macos-26 Debug isolated UI fixture"
+      SIPPED_TRANSITION_GIT_SHA: ${{ github.sha }}
+
+    steps:
+      - name: Check out Sipped
+        uses: actions/checkout@v6
+
+      - name: Record toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Create isolated iPhone 17 Pro Max simulator
+        run: |
+          device_id=$(xcrun simctl create \
+            "Sipped Transition Performance" \
+            "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-26-5")
+          echo "SIPPED_SIMULATOR_ID=$device_id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device_id"
+          xcrun simctl bootstatus "$device_id" -b
+
+      - name: Prove analyser and distribution gates
+        run: |
+          xcodebuild \
+            -project Sipped.xcodeproj \
+            -scheme Sipped \
+            -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/SippedTransitionUnitDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/SippedTransitionUnit.xcresult" \
+            -parallel-testing-enabled NO \
+            test \
+            -only-testing:SippedTests/TransitionPerformanceHarnessTests
+
+      - name: Run representative transition distributions
+        run: |
+          xcodebuild \
+            -project Sipped.xcodeproj \
+            -scheme SippedUITests \
+            -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/SippedTransitionUIDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/SippedTransitionUI.xcresult" \
+            -parallel-testing-enabled NO \
+            test \
+            -only-testing:SippedUITests/TransitionPerformanceHarnessUITests \
+            -only-testing:SippedUITests/MultiBrandPerformanceUITests/testLargeStatsTransitionTiming \
+            -only-testing:SippedUITests/MultiBrandPerformanceUITests/testPhotoHeavyCollectionTransitionTiming
+
+      - name: Export machine-readable evidence
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/SippedTransitionUI.xcresult" ]]; then
+            scripts/export_transition_performance_artifacts.sh \
+              "$RUNNER_TEMP/SippedTransitionUI.xcresult" \
+              "$RUNNER_TEMP/SippedTransitionEvidence"
+          fi
+
+      - name: Upload transition reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: transition-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/SippedTransitionEvidence
+            ${{ runner.temp }}/SippedTransitionUI.xcresult
+            ${{ runner.temp }}/SippedTransitionUnit.xcresult
+          if-no-files-found: error
+          retention-days: 14

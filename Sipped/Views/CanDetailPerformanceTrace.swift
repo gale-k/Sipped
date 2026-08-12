@@ -256,6 +256,10 @@ final class CanDetailPresentationReadiness {
         guard self.routeIdentity == routeIdentity, firstFrameMilliseconds == nil else { return }
         firstFrameMilliseconds = elapsedMilliseconds()
         recordPhase(.coreMetadataVisible, milliseconds: firstFrameMilliseconds)
+        // Unlike the legacy route-local clock, the shared run started at the source card action.
+        // Core metadata is both the first committed material frame and first interactive content.
+        SippedTransitionPerformance.markFirstMaterialFrame(.detailPush)
+        SippedTransitionPerformance.markInteractiveReady(.detailPush)
         finishTraceIfReady()
     }
 
@@ -263,6 +267,7 @@ final class CanDetailPresentationReadiness {
         guard self.routeIdentity == routeIdentity, secondaryContentMilliseconds == nil else { return }
         secondaryContentMilliseconds = elapsedMilliseconds()
         recordPhase(.secondaryContentReady, milliseconds: secondaryContentMilliseconds)
+        reportSharedDetailAsyncCompletionIfReady()
         finishTraceIfReady()
     }
 
@@ -276,6 +281,7 @@ final class CanDetailPresentationReadiness {
         guard phase.isTerminal, thumbnailMilliseconds == nil else { return }
         thumbnailMilliseconds = elapsedMilliseconds()
         recordPhase(phase.performancePhase, milliseconds: thumbnailMilliseconds)
+        reportSharedDetailAsyncCompletionIfReady()
         finishTraceIfReady()
     }
 
@@ -283,6 +289,7 @@ final class CanDetailPresentationReadiness {
         guard self.routeIdentity == routeIdentity, decorativeMilliseconds == nil else { return }
         decorativeMilliseconds = elapsedMilliseconds()
         recordPhase(.decorativeComplete, milliseconds: decorativeMilliseconds)
+        SippedTransitionPerformance.markDecorativeAnimationComplete(.detailPush)
         finishTraceIfReady()
     }
 
@@ -316,6 +323,9 @@ final class CanDetailPresentationReadiness {
             )
             self.viewerTrace = nil
         }
+        // Ready and unavailable are both terminal async outcomes. The fitted preview remains
+        // interactive independently, so this phase never becomes the viewer's first-frame gate.
+        SippedTransitionPerformance.markAsyncContentComplete(.photoViewerPresent)
     }
 
     func cancelViewerPresentation(
@@ -347,6 +357,11 @@ final class CanDetailPresentationReadiness {
     private func recordPhase(_ phase: CanDetailPerformanceTrace.Phase, milliseconds: Double?) {
         guard let traceID, let milliseconds else { return }
         CanDetailPerformanceTrace.record(phase, transitionID: traceID, milliseconds: milliseconds)
+    }
+
+    private func reportSharedDetailAsyncCompletionIfReady() {
+        guard secondaryContentMilliseconds != nil, thumbnailMilliseconds != nil else { return }
+        SippedTransitionPerformance.markAsyncContentComplete(.detailPush)
     }
 
     private func finishTraceIfReady() {

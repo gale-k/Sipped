@@ -444,16 +444,29 @@ struct CanDetailView: View {
             await playDetailEntrance(for: decorationRequest)
         }
         .overlay(alignment: .topLeading) {
-            CanDetailTransitionPerformanceOverlay(
-                readiness: presentationReadiness,
-                routeIdentity: routeIdentity,
-                onFirstFrame: { presentedRoute in
-                    // The display-link callback is the single gate for cache, catalogue, prefetch,
-                    // and decoration tasks. A late A callback cannot unlock B.
-                    guard presentedRoute == routeIdentity else { return }
-                    renderedFrameRoute = presentedRoute
-                }
-            )
+            ZStack {
+                CanDetailTransitionPerformanceOverlay(
+                    readiness: presentationReadiness,
+                    routeIdentity: routeIdentity,
+                    onFirstFrame: { presentedRoute in
+                        // The display-link callback is the single gate for cache, catalogue,
+                        // prefetch, and decoration tasks. A late A callback cannot unlock B.
+                        guard presentedRoute == routeIdentity else { return }
+                        renderedFrameRoute = presentedRoute
+                    }
+                )
+                // Detail's readiness object owns the semantic phases; this isolated probe adds the
+                // NavigationStack motion end. A viewer dismissal needs a fresh material-frame probe
+                // because the still-mounted detail route has already reported its original frame.
+                SippedTransitionDestinationProbe(
+                    scenarios: [.detailPush],
+                    marksFirstFrameAndInteractive: false
+                )
+                SippedTransitionDestinationProbe(
+                    scenarios: [.photoViewerDismiss],
+                    marksFirstFrameAndInteractive: true
+                )
+            }
         }
         .onAppear {
             preparePresentation(for: routeIdentity)
@@ -505,6 +518,9 @@ struct CanDetailView: View {
         .canPhotoViewerPresentation(
             item: $presentedPhotoViewer,
             namespace: photoViewerNamespace,
+            onDismissRequested: {
+                SippedTransitionPerformance.begin(.photoViewerDismiss)
+            },
             onDismiss: {
                 presentationReadiness.cancelViewerPresentation(
                     for: routeIdentity,
@@ -563,15 +579,12 @@ struct CanDetailView: View {
             guard !hasPlayedHeroEntrance else { return }
 
             // Decoration begins only after core metadata has committed, but no fixed loading delay
-            // is involved. Route checks stop A's spring from completing B's phase.
-            withAnimation(
-                .spring(response: 0.36, dampingFraction: 0.88),
-                completionCriteria: .logicallyComplete
-            ) {
-                hasPlayedHeroEntrance = true
-            } completion: {
-                guard request.routeIdentity == routeIdentity else { return }
+            // is involved. A rated detail reports completion from the final star's real animation;
+            // a detail with no visible stars has no decorative motion and completes immediately.
+            hasPlayedHeroEntrance = true
+            guard detail.hasVisibleRating, detail.rating > 0 else {
                 presentationReadiness.markDecorativeContentComplete(for: request.routeIdentity)
+                return
             }
         }
     }
@@ -666,6 +679,9 @@ struct CanDetailView: View {
 
     private func presentPhotoViewer(preview: LoadedDrinkDetailPhoto) {
         guard let photoData = can.photoData, let photoViewerCacheKey else { return }
+        // This source action is the viewer's dispatch boundary. Its existing readiness clock still
+        // measures the independent 4096-pixel request from the same tap.
+        SippedTransitionPerformance.begin(.photoViewerPresent)
         presentationReadiness.beginViewerPresentation(expectedKey: photoViewerCacheKey)
         presentedPhotoViewer = CanPhotoViewerPresentation(
             request: DrinkDetailPhotoRequest(
@@ -726,7 +742,17 @@ struct CanDetailView: View {
                             rating: detail.rating,
                             isActive: reduceMotion || hasPlayedHeroEntrance,
                             size: 18,
-                            spacing: 3
+                            spacing: 3,
+                            onAnimationComplete: {
+                                // A removed route can still finish its compositor tail. Identity
+                                // validation keeps that callback from completing the next can.
+                                guard routeIdentity == presentationReadiness.routeIdentity else {
+                                    return
+                                }
+                                presentationReadiness.markDecorativeContentComplete(
+                                    for: routeIdentity
+                                )
+                            }
                         )
                         RollingRecordNumber(value: detail.rating, style: .oneDecimal, isActive: detailCacheSnapshot?.highestRatedDrinkID == can.persistentModelID)
                             .font(.subheadline.weight(.bold))
@@ -1614,6 +1640,7 @@ private struct PoppingStarRatingDisplay: View {
     var maxRating: Int = 5
     var size: CGFloat = 12
     var spacing: CGFloat = 2
+    var onAnimationComplete: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -1623,14 +1650,24 @@ private struct PoppingStarRatingDisplay: View {
                     .foregroundStyle(rating >= Double(star) - 0.5 ? SippedThemeColor.rating : SippedThemeColor.secondaryText.opacity(0.45))
                     .scaleEffect(isActive ? 1 : 0.55)
                     .opacity(isActive ? 1 : 0)
-                    .animation(
-                        .spring(response: 0.26, dampingFraction: 0.62)
-                            .delay(Double(star - 1) * 0.055),
-                        value: isActive
-                    )
+                    .transaction(value: isActive) { transaction in
+                        // The transaction owns both the star's staggered spring and its completion.
+                        // `.removed` fires after the final spring tail, not at an estimated delay.
+                        transaction.animation = starAnimation(for: star)
+                        if isActive, star == maxRating, let onAnimationComplete {
+                            transaction.addAnimationCompletion(criteria: .removed) {
+                                onAnimationComplete()
+                            }
+                        }
+                    }
             }
         }
         .sippedThemeResponsive()
+    }
+
+    private func starAnimation(for star: Int) -> Animation {
+        .spring(response: 0.26, dampingFraction: 0.62)
+            .delay(Double(star - 1) * 0.055)
     }
 
     private func starImage(for star: Int) -> Image {
@@ -1649,6 +1686,7 @@ private extension View {
     func canPhotoViewerPresentation(
         item: Binding<CanPhotoViewerPresentation?>,
         namespace: Namespace.ID,
+        onDismissRequested: (() -> Void)? = nil,
         onDismiss: (() -> Void)? = nil,
         onImagePhaseChange: ((DrinkDetailPhotoPhase) -> Void)? = nil
     ) -> some View {
@@ -1659,6 +1697,7 @@ private extension View {
             CanPhotoViewer(
                 presentation: presentation,
                 transitionNamespace: namespace,
+                onDismissRequested: onDismissRequested,
                 onImagePhaseChange: onImagePhaseChange
             )
         }
@@ -1669,6 +1708,7 @@ private extension View {
             CanPhotoViewer(
                 presentation: presentation,
                 transitionNamespace: namespace,
+                onDismissRequested: onDismissRequested,
                 onImagePhaseChange: onImagePhaseChange
             )
             .frame(minWidth: 720, minHeight: 600)

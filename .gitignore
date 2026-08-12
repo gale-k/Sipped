@@ -34,6 +34,14 @@ playground.xcworkspace
 
 .build/
 
+# Performance and Xcode run artefacts must live under /private/tmp locally or RUNNER_TEMP in CI.
+# These patterns are a final safety net so raw traces, recordings and result bundles cannot be
+# committed when a developer overrides the documented output directory.
+DerivedData/
+*.xcresult
+*.trace
+*.mp4
+
 # CocoaPods
 #
 # We recommend against adding the Pods directory to your .gitignore. However
