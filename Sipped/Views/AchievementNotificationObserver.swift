@@ -1,6 +1,14 @@
 import SwiftData
 import SwiftUI
 
+nonisolated enum AchievementNotificationAnalysisPolicy {
+    static func shouldAnalyse(normalEnabled: Bool, sillyEnabled: Bool) -> Bool {
+        // With neither delivery category enabled there is no notification work to perform. The
+        // observer rebaselines before resuming, so unlocks earned while dormant cannot replay.
+        normalEnabled || sillyEnabled
+    }
+}
+
 // This zero-size leaf owns the broad collection observation needed for achievement notifications.
 // Keeping it outside RootView means a tag or drink mutation updates this worker rather than
 // invalidating the complete three-tab navigation tree.
@@ -16,6 +24,7 @@ struct AchievementNotificationObserver: View, Equatable {
     private var sillyNotificationsEnabled = false
     @StateObject private var snapshotCache = AchievementSnapshotCache()
     @State private var unlockTracker = AchievementUnlockTracker()
+    @State private var requiresRebaselineAfterDormancy = false
 
     static func == (
         lhs: AchievementNotificationObserver,
@@ -27,6 +36,32 @@ struct AchievementNotificationObserver: View, Equatable {
     }
 
     var body: some View {
+        Group {
+            if shouldAnalyseAchievements {
+                activeObservation
+            } else {
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: shouldAnalyseAchievements) { wasActive, isActive in
+            if wasActive && !isActive {
+                // Preserve the existing no-replay contract across a period in which collection
+                // mutations are deliberately not scanned because every delivery category is off.
+                requiresRebaselineAfterDormancy = true
+            }
+        }
+    }
+
+    private var shouldAnalyseAchievements: Bool {
+        AchievementNotificationAnalysisPolicy.shouldAnalyse(
+            normalEnabled: normalNotificationsEnabled,
+            sillyEnabled: sillyNotificationsEnabled
+        )
+    }
+
+    private var activeObservation: some View {
         // Build one snapshot per observed data revision and share it with the task identifier and
         // delivery pass. The cache prevents notification-service updates from repeating the engine.
         let calendar = Calendar.current
@@ -50,7 +85,7 @@ struct AchievementNotificationObserver: View, Equatable {
         // later, unrelated achievement notification.
         let deliverySignature = "\(revision)|\(unlockSignature)"
 
-        Color.clear
+        return Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
             .task(id: deliverySignature) {
@@ -61,6 +96,14 @@ struct AchievementNotificationObserver: View, Equatable {
     private func deliverNewlyEligibleAchievements(
         from snapshot: AchievementSnapshot
     ) async {
+        if requiresRebaselineAfterDormancy {
+            // Mark every unlock accumulated while delivery was disabled before considering a new
+            // notification. This matches the previous always-observing behaviour without its O(n)
+            // launch and mutation cost while both categories are disabled.
+            requiresRebaselineAfterDormancy = false
+            unlockTracker.rebaseline(snapshot)
+            return
+        }
         if notificationService.consumeExternalDataRebaselineRequest() {
             unlockTracker.rebaseline(snapshot)
             return

@@ -404,6 +404,12 @@ extension StatsView {
         let liveCansByID = Dictionary(
             uniqueKeysWithValues: drankCansForStats.map { ($0.persistentModelID, $0) }
         )
+        let selectedCalendarDay: StatsCalendarDay? = {
+            guard let selectedDate = calendarSelectedDay, let projection else { return nil }
+            return projection.weeks.lazy
+                .flatMap(\.days)
+                .first { $0.date == selectedDate }
+        }()
 
         return StatsCard(title: "Sip Happens Calendar") {
             VStack(alignment: .leading, spacing: 12) {
@@ -536,19 +542,6 @@ extension StatsView {
                                                 .accessibilityHidden(isOutOfRange || day.count == 0)
                                                 .accessibilityLabel(accessibilityLabel)
                                                 .accessibilityHint("Opens the drinks logged on this date.")
-                                                .popover(isPresented: Binding(
-                                                    get: { calendarSelectedDay == day.date },
-                                                    set: { if !$0 { calendarSelectedDay = nil } }
-                                                )) {
-                                                    CalendarDayPopover(
-                                                        date: day.date,
-                                                        cans: day.canIDs.compactMap { liveCansByID[$0] },
-                                                        onSelectCan: { can in
-                                                            calendarSelectedDay = nil
-                                                            openTrackedDrink(can)
-                                                        }
-                                                    )
-                                                }
                                             }
                                         }
                                         .id(week.id)
@@ -571,6 +564,23 @@ extension StatsView {
                         .frame(height: calendarContentHeight)
                         .accessibilityLabel("Preparing calendar")
                 }
+            }
+        }
+        // A single stable presenter survives LazyHStack recycling and avoids hundreds of competing
+        // presentation modifiers. The selected date still comes from the exact tapped heatmap cell.
+        .popover(isPresented: Binding(
+            get: { selectedCalendarDay != nil },
+            set: { if !$0 { calendarSelectedDay = nil } }
+        )) {
+            if let selectedCalendarDay {
+                CalendarDayPopover(
+                    date: selectedCalendarDay.date,
+                    cans: selectedCalendarDay.canIDs.compactMap { liveCansByID[$0] },
+                    onSelectCan: { can in
+                        calendarSelectedDay = nil
+                        openTrackedDrink(can)
+                    }
+                )
             }
         }
     }

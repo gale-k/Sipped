@@ -186,7 +186,7 @@ struct LaunchLoadingView: View {
 
             // The adoption controller returns only an explicitly local V4 store or a private-cloud
             // V4 store selected by a durable, account-checked ledger.
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             let adoptionConfiguration = SippedUITestConfiguration.isActive
                 ? try SippedUITestConfiguration.cloudAdoptionConfiguration()
                 : try SippedCloudAdoptionConfiguration.production()
@@ -201,7 +201,7 @@ struct LaunchLoadingView: View {
             )
             let container = adoption.container
             dailyAppearanceController.reloadFromDefaults()
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             try SippedUITestConfiguration.installPopulatedFixtureIfRequested(in: container)
             #endif
             try Task.checkCancellation()
@@ -228,10 +228,10 @@ struct LaunchLoadingView: View {
             // ready, so the first uncovered frame already carries the final resolved theme.
             launchOverlayState.progress = nil
             launchState = .running(container: container, overlayProgress: nil)
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             // Capture readiness inside the app process before XCTest observes the accessibility
-            // marker. Both processes share simulator uptime, so this includes launch/pre-main work
-            // without including arbitrary automation polling or test-runner scheduling afterward.
+            // marker. The opt-in validation symbol keeps the same clock available to an optimised
+            // Release harness while ordinary App Store Release binaries omit the test transport.
             launchOverlayState.readyElapsedMilliseconds =
                 SippedLaunchPerformanceClock.elapsedMilliseconds(
                     completedAt: ProcessInfo.processInfo.systemUptime,

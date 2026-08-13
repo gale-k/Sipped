@@ -606,7 +606,7 @@ struct CanDetailTransitionPerformanceOverlay: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
 
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             if SippedUITestConfiguration.isActive, readiness.routeIdentity == routeIdentity {
                 if let milliseconds = readiness.firstFrameMilliseconds {
                     marker(

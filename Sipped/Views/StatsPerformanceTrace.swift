@@ -172,7 +172,7 @@ struct StatsTransitionPerformanceOverlay: View {
 
     @ViewBuilder
     private var firstMaterialMarker: some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if exposesPerformanceMarkers {
             Text(firstFrameTransitionID == transitionID ? "Stats frame" : "Stats mounting")
                 .font(.system(size: 1))
@@ -186,7 +186,7 @@ struct StatsTransitionPerformanceOverlay: View {
 
     @ViewBuilder
     private var interactiveMarker: some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if exposesPerformanceMarkers,
            interactiveFrameTransitionID == transitionID,
            interactiveFrameMilliseconds != nil {
@@ -202,7 +202,7 @@ struct StatsTransitionPerformanceOverlay: View {
 
     @ViewBuilder
     private var analyticsMarker: some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if exposesPerformanceMarkers,
            analyticsTransitionID == transitionID,
            analyticsMilliseconds != nil {
@@ -234,8 +234,8 @@ struct StatsTransitionPerformanceOverlay: View {
     }
 
     private var exposesPerformanceMarkers: Bool {
-        // Raw timing markers belong only to the DEBUG UI-test contract, never VoiceOver users.
-        #if DEBUG
+        // Raw timings belong only to an explicit validation build, never normal VoiceOver users.
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         return SippedUITestConfiguration.isActive
         #else
         return false

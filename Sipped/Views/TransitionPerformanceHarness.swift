@@ -43,7 +43,7 @@ final class SippedTransitionPerformanceRecorder: NSObject, ObservableObject {
     #endif
 
     var isEnabled: Bool {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         let environment = ProcessInfo.processInfo.environment
         return SippedUITestConfiguration.isActive
             && environment["SIPPED_TEST_TRANSITION_PERFORMANCE"] == "1"
@@ -205,7 +205,7 @@ final class SippedTransitionPerformanceRecorder: NSObject, ObservableObject {
         // Accessibility to compare two large JSON strings on every poll caused false missing-report
         // timeouts on loaded hosted simulators even though the app had completed the measurement.
         latestReportSequence += 1
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         print("SIPPED_TRANSITION_REPORT \(json)")
         #endif
     }
@@ -362,7 +362,7 @@ struct SippedTransitionPerformanceTransportOverlay: View {
     @ObservedObject private var recorder = SippedTransitionPerformanceRecorder.shared
 
     var body: some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if recorder.isEnabled {
             ZStack {
                 Text("Transition performance report")

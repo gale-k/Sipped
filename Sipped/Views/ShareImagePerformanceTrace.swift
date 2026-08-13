@@ -182,7 +182,7 @@ enum ShareImagePerformanceTrace {
     }
 
     private static func debugLog(_ phase: String, details: String) {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         print("SIPPED_SHARE_PERFORMANCE phase=\(phase) \(details)")
         #endif
     }
@@ -214,7 +214,7 @@ struct ShareDestinationPerformanceOverlay: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
 
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             if exposesPerformanceMarkers, didReportFrame {
                 marker(
                     title: "Share destination frame",
@@ -248,7 +248,7 @@ struct ShareDestinationPerformanceOverlay: View {
     }
 
     private var exposesPerformanceMarkers: Bool {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         transitionID != nil && SippedUITestConfiguration.isActive
         #else
         false

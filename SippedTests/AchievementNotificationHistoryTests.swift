@@ -18,6 +18,23 @@ final class AchievementNotificationHistoryTests: XCTestCase {
         XCTAssertTrue(tracker.newlyEligibleAchievements(in: snapshot(unlocked: [firstSip])).isEmpty)
     }
 
+    func testNotificationAnalysisRunsOnlyWhenAtLeastOneCategoryIsEnabled() {
+        // A disabled observer must not scan the complete collection, while either independently
+        // configurable category still requires the shared achievement truth calculation.
+        XCTAssertFalse(AchievementNotificationAnalysisPolicy.shouldAnalyse(
+            normalEnabled: false,
+            sillyEnabled: false
+        ))
+        XCTAssertTrue(AchievementNotificationAnalysisPolicy.shouldAnalyse(
+            normalEnabled: true,
+            sillyEnabled: false
+        ))
+        XCTAssertTrue(AchievementNotificationAnalysisPolicy.shouldAnalyse(
+            normalEnabled: false,
+            sillyEnabled: true
+        ))
+    }
+
     func testReusableAchievementUnlocksIndependentlyForTwoBrands() {
         let tracker = makeTracker()
         let monster = instance(.collector, scope: .brand(.monsterEnergy))

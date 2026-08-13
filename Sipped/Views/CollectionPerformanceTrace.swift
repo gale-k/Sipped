@@ -208,7 +208,7 @@ enum CollectionPerformanceTrace {
     phase: String,
     milliseconds: Double
   ) {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     print(
       "SIPPED_COLLECTION_TIMING transition=\(transitionID.uuidString) phase=\(phase) "
         + "duration_ms=\(String(format: "%.3f", milliseconds))"
@@ -221,7 +221,7 @@ enum CollectionPerformanceTrace {
     interval: CollectionPerformanceInterval,
     details: String = ""
   ) {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     let milliseconds = (CFAbsoluteTimeGetCurrent() - interval.startedAt) * 1_000
     print(
       "SIPPED_COLLECTION_WORK phase=\(phase) "
@@ -291,7 +291,7 @@ struct CollectionTransitionPerformanceOverlay: View {
 
   @ViewBuilder
   private var firstFrameMarker: some View {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     if exposesPerformanceMarkers, didReportFirstFrame {
       marker(
         title: "Collection frame",
@@ -304,7 +304,7 @@ struct CollectionTransitionPerformanceOverlay: View {
 
   @ViewBuilder
   private var resultsMarker: some View {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     if exposesPerformanceMarkers, didReportResults {
       marker(
         title: "Collection results",
@@ -317,7 +317,7 @@ struct CollectionTransitionPerformanceOverlay: View {
 
   @ViewBuilder
   private var interactiveMarker: some View {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     if exposesPerformanceMarkers, didReportInteractiveFrame {
       marker(
         title: "Collection interactive",
@@ -338,7 +338,7 @@ struct CollectionTransitionPerformanceOverlay: View {
   }
 
   private var exposesPerformanceMarkers: Bool {
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     return transitionID != nil && SippedUITestConfiguration.isActive
     #else
     return false

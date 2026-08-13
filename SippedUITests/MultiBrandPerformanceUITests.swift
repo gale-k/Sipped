@@ -39,6 +39,93 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         let backToParentP95Milliseconds: Double
     }
 
+    private struct RealisticDistribution: Codable {
+        let sampleCount: Int
+        let medianMilliseconds: Double
+        let p95Milliseconds: Double
+        let minimumMilliseconds: Double
+        let maximumMilliseconds: Double
+        let rangeMilliseconds: Double
+        let medianAbsoluteDeviationMilliseconds: Double
+        let coefficientOfVariation: Double
+
+        init(_ values: [Double]) {
+            let sorted = values.sorted()
+            sampleCount = sorted.count
+            minimumMilliseconds = sorted.first ?? 0
+            maximumMilliseconds = sorted.last ?? 0
+            rangeMilliseconds = max(maximumMilliseconds - minimumMilliseconds, 0)
+            guard !sorted.isEmpty else {
+                medianMilliseconds = 0
+                p95Milliseconds = 0
+                medianAbsoluteDeviationMilliseconds = 0
+                coefficientOfVariation = 0
+                return
+            }
+            let middle = sorted.count / 2
+            let median = sorted.count.isMultiple(of: 2)
+                ? (sorted[middle - 1] + sorted[middle]) / 2
+                : sorted[middle]
+            medianMilliseconds = median
+            let p95Index = min(
+                Int(ceil(Double(sorted.count) * 0.95)) - 1,
+                sorted.count - 1
+            )
+            p95Milliseconds = sorted[max(p95Index, 0)]
+            let deviations = sorted.map { abs($0 - median) }.sorted()
+            let deviationMiddle = deviations.count / 2
+            medianAbsoluteDeviationMilliseconds = deviations.count.isMultiple(of: 2)
+                ? (deviations[deviationMiddle - 1] + deviations[deviationMiddle]) / 2
+                : deviations[deviationMiddle]
+            let mean = sorted.reduce(0, +) / Double(sorted.count)
+            let variance = sorted.reduce(0) { partial, value in
+                partial + pow(value - mean, 2)
+            } / Double(sorted.count)
+            coefficientOfVariation = mean == 0 ? 0 : sqrt(variance) / mean
+        }
+    }
+
+    private struct RealisticScaleSummary: Codable {
+        let schemaVersion: Int
+        let seed: Int
+        let fixture: String
+        let canCount: Int
+        let configuration: String
+        let operatingSystem: String
+        let device: String
+        let gitCommit: String
+        let fixtureSetupMilliseconds: Double
+        let populatedStoreLaunchMilliseconds: Double
+        let warmLaunch: RealisticDistribution
+        let warmLaunchAutomationObservation: RealisticDistribution
+        let statsCold: StatsTransitionSample
+        let statsWarmFirstFrame: RealisticDistribution
+        let statsWarmInteractive: RealisticDistribution
+        let statsWarmAnalytics: RealisticDistribution
+        let collectionCold: CollectionTransitionSample
+        let collectionWarmFirstFrame: RealisticDistribution
+        let collectionWarmInteractive: RealisticDistribution
+        let collectionWarmResults: RealisticDistribution
+        let budgetResults: [RealisticBudgetResult]
+    }
+
+    private struct RealisticBudgetResult: Codable {
+        let metric: String
+        let statistic: String
+        let actualMilliseconds: Double
+        let budgetMilliseconds: Double
+        let passed: Bool
+    }
+
+    private struct RealisticAccessibilitySummary: Codable {
+        let schemaVersion: Int
+        let configuration: String
+        let fixture: String
+        let stats: StatsTransitionSample
+        let collection: CollectionTransitionSample
+        let systemReduceMotionIsActive: Bool
+    }
+
     // Fixed per-size ceilings preserve the accepted improvement while leaving modest simulator
     // variance. The directly comparable transition is selection through interactive content.
     private struct StatsTransitionBudget {
@@ -106,8 +193,53 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         try measureCollectionTransitions(fixture: "collection-performance-photo-heavy")
     }
 
+    func testRealisticOneRecordTransitionAndLaunchBaseline() throws {
+        try recordRealisticScale(canCount: 1)
+    }
+
+    func testRealisticHundredRecordTransitionAndLaunchBaseline() throws {
+        try recordRealisticScale(canCount: 100)
+    }
+
+    func testRealisticThousandRecordTransitionAndLaunchBaseline() throws {
+        try recordRealisticScale(canCount: 1_000)
+    }
+
+    func testRealisticUpperBoundTransitionAndLaunchBaseline() throws {
+        try recordRealisticScale(canCount: 5_000)
+    }
+
+    func testRealisticThousandRecordAccessibilityXXXLTransitions() throws {
+        try measureRealisticAccessibilityTransitions(
+            configuration: "accessibility-xxxl",
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
+            requiresSystemReduceMotion: false
+        )
+    }
+
+    func testRealisticThousandRecordSystemReduceMotionTransitions() throws {
+        try measureRealisticAccessibilityTransitions(
+            configuration: "system-reduce-motion",
+            preferredContentSizeCategory: nil,
+            requiresSystemReduceMotion: true
+        )
+    }
+
+    private func recordRealisticScale(canCount: Int) throws {
+        let summary = try measureRealisticScale(canCount: canCount)
+        // Each test emits one self-contained JSON report, so local/device runs can select a scale
+        // independently while a full matrix retains the same schema for straightforward merging.
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(summary),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "issue-198-realistic-\(canCount)-transition-baseline.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testLargeSettingsTaxonomyTransitionTiming() throws {
-        let app = settingsTaxonomyPerformanceApplication()
+        let app = settingsTaxonomyPerformanceApplication(fixture: "stats-performance-large")
         app.launch()
         XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
         let settingsTab = app.tabBars.buttons["Settings"]
@@ -119,11 +251,13 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         scrollToHittable(missingDataEntry, in: app)
         let missingDataResult = try measureSettingsTaxonomyRounds(
             app: app,
+            fixture: "stats-performance-large",
             entry: missingDataEntry,
             destinationName: "missing-data",
             navigationTitle: "Missing Data",
             parentTitle: "Settings",
             pageIdentifier: "settings.page.missing-data",
+            retainedSampleCount: 20,
             budget: SettingsTaxonomyTransitionBudget(
                 tapToFirstFrameP95Milliseconds: 400,
                 tapToInteractiveP95Milliseconds: 500,
@@ -148,11 +282,13 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         XCTAssertTrue(imageEntry.waitForExistence(timeout: 10))
         let imageResult = try measureSettingsTaxonomyRounds(
             app: app,
+            fixture: "stats-performance-large",
             entry: imageEntry,
             destinationName: "missing-image",
             navigationTitle: "Image",
             parentTitle: "Missing Data",
             pageIdentifier: "settings.page.missing-data.image",
+            retainedSampleCount: 20,
             budget: SettingsTaxonomyTransitionBudget(
                 tapToFirstFrameP95Milliseconds: 350,
                 tapToInteractiveP95Milliseconds: 425,
@@ -169,11 +305,13 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         scrollToHittable(tagsEntry, in: app)
         let tagsResult = try measureSettingsTaxonomyRounds(
             app: app,
+            fixture: "stats-performance-large",
             entry: tagsEntry,
             destinationName: "tags",
             navigationTitle: "Tags",
             parentTitle: "Settings",
             pageIdentifier: "settings.page.tags",
+            retainedSampleCount: 20,
             budget: SettingsTaxonomyTransitionBudget(
                 tapToFirstFrameP95Milliseconds: 450,
                 tapToInteractiveP95Milliseconds: 550,
@@ -193,6 +331,65 @@ final class MultiBrandPerformanceUITests: XCTestCase {
             uniformTypeIdentifier: "public.json"
         )
         attachment.name = "settings-taxonomy-large-transition-summary.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testRealisticUpperBoundSettingsTaxonomyBaseline() throws {
+        let app = settingsTaxonomyPerformanceApplication(
+            fixture: "realistic-performance-5000"
+        )
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 180))
+        let settingsTab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
+        settingsTab.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+
+        let missingDataEntry = app.buttons["settings.missing-data.open"]
+        scrollToHittable(missingDataEntry, in: app)
+        let missingData = try measureSettingsTaxonomyRounds(
+            app: app,
+            fixture: "realistic-performance-5000",
+            entry: missingDataEntry,
+            destinationName: "missing-data",
+            navigationTitle: "Missing Data",
+            parentTitle: "Settings",
+            pageIdentifier: "settings.page.missing-data",
+            retainedSampleCount: 5,
+            budget: SettingsTaxonomyTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 400,
+                tapToInteractiveP95Milliseconds: 500,
+                backToParentP95Milliseconds: 1_500
+            )
+        )
+
+        let tagsEntry = app.buttons["settings.tags.open"]
+        scrollToHittable(tagsEntry, in: app)
+        let tags = try measureSettingsTaxonomyRounds(
+            app: app,
+            fixture: "realistic-performance-5000",
+            entry: tagsEntry,
+            destinationName: "tags",
+            navigationTitle: "Tags",
+            parentTitle: "Settings",
+            pageIdentifier: "settings.page.tags",
+            retainedSampleCount: 5,
+            budget: SettingsTaxonomyTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 450,
+                tapToInteractiveP95Milliseconds: 550,
+                backToParentP95Milliseconds: 1_500
+            )
+        )
+
+        let attachment = XCTAttachment(
+            data: try JSONSerialization.data(
+                withJSONObject: ["missing_data": missingData, "tags": tags],
+                options: [.sortedKeys]
+            ),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "issue-198-realistic-5000-settings-taxonomy-baseline.json"
         attachment.lifetime = .keepAlways
         add(attachment)
     }
@@ -416,17 +613,363 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         XCTAssertLessThan(resultsP95, budget.tapToResultsP95Milliseconds)
     }
 
+    private func measureRealisticAccessibilityTransitions(
+        configuration: String,
+        preferredContentSizeCategory: String?,
+        requiresSystemReduceMotion: Bool
+    ) throws {
+        let fixture = "realistic-performance-1000"
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-198-\(configuration)-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+        if let preferredContentSizeCategory {
+            // UIKit consumes this launch default before SwiftUI builds its first material frame.
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName",
+                preferredContentSizeCategory,
+            ]
+        }
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 180))
+        let reduceMotionMarker = app.staticTexts["sipped.accessibility.reduce-motion"]
+        XCTAssertTrue(reduceMotionMarker.waitForExistence(timeout: 10))
+        if requiresSystemReduceMotion {
+            XCTAssertEqual(reduceMotionMarker.label, "Reduce Motion active")
+        }
+
+        let statsButton = app.tabBars.buttons["Stats"]
+        let fridgeButton = app.tabBars.buttons["Fridge"]
+        XCTAssertTrue(statsButton.waitForExistence(timeout: 10))
+        // One unretained pass warms derived caches; the retained pass measures layout under the
+        // selected accessibility environment without fixture generation or cold compilation work.
+        _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+        let stats = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+
+        let brandButton = app.descendants(matching: .any)[
+            "fridge.brand.11111111-1111-4111-8111-111111111111"
+        ]
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+        _ = measureOneCollectionTransition(app: app, brandButton: brandButton)
+        leaveCollection(app: app, brandButton: brandButton)
+        let collection = measureOneCollectionTransition(app: app, brandButton: brandButton)
+
+        XCTAssertLessThanOrEqual(stats.tapToFirstFrameMilliseconds, 400)
+        XCTAssertLessThanOrEqual(
+            stats.tapToFirstFrameMilliseconds + stats.firstFrameToInteractiveMilliseconds,
+            400
+        )
+        XCTAssertLessThanOrEqual(stats.tapToAnalyticsMilliseconds, 350)
+        XCTAssertLessThanOrEqual(collection.tapToFirstFrameMilliseconds, 300)
+        XCTAssertLessThanOrEqual(
+            collection.tapToFirstFrameMilliseconds
+                + collection.firstFrameToInteractiveMilliseconds,
+            750
+        )
+        XCTAssertLessThanOrEqual(collection.tapToResultsMilliseconds, 700)
+
+        let summary = RealisticAccessibilitySummary(
+            schemaVersion: 1,
+            configuration: configuration,
+            fixture: fixture,
+            stats: stats,
+            collection: collection,
+            systemReduceMotionIsActive: reduceMotionMarker.label == "Reduce Motion active"
+        )
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(summary),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "issue-198-\(configuration)-transitions.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func measureRealisticScale(canCount: Int) throws -> RealisticScaleSummary {
+        let fixture = "realistic-performance-\(canCount)"
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-198-\(canCount)-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+
+        // Fixture creation is setup evidence, never a launch regression sample. Terminating after
+        // seeding also guarantees the next Stats and Collection entries start with process-cold
+        // derived caches while reading the already-populated durable store.
+        let setupStartedAt = ProcessInfo.processInfo.systemUptime
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 180))
+        let fixtureSetupMilliseconds = (
+            ProcessInfo.processInfo.systemUptime - setupStartedAt
+        ) * 1_000
+        app.terminate()
+
+        let populatedLaunchStartedAt = ProcessInfo.processInfo.systemUptime
+        app.launchEnvironment["SIPPED_TEST_LAUNCH_STARTED_AT"] = String(
+            populatedLaunchStartedAt
+        )
+        app.launch()
+        let readyMarker = app.otherElements["sipped.ready"]
+        XCTAssertTrue(readyMarker.waitForExistence(timeout: 60))
+        let populatedStoreLaunchMilliseconds = try numericValue(readyMarker)
+
+        let statsButton = app.tabBars.buttons["Stats"]
+        let fridgeButton = app.tabBars.buttons["Fridge"]
+        XCTAssertTrue(statsButton.waitForExistence(timeout: 10))
+        let statsCold = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+        _ = measureOneStatsTransition(app: app, statsButton: statsButton)
+        leaveStats(app: app, fridgeButton: fridgeButton)
+        var statsWarm: [StatsTransitionSample] = []
+        for _ in 0..<5 {
+            statsWarm.append(measureOneStatsTransition(app: app, statsButton: statsButton))
+            leaveStats(app: app, fridgeButton: fridgeButton)
+        }
+
+        let brandButton = app.descendants(matching: .any)[
+            "fridge.brand.11111111-1111-4111-8111-111111111111"
+        ]
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+        let collectionCold = measureOneCollectionTransition(
+            app: app,
+            brandButton: brandButton
+        )
+        leaveCollection(app: app, brandButton: brandButton)
+        _ = measureOneCollectionTransition(app: app, brandButton: brandButton)
+        leaveCollection(app: app, brandButton: brandButton)
+        var collectionWarm: [CollectionTransitionSample] = []
+        for _ in 0..<5 {
+            collectionWarm.append(measureOneCollectionTransition(
+                app: app,
+                brandButton: brandButton
+            ))
+            leaveCollection(app: app, brandButton: brandButton)
+        }
+        app.terminate()
+
+        // One unretained launch warms process/filesystem state after the navigation population.
+        // Five subsequent app-clock samples use the exact #197 pre-launch-to-ready boundary.
+        app.launchEnvironment["SIPPED_TEST_LAUNCH_STARTED_AT"] = String(
+            ProcessInfo.processInfo.systemUptime
+        )
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+        app.terminate()
+        var warmLaunch: [Double] = []
+        var warmLaunchAutomation: [Double] = []
+        for _ in 0..<5 {
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            app.launchEnvironment["SIPPED_TEST_LAUNCH_STARTED_AT"] = String(startedAt)
+            app.launch()
+            let marker = app.otherElements["sipped.ready"]
+            XCTAssertTrue(marker.waitForExistence(timeout: 60))
+            warmLaunch.append(try numericValue(marker))
+            warmLaunchAutomation.append(
+                (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000
+            )
+            app.terminate()
+        }
+
+        let environment = ProcessInfo.processInfo.environment
+        let deviceName = environment["SIMULATOR_DEVICE_NAME"]
+            ?? environment["SIPPED_VALIDATION_DEVICE"]
+            ?? "Physical iPhone"
+        let deviceModel = environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "device"
+        let warmLaunchDistribution = RealisticDistribution(warmLaunch)
+        let statsWarmFirstFrame = RealisticDistribution(
+            statsWarm.map(\.tapToFirstFrameMilliseconds)
+        )
+        let statsWarmInteractive = RealisticDistribution(statsWarm.map {
+            $0.tapToFirstFrameMilliseconds + $0.firstFrameToInteractiveMilliseconds
+        })
+        let statsWarmAnalytics = RealisticDistribution(
+            statsWarm.map(\.tapToAnalyticsMilliseconds)
+        )
+        let collectionWarmFirstFrame = RealisticDistribution(
+            collectionWarm.map(\.tapToFirstFrameMilliseconds)
+        )
+        let collectionWarmInteractive = RealisticDistribution(collectionWarm.map {
+            $0.tapToFirstFrameMilliseconds + $0.firstFrameToInteractiveMilliseconds
+        })
+        let collectionWarmResults = RealisticDistribution(
+            collectionWarm.map(\.tapToResultsMilliseconds)
+        )
+        let budgetResults = realisticBudgetResults(
+            canCount: canCount,
+            warmLaunch: warmLaunchDistribution,
+            statsFirstFrame: statsWarmFirstFrame,
+            statsInteractive: statsWarmInteractive,
+            statsAnalytics: statsWarmAnalytics,
+            collectionFirstFrame: collectionWarmFirstFrame,
+            collectionInteractive: collectionWarmInteractive,
+            collectionResults: collectionWarmResults
+        )
+        XCTAssertTrue(
+            budgetResults.allSatisfy(\.passed),
+            "Realistic performance budget failure: \(budgetResults.filter { !$0.passed })"
+        )
+        return RealisticScaleSummary(
+            schemaVersion: 2,
+            seed: 0x0198_2026,
+            fixture: fixture,
+            canCount: canCount,
+            configuration: environment["SIPPED_VALIDATION_CONFIGURATION"]
+                ?? compiledValidationConfiguration(environment: environment),
+            operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
+            device: "\(deviceName) (\(deviceModel))",
+            gitCommit: environment["SIPPED_VALIDATION_GIT_SHA"] ?? "working-tree",
+            fixtureSetupMilliseconds: fixtureSetupMilliseconds,
+            populatedStoreLaunchMilliseconds: populatedStoreLaunchMilliseconds,
+            warmLaunch: warmLaunchDistribution,
+            warmLaunchAutomationObservation: RealisticDistribution(warmLaunchAutomation),
+            statsCold: statsCold,
+            statsWarmFirstFrame: statsWarmFirstFrame,
+            statsWarmInteractive: statsWarmInteractive,
+            statsWarmAnalytics: statsWarmAnalytics,
+            collectionCold: collectionCold,
+            collectionWarmFirstFrame: collectionWarmFirstFrame,
+            collectionWarmInteractive: collectionWarmInteractive,
+            collectionWarmResults: collectionWarmResults,
+            budgetResults: budgetResults
+        )
+    }
+
+    private func compiledValidationConfiguration(
+        environment: [String: String]
+    ) -> String {
+        #if DEBUG
+        return "Debug simulator"
+        #else
+        // Release UI tests compile without DEBUG. Simulator metadata remains available in the
+        // test process, while a signed physical run records the distinct device configuration.
+        return environment["SIMULATOR_DEVICE_NAME"] == nil
+            ? "Release physical device"
+            : "Release simulator"
+        #endif
+    }
+
+    private func realisticBudgetResults(
+        canCount: Int,
+        warmLaunch: RealisticDistribution,
+        statsFirstFrame: RealisticDistribution,
+        statsInteractive: RealisticDistribution,
+        statsAnalytics: RealisticDistribution,
+        collectionFirstFrame: RealisticDistribution,
+        collectionInteractive: RealisticDistribution,
+        collectionResults: RealisticDistribution
+    ) -> [RealisticBudgetResult] {
+        let statsBudget: StatsTransitionBudget = switch canCount {
+        case 1:
+            transitionBudget(for: "stats-performance-small")
+        case 100:
+            transitionBudget(for: "stats-performance-medium")
+        default:
+            transitionBudget(for: "stats-performance-large")
+        }
+        let collectionBudget: CollectionTransitionBudget = if canCount >= 5_000 {
+            // The upper bound reuses #197's accepted Collection phase ceilings because #190's
+            // previous dataset matrix stopped at 1,000 records.
+            CollectionTransitionBudget(
+                tapToFirstFrameP95Milliseconds: 850,
+                tapToInteractiveP95Milliseconds: 1_400,
+                tapToResultsP95Milliseconds: 1_800
+            )
+        } else {
+            collectionTransitionBudget(for: "collection-performance-\(canCount)")
+        }
+
+        return [
+            budgetResult(
+                metric: "warm_launch",
+                statistic: "median",
+                actual: warmLaunch.medianMilliseconds,
+                budget: 5_000
+            ),
+            budgetResult(
+                metric: "warm_launch_severe_tail",
+                statistic: "maximum",
+                actual: warmLaunch.maximumMilliseconds,
+                budget: 7_500
+            ),
+            budgetResult(
+                metric: "stats_first_frame",
+                statistic: "p95",
+                actual: statsFirstFrame.p95Milliseconds,
+                budget: statsBudget.tapToFirstFrameP95Milliseconds
+            ),
+            budgetResult(
+                metric: "stats_interactive",
+                statistic: "p95",
+                actual: statsInteractive.p95Milliseconds,
+                budget: statsBudget.tapToInteractiveP95Milliseconds
+            ),
+            budgetResult(
+                metric: "stats_analytics",
+                statistic: "p95",
+                actual: statsAnalytics.p95Milliseconds,
+                budget: statsBudget.tapToAnalyticsP95Milliseconds
+            ),
+            budgetResult(
+                metric: "collection_first_frame",
+                statistic: "p95",
+                actual: collectionFirstFrame.p95Milliseconds,
+                budget: collectionBudget.tapToFirstFrameP95Milliseconds
+            ),
+            budgetResult(
+                metric: "collection_interactive",
+                statistic: "p95",
+                actual: collectionInteractive.p95Milliseconds,
+                budget: collectionBudget.tapToInteractiveP95Milliseconds
+            ),
+            budgetResult(
+                metric: "collection_results",
+                statistic: "p95",
+                actual: collectionResults.p95Milliseconds,
+                budget: collectionBudget.tapToResultsP95Milliseconds
+            ),
+        ]
+    }
+
+    private func budgetResult(
+        metric: String,
+        statistic: String,
+        actual: Double,
+        budget: Double
+    ) -> RealisticBudgetResult {
+        RealisticBudgetResult(
+            metric: metric,
+            statistic: statistic,
+            actualMilliseconds: actual,
+            budgetMilliseconds: budget,
+            passed: actual <= budget
+        )
+    }
+
+    private func numericValue(_ element: XCUIElement) throws -> Double {
+        let rawValue = try XCTUnwrap(element.value as? String)
+        let value = try XCTUnwrap(Double(rawValue))
+        XCTAssertTrue(value.isFinite, "Invalid app-clock value: \(rawValue)")
+        return value
+    }
+
     private func measureSettingsTaxonomyRounds(
         app: XCUIApplication,
+        fixture: String,
         entry: XCUIElement,
         destinationName: String,
         navigationTitle: String,
         parentTitle: String,
         pageIdentifier: String,
-        budget: SettingsTaxonomyTransitionBudget
+        retainedSampleCount: Int,
+        budget: SettingsTaxonomyTransitionBudget?
     ) throws -> [String: String] {
         // Record the first destination construction separately, then exclude two warm-ups from the
-        // same 20-sample distribution used by the earlier Stats and Collection audits.
+        // configured retained distribution used by the earlier Stats and Collection audits.
         let cold = measureOneSettingsTaxonomyRound(
             app: app,
             entry: entry,
@@ -447,8 +990,8 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         }
 
         var samples: [SettingsTaxonomyTransitionSample] = []
-        samples.reserveCapacity(20)
-        for _ in 0..<20 {
+        samples.reserveCapacity(retainedSampleCount)
+        for _ in 0..<retainedSampleCount {
             samples.append(measureOneSettingsTaxonomyRound(
                 app: app,
                 entry: entry,
@@ -466,7 +1009,7 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         let backValues = samples.map(\.backToParentMilliseconds)
         let summary = [
             "destination": destinationName,
-            "fixture": "stats-performance-large",
+            "fixture": fixture,
             "cold": try jsonString(cold),
             "first_frame_p50_ms": formatted(percentile(firstFrameValues, 0.50)),
             "first_frame_p95_ms": formatted(percentile(firstFrameValues, 0.95)),
@@ -485,22 +1028,25 @@ final class MultiBrandPerformanceUITests: XCTestCase {
             data: try JSONEncoder().encode(samples),
             uniformTypeIdentifier: "public.json"
         )
-        attachment.name = "settings-\(destinationName)-20-warm-round-trip-samples.json"
+        attachment.name =
+            "settings-\(destinationName)-\(retainedSampleCount)-warm-round-trip-samples.json"
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        XCTAssertLessThan(
-            percentile(firstFrameValues, 0.95),
-            budget.tapToFirstFrameP95Milliseconds
-        )
-        XCTAssertLessThan(
-            percentile(tapToInteractiveValues, 0.95),
-            budget.tapToInteractiveP95Milliseconds
-        )
-        XCTAssertLessThan(
-            percentile(backValues, 0.95),
-            budget.backToParentP95Milliseconds
-        )
+        if let budget {
+            XCTAssertLessThan(
+                percentile(firstFrameValues, 0.95),
+                budget.tapToFirstFrameP95Milliseconds
+            )
+            XCTAssertLessThan(
+                percentile(tapToInteractiveValues, 0.95),
+                budget.tapToInteractiveP95Milliseconds
+            )
+            XCTAssertLessThan(
+                percentile(backValues, 0.95),
+                budget.backToParentP95Milliseconds
+            )
+        }
         return summary
     }
 
@@ -732,14 +1278,14 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         return app
     }
 
-    private func settingsTaxonomyPerformanceApplication() -> XCUIApplication {
+    private func settingsTaxonomyPerformanceApplication(fixture: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         // The 1,000-record fixture supplies deterministic multi-brand relationships while the
         // unit benchmark separately covers the accepted 280-tag high-density taxonomy matrix.
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
             "issue-195-settings-taxonomy-\(UUID().uuidString)"
-        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "stats-performance-large"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
         app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
         return app
     }

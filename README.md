@@ -14,6 +14,9 @@ app action dispatch, committed material frames, system motion completion, semant
 async work, decoration and display-link stalls across representative tabs, pushes, pops, sheets and
 the photo viewer. See the [Transition Performance Harness](docs/TRANSITION_PERFORMANCE_HARNESS.md)
 for the fixture, phase schema, robust distribution gates, CI job and artefact lifecycle.
+The [Realistic Performance Validation](docs/REALISTIC_PERFORMANCE_VALIDATION.md) extends those
+boundaries to seeded 1/100/1,000/5,000-record datasets, optimised Release builds, compact and
+accessibility configurations, image memory, backup restore and Expedition scaling.
 
 The post-verification runtime refactor isolates broad SwiftData observation from the three-tab shell,
 moves photo and thumbnail bitmap work off the main actor, and shortens artificial launch waits
