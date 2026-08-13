@@ -46,20 +46,22 @@ place, preserving the independent router and view state owned by each tab.
 
 ## Navigation blending
 
-Changing between two different resolved themes uses one shared 450 ms ease-in-out transaction.
-The transaction begins after the route value changes and updates the complete semantic palette in
-place, including the screen background, cards, controls, text, status colours, gradients, shadows,
-strokes, decorative accents and persistent system chrome. It is presentation-only: route
-ownership, tab history, scroll position, model queries, readiness caches and
-transition-performance loading phases remain independent.
+Changing between two different resolved themes uses one shared 450 ms ease-in-out transaction. The
+stable shell owns a frame-cadence concrete palette, and retained tab or feature scopes follow that
+same frame value instead of starting independent clocks. Local decorative brand scopes and private
+sheet navigation stacks own their palette only when they are genuinely separate presentation
+contexts. The transaction begins after the route value changes and updates the complete semantic
+palette in place, including the screen background, cards, controls, text, status colours,
+gradients, image tint, shadows, strokes, decorative accents and persistent system chrome. It is
+presentation-only: route ownership, tab history, scroll position, model queries, readiness caches
+and transition-performance loading phases remain independent.
 
 `SippedThemeTransitionPolicy.duration` is the authoritative programmed duration used by both the
 semantic scope and the existing background crossfade. Moving between contexts that resolve to the
 same `ThemeID` updates immediately, so it adds neither a redundant animation nor route latency.
-Rapid navigation retargets SwiftUI's current presentation value, while generation-checked
-completion reporting prevents an older blend from overwriting the newest route. A cancelled
-interactive pop therefore converges back to the source theme rather than leaving a destination
-palette behind.
+Rapid navigation retargets the last rendered palette sample, while generation-checked frame
+updates prevent an older blend from overwriting the newest route. A cancelled interactive pop
+therefore converges back to the source theme rather than leaving a destination palette behind.
 
 Reduce Motion changes the palette immediately and finishes any active blend at its authoritative
 destination. Reduce Transparency and Increased Contrast continue to resolve every intermediate

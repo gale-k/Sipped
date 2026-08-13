@@ -847,6 +847,46 @@ struct SippedThemePalette {
         self.editionTag = editionTag
     }
 
+    func mixed(with destination: SippedThemePalette, by progress: Double) -> Self {
+        let fraction = min(max(progress, 0), 1)
+        // Every stored palette role shares one perceptual interpolation. Derived roles below then
+        // preserve their established opacity and contrast relationships throughout the transition.
+        return SippedThemePalette(
+            accent: accent.mix(with: destination.accent, by: fraction, in: .perceptual),
+            accentForeground: accentForeground.mix(
+                with: destination.accentForeground,
+                by: fraction,
+                in: .perceptual
+            ),
+            colorScheme: destination.colorScheme,
+            background: background.mix(with: destination.background, by: fraction, in: .perceptual),
+            card: card.mix(with: destination.card, by: fraction, in: .perceptual),
+            elevatedCard: elevatedCard.mix(
+                with: destination.elevatedCard,
+                by: fraction,
+                in: .perceptual
+            ),
+            secondaryText: secondaryText.mix(
+                with: destination.secondaryText,
+                by: fraction,
+                in: .perceptual
+            ),
+            divider: divider.mix(with: destination.divider, by: fraction, in: .perceptual),
+            rating: rating.mix(with: destination.rating, by: fraction, in: .perceptual),
+            warning: warning.mix(with: destination.warning, by: fraction, in: .perceptual),
+            danger: danger.mix(with: destination.danger, by: fraction, in: .perceptual),
+            success: success.mix(with: destination.success, by: fraction, in: .perceptual),
+            favourite: favourite.mix(with: destination.favourite, by: fraction, in: .perceptual),
+            flavourTag: flavourTag.mix(with: destination.flavourTag, by: fraction, in: .perceptual),
+            flavourRating: flavourRating.mix(
+                with: destination.flavourRating,
+                by: fraction,
+                in: .perceptual
+            ),
+            editionTag: editionTag.mix(with: destination.editionTag, by: fraction, in: .perceptual)
+        )
+    }
+
     // These derived semantic roles complete the base-theme contract. Keeping them on the palette
     // means shared views never branch on theme identifiers, while every light/dark variant remains
     // a complete immutable value that is cheap to cache and preview.
@@ -884,6 +924,7 @@ struct SippedThemeBackground: View {
     @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
     @Environment(\.sippedBackgroundMotionExecutionContext) private var backgroundMotionExecutionContext
     @Environment(\.sippedThemeResolution) private var themeResolution
+    @Environment(\.sippedThemePresentationPalette) private var presentationPalette
     @AppStorage(SippedBackgroundMotionPreference.storageKey) private var reduceBackgroundMotion: Bool = false
     let theme: SippedAppTheme?
     let animatesThemeChanges: Bool
@@ -900,7 +941,7 @@ struct SippedThemeBackground: View {
     }
 
     private var activePalette: SippedThemePalette {
-        activeTheme.palette(for: colorScheme)
+        theme == nil ? presentationPalette.palette(for: colorScheme) : activeTheme.palette(for: colorScheme)
     }
 
     private var backgroundColor: Color {
@@ -912,7 +953,7 @@ struct SippedThemeBackground: View {
     }
 
     private var accentColor: Color {
-        activeTheme.accent
+        activePalette.accent
     }
 
     private var shouldAnimateBlobs: Bool {
@@ -988,7 +1029,10 @@ struct SippedThemeBackground: View {
         }
         .ignoresSafeArea()
         .animation(
-            animatesThemeChanges && !effectiveReduceMotion
+            // Environment-driven navigation colours are already display-linked by their scope.
+            // Keep implicit animation only for explicit wardrobe previews to avoid blending an
+            // already-interpolated frame for a second time.
+            theme != nil && animatesThemeChanges && !effectiveReduceMotion
                 ? SippedThemeTransitionPolicy.animation(
                     for: .animated(duration: SippedThemeTransitionPolicy.duration)
                 )
@@ -1471,7 +1515,7 @@ enum SippedActionKind {
 struct SippedCapsuleButtonStyle: ButtonStyle {
     let kind: SippedActionKind
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.sippedThemeResolution) private var themeResolution
+    @Environment(\.sippedThemePresentationPalette) private var presentationPalette
     @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
@@ -1529,7 +1573,7 @@ struct SippedCapsuleButtonStyle: ButtonStyle {
     // semantic role from the nearest brand-aware theme environment at render time.
     private func resolved(_ role: SippedThemeColor.Role) -> Color {
         SippedThemeColor(role).resolvedColor(
-            theme: themeResolution.theme,
+            presentation: presentationPalette,
             scheme: colorScheme
         )
     }

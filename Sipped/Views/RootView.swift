@@ -208,7 +208,16 @@ struct RootView: View {
     }
 
     private var activeThemeContext: ThemePresentationContext {
-        themeContext(for: router(for: selectedTab))
+        // A presented Timeline or Random stack is the visually active route. Letting the shell
+        // follow that route keeps the covered tab and the sheet on one palette during presentation,
+        // scope changes, interactive dismissal, and the final return to the global Fridge.
+        if let presentedFridgeFeature {
+            switch presentedFridgeFeature {
+            case .log: return themeContext(for: logRouter)
+            case .random: return themeContext(for: randomRouter)
+            }
+        }
+        return themeContext(for: router(for: selectedTab))
     }
 
     private func migrateLegacyBrandDisplaySettingsIfNeeded() {
@@ -513,7 +522,11 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: homeRouter), transitionProbeID: "fridge")
+        .sippedThemeScope(
+            themeContext(for: homeRouter),
+            transitionProbeID: "fridge",
+            sharesPresentationPalette: true
+        )
         .tabItem { Label("Fridge", systemImage: "refrigerator.fill") }
         .tag(AppTab.home)
     }
@@ -533,7 +546,11 @@ struct RootView: View {
             // logging coordinator. Drink Detail reads it while building its header, so inject the
             // same shared instance here instead of crashing after a Timeline selection.
             .environmentObject(sipLogAnimator)
-            .sippedThemeScope(themeContext(for: logRouter), transitionProbeID: "timeline")
+            .sippedThemeScope(
+                themeContext(for: logRouter),
+                transitionProbeID: "timeline",
+                sharesPresentationPalette: true
+            )
         case .random:
             RandomDrinkView(
                 navigationPath: $randomRouter.path,
@@ -545,7 +562,11 @@ struct RootView: View {
             // Random can push the same Drink Detail destination and therefore needs the identical
             // app-owned coordinator even though the sheet is not a descendant of the main tabs.
             .environmentObject(sipLogAnimator)
-            .sippedThemeScope(themeContext(for: randomRouter), transitionProbeID: "random")
+            .sippedThemeScope(
+                themeContext(for: randomRouter),
+                transitionProbeID: "random",
+                sharesPresentationPalette: true
+            )
         }
     }
 
@@ -622,7 +643,11 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: statsRouter), transitionProbeID: "stats")
+        .sippedThemeScope(
+            themeContext(for: statsRouter),
+            transitionProbeID: "stats",
+            sharesPresentationPalette: true
+        )
         .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
         .tag(AppTab.stats)
     }
@@ -662,7 +687,11 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: settingsRouter), transitionProbeID: "settings")
+        .sippedThemeScope(
+            themeContext(for: settingsRouter),
+            transitionProbeID: "settings",
+            sharesPresentationPalette: true
+        )
         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         .tag(AppTab.settings)
     }

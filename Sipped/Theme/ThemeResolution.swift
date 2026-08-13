@@ -361,6 +361,7 @@ private struct SippedThemeScopeModifier: ViewModifier {
 
   let context: ThemePresentationContext
   let transitionProbeID: String?
+  let sharesPresentationPalette: Bool
 
   @ViewBuilder
   func body(content: Content) -> some View {
@@ -373,14 +374,13 @@ private struct SippedThemeScopeModifier: ViewModifier {
         modeRaw: dailyAppearance.isEnabled ? SippedThemeMode.constant.rawValue : modeRaw,
         globalThemeRaw: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw),
         context: context,
-        transitionProbeID: transitionProbeID
+        transitionProbeID: transitionProbeID,
+        sharesPresentationPalette: sharesPresentationPalette
       )
     } else {
       // Isolated previews have no persisted brand projection. They still receive the saved global
       // theme and never crash because an environment object was omitted.
-      content.environment(
-        \.sippedThemeResolution,
-        ThemeResolution(
+      let resolution = ThemeResolution(
           context: context,
           requestedThemeID: ThemeID(
             rawValue: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw)
@@ -390,7 +390,12 @@ private struct SippedThemeScopeModifier: ViewModifier {
           ) ?? .classic,
           fallbackReason: .missingBrandPreference
         )
-      )
+      content
+        .environment(\.sippedThemeResolution, resolution)
+        .environment(
+          \.sippedThemePresentationPalette,
+          SippedThemePresentationPalette.resolved(theme: resolution.theme)
+        )
     }
   }
 }
@@ -398,18 +403,19 @@ private struct SippedThemeScopeModifier: ViewModifier {
 private struct SippedThemeScopeHost<Content: View>: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
+  @Environment(\.sippedThemePresentationPalette) private var inheritedPresentationPalette
   let content: Content
   @ObservedObject var preferencesProjection: BrandThemePreferencesProjection
   let modeRaw: String
   let globalThemeRaw: String
   let context: ThemePresentationContext
   let transitionProbeID: String?
+  let sharesPresentationPalette: Bool
   @State private var presentedResolution: ThemeResolution?
+  @State private var presentedPalette = SippedThemePresentationPalette.resolved(theme: .classic)
+  @State private var presentationProgress = 1.0
   @State private var transitionGeneration = 0
-  @State private var transitionSourceThemeID: ThemeID?
-  @State private var transitionDestinationThemeID: ThemeID?
-  @State private var transitionIsAnimating = false
-  @State private var transitionDuration: TimeInterval = 0
+  @State private var transitionCompletionTask: Task<Void, Never>?
 
   var body: some View {
     let resolution = SippedThemeResolver.resolve(
@@ -419,38 +425,110 @@ private struct SippedThemeScopeHost<Content: View>: View {
       preferences: preferencesProjection.document
     )
     let effectiveReduceMotion = accessibilityOverride.reduceMotion ?? reduceMotion
-    let effectiveResolution = effectiveReduceMotion ? resolution : (presentedResolution ?? resolution)
+    let effectiveResolution = presentedResolution ?? resolution
+    let effectivePalette: SippedThemePresentationPalette = if effectiveReduceMotion {
+      .resolved(theme: resolution.theme)
+    } else if sharesPresentationPalette {
+      inheritedPresentationPalette
+    } else if presentedResolution == nil {
+      // A deep-linked brand can mount before onAppear. Resolve its exact endpoint for that first
+      // frame instead of exposing the host's harmless Classic state initialiser as a colour flash.
+      .resolved(theme: resolution.theme)
+    } else {
+      presentedPalette
+    }
 
-    // Only the projection's enabled/theme signature can invalidate this feature boundary.
-    // Presentation state changes in place: no .id, path write, query, or scroll reconstruction is
-    // involved. Updating after the route pass also keeps this 450 ms colour transaction from
-    // replacing NavigationStack's own system animation.
-    content
-      .environment(\.sippedThemeResolution, effectiveResolution)
+    // Only the projection's enabled/theme signature can invalidate this feature boundary. The
+    // shell owns the animation sampler; follower feature scopes consume its frame environment.
+    presentationContent(
+      resolution: effectiveResolution,
+      palette: effectivePalette,
+      reduceMotion: effectiveReduceMotion
+    )
       .onAppear {
         guard presentedResolution == nil else { return }
         presentedResolution = resolution
-        transitionSourceThemeID = resolution.resolvedThemeID
-        transitionDestinationThemeID = resolution.resolvedThemeID
+        if !sharesPresentationPalette {
+          presentedPalette = .resolved(theme: resolution.theme)
+        }
       }
       .onChange(of: resolution) { oldResolution, newResolution in
-        present(
-          newResolution,
-          decision: SippedThemeTransitionPolicy.decision(
-            from: oldResolution.resolvedThemeID,
-            to: newResolution.resolvedThemeID,
-            reduceMotion: effectiveReduceMotion
-          )
+        let decision = SippedThemeTransitionPolicy.decision(
+          from: oldResolution.resolvedThemeID,
+          to: newResolution.resolvedThemeID,
+          reduceMotion: effectiveReduceMotion
         )
+        if sharesPresentationPalette {
+          // Retained feature trees follow the shell's colour clock. Keep their discrete theme
+          // environment stable while NavigationStack is committing a destination; replacing it
+          // during that transaction can reconstruct Query-backed destination content. Same-theme
+          // and reduced-motion changes have no presentation window, so they remain immediate.
+          if case .immediate = decision {
+            presentedResolution = newResolution
+          }
+        } else {
+          present(newResolution, decision: decision)
+        }
+      }
+      .onChange(of: inheritedPresentationPalette.isAnimating) { _, isAnimating in
+        guard sharesPresentationPalette,
+              !isAnimating,
+              inheritedPresentationPalette.themeID == resolution.resolvedThemeID else { return }
+        // Once the shell has reached its real endpoint, publish the matching discrete resolution
+        // without animation. Navigation is settled by this point and all semantic colours already
+        // display the destination palette, so this update cannot introduce a visible flash.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+          presentedResolution = resolution
+        }
       }
       .onChange(of: effectiveReduceMotion) { _, isReduced in
         guard isReduced else { return }
         // If Reduce Motion is enabled during a blend, finish immediately on the authoritative
         // destination and prevent a later route update from reviving an intermediate palette.
-        present(resolution, decision: .immediate)
+        if sharesPresentationPalette {
+          presentedResolution = resolution
+        } else {
+          present(resolution, decision: .immediate)
+        }
       }
+  }
+
+  @ViewBuilder
+  private func presentationContent(
+    resolution: ThemeResolution,
+    palette: SippedThemePresentationPalette,
+    reduceMotion: Bool
+  ) -> some View {
+    if sharesPresentationPalette {
+      themedContent(resolution: resolution, palette: palette)
+    } else {
+      // A permanent AnimatableModifier supplies display-linked palette samples without adding a
+      // presentation container. That distinction matters for popover-to-NavigationStack handoffs:
+      // the modifier never owns or reconstructs the screen's State, Query, or bindings.
+      content
+        .environment(\.sippedThemeResolution, resolution)
+        .modifier(SippedThemePaletteAnimationModifier(
+          presentation: palette,
+          progress: reduceMotion ? 1 : presentationProgress,
+          reportProgress: recordPresentedProgress
+        ))
+        .overlay(alignment: .topLeading) {
+          themeTransitionUITestMarker(presentation: palette)
+        }
+    }
+  }
+
+  private func themedContent(
+    resolution: ThemeResolution,
+    palette: SippedThemePresentationPalette
+  ) -> some View {
+    content
+      .environment(\.sippedThemeResolution, resolution)
+      .environment(\.sippedThemePresentationPalette, palette)
       .overlay(alignment: .topLeading) {
-        themeTransitionUITestMarker
+        themeTransitionUITestMarker(presentation: palette)
       }
   }
 
@@ -458,80 +536,163 @@ private struct SippedThemeScopeHost<Content: View>: View {
     _ resolution: ThemeResolution,
     decision: SippedThemeTransitionDecision
   ) {
-    let sourceThemeID = presentedResolution?.resolvedThemeID ?? resolution.resolvedThemeID
+    // Palette identity follows the latest requested endpoint even when the discrete environment
+    // is intentionally held until completion. This preserves truthful Brand A -> Brand B markers
+    // and generation-safe rapid retargeting from an in-flight intermediate colour.
+    let sourceThemeID = presentedPalette.themeID
     transitionGeneration &+= 1
     let generation = transitionGeneration
-    transitionSourceThemeID = sourceThemeID
-    transitionDestinationThemeID = resolution.resolvedThemeID
 
-    if let animation = SippedThemeTransitionPolicy.animation(for: decision) {
-      // SwiftUI retargets an in-flight colour interpolation from its presentation value. Rapid
-      // navigation and cancelled interactive pops therefore converge without stacked timers. The
-      // completion belongs to that animation transaction, so the opt-in test marker never claims
-      // an arbitrary timer is equivalent to the visible blend.
-      if case .animated(let duration) = decision {
-        transitionDuration = duration
+    if case .animated(let duration) = decision {
+      // Start each new blend from the palette currently sampled by SwiftUI's animatable modifier.
+      // Rapid navigation therefore retargets from the visible colour without stacked timers or a
+      // jump back to either obsolete endpoint.
+      transitionCompletionTask?.cancel()
+      let nextPresentation = SippedThemePresentationPalette.transition(
+        from: presentedPalette.rendered,
+        sourceThemeID: sourceThemeID,
+        to: resolution.theme,
+        duration: duration,
+        startedAt: nil
+      )
+      var resetTransaction = Transaction()
+      resetTransaction.disablesAnimations = true
+      withTransaction(resetTransaction) {
+        // Install source, destination, and zero progress atomically. If the route's transaction
+        // animated either assignment independently, a one-frame destination flash could escape.
+        presentedPalette = nextPresentation
+        presentationProgress = 0
       }
-      transitionIsAnimating = true
-      withAnimation(animation, completionCriteria: .logicallyComplete) {
-        presentedResolution = resolution
-      } completion: {
-        // A rapid route change creates a newer generation. Its state must not be overwritten by
-        // the completion callback from the superseded blend.
-        guard generation == transitionGeneration else { return }
-        transitionIsAnimating = false
+      transitionCompletionTask = Task { @MainActor in
+        // Commit the exact visible source before asking SwiftUI to interpolate to the new endpoint.
+        // This one executor turn also lets an interactive route publish its destination first.
+        await Task.yield()
+        guard !Task.isCancelled, generation == transitionGeneration else { return }
+        withAnimation(SippedThemeTransitionPolicy.animation(for: decision)) {
+          presentationProgress = 1
+        }
+        try? await Task.sleep(for: .seconds(duration))
+        guard !Task.isCancelled, generation == transitionGeneration else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+          // Concrete colours have already reached the destination through the animatable modifier.
+          // Commit the discrete environment only now so route/query state is never invalidated
+          // inside the navigation coordinator's own transition transaction.
+          presentedResolution = resolution
+          presentedPalette.settle()
+          transitionCompletionTask = nil
+        }
       }
     } else {
+      transitionCompletionTask?.cancel()
+      transitionCompletionTask = nil
       var transaction = Transaction()
       transaction.disablesAnimations = true
       withTransaction(transaction) {
         presentedResolution = resolution
-        transitionDuration = 0
-        transitionIsAnimating = false
+        presentedPalette = .resolved(theme: resolution.theme)
+        presentationProgress = 1
       }
     }
   }
 
+  private func recordPresentedProgress(_ progress: Double) {
+    guard !sharesPresentationPalette else { return }
+    let clampedProgress = min(max(progress, 0), 1)
+    guard abs(clampedProgress - presentedPalette.progress) > 0.000_001 else { return }
+    presentedPalette.progress = clampedProgress
+    guard clampedProgress > 0, clampedProgress < 1,
+          presentedPalette.intermediateFrameCount < 120 else { return }
+    // Retain distinct interpolated samples for the opt-in regression marker. The cap prevents a
+    // stalled automation process from growing the diagnostic counter without bound.
+    presentedPalette.intermediateFrameCount += 1
+  }
+
   @ViewBuilder
-  private var themeTransitionUITestMarker: some View {
+  private func themeTransitionUITestMarker(
+    presentation: SippedThemePresentationPalette
+  ) -> some View {
     #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     if let transitionProbeID,
        ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_TRANSITION_MARKER"] == "1" {
       // The one-pixel marker is explicit test transport. Normal UI-test and production
       // accessibility hierarchies stay unchanged, while opt-in journeys can prove the shared
       // scope reached its real SwiftUI animation completion and rejected stale generations.
-      Text("Theme transition")
-        .font(.system(size: 1))
-        .frame(width: 1, height: 1)
-        .opacity(0.01)
-        .allowsHitTesting(false)
-        .accessibilityIdentifier("sipped.theme.transition.\(transitionProbeID)")
-        .accessibilityValue(themeTransitionMarkerValue)
+      ZStack {
+        Text("Theme transition")
+          .accessibilityIdentifier("sipped.theme.transition.\(transitionProbeID)")
+          .accessibilityValue(themeTransitionMarkerValue(presentation))
+
+        // This second opt-in marker exposes the real display-linked progress. The retained value
+        // lets UI tests prove shell and feature boundaries consumed the same intermediate palette
+        // instead of merely taking screenshots after both independent animations had settled.
+        Text("Theme palette frame")
+          .accessibilityIdentifier("sipped.theme.palette.\(transitionProbeID)")
+          .accessibilityValue(themePaletteMarkerValue(presentation))
+      }
+      .font(.system(size: 1))
+      .frame(width: 1, height: 1)
+      .opacity(0.01)
+      .allowsHitTesting(false)
     }
     #endif
   }
 
-  private var themeTransitionMarkerValue: String {
-    let destination = transitionDestinationThemeID?.rawValue
-      ?? presentedResolution?.resolvedThemeID.rawValue
-      ?? "unresolved"
-    guard let source = transitionSourceThemeID?.rawValue,
-          transitionDuration > 0 else {
+  private func themeTransitionMarkerValue(
+    _ presentation: SippedThemePresentationPalette
+  ) -> String {
+    let destination = presentation.themeID.rawValue
+    guard presentation.duration > 0,
+          presentation.sourceThemeID != presentation.themeID else {
       return "\(destination)|settled|0ms"
     }
-    let state = transitionIsAnimating ? "animating" : "settled"
-    return "\(source)->\(destination)|\(state)|\(Int(transitionDuration * 1_000))ms"
+    let state = presentation.isAnimating ? "animating" : "settled"
+    return "\(presentation.sourceThemeID.rawValue)->\(destination)|\(state)|\(Int(presentation.duration * 1_000))ms"
+  }
+
+  private func themePaletteMarkerValue(
+    _ presentation: SippedThemePresentationPalette
+  ) -> String {
+    let progress = Int((min(max(presentation.progress, 0), 1) * 1_000).rounded())
+    return "\(presentation.sourceThemeID.rawValue)->\(presentation.themeID.rawValue)|p\(progress)|f\(presentation.intermediateFrameCount)"
+  }
+}
+
+// AnimatableModifier is deliberately the frame driver because it leaves the decorated feature's
+// structural identity intact. SwiftUI interpolates animatableData on its display cadence, and the
+// resulting concrete palette enters the environment without adding a hosting container.
+private struct SippedThemePaletteAnimationModifier: AnimatableModifier {
+  let presentation: SippedThemePresentationPalette
+  var progress: Double
+  let reportProgress: (Double) -> Void
+
+  var animatableData: Double {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    var sample = presentation
+    sample.progress = min(max(progress, 0), 1)
+    return content
+      .environment(\.sippedThemePresentationPalette, sample)
+      .onChange(of: sample.progress, initial: true) { _, newProgress in
+        reportProgress(newProgress)
+      }
   }
 }
 
 extension View {
   func sippedThemeScope(
     _ context: ThemePresentationContext,
-    transitionProbeID: String? = nil
+    transitionProbeID: String? = nil,
+    sharesPresentationPalette: Bool = false
   ) -> some View {
     modifier(SippedThemeScopeModifier(
       context: context,
-      transitionProbeID: transitionProbeID
+      transitionProbeID: transitionProbeID,
+      sharesPresentationPalette: sharesPresentationPalette
     ))
   }
 }
@@ -615,15 +776,15 @@ struct SippedThemeColor: ShapeStyle, View {
   }
 
   func resolve(in environment: EnvironmentValues) -> Color {
-    let theme = environment.sippedThemeResolution.theme
+    let presentation = environment.sippedThemePresentationPalette
     let scheme = environment.colorScheme
-    let palette = theme.palette(for: scheme)
+    let palette = presentation.palette(for: scheme)
     if environment.sippedEffectiveColorSchemeContrast == .increased,
       let override = increasedContrastColor(palette: palette, scheme: scheme)
     {
       return override.opacity(opacityValue)
     }
-    return resolvedColor(theme: theme, palette: palette, scheme: scheme)
+    return resolvedColor(presentation: presentation, palette: palette, scheme: scheme)
       .opacity(opacityValue)
   }
 
@@ -634,18 +795,35 @@ struct SippedThemeColor: ShapeStyle, View {
   }
 
   func resolvedColor(theme: SippedAppTheme, scheme: ColorScheme) -> Color {
-    resolvedColor(theme: theme, palette: theme.palette(for: scheme), scheme: scheme)
+    let presentation = SippedThemePresentationPalette.resolved(theme: theme)
+    return resolvedColor(
+      presentation: presentation,
+      palette: presentation.palette(for: scheme),
+      scheme: scheme
+    )
       .opacity(opacityValue)
   }
 
+  func resolvedColor(
+    presentation: SippedThemePresentationPalette,
+    scheme: ColorScheme
+  ) -> Color {
+    resolvedColor(
+      presentation: presentation,
+      palette: presentation.palette(for: scheme),
+      scheme: scheme
+    )
+    .opacity(opacityValue)
+  }
+
   private func resolvedColor(
-    theme: SippedAppTheme,
+    presentation: SippedThemePresentationPalette,
     palette: SippedThemePalette,
     scheme: ColorScheme
   ) -> Color {
     switch role {
     case .accent: palette.accent
-    case .accentText: theme.accentText(for: scheme)
+    case .accentText: presentation.accentText(for: scheme)
     case .successText:
       scheme == .dark
         ? Color(red: 0.45, green: 0.92, blue: 0.58)
@@ -684,7 +862,7 @@ struct SippedThemeColor: ShapeStyle, View {
     case .flavourTag: palette.flavourTag
     case .flavourRating: palette.flavourRating
     case .editionTag: palette.editionTag
-    case .calendarHeatmap: theme.calendarHeatmapColor
+    case .calendarHeatmap: presentation.calendarHeatmap(for: scheme)
     case .background: palette.background
     case .groupedBackground: palette.groupedBackground
     case .card: palette.card
@@ -705,16 +883,16 @@ struct SippedThemeColor: ShapeStyle, View {
     case .buttonBackground: palette.buttonBackground
     case .buttonForeground: palette.buttonForeground
     case .surfaceStroke:
-      resolvedColor(theme: theme, palette: palette, scheme: scheme, role: .primaryText)
+      resolvedColor(presentation: presentation, palette: palette, scheme: scheme, role: .primaryText)
         .opacity(0.10)
     case .strongSurfaceStroke:
-      resolvedColor(theme: theme, palette: palette, scheme: scheme, role: .primaryText)
+      resolvedColor(presentation: presentation, palette: palette, scheme: scheme, role: .primaryText)
         .opacity(0.18)
     case .overlaySurface:
-      resolvedColor(theme: theme, palette: palette, scheme: scheme, role: .inverseText)
+      resolvedColor(presentation: presentation, palette: palette, scheme: scheme, role: .inverseText)
         .opacity(0.08)
     case .inverseMutedText:
-      resolvedColor(theme: theme, palette: palette, scheme: scheme, role: .inverseText)
+      resolvedColor(presentation: presentation, palette: palette, scheme: scheme, role: .inverseText)
         .opacity(0.72)
     case .shadow: .black
     }
@@ -741,12 +919,16 @@ struct SippedThemeColor: ShapeStyle, View {
   }
 
   private func resolvedColor(
-    theme: SippedAppTheme,
+    presentation: SippedThemePresentationPalette,
     palette: SippedThemePalette,
     scheme: ColorScheme,
     role: Role
   ) -> Color {
-    SippedThemeColor(role).resolvedColor(theme: theme, palette: palette, scheme: scheme)
+    SippedThemeColor(role).resolvedColor(
+      presentation: presentation,
+      palette: palette,
+      scheme: scheme
+    )
   }
 
   static func text(for decorativeRole: Role) -> SippedThemeColor {
@@ -822,7 +1004,7 @@ struct SippedThemeColor: ShapeStyle, View {
 }
 
 private struct SippedThemeShadowModifier: ViewModifier {
-  @Environment(\.sippedThemeResolution) private var resolution
+  @Environment(\.sippedThemePresentationPalette) private var presentation
   @Environment(\.colorScheme) private var colorScheme
 
   let style: SippedThemeColor
@@ -832,7 +1014,7 @@ private struct SippedThemeShadowModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     content.shadow(
-      color: style.resolvedColor(theme: resolution.theme, scheme: colorScheme),
+      color: style.resolvedColor(presentation: presentation, scheme: colorScheme),
       radius: radius,
       x: x,
       y: y
@@ -841,7 +1023,7 @@ private struct SippedThemeShadowModifier: ViewModifier {
 }
 
 private struct SippedThemeTintModifier: ViewModifier {
-  @Environment(\.sippedThemeResolution) private var resolution
+  @Environment(\.sippedThemePresentationPalette) private var presentation
   @Environment(\.colorScheme) private var colorScheme
   let role: SippedThemeColor.Role
 
@@ -849,7 +1031,7 @@ private struct SippedThemeTintModifier: ViewModifier {
     // SwiftUI's tint API currently requires a concrete Color. Resolving it in a small modifier
     // lets controls update with their local brand scope without observing global theme storage.
     content.tint(
-      SippedThemeColor(role).resolvedColor(theme: resolution.theme, scheme: colorScheme)
+      SippedThemeColor(role).resolvedColor(presentation: presentation, scheme: colorScheme)
     )
   }
 }
@@ -886,7 +1068,7 @@ struct SippedLinearGradient: ShapeStyle, View {
     LinearGradient(
       colors: colors.map {
         $0.resolvedColor(
-          theme: environment.sippedThemeResolution.theme,
+          presentation: environment.sippedThemePresentationPalette,
           scheme: environment.colorScheme
         )
       },
@@ -916,7 +1098,7 @@ struct SippedAdaptiveLinearGradient: ShapeStyle, View {
         switch stop {
         case .semantic(let style):
           style.resolvedColor(
-            theme: environment.sippedThemeResolution.theme,
+            presentation: environment.sippedThemePresentationPalette,
             scheme: environment.colorScheme
           )
         case .fixed(let color):

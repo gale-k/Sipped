@@ -3,6 +3,7 @@ import XCTest
 
 final class ThemeTransitionUITests: XCTestCase {
     private let auroraBrandID = "11111111-1111-4111-8111-111111111111"
+    private let contextMiddleID = "63000000-0000-4000-8000-000000000002"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -29,6 +30,12 @@ final class ThemeTransitionUITests: XCTestCase {
             destination: "grape",
             durationMilliseconds: 450,
             on: shellMarker
+        )
+        assertRecordedSharedPalette(
+            feature: themePaletteMarker("fridge", in: app),
+            shell: themePaletteMarker("shell", in: app),
+            source: "classic",
+            destination: "grape"
         )
         keepScreenshot(named: "Issue 203 - Global to Aurora", from: app)
 
@@ -147,14 +154,193 @@ final class ThemeTransitionUITests: XCTestCase {
         keepScreenshot(named: "Issue 203 - Reduced motion high contrast", from: app)
     }
 
+    func testRetainedTabsAndBrandSheetDismissalFollowTheShellPalette() {
+        let app = launchThemeApplication()
+        let shellMarker = themeMarker("shell", in: app)
+
+        openTab("Stats", in: app)
+        selectScope("Aurora Energy", in: app)
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+
+        // Stats remains mounted while Fridge becomes visible. The shell, not either retained tab,
+        // owns the reverse colour timeline and therefore cannot expose two palettes at the seam.
+        openTab("Fridge", in: app)
+        let fridgeMarker = themeMarker("fridge", in: app)
+        waitForThemeTransition(
+            source: "grape",
+            destination: "classic",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        assertRecordedSharedPalette(
+            feature: themePaletteMarker("fridge", in: app),
+            shell: themePaletteMarker("shell", in: app),
+            source: "grape",
+            destination: "classic"
+        )
+
+        let timeline = app.buttons["Open timeline"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        timeline.tap()
+        XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
+        let timelineMarker = themeMarker("timeline", in: app)
+        selectScope("Aurora Energy", in: app)
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: timelineMarker
+        )
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        assertRecordedSharedPalette(
+            feature: themePaletteMarker("timeline", in: app),
+            shell: themePaletteMarker("shell", in: app),
+            source: "classic",
+            destination: "grape"
+        )
+
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 5))
+        waitForThemeTransition(
+            source: "grape",
+            destination: "classic",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        waitForThemeTransition(
+            source: "grape",
+            destination: "classic",
+            durationMilliseconds: 450,
+            on: fridgeMarker
+        )
+    }
+
+    func testSettingsAndStatsBrandDestinationsBlendFromTheirGlobalRoots() {
+        let app = launchThemeApplication(fixture: "route-owner-navigation")
+        let shellMarker = themeMarker("shell", in: app)
+
+        openTab("Settings", in: app)
+        let missingData = app.buttons["settings.missing-data.open"]
+        scrollToElement(missingData, in: app)
+        missingData.tap()
+        XCTAssertTrue(app.navigationBars["Missing Data"].waitForExistence(timeout: 5))
+        let missingImage = app.buttons["settings.missing-data.image"]
+        XCTAssertTrue(missingImage.waitForExistence(timeout: 8))
+        missingImage.tap()
+        XCTAssertTrue(app.navigationBars["Image"].waitForExistence(timeout: 5))
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: themeMarker("settings", in: app)
+        )
+
+        // Returning to the global Settings root must reverse the same palette before the retained
+        // Stats root is used to exercise global-to-brand Drink Detail navigation.
+        app.navigationBars["Image"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Missing Data"].waitForExistence(timeout: 5))
+        waitForThemeTransition(
+            source: "grape",
+            destination: "classic",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        openTab("Stats", in: app)
+
+        let calendarTitle = app.staticTexts["Sip Happens Calendar"]
+        scrollToElement(calendarTitle, in: app)
+        let populatedDay = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "4 unique drinks")
+        ).firstMatch
+        XCTAssertTrue(populatedDay.waitForExistence(timeout: 5))
+        populatedDay.tap()
+        let drink = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Route Duplicate Two")
+        ).firstMatch
+        XCTAssertTrue(drink.waitForExistence(timeout: 5))
+        drink.tap()
+        // Theme interpolation can split the ScrollView's accessibility representation while it is
+        // moving. The route-specific visible title plus the detail readiness marker prove the exact
+        // tapped destination committed without depending on that transient container boundary.
+        XCTAssertTrue(app.staticTexts["Route Duplicate Two"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts["can-detail.core-metadata-visible"].waitForExistence(timeout: 5)
+        )
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: shellMarker
+        )
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: themeMarker("stats", in: app)
+        )
+    }
+
+    func testContextInsightsPrivateDetailStackPublishesItsBrandPalette() {
+        let app = launchThemeApplication(fixture: "context-insights-navigation")
+        openTab("Stats", in: app)
+
+        let contextCard = app.buttons["Context Insights"]
+        scrollToElement(contextCard, in: app)
+        contextCard.tap()
+        let focusedMetric = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Focused, 3 logs")
+        ).firstMatch
+        scrollToElement(focusedMetric, in: app)
+        focusedMetric.tap()
+        XCTAssertTrue(app.navigationBars["Focused"].waitForExistence(timeout: 5))
+
+        let route = app.buttons[
+            "context-insights.drink.\(auroraBrandID).\(contextMiddleID)"
+        ]
+        XCTAssertTrue(route.waitForExistence(timeout: 5))
+        route.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)[
+                "drink-detail.\(auroraBrandID).\(contextMiddleID)"
+            ].firstMatch.waitForExistence(timeout: 5)
+        )
+        waitForThemeTransition(
+            source: "classic",
+            destination: "grape",
+            durationMilliseconds: 450,
+            on: themeMarker("context-insights", in: app)
+        )
+        XCTAssertGreaterThan(
+            paletteFrameCount(themePaletteMarker("context-insights", in: app).value as? String ?? ""),
+            1
+        )
+    }
+
     private func launchThemeApplication(
+        fixture: String = "user-created-populated",
         additionalEnvironment: [String: String] = [:]
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
             "issue-203-theme-transition-\(UUID().uuidString)"
-        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "user-created-populated"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
         // Both fixture and marker are opt-in, leaving every ordinary UI-test launch frozen and its
         // accessibility hierarchy untouched.
         app.launchEnvironment["SIPPED_TEST_THEME_TRANSITIONS"] = "1"
@@ -179,7 +365,9 @@ final class ThemeTransitionUITests: XCTestCase {
         let tab = app.tabBars.buttons[title]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
         tab.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+        // Fridge's product navigation title intentionally differs from its compact tab label.
+        let navigationTitle = title == "Fridge" ? "Your fridge" : title
+        XCTAssertTrue(app.navigationBars[navigationTitle].waitForExistence(timeout: 8))
     }
 
     private func selectScope(_ title: String, in app: XCUIApplication) {
@@ -193,12 +381,54 @@ final class ThemeTransitionUITests: XCTestCase {
         XCTAssertEqual(switcher.label, "Active brand: \(title)")
     }
 
+    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 where !element.exists || !element.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        XCTAssertTrue(element.isHittable)
+    }
+
     private func themeMarker(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         let marker = app.descendants(matching: .any)[
             "sipped.theme.transition.\(identifier)"
         ].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         return marker
+    }
+
+    private func themePaletteMarker(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        let marker = app.descendants(matching: .any)[
+            "sipped.theme.palette.\(identifier)"
+        ].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        return marker
+    }
+
+    private func assertRecordedSharedPalette(
+        feature: XCUIElement,
+        shell: XCUIElement,
+        source: String,
+        destination: String
+    ) {
+        let prefix = "\(source)->\(destination)|p"
+        // Both markers read the same shell-owned presentation struct. Matching runtime frame
+        // counts prove the feature did not start a parallel animation that happened to settle later.
+        let shellValue = shell.value as? String ?? ""
+        let featureValue = feature.value as? String ?? ""
+        XCTAssertTrue(shellValue.hasPrefix(prefix))
+        XCTAssertEqual(featureValue, shellValue)
+        XCTAssertGreaterThan(
+            paletteFrameCount(shellValue),
+            1,
+            "The transition settled without publishing multiple concrete intermediate frames."
+        )
+    }
+
+    private func paletteFrameCount(_ value: String) -> Int {
+        guard let field = value.split(separator: "|").last,
+              field.first == "f" else { return -1 }
+        return Int(field.dropFirst()) ?? -1
     }
 
     private func waitForThemeTransition(

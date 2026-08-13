@@ -1,4 +1,11 @@
 import XCTest
+import SwiftUI
+
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 @testable import Sipped
 
@@ -29,6 +36,186 @@ final class ThemeResolutionTests: XCTestCase {
       ),
       .immediate
     )
+  }
+
+  @MainActor
+  func testPresentationPaletteProducesARealIntermediateFrameAndExactEndpoints() throws {
+    let source = SippedThemePresentationPalette.resolved(theme: .classic)
+    let transition = SippedThemePresentationPalette.transition(
+      from: source.rendered,
+      sourceThemeID: .classic,
+      to: .grape,
+      duration: SippedThemeTransitionPolicy.duration,
+      progress: 0.5
+    )
+
+    let sourceAccent = try rgba(source.palette(for: .light).accent)
+    let midpointAccent = try rgba(transition.palette(for: .light).accent)
+    let destinationAccent = try rgba(SippedAppTheme.grape.palette(for: .light).accent)
+
+    // The intermediate palette must be visually distinct from both endpoints. This prevents a
+    // future refactor from retaining only transition metadata while snapping the actual colours.
+    XCTAssertFalse(components(midpointAccent, approximatelyEqualTo: sourceAccent))
+    XCTAssertFalse(components(midpointAccent, approximatelyEqualTo: destinationAccent))
+
+    var completed = transition
+    completed.progress = 1
+    XCTAssertTrue(
+      components(
+        try rgba(completed.palette(for: .light).accent),
+        approximatelyEqualTo: destinationAccent
+      )
+    )
+    XCTAssertEqual(completed.sourceThemeID, .classic)
+    XCTAssertEqual(completed.themeID, .grape)
+    XCTAssertEqual(completed.duration, 0.45)
+  }
+
+  @MainActor
+  func testPresentationPaletteInterpolatesEveryStoredSemanticColour() throws {
+    let source = SippedThemePresentationPalette.resolved(theme: .classic)
+    let destination = SippedThemePresentationPalette.resolved(theme: .grape)
+    let midpoint = SippedThemePresentationPalette.transition(
+      from: source.rendered,
+      sourceThemeID: .classic,
+      to: .grape,
+      duration: SippedThemeTransitionPolicy.duration,
+      progress: 0.5
+    )
+
+    for scheme in [ColorScheme.light, .dark] {
+      let sourceRoles = storedPaletteRoles(source.palette(for: scheme))
+      let destinationRoles = storedPaletteRoles(destination.palette(for: scheme))
+      let midpointRoles = storedPaletteRoles(midpoint.palette(for: scheme))
+
+      for index in sourceRoles.indices {
+        let sourceRole = sourceRoles[index]
+        let destinationRole = destinationRoles[index]
+        let midpointRole = midpointRoles[index]
+        XCTAssertEqual(sourceRole.name, destinationRole.name)
+        XCTAssertEqual(sourceRole.name, midpointRole.name)
+
+        // Comparing against Color.mix itself proves no stored semantic role was accidentally left
+        // at either endpoint while the background and accent continued to look animated.
+        let expected = sourceRole.color.mix(
+          with: destinationRole.color,
+          by: 0.5,
+          in: .perceptual
+        )
+        XCTAssertTrue(
+          components(
+            try rgba(midpointRole.color),
+            approximatelyEqualTo: try rgba(expected)
+          ),
+          "\(scheme) \(sourceRole.name) did not use the shared perceptual interpolation."
+        )
+      }
+
+      for (name, actual, expected) in [
+        (
+          "accentText",
+          midpoint.accentText(for: scheme),
+          source.accentText(for: scheme).mix(
+            with: destination.accentText(for: scheme),
+            by: 0.5,
+            in: .perceptual
+          )
+        ),
+        (
+          "calendarHeatmap",
+          midpoint.calendarHeatmap(for: scheme),
+          source.calendarHeatmap(for: scheme).mix(
+            with: destination.calendarHeatmap(for: scheme),
+            by: 0.5,
+            in: .perceptual
+          )
+        ),
+      ] {
+        XCTAssertTrue(
+          components(try rgba(actual), approximatelyEqualTo: try rgba(expected)),
+          "\(scheme) \(name) did not use the shared perceptual interpolation."
+        )
+      }
+    }
+  }
+
+  @MainActor
+  func testRapidPaletteRetargetContinuesFromTheRenderedIntermediateValue() throws {
+    var first = SippedThemePresentationPalette.transition(
+      from: SippedThemePresentationPalette.resolved(theme: .classic).rendered,
+      sourceThemeID: .classic,
+      to: .grape,
+      duration: SippedThemeTransitionPolicy.duration
+    )
+    first.progress = 0.37
+    let visibleAccent = try rgba(first.palette(for: .dark).accent)
+
+    let retargeted = SippedThemePresentationPalette.transition(
+      from: first.rendered,
+      sourceThemeID: .grape,
+      to: .citrus,
+      duration: SippedThemeTransitionPolicy.duration
+    )
+
+    // Progress zero on the new leg is exactly the previous on-screen value, so a superseded
+    // animation cannot flash either its old source or destination during rapid navigation.
+    XCTAssertTrue(
+      components(
+        try rgba(retargeted.palette(for: .dark).accent),
+        approximatelyEqualTo: visibleAccent
+      )
+    )
+  }
+
+  @MainActor
+  private func rgba(_ color: Color) throws -> [Double] {
+    #if canImport(AppKit)
+    let converted = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+    return [
+      Double(converted.redComponent), Double(converted.greenComponent),
+      Double(converted.blueComponent), Double(converted.alphaComponent),
+    ]
+    #else
+    let converted = UIColor(color)
+    var red: CGFloat = 0
+    var green: CGFloat = 0
+    var blue: CGFloat = 0
+    var alpha: CGFloat = 0
+    XCTAssertTrue(converted.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+    return [Double(red), Double(green), Double(blue), Double(alpha)]
+    #endif
+  }
+
+  private func components(
+    _ first: [Double],
+    approximatelyEqualTo second: [Double],
+    accuracy: Double = 0.002
+  ) -> Bool {
+    zip(first, second).allSatisfy { abs($0 - $1) <= accuracy }
+  }
+
+  private func storedPaletteRoles(
+    _ palette: SippedThemePalette
+  ) -> [(name: String, color: Color)] {
+    // Keep this list parallel to SippedThemePalette's stored role contract. Derived roles reuse
+    // these values or deliberately theme-invariant accessible inks.
+    [
+      ("accent", palette.accent),
+      ("accentForeground", palette.accentForeground),
+      ("background", palette.background),
+      ("card", palette.card),
+      ("elevatedCard", palette.elevatedCard),
+      ("secondaryText", palette.secondaryText),
+      ("divider", palette.divider),
+      ("rating", palette.rating),
+      ("warning", palette.warning),
+      ("danger", palette.danger),
+      ("success", palette.success),
+      ("favourite", palette.favourite),
+      ("flavourTag", palette.flavourTag),
+      ("flavourRating", palette.flavourRating),
+      ("editionTag", palette.editionTag),
+    ]
   }
 
   func testThemeIDPreservesUnknownRawValues() throws {
