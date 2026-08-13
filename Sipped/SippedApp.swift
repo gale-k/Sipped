@@ -49,6 +49,7 @@ struct SippedApp: App {
         // ordinary production launches and validation runs without the override retain the value.
         if SippedUITestConfiguration.isActive {
             SippedUITestConfiguration.applyWishlistFeatureOverrideIfRequested()
+            SippedUITestConfiguration.applyThemeTransitionOverridesIfRequested()
         }
         #endif
         let brandController: BrandPreferencesController
@@ -276,6 +277,8 @@ private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {
                 SippedAccessibilityEnvironmentOverride(
                     increasedContrast: environment["SIPPED_TEST_INCREASED_CONTRAST"] == "1"
                         ? true : nil,
+                    reduceMotion: environment["SIPPED_TEST_REDUCE_MOTION"] == "1"
+                        ? true : nil,
                     reduceTransparency: environment["SIPPED_TEST_REDUCE_TRANSPARENCY"] == "1"
                         ? true : nil
                 )
@@ -387,12 +390,25 @@ enum SippedUITestConfiguration {
             ].contains(fixture) {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
                 // fixture exercises production user-brand behaviour without exposing legacy IDs.
+                var document = userCreatedBrandFixture(
+                    hidesSummitInFridge: fixture == "silly-stats-multi-brand",
+                    includesDisabledStatsBrand: fixture == "silly-stats-multi-brand"
+                        || fixture?.hasPrefix("stats-performance-") == true
+                )
+                if ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_TRANSITIONS"] == "1" {
+                    // The opt-in transition fixture gives global, Aurora and Summit deliberately
+                    // distinct palettes. Ordinary UI journeys keep inherited production defaults.
+                    document.setSelectedThemeRawID(
+                        SippedAppTheme.grape.rawValue,
+                        for: BrandID(rawValue: "11111111-1111-4111-8111-111111111111")
+                    )
+                    document.setSelectedThemeRawID(
+                        SippedAppTheme.citrus.rawValue,
+                        for: BrandID(rawValue: "22222222-2222-4222-8222-222222222222")
+                    )
+                }
                 return BrandPreferencesController(
-                    document: userCreatedBrandFixture(
-                        hidesSummitInFridge: fixture == "silly-stats-multi-brand",
-                        includesDisabledStatsBrand: fixture == "silly-stats-multi-brand"
-                            || fixture?.hasPrefix("stats-performance-") == true
-                    ),
+                    document: document,
                     store: store
                 )
             }
@@ -971,6 +987,17 @@ enum SippedUITestConfiguration {
         } else if rawValue == "1" {
             userDefaults.set(true, forKey: WishlistFeaturePreference.storageKey)
         }
+    }
+
+    static func applyThemeTransitionOverridesIfRequested() {
+        guard ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_TRANSITIONS"] == "1" else {
+            return
+        }
+        // This isolated launch-only contract guarantees three visibly different semantic
+        // palettes without changing a person's preferences or enabling ambient forever motion.
+        userDefaults.set(SippedThemeMode.perBrand.rawValue, forKey: SippedThemeMode.storageKey)
+        userDefaults.set(SippedAppTheme.classic.rawValue, forKey: SippedAppTheme.storageKey)
+        userDefaults.set(true, forKey: SippedBackgroundMotionPreference.storageKey)
     }
 
     #if os(iOS)

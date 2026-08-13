@@ -3,6 +3,34 @@ import XCTest
 @testable import Sipped
 
 final class ThemeResolutionTests: XCTestCase {
+  func testThemeTransitionPolicyUsesOneDocumentedDurationOnlyForVisibleThemeChanges() {
+    XCTAssertEqual(SippedThemeTransitionPolicy.duration, 0.45)
+    XCTAssertEqual(
+      SippedThemeTransitionPolicy.decision(
+        from: .classic,
+        to: .grape,
+        reduceMotion: false
+      ),
+      .animated(duration: 0.45)
+    )
+    XCTAssertEqual(
+      SippedThemeTransitionPolicy.decision(
+        from: .classic,
+        to: .classic,
+        reduceMotion: false
+      ),
+      .immediate
+    )
+    XCTAssertEqual(
+      SippedThemeTransitionPolicy.decision(
+        from: .classic,
+        to: .grape,
+        reduceMotion: true
+      ),
+      .immediate
+    )
+  }
+
   func testThemeIDPreservesUnknownRawValues() throws {
     let unknown = ThemeID(rawValue: "future-neon")
     let encoded = try JSONEncoder().encode(unknown)

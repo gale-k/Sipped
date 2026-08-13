@@ -44,6 +44,30 @@ theme. Saving navigation or rearranging the fridge cannot invalidate every theme
 Theme changes do not attach `.id` to a tab or navigation stack. SwiftUI updates semantic values in
 place, preserving the independent router and view state owned by each tab.
 
+## Navigation blending
+
+Changing between two different resolved themes uses one shared 450 ms ease-in-out transaction.
+The transaction begins after the route value changes and updates the complete semantic palette in
+place, including the screen background, cards, controls, text, status colours, gradients, shadows,
+strokes, decorative accents and persistent system chrome. It is presentation-only: route
+ownership, tab history, scroll position, model queries, readiness caches and
+transition-performance loading phases remain independent.
+
+`SippedThemeTransitionPolicy.duration` is the authoritative programmed duration used by both the
+semantic scope and the existing background crossfade. Moving between contexts that resolve to the
+same `ThemeID` updates immediately, so it adds neither a redundant animation nor route latency.
+Rapid navigation retargets SwiftUI's current presentation value, while generation-checked
+completion reporting prevents an older blend from overwriting the newest route. A cancelled
+interactive pop therefore converges back to the source theme rather than leaving a destination
+palette behind.
+
+Reduce Motion changes the palette immediately and finishes any active blend at its authoritative
+destination. Reduce Transparency and Increased Contrast continue to resolve every intermediate
+surface through their existing semantic alternatives; neither setting changes route or loading
+behaviour. The issue-specific UI harness is opt-in through
+`SIPPED_TEST_THEME_TRANSITIONS=1` and `SIPPED_TEST_THEME_TRANSITION_MARKER=1`, keeping default UI
+automation quiescent.
+
 ## Accessibility and compatibility
 
 Semantic roles resolve separately for light and dark appearance. Brand identity is always

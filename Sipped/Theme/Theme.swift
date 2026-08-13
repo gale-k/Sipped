@@ -10,6 +10,7 @@ import SwiftUI
 // leaves both values nil, so every consumer continues to follow the real system environment.
 struct SippedAccessibilityEnvironmentOverride: Equatable {
     var increasedContrast: Bool?
+    var reduceMotion: Bool?
     var reduceTransparency: Bool?
 
     static let system = SippedAccessibilityEnvironmentOverride()
@@ -33,6 +34,10 @@ extension EnvironmentValues {
 
     var sippedEffectiveReduceTransparency: Bool {
         sippedAccessibilityOverride.reduceTransparency ?? accessibilityReduceTransparency
+    }
+
+    var sippedEffectiveReduceMotion: Bool {
+        sippedAccessibilityOverride.reduceMotion ?? accessibilityReduceMotion
     }
 }
 
@@ -913,7 +918,7 @@ struct SippedThemeBackground: View {
     private var shouldAnimateBlobs: Bool {
         SippedBackgroundMotionPolicy.shouldAnimate(
             reduceBackgroundMotion: reduceBackgroundMotion,
-            accessibilityReduceMotion: accessibilityReduceMotion,
+            accessibilityReduceMotion: effectiveReduceMotion,
             reduceTransparency: effectiveReduceTransparency,
             executionContext: backgroundMotionExecutionContext
         )
@@ -939,6 +944,10 @@ struct SippedThemeBackground: View {
 
     private var effectiveReduceTransparency: Bool {
         accessibilityOverride.reduceTransparency ?? accessibilityReduceTransparency
+    }
+
+    private var effectiveReduceMotion: Bool {
+        accessibilityOverride.reduceMotion ?? accessibilityReduceMotion
     }
 
     var body: some View {
@@ -979,7 +988,11 @@ struct SippedThemeBackground: View {
         }
         .ignoresSafeArea()
         .animation(
-            animatesThemeChanges ? .easeInOut(duration: 0.45) : nil,
+            animatesThemeChanges && !effectiveReduceMotion
+                ? SippedThemeTransitionPolicy.animation(
+                    for: .animated(duration: SippedThemeTransitionPolicy.duration)
+                )
+                : nil,
             value: activeTheme.rawValue
         )
         .onAppear(perform: syncBlobAnimationState)
