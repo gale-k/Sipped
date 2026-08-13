@@ -96,6 +96,18 @@ final class ContextInsightsTests: XCTestCase {
         XCTAssertTrue(ContextDrinkRoute(can: second).resolve(in: [first, second]) === second)
     }
 
+    @MainActor
+    func testContextDrinkSheetPublishesTheVisibleRouteBrandAsItsThemeContext() {
+        let can = Can(name: "Branded insight", brandIDRaw: "context-route-brand")
+        let route = ContextDrinkRoute(can: can)
+
+        XCTAssertEqual(ContextDrinkThemePolicy.context(for: []), .global)
+        XCTAssertEqual(
+            ContextDrinkThemePolicy.context(for: [route]),
+            .brand(can.resolvedBrandID)
+        )
+    }
+
     func testVersionElevenSingularContextDecodesIntoArrays() throws {
         let json = """
         {

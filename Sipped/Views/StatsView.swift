@@ -171,9 +171,21 @@ struct StatsView: View, Equatable {
         // Stats popovers contain live SwiftData records, so capture the exact tapped row before the
         // value-only AppRoute is appended and potentially encounters a duplicate durable UUID.
         trackingSelectionHint = TrackingRouteSelectionHint(can: can)
-        navigationPath.append(
-            .drink(brandID: can.resolvedBrandID, backupID: can.backupID)
-        )
+        let route = AppRoute.drink(brandID: can.resolvedBrandID, backupID: can.backupID)
+        guard calendarSelectedDay != nil else {
+            navigationPath.append(route)
+            return
+        }
+
+        // Dismiss the calendar popover before mutating its presenting NavigationStack. Performing
+        // both presentation changes in one transaction can drop the push when the route also starts
+        // a theme blend. The exact store-local hint is already retained above, and one actor turn
+        // gives SwiftUI a deterministic handoff without adding a visible or timed delay.
+        calendarSelectedDay = nil
+        Task { @MainActor in
+            await Task.yield()
+            navigationPath.append(route)
+        }
     }
 
     var body: some View {

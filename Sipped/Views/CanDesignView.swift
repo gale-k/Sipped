@@ -15,7 +15,7 @@ enum CanDesignMetrics {
 // future built-in designs and inexpensive when a fridge contains many brands.
 struct CanDesignView: View {
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.sippedThemePresentationPalette) private var presentationPalette
 
   let preset: CanDesignPreset
   let accent: Color
@@ -311,7 +311,7 @@ struct CanDesignView: View {
 
   private var resolvedThemeAccent: Color {
     // One semantic source keeps gradient stops and decorative layers in exact agreement.
-    themeResolution.theme.palette(for: colorScheme).accent
+    presentationPalette.palette(for: colorScheme).accent
   }
 
   private var secondaryDecorationForeground: Color {
@@ -319,7 +319,7 @@ struct CanDesignView: View {
     case .adaptiveMonochrome:
       colorScheme == .dark ? .black : .white
     case .themeAccent:
-      themeResolution.theme.palette(for: colorScheme).accentForeground
+      presentationPalette.palette(for: colorScheme).accentForeground
     }
   }
 }

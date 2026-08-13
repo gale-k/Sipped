@@ -258,6 +258,14 @@ struct ContextDrinkRoute: Hashable {
     }
 }
 
+nonisolated enum ContextDrinkThemePolicy {
+    static func context(for path: [ContextDrinkRoute]) -> ThemePresentationContext {
+        // Only the visible destination owns the sheet palette. Returning global for an empty path
+        // also restores the list colour during completed or cancelled interactive back navigation.
+        path.last.map { .brand($0.brandID) } ?? .global
+    }
+}
+
 extension StatsView {
     var contextInsightsCard: some View {
         StatsCard(title: "Context Insights", initiallyCollapsed: true) {
@@ -509,6 +517,13 @@ private struct ContextDrinkList: View {
     // Back therefore mutate one real owner without changing the root Stats navigation history.
     @State private var navigationPath: [ContextDrinkRoute] = []
 
+    private var themeContext: ThemePresentationContext {
+        // Context Insights owns a private NavigationStack, so its local route must also own the
+        // palette context. Without this route-derived scope a branded Drink Detail inherits the
+        // global Stats sheet colour forever, even after the push has completed.
+        ContextDrinkThemePolicy.context(for: navigationPath)
+    }
+
     private var canNavigationPath: Binding<[Can]> {
         Binding(
             get: {
@@ -577,5 +592,6 @@ private struct ContextDrinkList: View {
         .sippedThemeTint()
         .sippedThemeResponsive()
         .presentationBackground(SippedThemeColor.background.opacity(0.86))
+        .sippedThemeScope(themeContext, transitionProbeID: "context-insights")
     }
 }

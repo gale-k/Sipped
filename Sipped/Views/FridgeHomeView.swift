@@ -682,7 +682,7 @@ private struct FridgeBrandCard: View {
 private struct DisplayFridgeBrandCard: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
-  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.sippedThemePresentationPalette) private var presentationPalette
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
 
@@ -712,7 +712,7 @@ private struct DisplayFridgeBrandCard: View {
     // A brand with no valid explicit colour follows its resolved theme. At the Home root this is
     // the global accent, while Per Brand mode can supply the brand's selected fridge theme.
     return SippedThemeColor.accent.resolvedColor(
-      theme: themeResolution.theme,
+      presentation: presentationPalette,
       scheme: colorScheme
     )
   }
@@ -877,7 +877,7 @@ private struct DisplayFridgeBrandCard: View {
 private struct AllBrandsDisplayFridgeCard: View {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
-  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.sippedThemePresentationPalette) private var presentationPalette
   @Environment(\.colorScheme) private var colorScheme
 
   let summaries: [FridgeBrandSummary]
@@ -891,7 +891,7 @@ private struct AllBrandsDisplayFridgeCard: View {
     // The shared cabinet follows the resolved root accent; individual shelf rows continue to
     // resolve their own brand-scoped colours independently.
     SippedThemeColor.accent.resolvedColor(
-      theme: themeResolution.theme,
+      presentation: presentationPalette,
       scheme: colorScheme
     )
   }
@@ -1058,7 +1058,7 @@ private struct DisplayFridgeDoorSheen: View {
 }
 
 private struct AllBrandsDisplayFridgeRow: View {
-  @Environment(\.sippedThemeResolution) private var themeResolution
+  @Environment(\.sippedThemePresentationPalette) private var presentationPalette
   @Environment(\.colorScheme) private var colorScheme
 
   let summary: FridgeBrandSummary
@@ -1082,7 +1082,7 @@ private struct AllBrandsDisplayFridgeRow: View {
       return colour
     }
     return SippedThemeColor.accent.resolvedColor(
-      theme: themeResolution.theme,
+      presentation: presentationPalette,
       scheme: colorScheme
     )
   }

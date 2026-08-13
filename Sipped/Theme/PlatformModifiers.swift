@@ -85,12 +85,13 @@ extension View {
 }
 
 private struct SippedImageTintModifier: ViewModifier {
-    @Environment(\.sippedThemeResolution) private var themeResolution
+    @Environment(\.sippedThemePresentationPalette) private var presentationPalette
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(SippedImageTintPreference.enabledStorageKey) private var imageTintEnabled: Bool = false
     @AppStorage(SippedImageTintPreference.intensityStorageKey) private var imageTintIntensity: Double = 0.25
 
-    private var theme: SippedAppTheme {
-        themeResolution.theme
+    private var accent: Color {
+        presentationPalette.palette(for: colorScheme).accent
     }
 
     private var normalizedIntensity: Double {
@@ -114,9 +115,9 @@ private struct SippedImageTintModifier: ViewModifier {
                 .overlay {
                     RadialGradient(
                         colors: [
-                            theme.accent.opacity(0.0),
-                            theme.accent.opacity(0.34 * tintScale),
-                            theme.accent.opacity(0.92 * tintScale)
+                            accent.opacity(0.0),
+                            accent.opacity(0.34 * tintScale),
+                            accent.opacity(0.92 * tintScale)
                         ],
                         center: .center,
                         startRadius: 28,

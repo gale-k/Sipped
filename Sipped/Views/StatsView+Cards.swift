@@ -577,7 +577,8 @@ extension StatsView {
                     date: selectedCalendarDay.date,
                     cans: selectedCalendarDay.canIDs.compactMap { liveCansByID[$0] },
                     onSelectCan: { can in
-                        calendarSelectedDay = nil
+                        // openTrackedDrink owns the popover-to-stack handoff so dismissal and the
+                        // route/theme mutation cannot compete inside the same SwiftUI transaction.
                         openTrackedDrink(can)
                     }
                 )
