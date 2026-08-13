@@ -111,7 +111,7 @@ enum SettingsTaxonomyPerformanceTrace {
         phase: String,
         milliseconds: Double
     ) {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         logger.debug(
             "SettingsTaxonomyTransition id=\(transition.id.uuidString, privacy: .public) destination=\(transition.destination.rawValue, privacy: .public) phase=\(phase, privacy: .public) ms=\(milliseconds, format: .fixed(precision: 3), privacy: .public)"
         )
@@ -188,7 +188,7 @@ struct SettingsTaxonomyTransitionPerformanceOverlay: View {
     private func performanceMarkers(
         _ transition: SettingsTaxonomyPerformanceTransition
     ) -> some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if exposesPerformanceMarkers,
            firstFrameTransitionID == transition.id,
            firstFrameMilliseconds != nil {
@@ -224,7 +224,7 @@ struct SettingsTaxonomyTransitionPerformanceOverlay: View {
     }
 
     private var exposesPerformanceMarkers: Bool {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         return SippedUITestConfiguration.isActive
         #else
         return false

@@ -6,6 +6,7 @@ on:
       - "Sipped/**"
       - "SippedTests/**"
       - "SippedUITests/**"
+      - "docs/REALISTIC_PERFORMANCE_VALIDATION.md"
       - "scripts/export_transition_performance_artifacts.sh"
       - ".github/workflows/transition-performance.yml"
   workflow_dispatch:
@@ -58,6 +59,22 @@ jobs:
             -parallel-testing-enabled NO \
             test \
             -only-testing:SippedTests/TransitionPerformanceHarnessTests
+
+      - name: Prove realistic fixture and import contracts
+        run: |
+          # This matrix owns the seeded 1/100/1,000/5,000 identity/count proof, Stats parity,
+          # legacy backup compatibility and the current upper-bound atomic restore gates.
+          xcodebuild \
+            -project Sipped.xcodeproj \
+            -scheme Sipped \
+            -destination "platform=macOS" \
+            -derivedDataPath "$RUNNER_TEMP/SippedRealisticUnitDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/SippedRealisticUnit.xcresult" \
+            -parallel-testing-enabled NO \
+            test \
+            -only-testing:SippedTests/RealisticPerformanceFixtureTests \
+            -only-testing:SippedTests/BackupRestoreResponsivenessTests \
+            -only-testing:SippedTests/ExpeditionImportResponsivenessTests
 
       - name: Build representative transition harness
         run: |
@@ -119,6 +136,20 @@ jobs:
             test-without-building \
             -only-testing:SippedUITests/TransitionPerformanceHarnessUITests/testRepresentativeFrameBasedTransitions
 
+      - name: Run realistic 1,000-record transition distribution
+        id: realistic_transitions
+        continue-on-error: true
+        run: |
+          # The 1,000-record case is the recurring CI gate. Local/device audits retain the 5,000
+          # upper-bound run so shared runners do not pay that full fixture on every pull request.
+          xcodebuild \
+            -xctestrun "$SIPPED_XCTESTRUN_PATH" \
+            -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \
+            -resultBundlePath "$RUNNER_TEMP/SippedRealisticUI.xcresult" \
+            -parallel-testing-enabled NO \
+            test-without-building \
+            -only-testing:SippedUITests/MultiBrandPerformanceUITests/testRealisticThousandRecordTransitionAndLaunchBaseline
+
       - name: Export warm launch evidence
         if: always()
         run: |
@@ -137,6 +168,15 @@ jobs:
               "$RUNNER_TEMP/SippedTransitionEvidence/representative-transitions"
           fi
 
+      - name: Export realistic transition evidence
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/SippedRealisticUI.xcresult" ]]; then
+            scripts/export_transition_performance_artifacts.sh \
+              "$RUNNER_TEMP/SippedRealisticUI.xcresult" \
+              "$RUNNER_TEMP/SippedTransitionEvidence/realistic-1000"
+          fi
+
       - name: Upload transition reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -152,8 +192,10 @@ jobs:
         if: always()
         run: |
           if [[ "${{ steps.warm_launch.outcome }}" != "success" \
-            || "${{ steps.representative_transitions.outcome }}" != "success" ]]; then
+            || "${{ steps.representative_transitions.outcome }}" != "success" \
+            || "${{ steps.realistic_transitions.outcome }}" != "success" ]]; then
             echo "Warm launch outcome: ${{ steps.warm_launch.outcome }}" >&2
             echo "Representative transition outcome: ${{ steps.representative_transitions.outcome }}" >&2
+            echo "Realistic transition outcome: ${{ steps.realistic_transitions.outcome }}" >&2
             exit 1
           fi

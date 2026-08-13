@@ -43,14 +43,16 @@ struct SippedApp: App {
             fatalError("CloudKit development schema initialisation failed: \(error)")
         }
         #endif
+        #endif
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         // Apply an explicit UI-test preference before RootView constructs its AppStorage wrapper;
-        // production launches and UI tests without the override retain the normal saved value.
+        // ordinary production launches and validation runs without the override retain the value.
         if SippedUITestConfiguration.isActive {
             SippedUITestConfiguration.applyWishlistFeatureOverrideIfRequested()
         }
         #endif
         let brandController: BrandPreferencesController
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if SippedTestHostIsolation.isActive {
             brandController = BrandPreferencesController(document: .defaultDocument())
         } else if SippedUITestConfiguration.isActive {
@@ -59,8 +61,8 @@ struct SippedApp: App {
             brandController = BrandPreferencesController()
         }
         #else
-        // Release builds never contain XCTest fixture-file hooks. The hosted-test guard remains
-        // valid in every configuration so a Release test host still cannot open personal data.
+        // Ordinary Release builds never contain fixture hooks. The hosted-test guard remains valid
+        // in every configuration so a Release test host still cannot open personal data.
         brandController = SippedTestHostIsolation.isActive
             ? BrandPreferencesController(document: .defaultDocument())
             : BrandPreferencesController()
@@ -70,7 +72,7 @@ struct SippedApp: App {
             preferences: brandController.document
         )
         let fridgeController: FridgeLayoutController
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if SippedTestHostIsolation.isActive {
             fridgeController = FridgeLayoutController(document: defaultLayout)
         } else if SippedUITestConfiguration.isActive {
@@ -88,7 +90,7 @@ struct SippedApp: App {
         _fridgeLayoutController = StateObject(wrappedValue: fridgeController)
         // App icons are a per-device process concern, so their controller lives beside (rather
         // than inside) portable brand and fridge preference documents.
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         let iconDefaults = SippedUITestConfiguration.isActive
             ? SippedUITestConfiguration.userDefaults
             : .standard
@@ -100,7 +102,7 @@ struct SippedApp: App {
         #endif
         // Daily appearance follows the same isolated defaults contract as the other AppStorage
         // preferences so UI tests can never read or mutate the normal app domain.
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         let dailyDefaults = SippedUITestConfiguration.isActive
             ? SippedUITestConfiguration.userDefaults
             : .standard
@@ -130,7 +132,7 @@ struct SippedApp: App {
                 Color.clear
                     .accessibilityIdentifier("sipped-unit-test-host")
             } else {
-                #if DEBUG
+                #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
                 if SippedUITestConfiguration.isActive {
                     // SwiftUI's default store redirects every descendant @AppStorage property,
                     // including launch estimates and Settings drafts, into this test session.
@@ -165,7 +167,7 @@ struct SippedApp: App {
                 \.brandThemePreferencesProjection,
                 brandPreferencesController.themeProjection
             )
-            #if DEBUG
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             // All themed backgrounds consume one transient process policy. Normal DEBUG and every
             // Release launch retain production motion; isolated UI tests freeze unless opted in.
             .environment(
@@ -181,7 +183,7 @@ struct SippedApp: App {
             .task {
                 // Restoration is best-effort and never delays persistence migration or turns a
                 // temporary macOS Dock-image problem into a launch failure.
-                #if DEBUG
+                #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
                 enqueueRouteUITestOverrideIfRequested()
                 #endif
                 await appIconController.restoreAtLaunch()
@@ -227,7 +229,7 @@ struct SippedApp: App {
     }
     #endif
 
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     @MainActor
     private func enqueueRouteUITestOverrideIfRequested() {
         let environment = ProcessInfo.processInfo.environment
@@ -249,8 +251,8 @@ struct SippedApp: App {
             return
         }
 
-        // The explicit test-only launch hook drives the production async adapter. It never exists
-        // in Release builds and lets UI automation verify system success before state persistence.
+        // The explicit test-only launch hook drives the production async adapter. Ordinary Release
+        // builds omit it; the validation-only Release harness uses it to verify system success.
         print("AppIcon UI test override requested: \(definition.id.rawValue)")
         // A launch-environment hook has no user tap to guarantee an active scene. Give UIKit the
         // same settled foreground state that the real Settings button naturally has.
@@ -262,8 +264,10 @@ struct SippedApp: App {
     #endif
 }
 
-#if DEBUG
+#if DEBUG || SIPPED_PERFORMANCE_VALIDATION
 private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
     func body(content: Content) -> some View {
         let environment = ProcessInfo.processInfo.environment
         content
@@ -276,6 +280,17 @@ private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {
                         ? true : nil
                 )
             )
+            .overlay(alignment: .topLeading) {
+                if SippedUITestConfiguration.isActive {
+                    // The marker proves a simulator/device configuration reached SwiftUI's real
+                    // system environment; setting a test-only app preference is not equivalent.
+                    Text(reducesMotion ? "Reduce Motion active" : "Reduce Motion inactive")
+                        .font(.system(size: 1))
+                        .frame(width: 1, height: 1)
+                        .opacity(0.01)
+                        .accessibilityIdentifier("sipped.accessibility.reduce-motion")
+                }
+            }
     }
 }
 #endif
@@ -299,7 +314,7 @@ nonisolated enum SippedTestHostIsolation {
 // normal app domain. Production and hosted unit-test behaviour remains exactly UserDefaults.standard.
 nonisolated enum SippedProcessDefaults {
     static var current: UserDefaults {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         let environment = ProcessInfo.processInfo.environment
         if environment["SIPPED_UI_TESTING"] == "1" {
             return UserDefaults(suiteName: "Kai.Sipped.UITests.\(uiTestSessionID)") ?? .standard
@@ -308,7 +323,7 @@ nonisolated enum SippedProcessDefaults {
         return .standard
     }
 
-    #if DEBUG
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     static var uiTestSessionID: String {
         uiTestSessionID(environment: ProcessInfo.processInfo.environment)
     }
@@ -325,7 +340,7 @@ nonisolated enum SippedProcessDefaults {
     #endif
 }
 
-#if DEBUG
+#if DEBUG || SIPPED_PERFORMANCE_VALIDATION
 // UI automation runs as a separate process, so XCTest's injected-host markers are deliberately
 // absent. This explicit launch contract redirects every durable multi-brand test document and the
 // SwiftData store into a named fixture directory without touching a normal simulator collection.
@@ -344,6 +359,16 @@ enum SippedUITestConfiguration {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
             let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+            if SippedRealisticPerformanceFixtureSpecification(
+                fixtureIdentifier: fixture
+            ) != nil {
+                // Issue #198 owns a four-brand enabled/hidden/disabled matrix. Its document is
+                // generated from the same seed as the SwiftData records below.
+                return BrandPreferencesController(
+                    document: SippedRealisticPerformanceFixture.brandPreferencesDocument(),
+                    store: store
+                )
+            }
             if [
                 "user-created-brands",
                 "user-created-populated",
@@ -495,7 +520,10 @@ enum SippedUITestConfiguration {
 
     static func installPopulatedFixtureIfRequested(in container: ModelContainer) throws {
         let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
-        guard [
+        let realisticSpecification = SippedRealisticPerformanceFixtureSpecification(
+            fixtureIdentifier: fixture
+        )
+        guard realisticSpecification != nil || [
             "user-created-populated",
             "photo-navigation",
             "route-owner-navigation",
@@ -515,6 +543,32 @@ enum SippedUITestConfiguration {
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
         let auroraID = "11111111-1111-4111-8111-111111111111"
+
+        if let realisticSpecification {
+            #if os(iOS)
+            let thumbnailPhotoData = photoFixtureData(
+                size: CGSize(width: 180, height: 320),
+                color: .systemTeal,
+                stripeFraction: 0.24
+            )
+            let largePhotoData = photoFixtureData(
+                size: CGSize(width: 1_440, height: 2_560),
+                color: .systemIndigo,
+                stripeFraction: 0.63
+            )
+            #else
+            let thumbnailPhotoData: Data? = nil
+            let largePhotoData: Data? = nil
+            #endif
+            SippedRealisticPerformanceFixture.install(
+                specification: realisticSpecification,
+                in: context,
+                thumbnailPhotoData: thumbnailPhotoData,
+                largePhotoData: largePhotoData
+            )
+            try context.saveWithRollback()
+            return
+        }
 
         if let recordCount = statsPerformanceRecordCount(fixture: fixture) {
             // Performance fixtures are pre-created before any measured transition. Fixed values and
@@ -896,6 +950,16 @@ enum SippedUITestConfiguration {
             // Performance tests isolate tab/content work from the independently audited ambient
             // background animation while using the same default consumed by the production view.
             userDefaults.set(true, forKey: SippedBackgroundMotionPreference.storageKey)
+        }
+        if SippedRealisticPerformanceFixtureSpecification(
+            fixtureIdentifier: ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+        ) != nil {
+            // The dense context catalogue is isolated in the test session's defaults and shares
+            // deterministic names with the persisted can relationships.
+            try? ContextTagCatalogueStore.save(
+                SippedRealisticPerformanceFixture.contextCatalogueDocument(),
+                defaults: userDefaults
+            )
         }
         guard let rawValue = ProcessInfo.processInfo.environment[
             "SIPPED_TEST_WISHLIST_FEATURES"

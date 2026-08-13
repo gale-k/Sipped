@@ -168,7 +168,7 @@ struct RootView: View {
 
     @ViewBuilder
     private var uiTestQuiescenceProbe: some View {
-        #if DEBUG
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if SippedUITestConfiguration.isActive,
            ProcessInfo.processInfo.environment[
                "SIPPED_TEST_BACKGROUND_QUIESCENCE_PROBE"

@@ -10,6 +10,22 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    private struct RealisticDetailNavigationReport: Codable {
+        let schemaVersion: Int
+        let fixture: String
+        let seed: Int
+        let canCount: Int
+        let retainedTransitionCount: Int
+        let initialCoreMilliseconds: Double
+        let initialThumbnailMilliseconds: Double
+        let initialSecondaryMilliseconds: Double
+        let initialDecorationMilliseconds: Double
+        let warmMemoryReadyMilliseconds: [Double]
+        let warmMemoryReadyP95Milliseconds: Double
+        let warmMemoryReadyMaximumMilliseconds: Double
+        let automationObservationMilliseconds: [Double]
+    }
+
     func testRapidArrowNavigationNeverShowsThePreviousPhoto() {
         let app = launchPhotoFixture()
         let alphaCard = app.staticTexts["Alpha Portrait"]
@@ -108,6 +124,124 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
             format: "Can Detail no-photo terminal ms: %.3f",
             noPhotoMilliseconds
         )) { _ in }
+    }
+
+    func testRealisticUpperBoundRepeatedPhotoNavigationUsesMemoryCache() throws {
+        // These are the third and fourth date-sorted tried records in Aurora. Keeping them above
+        // the fold lets the test exercise the real Collection push while retaining a thumbnail and
+        // large-photo pair with stable generated identities.
+        let firstCanID = "0000198D-1980-4000-8000-000000001344"
+        let secondCanID = "0000198D-1980-4000-8000-0000000002B2"
+        let firstName = "Synthetic Performance Drink 04933"
+        let secondName = "Synthetic Performance Drink 00691"
+        let app = launchRealisticCollectionFixture()
+        let brandButton = app.descendants(matching: .any)[
+            "fridge.brand.\(fixtureBrandID)"
+        ]
+        XCTAssertTrue(brandButton.waitForExistence(timeout: 10))
+        brandButton.tap()
+        XCTAssertTrue(app.staticTexts["collection.results-ready"].waitForExistence(timeout: 15))
+        let firstCardTitle = app.staticTexts[firstName]
+        XCTAssertTrue(firstCardTitle.waitForExistence(timeout: 10))
+        firstCardTitle.tap()
+        let firstDetail = app.descendants(matching: .any)[
+            "drink-detail.\(fixtureBrandID).\(firstCanID)"
+        ]
+        XCTAssertTrue(firstDetail.waitForExistence(timeout: 10))
+        XCTAssertTrue(firstDetail.staticTexts[firstName].exists)
+
+        let core = app.staticTexts["can-detail.core-metadata-visible"]
+        let thumbnail = app.staticTexts["can-detail.thumbnail-ready"]
+        let secondary = app.staticTexts["can-detail.secondary-content-ready"]
+        let decoration = app.staticTexts["can-detail.decorative-complete"]
+        XCTAssertTrue(core.waitForExistence(timeout: 10))
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
+        XCTAssertTrue(secondary.waitForExistence(timeout: 10))
+        XCTAssertTrue(decoration.waitForExistence(timeout: 10))
+        let initialCore = try timingValue(from: core)
+        let initialThumbnail = try timingValue(from: thumbnail)
+        let initialSecondary = try timingValue(from: secondary)
+        let initialDecoration = try timingValue(from: decoration)
+
+        // These are the accepted #194/#197 phase ceilings. Keeping them on the 5,000-record
+        // fixture makes a cache or secondary-analysis regression fail at the realistic upper bound.
+        XCTAssertLessThanOrEqual(initialCore, 900)
+        XCTAssertLessThanOrEqual(initialThumbnail, 2_000)
+        XCTAssertLessThanOrEqual(initialSecondary, 2_000)
+        XCTAssertLessThanOrEqual(initialDecoration, 1_800)
+
+        let firstRoute = "drink-detail.\(fixtureBrandID).\(firstCanID)"
+        let secondRoute = "drink-detail.\(fixtureBrandID).\(secondCanID)"
+        let next = app.buttons["Next drink"]
+        let previous = app.buttons["Previous drink"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        var warmMemoryReadyMilliseconds: [Double] = []
+        var automationObservationMilliseconds: [Double] = []
+
+        // Ten round trips retain 20 route transitions. Each destination must expose its exact
+        // durable identity and decoded-memory photo before the next action, proving that no old
+        // model or image can leak through cancellation while also exercising cache reuse.
+        for _ in 0..<10 {
+            let nextStartedAt = ProcessInfo.processInfo.systemUptime
+            next.tap()
+            let secondDetail = app.descendants(matching: .any)[secondRoute]
+            XCTAssertTrue(secondDetail.waitForExistence(timeout: 5))
+            XCTAssertTrue(secondDetail.staticTexts[secondName].exists)
+            XCTAssertFalse(secondDetail.staticTexts[firstName].exists)
+            waitForLabel("Can Detail thumbnail ready from memory", on: thumbnail)
+            warmMemoryReadyMilliseconds.append(try timingValue(from: thumbnail))
+            automationObservationMilliseconds.append(
+                (ProcessInfo.processInfo.systemUptime - nextStartedAt) * 1_000
+            )
+
+            let previousStartedAt = ProcessInfo.processInfo.systemUptime
+            XCTAssertTrue(previous.waitForExistence(timeout: 5))
+            previous.tap()
+            let returnedFirstDetail = app.descendants(matching: .any)[firstRoute]
+            XCTAssertTrue(returnedFirstDetail.waitForExistence(timeout: 5))
+            XCTAssertTrue(returnedFirstDetail.staticTexts[firstName].exists)
+            XCTAssertFalse(returnedFirstDetail.staticTexts[secondName].exists)
+            waitForLabel("Can Detail thumbnail ready from memory", on: thumbnail)
+            warmMemoryReadyMilliseconds.append(try timingValue(from: thumbnail))
+            automationObservationMilliseconds.append(
+                (ProcessInfo.processInfo.systemUptime - previousStartedAt) * 1_000
+            )
+        }
+
+        // Only app-clock values are gateable. XCTest's tap, hierarchy snapshot and predicate
+        // polling overhead is retained separately and must never be presented as transition time.
+        let sortedWarmMemoryReady = warmMemoryReadyMilliseconds.sorted()
+        let p95Index = min(
+            Int(ceil(Double(sortedWarmMemoryReady.count) * 0.95)) - 1,
+            sortedWarmMemoryReady.count - 1
+        )
+        let warmP95 = sortedWarmMemoryReady[max(p95Index, 0)]
+        let warmMaximum = sortedWarmMemoryReady.last ?? 0
+        XCTAssertLessThanOrEqual(warmP95, 1_500)
+        XCTAssertLessThanOrEqual(warmMaximum, 2_000)
+
+        let report = RealisticDetailNavigationReport(
+            schemaVersion: 2,
+            fixture: "realistic-performance-5000",
+            seed: 0x0198_2026,
+            canCount: 5_000,
+            retainedTransitionCount: warmMemoryReadyMilliseconds.count,
+            initialCoreMilliseconds: initialCore,
+            initialThumbnailMilliseconds: initialThumbnail,
+            initialSecondaryMilliseconds: initialSecondary,
+            initialDecorationMilliseconds: initialDecoration,
+            warmMemoryReadyMilliseconds: warmMemoryReadyMilliseconds,
+            warmMemoryReadyP95Milliseconds: warmP95,
+            warmMemoryReadyMaximumMilliseconds: warmMaximum,
+            automationObservationMilliseconds: automationObservationMilliseconds
+        )
+        let attachment = XCTAttachment(
+            data: try JSONEncoder().encode(report),
+            uniformTypeIdentifier: "public.json"
+        )
+        attachment.name = "issue-198-realistic-5000-detail-navigation.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testSavedStoryImmediatelyReplacesThePublishedDetailSnapshot() {
@@ -536,6 +670,20 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         return app
     }
 
+    private func launchRealisticCollectionFixture() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] =
+            "issue-198-detail-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "realistic-performance-5000"
+        app.launchEnvironment["SIPPED_TEST_REDUCE_BACKGROUND_MOTION"] = "1"
+        app.launch()
+        // The initial launch intentionally includes fixture generation. Entering the Collection
+        // afterwards lets its one cold derived-record pass settle before the detail push is timed.
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 180))
+        return app
+    }
+
     private func launchRouteOwnerFixture() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
@@ -578,6 +726,14 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
             object: element
         )
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 3), .completed)
+    }
+
+    private func waitForLabel(_ label: String, on element: XCUIElement) {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", label),
+            object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
     }
 
     private func timingValue(from element: XCUIElement) throws -> Double {
