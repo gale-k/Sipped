@@ -215,6 +215,36 @@ nonisolated struct ThemeResolution: Equatable, Sendable {
   }
 }
 
+nonisolated enum SippedThemeTransitionDecision: Equatable, Sendable {
+  case immediate
+  case animated(duration: TimeInterval)
+}
+
+nonisolated enum SippedThemeTransitionPolicy {
+  // Navigation-driven palette changes and explicit wardrobe changes share this one programmed
+  // duration. Data readiness remains independently measured by the transition harness.
+  static let duration: TimeInterval = 0.45
+
+  static func decision(
+    from sourceThemeID: ThemeID,
+    to destinationThemeID: ThemeID,
+    reduceMotion: Bool
+  ) -> SippedThemeTransitionDecision {
+    guard !reduceMotion, sourceThemeID != destinationThemeID else { return .immediate }
+    return .animated(duration: duration)
+  }
+
+  @MainActor
+  static func animation(for decision: SippedThemeTransitionDecision) -> Animation? {
+    switch decision {
+    case .immediate:
+      nil
+    case .animated(let duration):
+      .easeInOut(duration: duration)
+    }
+  }
+}
+
 // Resolution is pure and side-effect free: unknown IDs are preserved by their owning document,
 // while rendering receives a deterministic known fallback.
 nonisolated enum SippedThemeResolver {
@@ -330,6 +360,7 @@ private struct SippedThemeScopeModifier: ViewModifier {
     .rawValue
 
   let context: ThemePresentationContext
+  let transitionProbeID: String?
 
   @ViewBuilder
   func body(content: Content) -> some View {
@@ -341,7 +372,8 @@ private struct SippedThemeScopeModifier: ViewModifier {
         // choices remain untouched underneath and resume as soon as the mode is disabled.
         modeRaw: dailyAppearance.isEnabled ? SippedThemeMode.constant.rawValue : modeRaw,
         globalThemeRaw: dailyAppearance.effectiveThemeRaw(manual: globalThemeRaw),
-        context: context
+        context: context,
+        transitionProbeID: transitionProbeID
       )
     } else {
       // Isolated previews have no persisted brand projection. They still receive the saved global
@@ -364,11 +396,20 @@ private struct SippedThemeScopeModifier: ViewModifier {
 }
 
 private struct SippedThemeScopeHost<Content: View>: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   let content: Content
   @ObservedObject var preferencesProjection: BrandThemePreferencesProjection
   let modeRaw: String
   let globalThemeRaw: String
   let context: ThemePresentationContext
+  let transitionProbeID: String?
+  @State private var presentedResolution: ThemeResolution?
+  @State private var transitionGeneration = 0
+  @State private var transitionSourceThemeID: ThemeID?
+  @State private var transitionDestinationThemeID: ThemeID?
+  @State private var transitionIsAnimating = false
+  @State private var transitionDuration: TimeInterval = 0
 
   var body: some View {
     let resolution = SippedThemeResolver.resolve(
@@ -377,15 +418,121 @@ private struct SippedThemeScopeHost<Content: View>: View {
       context: context,
       preferences: preferencesProjection.document
     )
-    // Only the projection's enabled/theme signature can invalidate this feature boundary;
-    // NavigationStacks and scroll state keep their identity because no .id is involved.
-    content.environment(\.sippedThemeResolution, resolution)
+    let effectiveReduceMotion = accessibilityOverride.reduceMotion ?? reduceMotion
+    let effectiveResolution = effectiveReduceMotion ? resolution : (presentedResolution ?? resolution)
+
+    // Only the projection's enabled/theme signature can invalidate this feature boundary.
+    // Presentation state changes in place: no .id, path write, query, or scroll reconstruction is
+    // involved. Updating after the route pass also keeps this 450 ms colour transaction from
+    // replacing NavigationStack's own system animation.
+    content
+      .environment(\.sippedThemeResolution, effectiveResolution)
+      .onAppear {
+        guard presentedResolution == nil else { return }
+        presentedResolution = resolution
+        transitionSourceThemeID = resolution.resolvedThemeID
+        transitionDestinationThemeID = resolution.resolvedThemeID
+      }
+      .onChange(of: resolution) { oldResolution, newResolution in
+        present(
+          newResolution,
+          decision: SippedThemeTransitionPolicy.decision(
+            from: oldResolution.resolvedThemeID,
+            to: newResolution.resolvedThemeID,
+            reduceMotion: effectiveReduceMotion
+          )
+        )
+      }
+      .onChange(of: effectiveReduceMotion) { _, isReduced in
+        guard isReduced else { return }
+        // If Reduce Motion is enabled during a blend, finish immediately on the authoritative
+        // destination and prevent a later route update from reviving an intermediate palette.
+        present(resolution, decision: .immediate)
+      }
+      .overlay(alignment: .topLeading) {
+        themeTransitionUITestMarker
+      }
+  }
+
+  private func present(
+    _ resolution: ThemeResolution,
+    decision: SippedThemeTransitionDecision
+  ) {
+    let sourceThemeID = presentedResolution?.resolvedThemeID ?? resolution.resolvedThemeID
+    transitionGeneration &+= 1
+    let generation = transitionGeneration
+    transitionSourceThemeID = sourceThemeID
+    transitionDestinationThemeID = resolution.resolvedThemeID
+
+    if let animation = SippedThemeTransitionPolicy.animation(for: decision) {
+      // SwiftUI retargets an in-flight colour interpolation from its presentation value. Rapid
+      // navigation and cancelled interactive pops therefore converge without stacked timers. The
+      // completion belongs to that animation transaction, so the opt-in test marker never claims
+      // an arbitrary timer is equivalent to the visible blend.
+      if case .animated(let duration) = decision {
+        transitionDuration = duration
+      }
+      transitionIsAnimating = true
+      withAnimation(animation, completionCriteria: .logicallyComplete) {
+        presentedResolution = resolution
+      } completion: {
+        // A rapid route change creates a newer generation. Its state must not be overwritten by
+        // the completion callback from the superseded blend.
+        guard generation == transitionGeneration else { return }
+        transitionIsAnimating = false
+      }
+    } else {
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        presentedResolution = resolution
+        transitionDuration = 0
+        transitionIsAnimating = false
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var themeTransitionUITestMarker: some View {
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+    if let transitionProbeID,
+       ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_TRANSITION_MARKER"] == "1" {
+      // The one-pixel marker is explicit test transport. Normal UI-test and production
+      // accessibility hierarchies stay unchanged, while opt-in journeys can prove the shared
+      // scope reached its real SwiftUI animation completion and rejected stale generations.
+      Text("Theme transition")
+        .font(.system(size: 1))
+        .frame(width: 1, height: 1)
+        .opacity(0.01)
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("sipped.theme.transition.\(transitionProbeID)")
+        .accessibilityValue(themeTransitionMarkerValue)
+    }
+    #endif
+  }
+
+  private var themeTransitionMarkerValue: String {
+    let destination = transitionDestinationThemeID?.rawValue
+      ?? presentedResolution?.resolvedThemeID.rawValue
+      ?? "unresolved"
+    guard let source = transitionSourceThemeID?.rawValue,
+          transitionDuration > 0 else {
+      return "\(destination)|settled|0ms"
+    }
+    let state = transitionIsAnimating ? "animating" : "settled"
+    return "\(source)->\(destination)|\(state)|\(Int(transitionDuration * 1_000))ms"
   }
 }
 
 extension View {
-  func sippedThemeScope(_ context: ThemePresentationContext) -> some View {
-    modifier(SippedThemeScopeModifier(context: context))
+  func sippedThemeScope(
+    _ context: ThemePresentationContext,
+    transitionProbeID: String? = nil
+  ) -> some View {
+    modifier(SippedThemeScopeModifier(
+      context: context,
+      transitionProbeID: transitionProbeID
+    ))
   }
 }
 

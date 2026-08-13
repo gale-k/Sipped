@@ -154,7 +154,10 @@ struct RootView: View {
         .sippedScreenBackground()
         .sippedThemeTint()
         .sippedThemeResponsive()
-        .sippedThemeScope(.global)
+        // The outer route-aware scope colours persistent system chrome such as the selected tab
+        // item. Feature scopes below still isolate preserved tab trees, while both layers use the
+        // same transition policy and therefore blend as one coherent semantic palette.
+        .sippedThemeScope(activeThemeContext, transitionProbeID: "shell")
         .environment(\.wishlistFeaturesEnabled, wishlistFeaturesEnabled)
         // The user-selected app appearance overrides the OS only when Light or Dark is chosen.
         .preferredColorScheme(appearanceMode.colorScheme)
@@ -202,6 +205,10 @@ struct RootView: View {
     private var effectiveColorSchemeContrast: ColorSchemeContrast {
         accessibilityOverride.increasedContrast.map { $0 ? .increased : .standard }
             ?? colorSchemeContrast
+    }
+
+    private var activeThemeContext: ThemePresentationContext {
+        themeContext(for: router(for: selectedTab))
     }
 
     private func migrateLegacyBrandDisplaySettingsIfNeeded() {
@@ -401,6 +408,8 @@ struct RootView: View {
                 .environmentObject(sipLogAnimator)
                 .allowsHitTesting(false)
 
+            themeTransitionRapidRetargetProbe
+
             // Achievement changes still react immediately, but their broad Can/Tag queries and
             // collection-wide revision work no longer invalidate the three-tab navigation shell.
             AchievementNotificationObserver(
@@ -420,6 +429,47 @@ struct RootView: View {
                     }
                 }
         }
+    }
+
+    @ViewBuilder
+    private var themeTransitionRapidRetargetProbe: some View {
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+        if ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_RAPID_RETARGET"] == "1" {
+            // This opt-in control changes the real Stats scope twice before the first 450 ms blend
+            // can complete. It gives UI automation a deterministic overlap without adding a timer
+            // or accessibility element to production and ordinary UI-test launches.
+            VStack {
+                HStack {
+                    Button {
+                        statsRouter.scope = .brand(
+                            BrandID(rawValue: "11111111-1111-4111-8111-111111111111")
+                        )
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(50))
+                            statsRouter.scope = .brand(
+                                BrandID(rawValue: "22222222-2222-4222-8222-222222222222")
+                            )
+                        }
+                    } label: {
+                        Rectangle()
+                            .fill(Color.black.opacity(0.02))
+                            .frame(width: 44, height: 44)
+                            .overlay {
+                                Text("Rapid theme retarget")
+                                    .font(.system(size: 1))
+                                    .opacity(0.01)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sipped.theme.rapid-retarget")
+                    Spacer()
+                }
+                Spacer()
+            }
+            .padding(.top, 124)
+            .padding(.leading, 8)
+        }
+        #endif
     }
 
     private var presentedFridgeFeatureBinding: Binding<FridgeFeaturePresentation?> {
@@ -463,7 +513,7 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: homeRouter))
+        .sippedThemeScope(themeContext(for: homeRouter), transitionProbeID: "fridge")
         .tabItem { Label("Fridge", systemImage: "refrigerator.fill") }
         .tag(AppTab.home)
     }
@@ -483,7 +533,7 @@ struct RootView: View {
             // logging coordinator. Drink Detail reads it while building its header, so inject the
             // same shared instance here instead of crashing after a Timeline selection.
             .environmentObject(sipLogAnimator)
-            .sippedThemeScope(themeContext(for: logRouter))
+            .sippedThemeScope(themeContext(for: logRouter), transitionProbeID: "timeline")
         case .random:
             RandomDrinkView(
                 navigationPath: $randomRouter.path,
@@ -495,7 +545,7 @@ struct RootView: View {
             // Random can push the same Drink Detail destination and therefore needs the identical
             // app-owned coordinator even though the sheet is not a descendant of the main tabs.
             .environmentObject(sipLogAnimator)
-            .sippedThemeScope(themeContext(for: randomRouter))
+            .sippedThemeScope(themeContext(for: randomRouter), transitionProbeID: "random")
         }
     }
 
@@ -572,7 +622,7 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: statsRouter))
+        .sippedThemeScope(themeContext(for: statsRouter), transitionProbeID: "stats")
         .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
         .tag(AppTab.stats)
     }
@@ -612,7 +662,7 @@ struct RootView: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .sippedThemeScope(themeContext(for: settingsRouter))
+        .sippedThemeScope(themeContext(for: settingsRouter), transitionProbeID: "settings")
         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         .tag(AppTab.settings)
     }
