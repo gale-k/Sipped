@@ -157,10 +157,10 @@ nonisolated struct BrandDisplaySettings: Equatable, Sendable {
     showsCanTexture
   }
 
-  // Both levels must opt in before detail UI presents the texture marker. This keeps disabling the
-  // brand feature non-destructive: the can value remains stored for a later re-enable.
-  func presentsCanTexture(canHasTexture: Bool) -> Bool {
-    showsCanTexture && canHasTexture
+  // The brand gate controls whether detail UI presents the texture pill. Returning the saved Bool
+  // keeps both Yes and No visible while nil remains the non-destructive brand-disabled state.
+  func presentedCanTextureValue(canHasTexture: Bool) -> Bool? {
+    showsCanTexture ? canHasTexture : nil
   }
 }
 

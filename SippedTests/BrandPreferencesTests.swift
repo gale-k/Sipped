@@ -156,15 +156,15 @@ final class BrandPreferencesTests: XCTestCase {
     let enabled = BrandDisplaySettings(showsCanTexture: true, showsStories: true)
     let disabled = BrandDisplaySettings(showsCanTexture: false, showsStories: true)
 
-    // Enabled brands retain the historical Yes default but still respect an individual No value.
+    // Enabled brands retain the historical Yes default and present either saved per-can value.
     XCTAssertTrue(enabled.defaultCanHasTexture)
-    XCTAssertTrue(enabled.presentsCanTexture(canHasTexture: true))
-    XCTAssertFalse(enabled.presentsCanTexture(canHasTexture: false))
+    XCTAssertEqual(enabled.presentedCanTextureValue(canHasTexture: true), true)
+    XCTAssertEqual(enabled.presentedCanTextureValue(canHasTexture: false), false)
 
-    // Disabling the brand gate suppresses presentation regardless of the preserved can value.
+    // Disabling the brand gate suppresses presentation without changing the preserved can value.
     XCTAssertFalse(disabled.defaultCanHasTexture)
-    XCTAssertFalse(disabled.presentsCanTexture(canHasTexture: true))
-    XCTAssertFalse(disabled.presentsCanTexture(canHasTexture: false))
+    XCTAssertNil(disabled.presentedCanTextureValue(canHasTexture: true))
+    XCTAssertNil(disabled.presentedCanTextureValue(canHasTexture: false))
   }
 
   func testMassEditTexturePolicyRequiresEveryBrandAndPreservesUntoggledValues() {

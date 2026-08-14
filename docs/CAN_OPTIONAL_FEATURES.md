@@ -14,10 +14,10 @@ selected Edition until the person changes the can-level toggle; that manual choi
 Edit can set Yes or No across a selection when every selected can belongs to a texture-enabled brand.
 
 Different brands keep independent values. New brands start with Stories on and Can Texture off.
-Turning **Show can texture** off hides the form control and detail marker without erasing saved
-per-can values. Re-enabling it restores those choices. Can detail shows the texture marker only when
-both the brand setting and the tracked can's saved value are enabled. Catalogue-only entries do not
-gain a synthetic texture value.
+Turning **Show can texture** off hides the form control and detail pill without erasing saved
+per-can values. Re-enabling it restores those choices. Can detail shows the pill whenever the brand
+setting is enabled, explicitly reporting the tracked can's saved value as Yes or No. Catalogue-only
+entries do not gain a synthetic texture value.
 
 The settings are optional fields in the existing version-one brand-preferences document, so older
 files and version 13 complete-app backups continue to decode. On first launch, Sipped derives a
