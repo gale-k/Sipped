@@ -11,9 +11,27 @@ nonisolated struct BrandDefaultValues: Codable, Equatable, Sendable {
 
   var estimatedPrice: Double
   var sizeRaw: String
+  // Edition texture defaults stay in the existing portable per-brand document rather than the
+  // frozen SwiftData schema. Stable tag sync IDs keep renamed editions attached to their choice.
+  var editionCanTextureByTagSyncID: [String: Bool]? = nil
 
   var size: CanSize {
     CanSize(rawValue: sizeRaw) ?? .ml500
+  }
+
+  func canTextureDefault(forEditionSyncID syncID: UUID, fallback: Bool) -> Bool {
+    editionCanTextureByTagSyncID?[Self.editionKey(syncID)] ?? fallback
+  }
+
+  mutating func setCanTextureDefault(_ value: Bool?, forEditionSyncID syncID: UUID) {
+    var values = editionCanTextureByTagSyncID ?? [:]
+    let key = Self.editionKey(syncID)
+    if let value {
+      values[key] = value
+    } else {
+      values.removeValue(forKey: key)
+    }
+    editionCanTextureByTagSyncID = values.isEmpty ? nil : values
   }
 
   func validated() throws -> BrandDefaultValues {
@@ -23,7 +41,16 @@ nonisolated struct BrandDefaultValues: Codable, Equatable, Sendable {
     guard CanSize(rawValue: sizeRaw) != nil else {
       throw BrandDefaultsError.invalidSize
     }
+    if let editionCanTextureByTagSyncID {
+      guard editionCanTextureByTagSyncID.keys.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+        throw BrandDefaultsError.invalidEditionIdentity
+      }
+    }
     return self
+  }
+
+  private static func editionKey(_ syncID: UUID) -> String {
+    syncID.uuidString.lowercased()
   }
 }
 
@@ -134,6 +161,7 @@ nonisolated enum BrandDefaultsError: LocalizedError, Equatable {
   case invalidBrandIdentity
   case invalidEstimatedPrice
   case invalidSize
+  case invalidEditionIdentity
   case verificationFailed
 
   var errorDescription: String? {
@@ -146,6 +174,8 @@ nonisolated enum BrandDefaultsError: LocalizedError, Equatable {
       "The default price must be a non-negative number."
     case .invalidSize:
       "The default size is not supported."
+    case .invalidEditionIdentity:
+      "An Edition texture default has an invalid identity."
     case .verificationFailed:
       "Sipped could not verify the updated brand defaults."
     }

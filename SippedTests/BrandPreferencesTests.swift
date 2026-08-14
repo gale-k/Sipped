@@ -152,6 +152,44 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(migrated.migratingLegacyDisplaySettings(from: []), migrated)
   }
 
+  func testCanTextureSettingsGatePerCanPresentationAndNewRecordDefault() {
+    let enabled = BrandDisplaySettings(showsCanTexture: true, showsStories: true)
+    let disabled = BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+
+    // Enabled brands retain the historical Yes default but still respect an individual No value.
+    XCTAssertTrue(enabled.defaultCanHasTexture)
+    XCTAssertTrue(enabled.presentsCanTexture(canHasTexture: true))
+    XCTAssertFalse(enabled.presentsCanTexture(canHasTexture: false))
+
+    // Disabling the brand gate suppresses presentation regardless of the preserved can value.
+    XCTAssertFalse(disabled.defaultCanHasTexture)
+    XCTAssertFalse(disabled.presentsCanTexture(canHasTexture: true))
+    XCTAssertFalse(disabled.presentsCanTexture(canHasTexture: false))
+  }
+
+  func testMassEditTexturePolicyRequiresEveryBrandAndPreservesUntoggledValues() {
+    let enabled = BrandDisplaySettings(showsCanTexture: true, showsStories: true)
+    let disabled = BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+
+    XCTAssertTrue(MassEditCanTexturePolicy.isAvailable(for: [enabled, enabled]))
+    XCTAssertFalse(MassEditCanTexturePolicy.isAvailable(for: [enabled, disabled]))
+    XCTAssertFalse(MassEditCanTexturePolicy.isAvailable(for: []))
+    XCTAssertTrue(
+      MassEditCanTexturePolicy.resolvedValue(
+        current: true,
+        appliesChange: false,
+        newValue: false
+      )
+    )
+    XCTAssertFalse(
+      MassEditCanTexturePolicy.resolvedValue(
+        current: true,
+        appliesChange: true,
+        newValue: false
+      )
+    )
+  }
+
   func testDisplayMigrationPreservesExplicitChoicesAndDefaultsEmptyBrandsSafely() throws {
     var document = BrandPreferencesDocument.legacySeedDocument()
     document.setShowsCanTexture(false, for: .monsterEnergy)

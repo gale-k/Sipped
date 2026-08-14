@@ -286,7 +286,8 @@ struct CanDetailView: View {
                 ?? exactVerifiedNutrition?.sugarGrams.map { Int($0.rounded()) }
                 ?? (can.resolvedBrandID == .monsterEnergy ? Tag.defaultSugarGrams : nil),
             notes: can.notes,
-            story: can.story
+            story: can.story,
+            hasTexture: can.hasTexture
         )
     }
 
@@ -1014,7 +1015,9 @@ struct CanDetailView: View {
         CanDetailInfoSection(
             detail: detail,
             usesCompactHeader: usesCompactHeader,
-            showsCanTexture: brandDisplaySettings.showsCanTexture,
+            showsCanTexture: brandDisplaySettings.presentsCanTexture(
+                canHasTexture: detail.hasTexture
+            ),
             highestPrice: detailCacheSnapshot?.highestPrice ?? 0,
             highestCaffeine: detailCacheSnapshot?.highestCaffeine ?? 0,
             highestSugar: detailCacheSnapshot?.highestSugar ?? 0

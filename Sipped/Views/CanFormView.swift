@@ -71,6 +71,8 @@ struct CanFormView: View {
     @State private var customSugarText: String
     @State private var customSizeText: String
     @State private var status: CanStatus = .drank
+    @State private var hasTexture: Bool
+    @State private var hasManuallyChangedTexture = false
     @State private var buyAgain: BuyAgain = .unsure
     @State private var rating: Double = 0
     @State private var tasteRating: Double = 0
@@ -113,6 +115,9 @@ struct CanFormView: View {
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
     private var isEditing: Bool { can != nil }
+    private var brandDisplaySettings: BrandDisplaySettings {
+        brandPreferencesController.document.displaySettings(for: trackingContext.brandID)
+    }
     private var showsBoughtFields: Bool { status != .wishlist }
     private var showsConsumedFields: Bool { status == .drank }
     private var isNameMissing: Bool {
@@ -270,6 +275,9 @@ struct CanFormView: View {
         _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init)
             ?? (preferredSize != nil && preferredPreset == nil ? preferredSize.map(String.init) ?? "" : ""))
         _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
+        // The enabled-brand default is Yes. Disabled brands hide the control and are normalised to
+        // No when a new record saves, while an existing record always retains its stored choice.
+        _hasTexture = State(initialValue: can?.hasTexture ?? true)
         _buyAgain = State(initialValue: can?.buyAgain ?? .unsure)
         _rating = State(initialValue: can?.rating ?? 0)
         _tasteRating = State(initialValue: can?.tasteRating ?? 0)
@@ -419,6 +427,21 @@ struct CanFormView: View {
                                         }
                                     }
                                     .pickerStyle(.segmented)
+                                }
+                            }
+
+                            if brandDisplaySettings.showsCanTexture {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Toggle("Can texture", isOn: textureBinding)
+                                        .font(.subheadline.weight(.semibold))
+                                        .accessibilityHint(
+                                            "Choose whether this can has a textured finish. The brand setting controls whether this option is available."
+                                        )
+                                        .accessibilityIdentifier("can-form.texture")
+
+                                    Text("Saved for this can only.")
+                                        .font(.caption)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
                                 }
                             }
 
@@ -579,6 +602,9 @@ struct CanFormView: View {
             .onChange(of: status) { _, newStatus in
                 focusedField = nil
                 applyDateDefaults(for: newStatus)
+            }
+            .onChange(of: editionTags.map(\.syncID)) { _, _ in
+                applyEditionTextureDefaultIfNeeded()
             }
             .onChange(of: dateAdded) { oldDate, newDate in
                 if Calendar.current.isDate(dateBought, inSameDayAs: oldDate) {
@@ -1116,12 +1142,41 @@ struct CanFormView: View {
         editionTags.removeAll()
         stagedTags.removeAll { $0.kind != .special }
         trackingContext = TrackingRecordContext(brandID: brandID)
+        // A new record starts from the newly selected brand's default; a choice made for one brand
+        // must not leak into another brand when the Fridge form changes identity.
+        hasTexture = brandPreferencesController.document.displaySettings(
+            for: brandID
+        ).defaultCanHasTexture
+        hasManuallyChangedTexture = false
         if customSizeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            size == previousDefaultSize {
             // A still-untouched preset follows the newly chosen brand; an explicit size choice
             // remains staged exactly as entered.
             size = Can.defaultSize(for: brandID)
         }
+    }
+
+    private var textureBinding: Binding<Bool> {
+        Binding(
+            get: { hasTexture },
+            set: { value in
+                hasTexture = value
+                hasManuallyChangedTexture = true
+            }
+        )
+    }
+
+    private func applyEditionTextureDefaultIfNeeded() {
+        guard can == nil, !hasManuallyChangedTexture else { return }
+        let fallback = brandDisplaySettings.defaultCanHasTexture
+        guard let edition = Can.nutritionEdition(from: editionTags) else {
+            hasTexture = fallback
+            return
+        }
+        hasTexture = Can.defaultValues(for: trackingContext.brandID).canTextureDefault(
+            forEditionSyncID: edition.syncID,
+            fallback: fallback
+        )
     }
 
     private func stageTag(_ tag: Tag) {
@@ -1314,9 +1369,6 @@ struct CanFormView: View {
 
     private func createCan(from values: SippedCanEditValues, recordsEdit: Bool) {
         insertStagedTagsIfNeeded()
-        let displaySettings = brandPreferencesController.document.displaySettings(
-            for: trackingContext.brandID
-        )
         let tagsBySyncID = availableTagsBySyncID()
         let newCan = Can(
             name: values.name,
@@ -1326,10 +1378,10 @@ struct CanFormView: View {
             manuallyStoredBarcodes: values.manuallyStoredBarcodes,
             status: CanStatus(rawValue: values.statusRaw) ?? .drank,
             notes: values.notes,
-            // Recreated records use current compatibility display flags but always receive fresh
-            // stable and backup identities from Can's initializer.
-            hasStory: displaySettings.showsStories,
-            hasTexture: displaySettings.showsCanTexture,
+            // Recreated records use the current story compatibility flag and the independently
+            // staged texture choice while receiving fresh stable and backup identities.
+            hasStory: brandDisplaySettings.showsStories,
+            hasTexture: values.hasTexture,
             rating: values.rating,
             tasteRating: values.tasteRating,
             canDesignRating: values.canDesignRating,
@@ -1411,6 +1463,16 @@ struct CanFormView: View {
                 ),
             statusRaw: status.rawValue,
             notes: notes,
+            // Hidden brand-level UI never erases an existing choice. New records in a disabled
+            // brand normalise to No, while enabled brands persist the visible per-can toggle.
+            hasTexture:
+                isEditing
+                ? (
+                    brandDisplaySettings.showsCanTexture
+                    ? hasTexture
+                    : (base?.hasTexture ?? hasTexture)
+                )
+                : (brandDisplaySettings.showsCanTexture && hasTexture),
             rating: showsConsumedFields ? rating : base?.rating ?? 0,
             tasteRating:
                 showsConsumedFields ? storedRating(tasteRating) : base?.tasteRating,

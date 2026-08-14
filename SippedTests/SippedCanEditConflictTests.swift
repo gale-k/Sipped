@@ -84,6 +84,31 @@ final class SippedCanEditConflictTests: XCTestCase {
   }
 
   @MainActor
+  func testTextureChoiceUsesItsOwnConflictSafePatchField() {
+    let base = makeValues(hasTexture: true)
+    var draft = base
+    draft.hasTexture = false
+    let patch = SippedCanEditPatch(
+      baseValues: base,
+      draftValues: draft,
+      resolvedValues: draft,
+      currentValues: base
+    )
+    let can = Can(
+      name: base.name,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      notes: "Preserve this note",
+      hasTexture: true
+    )
+
+    patch.apply(to: can, tagsBySyncID: [:])
+
+    XCTAssertEqual(patch.fields, [.hasTexture])
+    XCTAssertFalse(can.hasTexture)
+    XCTAssertEqual(can.notes, "Preserve this note")
+  }
+
+  @MainActor
   func testPatchRetainsOptionalPhotoAndTagRelationshipSemantics() {
     let base = makeValues()
     let photoRevision = UUID()
@@ -227,7 +252,8 @@ final class SippedCanEditConflictTests: XCTestCase {
 
   private func makeValues(
     name: String = "Original",
-    notes: String = ""
+    notes: String = "",
+    hasTexture: Bool = false
   ) -> SippedCanEditValues {
     SippedCanEditValues(
       name: name,
@@ -235,6 +261,7 @@ final class SippedCanEditConflictTests: XCTestCase {
       manuallyStoredBarcodes: nil,
       statusRaw: CanStatus.drank.rawValue,
       notes: notes,
+      hasTexture: hasTexture,
       rating: 0,
       tasteRating: nil,
       canDesignRating: nil,
