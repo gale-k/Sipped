@@ -124,7 +124,7 @@ struct SettingsView: View {
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject private var achievementNotificationService: AchievementNotificationService
     @ObservedObject private var settingsTaxonomyIndex: SettingsTaxonomyIndexStore
-    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @EnvironmentObject var brandPreferencesController: BrandPreferencesController
     @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
     @EnvironmentObject var appIconController: AppIconSelectionController
     @EnvironmentObject var dailyAppearanceController: DailyAppearanceController
@@ -165,7 +165,7 @@ struct SettingsView: View {
     @State var selectedEditionID: PersistentIdentifier?
     // Defaults deliberately start without a scope so changing a value can never accidentally
     // target whichever brand happened to be active elsewhere in the app.
-    @State private var defaultsBrandID: BrandID?
+    @State var defaultsBrandID: BrandID?
     @State private var brandDefaultsError: String?
     @State private var showingCollectionDeleteWarning: Bool = false
     @State private var showingCollectionDeleteFinalConfirmation: Bool = false
@@ -1040,7 +1040,7 @@ struct SettingsView: View {
 
                 SippedSettingsSection(
                     title: "Edition Defaults",
-                    subtitle: "Nutrition and completion totals for \(settingsBrandName(defaultsBrandID))"
+                    subtitle: "Texture, nutrition and completion totals for \(settingsBrandName(defaultsBrandID))"
                 ) {
                     editionNutritionSettings
                 }
@@ -1182,7 +1182,7 @@ struct SettingsView: View {
         (try? BrandDefaultsStore.decode(brandDefaultsData)) ?? BrandDefaultsDocument()
     }
 
-    private func defaultValues(for brandID: BrandID) -> BrandDefaultValues {
+    func defaultValues(for brandID: BrandID) -> BrandDefaultValues {
         decodedBrandDefaults.values(
             for: brandID,
             legacyMonsterValues: BrandDefaultValues(
@@ -1218,7 +1218,7 @@ struct SettingsView: View {
         )
     }
 
-    private func updateDefaultValues<Value>(
+    func updateDefaultValues<Value>(
         for brandID: BrandID,
         mutation: (inout BrandDefaultValues, Value) -> Void,
         value: Value

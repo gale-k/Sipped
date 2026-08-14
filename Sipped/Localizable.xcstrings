@@ -758,6 +758,12 @@
     "Can Story" : {
 
     },
+    "Can texture" : {
+
+    },
+    "Can Texture" : {
+
+    },
     "can%@" : {
 
     },
@@ -831,6 +837,9 @@
 
     },
     "Choose the country or region you consider home. Sipped uses this only to tailor expedition wording and does not access your location." : {
+
+    },
+    "Choose whether this can has a textured finish. The brand setting controls whether this option is available." : {
 
     },
     "Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled." : {
@@ -1289,6 +1298,9 @@
 
     },
     "Global Drink Links" : {
+
+    },
+    "Has can texture" : {
 
     },
     "Hide" : {
@@ -2066,6 +2078,9 @@
     "Saved data" : {
 
     },
+    "Saved for this can only." : {
+
+    },
     "Saved user data exists" : {
 
     },
@@ -2135,7 +2150,13 @@
     "Sets the estimated price used when a drink has no custom price." : {
 
     },
+    "Sets the saved texture value for every selected can." : {
+
+    },
     "Sets the size used when a drink has no custom size." : {
+
+    },
+    "Sets the starting texture choice for new cans using this Edition. Individual cans can still override it." : {
 
     },
     "Settings" : {

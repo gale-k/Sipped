@@ -9,6 +9,7 @@ final class CanDetailReadinessTests: XCTestCase {
         let first = Can(
             name: "First route",
             brandIDRaw: BrandID.monsterEnergy.rawValue,
+            hasTexture: true,
             rating: 4.5
         )
         let second = Can(
@@ -25,6 +26,7 @@ final class CanDetailReadinessTests: XCTestCase {
 
         let firstSnapshot = try XCTUnwrap(cache.snapshot(for: first.detailRouteIdentity))
         XCTAssertEqual(firstSnapshot.display.name, "First route")
+        XCTAssertTrue(firstSnapshot.display.hasTexture)
         XCTAssertEqual(firstSnapshot.nextCan?.persistentModelID, second.persistentModelID)
 
         // A route mismatch hides the complete snapshot, including navigation, record metrics and

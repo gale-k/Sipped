@@ -30,6 +30,7 @@ struct CanDetailDisplayData {
     let sugarGrams: Int?
     let notes: String
     let story: String
+    let hasTexture: Bool
 
     var trimmedNotes: String {
         notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,7 +196,8 @@ final class CanDetailCache: ObservableObject {
                 ?? verifiedNutrition?.sugarGrams.map { Int($0.rounded()) }
                 ?? (usesLegacyDefaults ? Tag.defaultSugarGrams : nil),
             notes: can.notes,
-            story: can.story
+            story: can.story,
+            hasTexture: can.hasTexture
         )
     }
 

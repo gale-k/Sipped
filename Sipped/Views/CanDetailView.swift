@@ -286,7 +286,8 @@ struct CanDetailView: View {
                 ?? exactVerifiedNutrition?.sugarGrams.map { Int($0.rounded()) }
                 ?? (can.resolvedBrandID == .monsterEnergy ? Tag.defaultSugarGrams : nil),
             notes: can.notes,
-            story: can.story
+            story: can.story,
+            hasTexture: can.hasTexture
         )
     }
 
@@ -1014,7 +1015,9 @@ struct CanDetailView: View {
         CanDetailInfoSection(
             detail: detail,
             usesCompactHeader: usesCompactHeader,
-            showsCanTexture: brandDisplaySettings.showsCanTexture,
+            canTextureValue: brandDisplaySettings.presentedCanTextureValue(
+                canHasTexture: detail.hasTexture
+            ),
             highestPrice: detailCacheSnapshot?.highestPrice ?? 0,
             highestCaffeine: detailCacheSnapshot?.highestCaffeine ?? 0,
             highestSugar: detailCacheSnapshot?.highestSugar ?? 0
@@ -1359,7 +1362,7 @@ private struct CanDetailNavigationContext {
 private struct CanDetailInfoSection: View {
     let detail: CanDetailDisplayData
     let usesCompactHeader: Bool
-    let showsCanTexture: Bool
+    let canTextureValue: Bool?
     let highestPrice: Double
     let highestCaffeine: Int
     let highestSugar: Int
@@ -1369,7 +1372,7 @@ private struct CanDetailInfoSection: View {
             || detail.caffeineMilligrams != nil
             || detail.taurineMilligrams != nil
             || detail.sugarGrams != nil
-            || showsCanTexture
+            || canTextureValue != nil
     }
 
     @ViewBuilder
@@ -1384,7 +1387,7 @@ private struct CanDetailInfoSection: View {
                     CanDetailGeneralInfoFlow(
                         detail: detail,
                         usesCompactHeader: usesCompactHeader,
-                        showsCanTexture: showsCanTexture,
+                        canTextureValue: canTextureValue,
                         highestPrice: highestPrice
                     )
                     CanDetailNutritionInfoFlow(
@@ -1405,7 +1408,7 @@ private struct CanDetailInfoSection: View {
 private struct CanDetailGeneralInfoFlow: View {
     let detail: CanDetailDisplayData
     let usesCompactHeader: Bool
-    let showsCanTexture: Bool
+    let canTextureValue: Bool?
     let highestPrice: Double
 
     var body: some View {
@@ -1429,8 +1432,13 @@ private struct CanDetailGeneralInfoFlow: View {
             if detail.status != .wishlist, let temperature = detail.temperature {
                 CanDetailMetadataChip(label: "Temp", value: temperature.rawValue)
             }
-            if showsCanTexture {
-                CanDetailMetadataChip(label: "Can texture", value: "Yes")
+            if let canTextureValue {
+                // A visible brand feature reports the saved value explicitly; No is information,
+                // rather than an absent marker that could be mistaken for missing data.
+                CanDetailMetadataChip(
+                    label: "Can texture",
+                    value: canTextureValue ? "Yes" : "No"
+                )
             }
         }
     }

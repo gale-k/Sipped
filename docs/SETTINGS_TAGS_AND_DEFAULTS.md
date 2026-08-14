@@ -31,7 +31,9 @@ presentation is centralised, but the optional brand binding and brand-change cle
 Edition selection remain unchanged.
 
 Edition Defaults lists only Edition tags owned by the chosen brand. Equal Edition names in different
-brands remain separate SwiftData identities. Nutrition resolution remains deterministic:
+brands remain separate SwiftData identities. Texture-enabled brands can set a portable per-Edition
+starting texture value, keyed by the Edition tag's stable sync identity; individual cans can override
+it. Nutrition resolution remains deterministic:
 
 1. A drink's custom nutrition value.
 2. The selected Edition tag's configured value.

@@ -146,10 +146,22 @@ nonisolated struct BrandPreference: Codable, Equatable, Sendable, Identifiable {
   }
 }
 
-// These values describe presentation for a complete brand, never physical facts about one can.
+// These values describe which optional features a brand exposes. A permitted feature may still
+// resolve differently for each tracked can through that can's own persisted metadata.
 nonisolated struct BrandDisplaySettings: Equatable, Sendable {
   let showsCanTexture: Bool
   let showsStories: Bool
+
+  // New records preserve the previous all-textured behaviour whenever the brand enables texture.
+  var defaultCanHasTexture: Bool {
+    showsCanTexture
+  }
+
+  // The brand gate controls whether detail UI presents the texture pill. Returning the saved Bool
+  // keeps both Yes and No visible while nil remains the non-destructive brand-disabled state.
+  func presentedCanTextureValue(canHasTexture: Bool) -> Bool? {
+    showsCanTexture ? canHasTexture : nil
+  }
 }
 
 // Migration snapshots detach the old SwiftData values from the preferences model. This keeps the

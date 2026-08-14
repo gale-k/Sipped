@@ -152,6 +152,44 @@ final class BrandPreferencesTests: XCTestCase {
     XCTAssertEqual(migrated.migratingLegacyDisplaySettings(from: []), migrated)
   }
 
+  func testCanTextureSettingsGatePerCanPresentationAndNewRecordDefault() {
+    let enabled = BrandDisplaySettings(showsCanTexture: true, showsStories: true)
+    let disabled = BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+
+    // Enabled brands retain the historical Yes default and present either saved per-can value.
+    XCTAssertTrue(enabled.defaultCanHasTexture)
+    XCTAssertEqual(enabled.presentedCanTextureValue(canHasTexture: true), true)
+    XCTAssertEqual(enabled.presentedCanTextureValue(canHasTexture: false), false)
+
+    // Disabling the brand gate suppresses presentation without changing the preserved can value.
+    XCTAssertFalse(disabled.defaultCanHasTexture)
+    XCTAssertNil(disabled.presentedCanTextureValue(canHasTexture: true))
+    XCTAssertNil(disabled.presentedCanTextureValue(canHasTexture: false))
+  }
+
+  func testMassEditTexturePolicyRequiresEveryBrandAndPreservesUntoggledValues() {
+    let enabled = BrandDisplaySettings(showsCanTexture: true, showsStories: true)
+    let disabled = BrandDisplaySettings(showsCanTexture: false, showsStories: true)
+
+    XCTAssertTrue(MassEditCanTexturePolicy.isAvailable(for: [enabled, enabled]))
+    XCTAssertFalse(MassEditCanTexturePolicy.isAvailable(for: [enabled, disabled]))
+    XCTAssertFalse(MassEditCanTexturePolicy.isAvailable(for: []))
+    XCTAssertTrue(
+      MassEditCanTexturePolicy.resolvedValue(
+        current: true,
+        appliesChange: false,
+        newValue: false
+      )
+    )
+    XCTAssertFalse(
+      MassEditCanTexturePolicy.resolvedValue(
+        current: true,
+        appliesChange: true,
+        newValue: false
+      )
+    )
+  }
+
   func testDisplayMigrationPreservesExplicitChoicesAndDefaultsEmptyBrandsSafely() throws {
     var document = BrandPreferencesDocument.legacySeedDocument()
     document.setShowsCanTexture(false, for: .monsterEnergy)

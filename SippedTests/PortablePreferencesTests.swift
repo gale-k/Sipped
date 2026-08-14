@@ -84,9 +84,15 @@ final class PortablePreferencesTests: XCTestCase {
     }
     let firstID = BrandID(rawValue: "first-brand")
     let secondID = BrandID(rawValue: "second-brand")
+    let editionID = UUID()
     var sourceDocument = BrandDefaultsDocument()
+    var firstValues = BrandDefaultValues(
+      estimatedPrice: 3.25,
+      sizeRaw: CanSize.ml250.rawValue
+    )
+    firstValues.setCanTextureDefault(false, forEditionSyncID: editionID)
     try sourceDocument.setValues(
-      BrandDefaultValues(estimatedPrice: 3.25, sizeRaw: CanSize.ml250.rawValue),
+      firstValues,
       for: firstID
     )
     try sourceDocument.setValues(
@@ -113,6 +119,13 @@ final class PortablePreferencesTests: XCTestCase {
 
     let merged = try BrandDefaultsStore.decode(target.data(forKey: BrandDefaultsStore.storageKey))
     XCTAssertEqual(merged.explicitValues(for: firstID)?.estimatedPrice, 3.25)
+    XCTAssertEqual(
+      merged.explicitValues(for: firstID)?.canTextureDefault(
+        forEditionSyncID: editionID,
+        fallback: true
+      ),
+      false
+    )
     XCTAssertEqual(merged.explicitValues(for: secondID)?.estimatedPrice, 9)
   }
 

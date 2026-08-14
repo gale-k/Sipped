@@ -39,6 +39,35 @@ final class BrandDefaultsTests: XCTestCase {
     XCTAssertEqual(decoded.explicitValues(for: customBrand)?.size, .ml500)
   }
 
+  func testEditionTextureDefaultsRoundTripByStableIdentityAndFallBackSafely() throws {
+    let editionID = UUID()
+    let otherEditionID = UUID()
+    var values = BrandDefaultValues.standard
+
+    XCTAssertTrue(values.canTextureDefault(forEditionSyncID: editionID, fallback: true))
+    values.setCanTextureDefault(false, forEditionSyncID: editionID)
+
+    var document = BrandDefaultsDocument()
+    try document.setValues(values, for: .monsterEnergy)
+    let decoded = try BrandDefaultsStore.decode(BrandDefaultsStore.encode(document))
+    let restored = try XCTUnwrap(decoded.explicitValues(for: .monsterEnergy))
+
+    XCTAssertFalse(restored.canTextureDefault(forEditionSyncID: editionID, fallback: true))
+    XCTAssertTrue(restored.canTextureDefault(forEditionSyncID: otherEditionID, fallback: true))
+
+    var reset = restored
+    reset.setCanTextureDefault(nil, forEditionSyncID: editionID)
+    XCTAssertNil(reset.editionCanTextureByTagSyncID)
+  }
+
+  func testValidationRejectsMalformedEditionTextureIdentity() {
+    var invalidValues = BrandDefaultValues.standard
+    invalidValues.editionCanTextureByTagSyncID = ["not-a-uuid": true]
+    var document = BrandDefaultsDocument()
+
+    XCTAssertThrowsError(try document.setValues(invalidValues, for: .monsterEnergy))
+  }
+
   func testValidationRejectsDuplicateOrInvalidEntries() throws {
     let duplicate = BrandDefaultsDocument(entries: [
       BrandDefaultsEntry(brandIDRaw: "duplicate", values: .standard),
@@ -65,8 +94,14 @@ final class BrandDefaultsTests: XCTestCase {
     }
 
     var document = BrandDefaultsDocument()
+    let editionID = UUID()
+    var redBullValues = BrandDefaultValues(
+      estimatedPrice: 1.65,
+      sizeRaw: CanSize.ml250.rawValue
+    )
+    redBullValues.setCanTextureDefault(false, forEditionSyncID: editionID)
     try document.setValues(
-      BrandDefaultValues(estimatedPrice: 1.65, sizeRaw: CanSize.ml250.rawValue),
+      redBullValues,
       for: .redBull
     )
     source.set(try BrandDefaultsStore.encode(document), forKey: BrandDefaultsStore.storageKey)
@@ -78,5 +113,11 @@ final class BrandDefaultsTests: XCTestCase {
       destination.data(forKey: BrandDefaultsStore.storageKey)
     )
     XCTAssertEqual(restored, document)
+    XCTAssertFalse(
+      restored.values(for: .redBull).canTextureDefault(
+        forEditionSyncID: editionID,
+        fallback: true
+      )
+    )
   }
 }

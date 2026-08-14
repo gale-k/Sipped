@@ -25,6 +25,24 @@ extension SettingsView {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("settings.defaults.edition")
 
+                if let defaultsBrandID,
+                    brandPreferencesController.document.displaySettings(
+                        for: defaultsBrandID
+                    ).showsCanTexture
+                {
+                    Toggle("Can texture", isOn: editionCanTextureBinding())
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityHint(
+                            "Sets the starting texture choice for new cans using this Edition. Individual cans can still override it."
+                        )
+                        .accessibilityIdentifier("settings.defaults.edition.texture")
+                        .padding(14)
+                        .background(
+                            SippedThemeColor.elevatedCard,
+                            in: RoundedRectangle(cornerRadius: 10)
+                        )
+                }
+
                 VStack(spacing: 14) {
                     nutritionStepper(
                         title: "Caffeine",
@@ -88,10 +106,49 @@ extension SettingsView {
                     selectedEdition?.taurineMilligrams = nil
                     selectedEdition?.sugarGrams = nil
                     selectedEdition?.completionTotal = nil
+                    resetEditionCanTextureDefault()
                     SippedHaptics.selection()
                 }
             }
         }
+    }
+
+    func editionCanTextureBinding() -> Binding<Bool> {
+        Binding(
+            get: {
+                guard let brandID = defaultsBrandID, let edition = selectedEdition else {
+                    return false
+                }
+                let fallback = brandPreferencesController.document.displaySettings(
+                    for: brandID
+                ).defaultCanHasTexture
+                return defaultValues(for: brandID).canTextureDefault(
+                    forEditionSyncID: edition.syncID,
+                    fallback: fallback
+                )
+            },
+            set: { value in
+                guard let brandID = defaultsBrandID, let edition = selectedEdition else { return }
+                updateDefaultValues(
+                    for: brandID,
+                    mutation: { values, texture in
+                        values.setCanTextureDefault(texture, forEditionSyncID: edition.syncID)
+                    },
+                    value: value
+                )
+            }
+        )
+    }
+
+    func resetEditionCanTextureDefault() {
+        guard let brandID = defaultsBrandID, let edition = selectedEdition else { return }
+        updateDefaultValues(
+            for: brandID,
+            mutation: { values, syncID in
+                values.setCanTextureDefault(nil, forEditionSyncID: syncID)
+            },
+            value: edition.syncID
+        )
     }
 
     func nutritionBinding(_ keyPath: ReferenceWritableKeyPath<Tag, Int?>, defaultValue: Int) -> Binding<Int> {

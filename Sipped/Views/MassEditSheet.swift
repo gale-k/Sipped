@@ -2,6 +2,18 @@ import Foundation
 import SwiftUI
 import SwiftData
 
+// Keeping availability and value resolution in a value-only policy makes bulk texture behaviour
+// directly testable without constructing SwiftData records or a presented sheet.
+nonisolated enum MassEditCanTexturePolicy {
+    static func isAvailable(for settings: [BrandDisplaySettings]) -> Bool {
+        !settings.isEmpty && settings.allSatisfy(\.showsCanTexture)
+    }
+
+    static func resolvedValue(current: Bool, appliesChange: Bool, newValue: Bool) -> Bool {
+        appliesChange ? newValue : current
+    }
+}
+
 struct MassEditSheet: View {
     let selectedCans: [Can]
     var onDelete: (() -> Void)?
@@ -9,6 +21,7 @@ struct MassEditSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
 
     @State private var showingDeleteConfirmation = false
     @State private var changeStatus = false
@@ -25,6 +38,9 @@ struct MassEditSheet: View {
 
     @State private var changeTemperature = false
     @State private var newTemperature: DrinkTemperature = .cold
+
+    @State private var changeCanTexture = false
+    @State private var newCanTexture = true
 
     @State private var addTags = false
     @State private var selectedEditionTags: [Tag] = []
@@ -59,6 +75,14 @@ struct MassEditSheet: View {
         !selectedEditionTags.isEmpty || !selectedSpecialTags.isEmpty || !selectedFlavourTags.isEmpty
     }
 
+    private var supportsCanTexture: Bool {
+        MassEditCanTexturePolicy.isAvailable(for: selectedCans.map { can in
+            brandPreferencesController.document.displaySettings(
+                for: can.resolvedBrandID
+            )
+        })
+    }
+
     private var canApplyChanges: Bool {
         (
             changeStatus
@@ -66,6 +90,7 @@ struct MassEditSheet: View {
                 || changeCost
                 || changeBuyAgain
                 || changeTemperature
+                || (supportsCanTexture && changeCanTexture)
                 || (addTags && hasSelectedTags)
                 || (changeDates && (changeDateAdded || changeDateBought || changeDateDrank))
         ) && !hasInvalidCost
@@ -152,6 +177,20 @@ struct MassEditSheet: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                    }
+
+                    if supportsCanTexture {
+                        massEditRow(
+                            title: "Can Texture",
+                            systemImage: "circle.hexagongrid.fill",
+                            isOn: $changeCanTexture
+                        ) {
+                            Toggle("Has can texture", isOn: $newCanTexture)
+                                .accessibilityHint(
+                                    "Sets the saved texture value for every selected can."
+                                )
+                                .accessibilityIdentifier("mass-edit.texture.value")
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -309,6 +348,13 @@ struct MassEditSheet: View {
             }
             if changeTemperature, targetStatus == .drank {
                 can.temperature = newTemperature
+            }
+            if supportsCanTexture, changeCanTexture {
+                can.hasTexture = MassEditCanTexturePolicy.resolvedValue(
+                    current: can.hasTexture,
+                    appliesChange: true,
+                    newValue: newCanTexture
+                )
             }
             if addTags {
                 append(selectedEditionTags, to: &can.editionTags)
