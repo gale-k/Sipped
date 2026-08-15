@@ -1383,19 +1383,14 @@ private struct CanDetailInfoSection: View {
                     .font(.headline.weight(.bold))
                     .foregroundStyle(SippedThemeColor.accentText)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    CanDetailGeneralInfoFlow(
-                        detail: detail,
-                        usesCompactHeader: usesCompactHeader,
-                        canTextureValue: canTextureValue,
-                        highestPrice: highestPrice
-                    )
-                    CanDetailNutritionInfoFlow(
-                        detail: detail,
-                        highestCaffeine: highestCaffeine,
-                        highestSugar: highestSugar
-                    )
-                }
+                CanDetailInfoFlow(
+                    detail: detail,
+                    usesCompactHeader: usesCompactHeader,
+                    canTextureValue: canTextureValue,
+                    highestPrice: highestPrice,
+                    highestCaffeine: highestCaffeine,
+                    highestSugar: highestSugar
+                )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -1404,12 +1399,15 @@ private struct CanDetailInfoSection: View {
     }
 }
 
-// General metadata remains one visual FlowLayout while each child has a shallow, named type.
-private struct CanDetailGeneralInfoFlow: View {
+// One width-aware flow lets every Info chip fill the same rows, while this named child keeps the
+// concrete hierarchy shallow enough for stable animated Collection-to-Detail navigation.
+private struct CanDetailInfoFlow: View {
     let detail: CanDetailDisplayData
     let usesCompactHeader: Bool
     let canTextureValue: Bool?
     let highestPrice: Double
+    let highestCaffeine: Int
+    let highestSugar: Int
 
     var body: some View {
         FlowLayout(spacing: 8, lineSpacing: 8) {
@@ -1440,19 +1438,8 @@ private struct CanDetailGeneralInfoFlow: View {
                     value: canTextureValue ? "Yes" : "No"
                 )
             }
-        }
-    }
-}
-
-// Nutrition values are personal or exact-size verified catalogue facts. Only legacy Monster
-// records retain the historical edition/app fallback hierarchy before reaching this view.
-private struct CanDetailNutritionInfoFlow: View {
-    let detail: CanDetailDisplayData
-    let highestCaffeine: Int
-    let highestSugar: Int
-
-    var body: some View {
-        FlowLayout(spacing: 8, lineSpacing: 8) {
+            // Nutrition values are personal or exact-size verified catalogue facts. Only legacy
+            // Monster records retain the historical edition/app fallback before reaching here.
             CanDetailNutritionMetadataChip(
                 label: "Caffeine",
                 value: detail.caffeineMilligrams,
