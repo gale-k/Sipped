@@ -287,7 +287,8 @@ private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {
                 if SippedUITestConfiguration.isActive {
                     // The marker proves a simulator/device configuration reached SwiftUI's real
                     // system environment; setting a test-only app preference is not equivalent.
-                    Text(reducesMotion ? "Reduce Motion active" : "Reduce Motion inactive")
+                    // Verbatim text also keeps the stable test value out of localisation.
+                    Text(verbatim: reducesMotion ? "Reduce Motion active" : "Reduce Motion inactive")
                         .font(.system(size: 1))
                         .frame(width: 1, height: 1)
                         .opacity(0.01)

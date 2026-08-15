@@ -174,7 +174,8 @@ struct StatsTransitionPerformanceOverlay: View {
     private var firstMaterialMarker: some View {
         #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if exposesPerformanceMarkers {
-            Text(firstFrameTransitionID == transitionID ? "Stats frame" : "Stats mounting")
+            // Verbatim text preserves stable test transport without creating localisation keys.
+            Text(verbatim: firstFrameTransitionID == transitionID ? "Stats frame" : "Stats mounting")
                 .font(.system(size: 1))
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
@@ -190,7 +191,7 @@ struct StatsTransitionPerformanceOverlay: View {
         if exposesPerformanceMarkers,
            interactiveFrameTransitionID == transitionID,
            interactiveFrameMilliseconds != nil {
-            Text("Stats interactive")
+            Text(verbatim: "Stats interactive")
                 .font(.system(size: 1))
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
@@ -207,7 +208,7 @@ struct StatsTransitionPerformanceOverlay: View {
            analyticsTransitionID == transitionID,
            analyticsMilliseconds != nil {
             // The one-pixel marker is test transport only and never changes product layout.
-            Text("Stats analytics ready")
+            Text(verbatim: "Stats analytics ready")
                 .font(.system(size: 1))
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
