@@ -1541,7 +1541,7 @@ struct SettingsView: View {
         // has moved into the shared Settings section contract.
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if cloudAdoptionController.isPerformingAction {
+                if cloudAdoptionController.isPerformingCloudAction {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -1557,6 +1557,10 @@ struct SettingsView: View {
                 .foregroundStyle(SippedThemeColor.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if shouldShowCloudSyncActivity {
+                cloudSyncActivityStatus
+            }
+
             cloudSyncActions
 
             Text("iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state.")
@@ -1566,6 +1570,44 @@ struct SettingsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.icloud-sync")
+    }
+
+    private var shouldShowCloudSyncActivity: Bool {
+        // Keep a previous successful timestamp visible after a pause or sign-out, while an active
+        // cloud replica with no evidence yet gets an explicit honest "not recorded" state.
+        cloudAdoptionController.lastSuccessfulCloudTransferAt != nil
+            || cloudAdoptionController.state == .available
+            || cloudAdoptionController.state == .additionalLocalData
+    }
+
+    private var cloudSyncActivityStatus: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Last successful iCloud transfer", systemImage: "arrow.triangle.2.circlepath.icloud")
+                .font(.subheadline.weight(.semibold))
+
+            Text(cloudSyncActivityValue)
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+
+            Text("Based on this device's latest completed iCloud import or upload; it does not confirm that every device is up to date.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.icloud-sync.last-activity")
+    }
+
+    private var cloudSyncActivityValue: String {
+        guard let activityAt = cloudAdoptionController.lastSuccessfulCloudTransferAt else {
+            // "Not recorded" also covers cached-replica verification, which is safe to use but is
+            // not proof that a managed transfer completed during this installation's observation.
+            return "Not recorded on this device yet"
+        }
+        return activityAt.formatted(date: .abbreviated, time: .shortened)
     }
 
     @ViewBuilder
@@ -1626,15 +1668,30 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.icloud-sync.review-local")
         case .available:
             Button {
-                Task { await cloudAdoptionController.refreshAccount() }
+                // Immediate haptic feedback confirms the row accepted the tap before CloudKit
+                // returns; the controller then owns the longer-lived progress and result state.
+                SippedHaptics.selection()
+                Task {
+                    await cloudAdoptionController.refreshAccount(source: .userInitiated)
+                }
             } label: {
                 SettingsActionLabel(
-                    title: "Check iCloud Account",
-                    subtitle: "Refresh availability without forcing a sync or claiming completion.",
+                    title: cloudAdoptionController.isRefreshingAccount
+                        ? "Checking iCloud Account"
+                        : "Check iCloud Account",
+                    subtitle: cloudAdoptionController.isRefreshingAccount
+                        ? "Contacting iCloud to verify the current account."
+                        : "Refresh availability without forcing a sync or claiming completion.",
                     systemImage: "person.crop.circle.badge.checkmark"
                 )
             }
             .buttonStyle(.plain)
+            .disabled(cloudAdoptionController.isRefreshingAccount)
+            .accessibilityIdentifier("settings.icloud-sync.check-account")
+            .accessibilityValue(cloudAccountCheckAccessibilityValue)
+            .accessibilityHint(
+                "Checks whether Sipped can access the current iCloud account without forcing synchronisation."
+            )
         default:
             Button("Cancel Setup") {
                 cloudAdoptionController.cancel()
@@ -1662,6 +1719,24 @@ struct SettingsView: View {
         case .localOnly, .awaitingAuthority: "internaldrive.fill"
         default: "icloud.fill"
         }
+    }
+
+    private var cloudAccountCheckAccessibilityValue: String {
+        if cloudAdoptionController.isRefreshingAccount {
+            return "Checking"
+        }
+        guard let result = cloudAdoptionController.lastAccountCheck else {
+            return "Not checked yet"
+        }
+        let outcome = switch result.snapshot {
+        case .available: "Available"
+        case .noAccount: "Signed out"
+        case .restricted: "Restricted"
+        case .temporarilyUnavailable: "Temporarily unavailable"
+        case .couldNotDetermine: "Could not determine"
+        }
+        // VoiceOver receives the same paired result and completion evidence as the visible status.
+        return "\(outcome), last checked at \(result.completedAt.formatted(date: .omitted, time: .shortened))"
     }
 
     private var cloudSyncStatusColour: SippedThemeColor {

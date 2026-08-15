@@ -110,12 +110,24 @@ nonisolated struct SippedAdditionalLocalDataReview: Equatable, Identifiable, Sen
   }
 }
 
+// Initial hydration can finish from a complete cached replica or from a managed import. Keeping
+// that provenance beside the snapshot prevents cached verification time becoming sync evidence.
+private struct SippedHydratedCloudSnapshot {
+  let snapshot: SippedV4AdoptionSnapshot
+  let successfulImportEndedAt: Date?
+}
+
 @MainActor
 final class SippedCloudAdoptionController: ObservableObject {
   @Published private(set) var ledger: SippedCloudAdoptionLedger?
   @Published private(set) var accountSnapshot: SippedCloudAccountSnapshot =
     .couldNotDetermine
   @Published private(set) var isPerformingAction = false
+  // Account refreshes are intentionally tracked separately from adoption. A read-only account
+  // check must never gain the cancellation or store-transition semantics of a setup action.
+  @Published private(set) var isRefreshingAccount = false
+  // The historical check result stays paired so a later live account update cannot relabel it.
+  @Published private(set) var lastAccountCheck: SippedCloudAccountCheckResult?
   @Published private(set) var additionalLocalDataReview: SippedAdditionalLocalDataReview?
   @Published private(set) var remoteReconciliationFailureMessage: String?
   @Published private(set) var managedExportFailureMessage: String?
@@ -173,12 +185,40 @@ final class SippedCloudAdoptionController: ObservableObject {
     ).verifiedBackupURL(matching: evidence)
   }
 
+  var isPerformingCloudAction: Bool {
+    // A single presentation value keeps the status spinner accurate for both adoption and the
+    // lighter-weight account check without conflating their underlying task lifecycles.
+    isPerformingAction || isRefreshingAccount
+  }
+
+  var lastSuccessfulCloudTransferAt: Date? {
+    // This exact, device-local field excludes cached replica verification and never claims that a
+    // successful transfer has already reached every other installation.
+    ledger?.lastSuccessfulManagedTransferAt
+  }
+
   var statusTitle: String {
     if managedExportFailureMessage != nil,
       ledger?.activeStore == .cloudV4,
       ledger?.state == .available || ledger?.state == .additionalLocalData
     {
       return "Saved on this device · Sync delayed"
+    }
+    if state == .available {
+      // The headline describes the live account snapshot. Historical manual-check evidence remains
+      // paired separately and must never prevent a newer CKAccountChanged state being surfaced.
+      switch accountSnapshot {
+      case .available:
+        break
+      case .noAccount:
+        return "iCloud is signed out"
+      case .restricted:
+        return "iCloud account is restricted"
+      case .temporarilyUnavailable:
+        return "iCloud is temporarily unavailable"
+      case .couldNotDetermine:
+        return "iCloud account could not be verified"
+      }
     }
     return switch state {
     case .preparingLocal, .buildingLocalV4:
@@ -223,6 +263,10 @@ final class SippedCloudAdoptionController: ObservableObject {
       return failureMessage
     }
     if state == .available, !accountSnapshot.isAvailable {
+      if let lastAccountCheck, lastAccountCheck.snapshot == accountSnapshot {
+        // When the manual result is still the live result, include its concrete completion time.
+        return accountRefreshDetail(lastAccountCheck)
+      }
       switch accountSnapshot {
       case .noAccount:
         return "iCloud is signed out. The last local cloud replica remains readable, but Sipped cannot verify new synchronisation."
@@ -235,6 +279,9 @@ final class SippedCloudAdoptionController: ObservableObject {
       case .available:
         break
       }
+    }
+    if state == .available, let lastAccountCheck {
+      return accountRefreshDetail(lastAccountCheck)
     }
     return switch state {
     case .localOnly, .awaitingAuthority:
@@ -381,10 +428,41 @@ final class SippedCloudAdoptionController: ObservableObject {
     }
   }
 
-  func refreshAccount() async {
-    await accountMonitor.refresh()
-    handleAccountSnapshot(accountMonitor.snapshot)
+  func refreshAccount(source: SippedCloudAccountRefreshSource = .automatic) async {
+    // Settings refreshes on appearance and foreground activation as well as explicit taps. Coalesce
+    // overlapping requests so repeated taps cannot create competing CloudKit account queries.
+    guard !isRefreshingAccount else { return }
+    isRefreshingAccount = true
+    defer { isRefreshingAccount = false }
+
+    let checkedSnapshot = await accountMonitor.refresh()
+    guard !Task.isCancelled else { return }
+    handleAccountSnapshot(checkedSnapshot)
+    if source == .userInitiated {
+      // Automatic appearance and foreground refreshes update only the live account state. This
+      // historical pair is reserved for a check the user explicitly requested.
+      lastAccountCheck = SippedCloudAccountCheckResult(
+        snapshot: checkedSnapshot,
+        completedAt: .now
+      )
+    }
     retryExistingCloudDiscoveryIfNeeded()
+  }
+
+  private func accountRefreshDetail(_ result: SippedCloudAccountCheckResult) -> String {
+    let checkedTime = result.completedAt.formatted(date: .omitted, time: .shortened)
+    return switch result.snapshot {
+    case .available:
+      "The manual check verified the iCloud account at \(checkedTime). This confirms account availability; it does not force a sync or claim that every device is up to date."
+    case .noAccount:
+      "iCloud was signed out when checked at \(checkedTime). The last local cloud replica remains readable."
+    case .restricted:
+      "This account was restricted from CloudKit when checked at \(checkedTime). The last verified local replica remains available."
+    case .temporarilyUnavailable:
+      "iCloud was temporarily unavailable when checked at \(checkedTime). Sipped keeps the local replica and will recheck later."
+    case .couldNotDetermine:
+      "Sipped could not verify the current iCloud account when checked at \(checkedTime). The last local cloud replica remains readable."
+    }
   }
 
   func requestAuthorityConfirmation() {
@@ -872,11 +950,16 @@ final class SippedCloudAdoptionController: ObservableObject {
     if lease.state == .verified {
       // A verified lease is durable evidence that a previous attempt already observed a managed
       // export. Resume must not wait for a second export that an unchanged store will never emit.
-      let recovered: SippedV4AdoptionSnapshot
+      let recovery: SippedHydratedCloudSnapshot
       if let completeLocalReplica = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
-        recovered = completeLocalReplica
+        // A complete local replica proves recovery can continue, but it is not evidence that a
+        // managed transfer completed during this launch.
+        recovery = SippedHydratedCloudSnapshot(
+          snapshot: completeLocalReplica,
+          successfulImportEndedAt: nil
+        )
       } else {
-        recovered = try await waitForHydratedSnapshot(
+        recovery = try await waitForHydratedSnapshot(
           in: cloud,
           lease: lease,
           after: try requiredDate(
@@ -887,11 +970,14 @@ final class SippedCloudAdoptionController: ObservableObject {
       }
       try await requireBoundAccount(for: ledger)
       try requireSeedSourceStillCurrent(source)
-      try recovered.verification.verify(matches: source.verification)
+      try recovery.snapshot.verification.verify(matches: source.verification)
       ledger.cloudVerifiedAt = ledger.cloudVerifiedAt ?? .now
       ledger.exportObservedAt = ledger.exportObservedAt ?? lease.updatedAt
       ledger.completedAt = .now
       ledger.lastCloudActivityAt = .now
+      if let successfulImportEndedAt = recovery.successfulImportEndedAt {
+        mergeSuccessfulManagedTransfer(at: successfulImportEndedAt, into: &ledger)
+      }
       ledger.activeStore = .cloudV4
       ledger.hasIndependentLocalData = false
       ledger.hydrationCheckpointAt = nil
@@ -964,7 +1050,7 @@ final class SippedCloudAdoptionController: ObservableObject {
       try await requireBoundAccount(for: ledger)
       try requireSeedSourceStillCurrent(source)
       ledger.completedAt = .now
-      ledger.lastCloudActivityAt = exportObservedAt
+      mergeSuccessfulManagedTransfer(at: exportObservedAt, into: &ledger)
       ledger.activeStore = .cloudV4
       ledger.hasIndependentLocalData = false
       ledger.transition(to: .available)
@@ -985,7 +1071,7 @@ final class SippedCloudAdoptionController: ObservableObject {
     // Publish the callback evidence locally first. A failed lease update can then be retried
     // idempotently without manufacturing a second user-data mutation solely to trigger export.
     ledger.exportObservedAt = exportEvent.endedAt
-    ledger.lastCloudActivityAt = exportEvent.endedAt
+    mergeSuccessfulManagedTransfer(at: exportEvent.endedAt, into: &ledger)
     try persist(ledger)
     _ = try await seedLeaseStore.mark(
       operationID: ledger.operationID,
@@ -1124,6 +1210,8 @@ final class SippedCloudAdoptionController: ObservableObject {
         // A later successful managed export is the only evidence used to clear the delayed-sync
         // warning. Sipped never claims that every device has already observed the change.
         managedExportFailureMessage = nil
+        // A journal or ledger write failure leaves the previous honest timestamp visible.
+        try? persistSuccessfulOngoingTransfer(at: evidence.endedAt)
       } else {
         let detail = evidence.errorDescription.map { " \($0)" } ?? ""
         // SwiftData keeps the local transaction after quota, network or asset upload failures.
@@ -1170,9 +1258,8 @@ final class SippedCloudAdoptionController: ObservableObject {
   }
 
   private func reconcileCompletedRemoteImport(endedAt: Date) async {
-    guard var ledger,
-      ledger.activeStore == .cloudV4,
-      ledger.state == .available || ledger.state == .additionalLocalData,
+    guard ledger?.activeStore == .cloudV4,
+      ledger?.state == .available || ledger?.state == .additionalLocalData,
       let cloud = runtimeContainer
     else { return }
 
@@ -1181,7 +1268,13 @@ final class SippedCloudAdoptionController: ObservableObject {
     await accountMonitor.refresh()
     accountSnapshot = accountMonitor.snapshot
     guard case .available(let fingerprint) = accountSnapshot else { return }
-    guard ledger.accountFingerprint == fingerprint else {
+    // The account refresh suspends this MainActor method. Re-read the ledger afterwards so a newer
+    // managed export or state transition cannot be overwritten by a stale pre-await copy.
+    guard let currentLedger = ledger,
+      currentLedger.activeStore == .cloudV4,
+      currentLedger.state == .available || currentLedger.state == .additionalLocalData
+    else { return }
+    guard currentLedger.accountFingerprint == fingerprint else {
       handleAccountSnapshot(accountSnapshot)
       return
     }
@@ -1200,11 +1293,7 @@ final class SippedCloudAdoptionController: ObservableObject {
           defaults: defaults
         )
       }
-      ledger.lastCloudActivityAt = max(
-        ledger.lastCloudActivityAt ?? endedAt,
-        endedAt
-      )
-      try persist(ledger)
+      try persistSuccessfulOngoingTransfer(at: endedAt)
       remoteReconciliationFailureMessage = nil
     } catch {
       // The managed local replica remains mounted and readable. A failed repair never falls back
@@ -1327,7 +1416,7 @@ final class SippedCloudAdoptionController: ObservableObject {
       error: .missingManagedEventCheckpoint
     )
     let cloud = try configuration.makeCloudV4Container()
-    let hydrated = try await waitForHydratedSnapshot(
+    let hydration = try await waitForHydratedSnapshot(
       in: cloud,
       lease: lease,
       after: hydrationCheckpoint
@@ -1338,6 +1427,9 @@ final class SippedCloudAdoptionController: ObservableObject {
     try await requireBoundAccount(for: ledger)
     ledger.initialHydrationObservedAt = .now
     ledger.lastCloudActivityAt = .now
+    if let successfulImportEndedAt = hydration.successfulImportEndedAt {
+      mergeSuccessfulManagedTransfer(at: successfulImportEndedAt, into: &ledger)
+    }
     ledger.activeStore = .cloudV4
     ledger.hydrationCheckpointAt = nil
     if ledger.hasIndependentLocalData, local != nil {
@@ -1351,7 +1443,7 @@ final class SippedCloudAdoptionController: ObservableObject {
     // the ledger can never claim local V4 while external files/defaults contain cloud values.
     try persist(ledger)
     try SippedV4PortablePreferencesHydrator.apply(
-      hydrated.portable,
+      hydration.snapshot.portable,
       brandPreferencesController: brandPreferencesController,
       fridgeLayoutController: fridgeLayoutController,
       defaults: defaults
@@ -1368,7 +1460,7 @@ final class SippedCloudAdoptionController: ObservableObject {
     in cloud: ModelContainer,
     lease: SippedCloudSeedLease,
     after startedAt: Date
-  ) async throws -> SippedV4AdoptionSnapshot {
+  ) async throws -> SippedHydratedCloudSnapshot {
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: .seconds(30))
     while clock.now < deadline {
@@ -1386,7 +1478,12 @@ final class SippedCloudAdoptionController: ObservableObject {
       }
       if let snapshot = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
         if snapshot.verification.combinedHash == lease.sourceVerificationHash {
-          return snapshot
+          return SippedHydratedCloudSnapshot(
+            snapshot: snapshot,
+            successfulImportEndedAt: importEvents.last?.succeeded == true
+              ? importEvents.last?.endedAt
+              : nil
+          )
         }
       }
       if importEvents.last?.succeeded == true {
@@ -1395,7 +1492,10 @@ final class SippedCloudAdoptionController: ObservableObject {
         // same idempotent repair used for ongoing imports, then verify the complete result.
         _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
         if let reconciled = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
-          return reconciled
+          return SippedHydratedCloudSnapshot(
+            snapshot: reconciled,
+            successfulImportEndedAt: importEvents.last?.endedAt
+          )
         }
       }
       try await Task.sleep(for: .milliseconds(200))
@@ -1446,12 +1546,15 @@ final class SippedCloudAdoptionController: ObservableObject {
       error: .missingManagedEventCheckpoint
     )
     let cloud = try configuration.makeCloudV4Container()
-    let availableSnapshot: SippedV4AdoptionSnapshot
+    let available: SippedHydratedCloudSnapshot
     if (try? SippedV4AdoptionSnapshot.capture(from: cloud)) != nil {
       // A complete cached graph can contain logical duplicates imported while Sipped was not
       // running. Repair it before projecting portable values or presenting the collection.
       _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
-      availableSnapshot = try SippedV4AdoptionSnapshot.capture(from: cloud)
+      available = SippedHydratedCloudSnapshot(
+        snapshot: try SippedV4AdoptionSnapshot.capture(from: cloud),
+        successfulImportEndedAt: nil
+      )
       // A complete cached replica needs no import evidence. Clear any checkpoint left by a process
       // that terminated after the store became complete but before it advanced the ledger.
       ledger.hydrationCheckpointAt = nil
@@ -1471,13 +1574,16 @@ final class SippedCloudAdoptionController: ObservableObject {
       let previousState = ledger.state
       ledger.transition(to: .waitingForInitialHydration)
       try persist(ledger)
-      availableSnapshot = try await waitForHydratedSnapshot(
+      available = try await waitForHydratedSnapshot(
         in: cloud,
         lease: lease,
         after: hydrationCheckpoint
       )
       try await requireBoundAccount(for: ledger)
       ledger.initialHydrationObservedAt = .now
+      if let successfulImportEndedAt = available.successfulImportEndedAt {
+        mergeSuccessfulManagedTransfer(at: successfulImportEndedAt, into: &ledger)
+      }
       ledger.hydrationCheckpointAt = nil
       ledger.transition(to: previousState)
       try persist(ledger)
@@ -1486,7 +1592,7 @@ final class SippedCloudAdoptionController: ObservableObject {
       // Reapply on every cloud launch. This is the compensation step for termination after the
       // ledger selected cloud V4 but before its portable projection reached JSON/UserDefaults.
       try SippedV4PortablePreferencesHydrator.apply(
-        availableSnapshot.portable,
+        available.snapshot.portable,
         brandPreferencesController: brandPreferencesController,
         fridgeLayoutController: fridgeLayoutController,
         defaults: defaults
@@ -1635,6 +1741,31 @@ final class SippedCloudAdoptionController: ObservableObject {
       fridgeLayoutController: fridgeLayoutController,
       defaults: defaults
     )
+  }
+
+  private func mergeSuccessfulManagedTransfer(
+    at endedAt: Date,
+    into ledger: inout SippedCloudAdoptionLedger
+  ) {
+    // Both fields remain monotonic, but only the new evidence-specific field is shown as an exact
+    // transfer time. The legacy activity value retains its broader recovery semantics.
+    ledger.lastCloudActivityAt = max(ledger.lastCloudActivityAt ?? endedAt, endedAt)
+    ledger.lastSuccessfulManagedTransferAt = max(
+      ledger.lastSuccessfulManagedTransferAt ?? endedAt,
+      endedAt
+    )
+  }
+
+  private func persistSuccessfulOngoingTransfer(at endedAt: Date) throws {
+    guard var currentLedger = ledger,
+      currentLedger.activeStore == .cloudV4,
+      currentLedger.state == .available || currentLedger.state == .additionalLocalData
+    else { return }
+
+    // Read self.ledger at the commit point. Import reconciliation crosses an async account check,
+    // so carrying its earlier value here could erase a newer export callback.
+    mergeSuccessfulManagedTransfer(at: endedAt, into: &currentLedger)
+    try persist(currentLedger)
   }
 
   // MARK: - Durable state helpers
