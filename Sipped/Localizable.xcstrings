@@ -803,6 +803,9 @@
     "Changes the Sipped app icon on this device." : {
 
     },
+    "Checking collection…" : {
+
+    },
     "Checks whether Sipped can access the current iCloud account without forcing synchronisation." : {
 
     },
@@ -1363,6 +1366,9 @@
     "Included brands" : {
 
     },
+    "Info" : {
+
+    },
     "Intensity" : {
 
     },
@@ -1421,6 +1427,9 @@
 
     },
     "Loading progress" : {
+
+    },
+    "Loading tags…" : {
 
     },
     "Locked" : {
@@ -2171,6 +2180,9 @@
     "Settings" : {
 
     },
+    "Settings…" : {
+
+    },
     "SF Symbol name (optional)" : {
 
     },
@@ -2398,6 +2410,9 @@
     "This changes which preserved store Sipped opens. It does not delete or reset any iCloud records." : {
 
     },
+    "This final save cannot be cancelled safely." : {
+
+    },
     "This permanently removes the can from your collection." : {
 
     },
@@ -2504,6 +2519,12 @@
 
     },
     "Updated %@" : {
+
+    },
+    "Usage is still being checked before this tag can be deleted." : {
+
+    },
+    "Usage is still being checked. Historical drinks will keep their saved value." : {
 
     },
     "Use Add Brand above to start building a fridge." : {

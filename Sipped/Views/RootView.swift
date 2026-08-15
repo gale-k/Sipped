@@ -177,13 +177,14 @@ struct RootView: View {
                "SIPPED_TEST_BACKGROUND_QUIESCENCE_PROBE"
            ] == "1" {
             // This opt-in button performs no mutation, navigation or animation. Its transparent
-            // 44-point target isolates XCTest event delivery and idle waiting from product work.
+            // 44-point target isolates XCTest event delivery and idle waiting from product work;
+            // the verbatim label keeps that test transport out of the localisation catalogue.
             Button(action: {}) {
                 Rectangle()
                     .fill(Color.black.opacity(0.02))
                     .frame(width: 44, height: 44)
                     .overlay {
-                        Text("Automation no-op")
+                        Text(verbatim: "Automation no-op")
                             .font(.system(size: 1))
                             .opacity(0.01)
                     }
@@ -464,7 +465,8 @@ struct RootView: View {
                             .fill(Color.black.opacity(0.02))
                             .frame(width: 44, height: 44)
                             .overlay {
-                                Text("Rapid theme retarget")
+                                // This stable automation label is transport, not user-facing copy.
+                                Text(verbatim: "Rapid theme retarget")
                                     .font(.system(size: 1))
                                     .opacity(0.01)
                             }

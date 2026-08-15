@@ -619,15 +619,16 @@ private struct SippedThemeScopeHost<Content: View>: View {
       // The one-pixel marker is explicit test transport. Normal UI-test and production
       // accessibility hierarchies stay unchanged, while opt-in journeys can prove the shared
       // scope reached its real SwiftUI animation completion and rejected stale generations.
+      // Verbatim labels keep these stable automation values out of localisation extraction.
       ZStack {
-        Text("Theme transition")
+        Text(verbatim: "Theme transition")
           .accessibilityIdentifier("sipped.theme.transition.\(transitionProbeID)")
           .accessibilityValue(themeTransitionMarkerValue(presentation))
 
         // This second opt-in marker exposes the real display-linked progress. The retained value
         // lets UI tests prove shell and feature boundaries consumed the same intermediate palette
         // instead of merely taking screenshots after both independent animations had settled.
-        Text("Theme palette frame")
+        Text(verbatim: "Theme palette frame")
           .accessibilityIdentifier("sipped.theme.palette.\(transitionProbeID)")
           .accessibilityValue(themePaletteMarkerValue(presentation))
       }

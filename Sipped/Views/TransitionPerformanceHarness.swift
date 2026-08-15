@@ -364,12 +364,13 @@ struct SippedTransitionPerformanceTransportOverlay: View {
     var body: some View {
         #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
         if recorder.isEnabled {
+            // These stable accessibility transports are diagnostic values, not localised copy.
             ZStack {
-                Text("Transition performance report")
+                Text(verbatim: "Transition performance report")
                     .accessibilityIdentifier("sipped.transition-performance.report")
                     .accessibilityValue(recorder.latestReportJSON)
 
-                Text("Transition performance report sequence")
+                Text(verbatim: "Transition performance report sequence")
                     .accessibilityIdentifier("sipped.transition-performance.sequence")
                     .accessibilityValue("\(recorder.latestReportSequence)")
             }
