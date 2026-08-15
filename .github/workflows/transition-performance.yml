@@ -1,14 +1,8 @@
 name: Transition performance regression
 
 on:
-  pull_request:
-    paths:
-      - "Sipped/**"
-      - "SippedTests/**"
-      - "SippedUITests/**"
-      - "docs/REALISTIC_PERFORMANCE_VALIDATION.md"
-      - "scripts/export_transition_performance_artifacts.sh"
-      - ".github/workflows/transition-performance.yml"
+  # Pull requests are verified locally, so hosted performance work runs only when someone
+  # deliberately dispatches it instead of creating automatic billing-failure notifications.
   workflow_dispatch:
 
 permissions:
@@ -140,8 +134,8 @@ jobs:
         id: realistic_transitions
         continue-on-error: true
         run: |
-          # The 1,000-record case is the recurring CI gate. Local/device audits retain the 5,000
-          # upper-bound run so shared runners do not pay that full fixture on every pull request.
+          # The 1,000-record case is the manual hosted-runner gate. Local/device audits retain the
+          # 5,000 upper-bound run so an explicitly requested hosted run remains proportionate.
           xcodebuild \
             -xctestrun "$SIPPED_XCTESTRUN_PATH" \
             -destination "platform=iOS Simulator,id=$SIPPED_SIMULATOR_ID" \

@@ -161,12 +161,14 @@ The source of each machine-readable artefact is linked below:
   `CanDetailPhotoNavigationUITests`;
 - responsiveness, rollback and atomicity: `BackupRestoreResponsivenessTests` and
   `ExpeditionImportResponsivenessTests`;
-- recurring CI and uploaded JSON summaries: `.github/workflows/transition-performance.yml` and
+- manually dispatched hosted validation and uploaded JSON summaries:
+  `.github/workflows/transition-performance.yml` and
   `scripts/export_transition_performance_artifacts.sh`.
 
-The recurring CI job runs all realistic unit/import contracts and the 1,000-record transition
-distribution. Five thousand remains the local/device upper-bound audit so shared-host contention
-does not redefine accepted transition budgets.
+The hosted job runs only after an explicit manual dispatch; pull requests do not start it. It runs
+all realistic unit/import contracts and the 1,000-record transition distribution. Five thousand
+remains the local/device upper-bound audit so shared-host contention does not redefine accepted
+transition budgets.
 
 An optimised simulator command is:
 
