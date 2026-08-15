@@ -77,6 +77,36 @@ final class SippedCloudAdoptionSafetyTests: XCTestCase {
     )
   }
 
+  func testAdoptionLedgerReadsLegacyDocumentWithoutExactTransferEvidence() throws {
+    let directory = try makeTemporaryDirectory(named: "legacy-transfer-ledger")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SippedCloudAdoptionLedgerStore(directoryURL: directory)
+    let legacyActivityAt = Date(timeIntervalSince1970: 1_800_000_050)
+    var ledger = SippedCloudAdoptionLedger(
+      now: Date(timeIntervalSince1970: 1_800_000_000),
+      preservedV3StoreURL: directory.appendingPathComponent("preserved-v3.store"),
+      localV4StoreURL: directory.appendingPathComponent("local-v4.store"),
+      cloudV4StoreURL: directory.appendingPathComponent("cloud-v4.store")
+    )
+    ledger.lastCloudActivityAt = legacyActivityAt
+    ledger.lastSuccessfulManagedTransferAt = legacyActivityAt
+    try store.write(ledger)
+
+    // Remove only the additive field to reproduce a ledger written by an older Sipped build. Its
+    // broader activity checkpoint must survive, but it must not be promoted to exact UI evidence.
+    var legacyObject = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: store.ledgerURL))
+        as? [String: Any]
+    )
+    legacyObject.removeValue(forKey: "lastSuccessfulManagedTransferAt")
+    try JSONSerialization.data(withJSONObject: legacyObject, options: [.sortedKeys])
+      .write(to: store.ledgerURL, options: .atomic)
+
+    let decoded = try XCTUnwrap(try store.read())
+    XCTAssertEqual(decoded.lastCloudActivityAt, legacyActivityAt)
+    XCTAssertNil(decoded.lastSuccessfulManagedTransferAt)
+  }
+
   func testAdoptionLedgerRejectsAWellFormedUnsupportedContract() throws {
     let directory = try makeTemporaryDirectory(named: "unsupported-ledger")
     defer { try? FileManager.default.removeItem(at: directory) }

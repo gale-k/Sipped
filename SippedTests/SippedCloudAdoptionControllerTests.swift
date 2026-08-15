@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import SwiftData
 import XCTest
@@ -208,6 +209,10 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(report.lease?.state, .verified)
     XCTAssertEqual(eventObserver.waitedTypes, [.setup, .export])
     XCTAssertEqual(
+      controller.lastSuccessfulCloudTransferAt,
+      controller.ledger?.exportObservedAt
+    )
+    XCTAssertEqual(
       try fetchCans(at: fixture.cloudV4StoreURL).map(\.syncID),
       [localCan.syncID]
     )
@@ -262,6 +267,10 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(report.markedStates, [])
     XCTAssertEqual(report.lease, verifiedLease)
     XCTAssertEqual(eventObserver.waitedTypes, [])
+    XCTAssertNil(
+      controller.lastSuccessfulCloudTransferAt,
+      "A complete cached replica is recovery evidence, not a newly observed managed transfer."
+    )
     XCTAssertEqual(try fetchCans(from: result.container).map(\.syncID), [sharedCan.syncID])
   }
 
@@ -348,10 +357,163 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       1
     )
     XCTAssertNil(controller.remoteReconciliationFailureMessage)
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, evidence.endedAt)
+    XCTAssertEqual(
+      controller.ledger?.lastSuccessfulManagedTransferAt,
+      evidence.endedAt
+    )
     XCTAssertEqual(
       try SippedV4Reconciler.reconcile(in: launch.container, scope: .completeGraph)
         .totalChanges,
       0
+    )
+  }
+
+  func testSuccessfulManagedExportPublishesAndPersistsLatestSyncActivity() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "20550000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "20550000-0000-4000-8000-000000000002")!,
+      name: "Synced can"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var mountedCloudLedger = try XCTUnwrap(try ledgerStore.read())
+    // The fixture writes recovery-role stores, so explicitly model an already adopted installation
+    // whose complete cloud replica is mounted when ongoing managed events arrive.
+    mountedCloudLedger.activeStore = .cloudV4
+    try ledgerStore.write(mountedCloudLedger)
+
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(
+        snapshot: .available(fingerprint: "account-a")
+      ),
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: eventObserver
+    )
+    _ = try await prepare(controller, fixture: fixture)
+    XCTAssertNil(controller.lastSuccessfulCloudTransferAt)
+
+    let latestExport = SippedCloudManagedEventEvidence(
+      type: .export,
+      startedAt: fixture.fixedDate.addingTimeInterval(40),
+      endedAt: fixture.fixedDate.addingTimeInterval(41),
+      succeeded: true,
+      errorDescription: nil
+    )
+    eventObserver.emit(latestExport)
+
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, latestExport.endedAt)
+    XCTAssertEqual(try ledgerStore.read()?.lastCloudActivityAt, latestExport.endedAt)
+    XCTAssertEqual(
+      try ledgerStore.read()?.lastSuccessfulManagedTransferAt,
+      latestExport.endedAt
+    )
+
+    // A delayed older callback must not make the visible activity time move backwards.
+    eventObserver.emit(
+      SippedCloudManagedEventEvidence(
+        type: .export,
+        startedAt: fixture.fixedDate.addingTimeInterval(30),
+        endedAt: fixture.fixedDate.addingTimeInterval(31),
+        succeeded: true,
+        errorDescription: nil
+      )
+    )
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, latestExport.endedAt)
+    XCTAssertEqual(try ledgerStore.read()?.lastCloudActivityAt, latestExport.endedAt)
+    XCTAssertEqual(
+      try ledgerStore.read()?.lastSuccessfulManagedTransferAt,
+      latestExport.endedAt
+    )
+  }
+
+  func testImportReconciliationPreservesNewerExportAcrossSuspendedAccountCheck() async throws {
+    let sharedCan = CanSeed(
+      syncID: UUID(uuidString: "20560000-0000-4000-8000-000000000001")!,
+      backupID: UUID(uuidString: "20560000-0000-4000-8000-000000000002")!,
+      name: "Concurrent transfer"
+    )
+    let fixture = try makeFixture(
+      localCans: [sharedCan],
+      cloudCans: [sharedCan],
+      ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var mountedCloudLedger = try XCTUnwrap(try ledgerStore.read())
+    mountedCloudLedger.activeStore = .cloudV4
+    try ledgerStore.write(mountedCloudLedger)
+
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let eventObserver = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: eventObserver
+    )
+    _ = try await prepare(controller, fixture: fixture)
+
+    // Seed a visible failure so its later removal is a deterministic completion signal for the
+    // successful import reconciliation, rather than relying on an arbitrary test delay.
+    eventObserver.emit(
+      SippedCloudManagedEventEvidence(
+        type: .import,
+        startedAt: fixture.fixedDate.addingTimeInterval(20),
+        endedAt: fixture.fixedDate.addingTimeInterval(21),
+        succeeded: false,
+        errorDescription: "Temporary import failure"
+      )
+    )
+    XCTAssertNotNil(controller.remoteReconciliationFailureMessage)
+
+    await accountProvider.setBlocking(true)
+    let initialAccountCallCount = await accountProvider.snapshotCallCount
+    let olderImport = SippedCloudManagedEventEvidence(
+      type: .import,
+      startedAt: fixture.fixedDate.addingTimeInterval(30),
+      endedAt: fixture.fixedDate.addingTimeInterval(31),
+      succeeded: true,
+      errorDescription: nil
+    )
+    eventObserver.emit(olderImport)
+    try await waitUntilAsync {
+      await accountProvider.snapshotCallCount > initialAccountCallCount
+    }
+
+    let newerExport = SippedCloudManagedEventEvidence(
+      type: .export,
+      startedAt: fixture.fixedDate.addingTimeInterval(40),
+      endedAt: fixture.fixedDate.addingTimeInterval(41),
+      succeeded: true,
+      errorDescription: nil
+    )
+    eventObserver.emit(newerExport)
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, newerExport.endedAt)
+
+    await accountProvider.resumeBlockedSnapshots()
+    try await waitUntil { controller.remoteReconciliationFailureMessage == nil }
+
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, newerExport.endedAt)
+    XCTAssertEqual(try ledgerStore.read()?.lastCloudActivityAt, newerExport.endedAt)
+    XCTAssertEqual(
+      try ledgerStore.read()?.lastSuccessfulManagedTransferAt,
+      newerExport.endedAt
     )
   }
 
@@ -409,6 +571,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(controller.statusTitle, "Saved on this device · Sync delayed")
     XCTAssertTrue(controller.statusDetail.contains("remain saved on this device"))
     XCTAssertTrue(controller.statusDetail.contains("iCloud storage is full"))
+    XCTAssertNil(controller.lastSuccessfulCloudTransferAt)
 
     eventObserver.emit(
       SippedCloudManagedEventEvidence(
@@ -421,6 +584,10 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     )
     XCTAssertNil(controller.managedExportFailureMessage)
     XCTAssertEqual(controller.statusTitle, "iCloud sync is available")
+    XCTAssertEqual(
+      controller.lastSuccessfulCloudTransferAt,
+      fixture.fixedDate.addingTimeInterval(33)
+    )
     XCTAssertEqual(can.photoData, localPhoto)
   }
 
@@ -630,6 +797,113 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [])
   }
 
+  func testAvailableAccountRefreshPublishesProgressCoalescesTapsAndShowsCompletion() async throws {
+    let fixture = try makeFixture(
+      localCans: [],
+      ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver()
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    XCTAssertNil(controller.lastAccountCheck)
+    await controller.refreshAccount()
+    XCTAssertNil(
+      controller.lastAccountCheck,
+      "Lifecycle refreshes must not masquerade as a user-requested account check."
+    )
+    let automaticCallCount = await accountProvider.snapshotCallCount
+    await accountProvider.setBlocking(true)
+
+    // Hold the provider response so the assertions observe the same progress state that Settings
+    // renders while a real CloudKit account request is in flight.
+    let firstRefresh = Task {
+      await controller.refreshAccount(source: .userInitiated)
+    }
+    try await waitUntil { controller.isRefreshingAccount }
+    XCTAssertTrue(controller.isPerformingCloudAction)
+
+    // A second tap must return immediately instead of starting another account request.
+    let overlappingRefresh = Task {
+      await controller.refreshAccount(source: .userInitiated)
+    }
+    await overlappingRefresh.value
+    let snapshotCallCount = await accountProvider.snapshotCallCount
+    XCTAssertEqual(snapshotCallCount, automaticCallCount + 1)
+
+    let refreshStartedAt = Date.now
+    await accountProvider.resumeBlockedSnapshots()
+    await firstRefresh.value
+
+    XCTAssertFalse(controller.isRefreshingAccount)
+    XCTAssertFalse(controller.isPerformingCloudAction)
+    XCTAssertEqual(
+      controller.accountSnapshot,
+      .available(fingerprint: "account-a")
+    )
+    let completedCheck = try XCTUnwrap(controller.lastAccountCheck)
+    XCTAssertEqual(completedCheck.snapshot, .available(fingerprint: "account-a"))
+    XCTAssertGreaterThanOrEqual(completedCheck.completedAt, refreshStartedAt)
+    XCTAssertTrue(controller.statusDetail.contains("manual check verified the iCloud account at"))
+    XCTAssertTrue(controller.statusDetail.contains("does not force a sync"))
+    XCTAssertNil(controller.lastSuccessfulCloudTransferAt)
+
+    // Non-destructive temporary failures keep the cached replica mounted but must replace the
+    // previously optimistic headline with the latest checked account result.
+    await accountProvider.setSnapshot(.temporarilyUnavailable)
+    await controller.refreshAccount(source: .userInitiated)
+    XCTAssertEqual(controller.statusTitle, "iCloud is temporarily unavailable")
+    XCTAssertEqual(controller.lastAccountCheck?.snapshot, .temporarilyUnavailable)
+    XCTAssertTrue(controller.statusDetail.contains("temporarily unavailable when checked at"))
+    XCTAssertNil(controller.lastSuccessfulCloudTransferAt)
+  }
+
+  func testBackgroundAccountChangeDoesNotRelabelCompletedManualCheck() async throws {
+    let fixture = try makeFixture(
+      localCans: [],
+      ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let accountProvider = FakeCloudAccountProvider(
+      snapshot: .available(fingerprint: "account-a")
+    )
+    let notificationCenter = NotificationCenter()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: accountProvider,
+      leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver(),
+      notificationCenter: notificationCenter,
+      observesAccountChanges: true
+    )
+
+    _ = try await prepare(controller, fixture: fixture)
+    await controller.refreshAccount(source: .userInitiated)
+    let completedCheck = try XCTUnwrap(controller.lastAccountCheck)
+
+    // CKAccountChanged updates the live account state independently. The manual result remains a
+    // truthful historical pair instead of combining its old time with this newer snapshot.
+    await accountProvider.setSnapshot(.temporarilyUnavailable)
+    notificationCenter.post(name: .CKAccountChanged, object: nil)
+    try await waitUntil { controller.accountSnapshot == .temporarilyUnavailable }
+
+    XCTAssertEqual(controller.lastAccountCheck, completedCheck)
+    XCTAssertEqual(completedCheck.snapshot, .available(fingerprint: "account-a"))
+    XCTAssertEqual(controller.statusTitle, "iCloud is temporarily unavailable")
+    XCTAssertTrue(controller.statusDetail.contains("iCloud is temporarily unavailable"))
+    XCTAssertFalse(controller.statusDetail.contains("manual check verified"))
+  }
+
   func testAccountFingerprintChangePausesWithoutCopyingIntoTheNewAccount() async throws {
     let fixture = try makeFixture(
       localCans: [
@@ -800,6 +1074,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertTrue(eventObserver.eventQueryDates.contains(hydrationCheckpoint))
     XCTAssertEqual(eventObserver.waitedTypes, [])
     XCTAssertEqual(eventObserver.synthesizedWaitCount, 0)
+    XCTAssertEqual(controller.lastSuccessfulCloudTransferAt, recordedImport.endedAt)
     XCTAssertEqual(try fetchCans(from: launch.container).map(\.syncID), [cloudCan.syncID])
   }
 
@@ -1502,13 +1777,14 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     fixture: Fixture,
     accountProvider: FakeCloudAccountProvider,
     leaseStore: FakeCloudSeedLeaseStore,
-    eventObserver: FakeCloudManagedEventObserver
+    eventObserver: FakeCloudManagedEventObserver,
+    notificationCenter: NotificationCenter = NotificationCenter(),
+    observesAccountChanges: Bool = false
   ) -> SippedCloudAdoptionController {
-    let notificationCenter = NotificationCenter()
     let accountMonitor = SippedCloudAccountMonitor(
       provider: accountProvider,
       notificationCenter: notificationCenter,
-      observesAccountChanges: false
+      observesAccountChanges: observesAccountChanges
     )
     return SippedCloudAdoptionController(
       accountMonitor: accountMonitor,
@@ -1559,21 +1835,57 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     }
     throw ControllerTestError.timedOut
   }
+
+  private func waitUntilAsync(
+    timeout: TimeInterval = 5,
+    _ predicate: () async -> Bool
+  ) async throws {
+    // Actor-backed fakes expose their state asynchronously, so this mirrors waitUntil without
+    // weakening isolation solely for test polling.
+    let deadline = Date.now.addingTimeInterval(timeout)
+    while Date.now < deadline {
+      if await predicate() { return }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    throw ControllerTestError.timedOut
+  }
 }
 
 private actor FakeCloudAccountProvider: SippedCloudAccountProviding {
   private var currentSnapshot: SippedCloudAccountSnapshot
+  private var blocksSnapshots = false
+  private var blockedSnapshotContinuations: [CheckedContinuation<Void, Never>] = []
+  private(set) var snapshotCallCount = 0
 
   init(snapshot: SippedCloudAccountSnapshot) {
     currentSnapshot = snapshot
   }
 
   func snapshot() async -> SippedCloudAccountSnapshot {
-    currentSnapshot
+    snapshotCallCount += 1
+    if blocksSnapshots {
+      // Tests can suspend the provider at the same async boundary as CKContainer.accountStatus(),
+      // making progress and duplicate-request behaviour deterministic rather than timing-based.
+      await withCheckedContinuation { continuation in
+        blockedSnapshotContinuations.append(continuation)
+      }
+    }
+    return currentSnapshot
   }
 
   func setSnapshot(_ snapshot: SippedCloudAccountSnapshot) {
     currentSnapshot = snapshot
+  }
+
+  func setBlocking(_ blocksSnapshots: Bool) {
+    self.blocksSnapshots = blocksSnapshots
+  }
+
+  func resumeBlockedSnapshots() {
+    blocksSnapshots = false
+    let continuations = blockedSnapshotContinuations
+    blockedSnapshotContinuations.removeAll()
+    continuations.forEach { $0.resume() }
   }
 }
 

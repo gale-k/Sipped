@@ -136,6 +136,9 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
   var exportObservedAt: Date?
   var completedAt: Date?
   var lastCloudActivityAt: Date?
+  // Unlike the broader legacy activity checkpoint, this value is written only from the endedAt
+  // evidence of a successful managed import or export observed by this installation.
+  var lastSuccessfulManagedTransferAt: Date?
   var hasIndependentLocalData: Bool
 
   // A reviewed second-device import is a separate resumable operation. These optional checkpoints
@@ -189,6 +192,7 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
     exportObservedAt = nil
     completedAt = nil
     lastCloudActivityAt = nil
+    lastSuccessfulManagedTransferAt = nil
     hasIndependentLocalData = false
     reviewedLocalImportVerification = nil
     reviewedLocalImportReplacesPortable = nil

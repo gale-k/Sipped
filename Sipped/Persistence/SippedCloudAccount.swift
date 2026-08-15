@@ -24,6 +24,20 @@ nonisolated enum SippedCloudAccountSnapshot: Equatable, Sendable {
   }
 }
 
+// A manual Settings check is historical evidence, so its result and completion time must remain
+// one value even if CKAccountChanged later publishes a different live account snapshot.
+nonisolated struct SippedCloudAccountCheckResult: Equatable, Sendable {
+  let snapshot: SippedCloudAccountSnapshot
+  let completedAt: Date
+}
+
+// Settings performs quiet lifecycle refreshes as well as explicit checks. Only a user-initiated
+// request should publish the historical result shown beside the button.
+nonisolated enum SippedCloudAccountRefreshSource: Equatable, Sendable {
+  case automatic
+  case userInitiated
+}
+
 nonisolated protocol SippedCloudAccountProviding: Sendable {
   func snapshot() async -> SippedCloudAccountSnapshot
 }
@@ -125,7 +139,12 @@ final class SippedCloudAccountMonitor: ObservableObject {
     }
   }
 
-  func refresh() async {
-    snapshot = await provider.snapshot()
+  @discardableResult
+  func refresh() async -> SippedCloudAccountSnapshot {
+    // Return the result from this exact provider call. Reading the mutable published property after
+    // suspension could instead pick up a concurrently completed account-change refresh.
+    let refreshedSnapshot = await provider.snapshot()
+    snapshot = refreshedSnapshot
+    return refreshedSnapshot
   }
 }

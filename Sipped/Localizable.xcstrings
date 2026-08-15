@@ -667,6 +667,9 @@
     "Barcode matches %lld Monsters — choose one" : {
 
     },
+    "Based on this device's latest completed iCloud import or upload; it does not confirm that every device is up to date." : {
+
+    },
     "Before" : {
 
     },
@@ -798,6 +801,9 @@
 
     },
     "Changes the Sipped app icon on this device." : {
+
+    },
+    "Checks whether Sipped can access the current iCloud account without forcing synchronisation." : {
 
     },
     "Choose a brand" : {
@@ -1376,6 +1382,9 @@
 
     },
     "Keeps the brand enabled and preserves all saved data." : {
+
+    },
+    "Last successful iCloud transfer" : {
 
     },
     "Lifetime charts hidden. Scoped statistics use %@." : {
