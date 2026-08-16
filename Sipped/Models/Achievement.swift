@@ -995,12 +995,6 @@ private struct AchievementContext {
         return dates[threshold - 1]
     }
 
-    private func nthDate(from cans: [Can], threshold: Int, date: (Can) -> Date?) -> Date? {
-        let dates = cans.compactMap(date).sorted()
-        guard dates.count >= threshold else { return nil }
-        return dates[threshold - 1]
-    }
-
     private func drankDateGapDate(_ dates: [Date], minimumGapDays: Int) -> Date? {
         guard dates.count >= 2 else { return nil }
         for index in dates.indices.dropFirst() {

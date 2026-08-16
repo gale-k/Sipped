@@ -177,13 +177,6 @@ enum ThumbnailCache {
         return diskWriteMs
     }
 
-    nonisolated static func warmImageIfNeeded(for data: Data, key: String, maxPixelSize: CGFloat) {
-        guard cachedImage(forKey: key) == nil else { return }
-        guard let generated = makeThumbnail(from: data, maxPixelSize: maxPixelSize) else { return }
-
-        _ = store(generated.image, forKey: key)
-    }
-
     nonisolated static func key(
         for id: PersistentIdentifier,
         photoRevision: UUID,

@@ -183,33 +183,3 @@ nonisolated struct FridgeHomeSnapshot: Equatable, Sendable {
     return FridgeHomeSnapshot(brands: summaries)
   }
 }
-
-private nonisolated struct FridgeBrandPresentation: Sendable {
-  let displayName: String
-  let shortDisplayName: String?
-  let monogram: String
-  let accentHex: String
-}
-
-private extension BrandResolution {
-  // Unknown brand identifiers remain visible and textual instead of being guessed as Monster or
-  // silently removed. Their neutral visual tokens are supplied by the registry fallback.
-  nonisolated var fridgePresentation: FridgeBrandPresentation {
-    switch self {
-    case .known(let definition):
-      FridgeBrandPresentation(
-        displayName: definition.displayName,
-        shortDisplayName: definition.shortDisplayName,
-        monogram: definition.fallbackVisual.monogram,
-        accentHex: definition.fallbackVisual.accentHex
-      )
-    case .unknown(let definition):
-      FridgeBrandPresentation(
-        displayName: "Unknown brand",
-        shortDisplayName: nil,
-        monogram: definition.fallbackVisual.monogram,
-        accentHex: definition.fallbackVisual.accentHex
-      )
-    }
-  }
-}

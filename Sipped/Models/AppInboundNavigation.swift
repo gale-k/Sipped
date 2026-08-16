@@ -1268,15 +1268,4 @@ final class AppRouteInbox: ObservableObject {
   private func releaseClaims(for consumerID: UUID) {
     claimsByEnvelopeID = claimsByEnvelopeID.filter { $0.value.consumerID != consumerID }
   }
-
-  #if DEBUG
-  func resetForTesting() {
-    queue.removeAll()
-    consumerActivity.removeAll()
-    activeConsumerOrder.removeAll()
-    explicitlyFocusedConsumerID = nil
-    claimsByEnvelopeID.removeAll()
-    revision = 0
-  }
-  #endif
 }

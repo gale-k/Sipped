@@ -26,10 +26,6 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
     @Published private(set) var landingFrame: CGRect?
     @Published private(set) var presentationBounds: CGRect?
 
-    var activeSourceID: PersistentIdentifier? {
-        activeState?.sourceID
-    }
-
     func updateLandingFrame(_ frame: CGRect?) {
         // An open Drink Log sheet supplies a real timeline landing frame; other logging surfaces
         // use the root-owned fallback below without depending on a removed tab item.

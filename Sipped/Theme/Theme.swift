@@ -2,8 +2,6 @@ import SwiftUI
 
 #if canImport(UIKit)
     import UIKit
-#elseif canImport(AppKit)
-    import AppKit
 #endif
 
 // Debug UI audits can force accessibility semantics before the first app view mounts. Production
@@ -30,14 +28,6 @@ extension EnvironmentValues {
         sippedAccessibilityOverride.increasedContrast.map {
             $0 ? ColorSchemeContrast.increased : .standard
         } ?? colorSchemeContrast
-    }
-
-    var sippedEffectiveReduceTransparency: Bool {
-        sippedAccessibilityOverride.reduceTransparency ?? accessibilityReduceTransparency
-    }
-
-    var sippedEffectiveReduceMotion: Bool {
-        sippedAccessibilityOverride.reduceMotion ?? accessibilityReduceMotion
     }
 }
 
@@ -687,19 +677,6 @@ enum SippedImageTintPreference {
 
         return normalized
     }
-
-    static func tintScale(for rawValue: Double) -> Double {
-        0.5 + snappedIntensity(for: rawValue)
-    }
-
-    static func cacheSignature(theme: SippedAppTheme, isEnabled: Bool, intensity: Double) -> String? {
-        guard isEnabled else { return nil }
-
-        // Quantise the slider before building cache keys so tiny floating-point drift does not
-        // create a huge number of near-identical variants on disk.
-        let quantizedIntensity = Int((snappedIntensity(for: intensity) * 1000).rounded())
-        return "\(theme.rawValue)-\(quantizedIntensity)"
-    }
 }
 
 nonisolated enum SippedShareCardAppearanceMode: String, CaseIterable, Identifiable, Hashable, Sendable {
@@ -770,25 +747,12 @@ struct SippedShareCardStyle: Equatable {
         primaryText.opacity(appearance == .dark ? 0.10 : 0.16)
     }
 
-    var elevatedSurface: Color {
-        appearance == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.48)
-    }
-
     var surfaceStroke: Color {
         primaryText.opacity(appearance == .dark ? 0.18 : 0.13)
     }
 
     var strongSurfaceStroke: Color {
         primaryText.opacity(appearance == .dark ? 0.28 : 0.20)
-    }
-
-    var shadow: Color {
-        Color.black.opacity(appearance == .dark ? 0.34 : 0.18)
-    }
-
-    func foreground(for color: Color) -> Color {
-        // Bright share-card accents need dark text in the light citrus/blue themes, while deep accents keep white readable.
-        theme.accentForeground
     }
 }
 
@@ -1252,166 +1216,6 @@ struct SippedShareCardBackground: View {
                 endPoint: .bottom
             )
         }
-    }
-}
-
-extension Color {
-    static var monsterGreen: Color {
-        SippedAppTheme.current.accent
-    }
-
-    static var monsterPrimaryText: Color {
-        // Primary copy uses appearance-aware contrast so themed surfaces can still carry readable text.
-        appearanceColor(
-            light: Color(red: 0.09, green: 0.11, blue: 0.10),
-            dark: Color(red: 0.97, green: 0.98, blue: 0.99)
-        )
-    }
-
-    static var monsterInverseText: Color {
-        // Inverse text is used on tinted hero cards, badges, and overlays that sit above the main theme surfaces.
-        appearanceColor(
-            light: Color.white,
-            dark: Color(red: 0.98, green: 0.99, blue: 1.00)
-        )
-    }
-
-    static var monsterOnAccent: Color {
-        // Accent chips need their own foreground colour because some themes use deep berry/grape accents and
-        // others use bright citrus or blue accents.
-        return SippedAppTheme.current.accentForeground
-    }
-
-    static var successGreen: Color {
-        themedColor(\.success)
-    }
-
-    static var monsterFavourite: Color {
-        // Favourites use their own accent so they can read as collectible highlights instead of error/destructive UI.
-        themedColor(\.favourite)
-    }
-
-    static var monsterOnFavourite: Color {
-        // Favourite accents intentionally stay warm and bright across themes, so a dark foreground keeps icons legible.
-        Color(red: 0.12, green: 0.09, blue: 0.04)
-    }
-
-    static var statOrange: Color {
-        themedColor(\.warning)
-    }
-
-    static var statYellow: Color {
-        themedColor(\.rating)
-    }
-
-    static var statRed: Color {
-        themedColor(\.danger)
-    }
-
-    static var statMint: Color {
-        themedColor(\.success)
-    }
-
-    static var flavourTag: Color {
-        themedColor(\.flavourTag)
-    }
-
-    static var flavourRating: Color {
-        themedColor(\.flavourRating)
-    }
-
-    static var editionTag: Color {
-        themedColor(\.editionTag)
-    }
-
-    static var calendarHeatmap: Color {
-        // This gives screens a single place to ask for the calendar accent without exposing theme internals.
-        SippedAppTheme.current.calendarHeatmapColor
-    }
-
-    static var monsterBackground: Color {
-        themedColor(\.background)
-    }
-
-    static var monsterCard: Color {
-        themedColor(\.card)
-    }
-
-    static var monsterCardElevated: Color {
-        themedColor(\.elevatedCard)
-    }
-
-    static var monsterSecondaryText: Color {
-        themedColor(\.secondaryText)
-    }
-
-    static var monsterDivider: Color {
-        themedColor(\.divider)
-    }
-
-    static var monsterSurfaceStroke: Color {
-        // Shared card and chip outlines stay subtle, but still theme-aware, by deriving from the primary text tone.
-        monsterPrimaryText.opacity(0.10)
-    }
-
-    static var monsterSurfaceStrokeStrong: Color {
-        monsterPrimaryText.opacity(0.18)
-    }
-
-    static var monsterOverlaySurface: Color {
-        // Overlay fills are used by share cards and image placeholders that need a translucent panel above gradients.
-        monsterInverseText.opacity(0.08)
-    }
-
-    static var monsterInverseMutedText: Color {
-        monsterInverseText.opacity(0.72)
-    }
-
-    static var monsterShadow: Color {
-        appearanceColor(
-            light: Color.black,
-            dark: Color.black
-        )
-    }
-
-    private static func themedColor(_ keyPath: KeyPath<SippedThemePalette, Color>) -> Color {
-        #if canImport(UIKit)
-            Color(
-                UIColor { traits in
-                    let palette =
-                        traits.userInterfaceStyle == .dark
-                        ? SippedAppTheme.current.darkPalette
-                        : SippedAppTheme.current.lightPalette
-                    return UIColor(palette[keyPath: keyPath])
-                })
-        #elseif canImport(AppKit)
-            Color(
-                nsColor: NSColor(name: nil) { appearance in
-                    let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    let palette =
-                        isDark ? SippedAppTheme.current.darkPalette : SippedAppTheme.current.lightPalette
-                    return NSColor(palette[keyPath: keyPath])
-                })
-        #else
-            SippedAppTheme.current.lightPalette[keyPath: keyPath]
-        #endif
-    }
-
-    private static func appearanceColor(light: Color, dark: Color) -> Color {
-        #if canImport(UIKit)
-            Color(
-                UIColor { traits in
-                    traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
-                })
-        #elseif canImport(AppKit)
-            Color(
-                nsColor: NSColor(name: nil) { appearance in
-                    let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    return NSColor(isDark ? dark : light)
-                })
-        #else
-            light
-        #endif
     }
 }
 
