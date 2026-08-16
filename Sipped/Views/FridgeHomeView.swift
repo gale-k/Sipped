@@ -1,12 +1,6 @@
 import SwiftData
 import SwiftUI
 
-private struct FridgeCanLogRequest: Identifiable {
-  let brandID: BrandID
-
-  var id: BrandID { brandID }
-}
-
 struct FridgeHomeView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @EnvironmentObject private var fridgeLayoutController: FridgeLayoutController
@@ -24,7 +18,7 @@ struct FridgeHomeView: View {
   @Binding var navigationPath: [AppRoute]
   @State private var visibleRecordOrder: [PersistentIdentifier] = []
   @State private var trackingSelectionHint: TrackingRouteSelectionHint?
-  @State private var canLogRequest: FridgeCanLogRequest?
+  @State private var canLogRequest: NewDrinkPresentationRequest?
   @State private var showingMissingLogBrandAlert = false
   @State private var saveToast: SaveToastPayload?
   // Collection destinations are pushed and destroyed independently, while this Fridge root stays
@@ -135,7 +129,7 @@ struct FridgeHomeView: View {
       // picker below can change it; later navigation changes cannot move the saved record.
       CanFormView(
         trackingContext: TrackingRecordContext(brandID: request.brandID),
-        selectableBrandIDs: enabledLogBrands.map(\.id),
+        selectableBrandIDs: request.selectableBrandIDs,
         onSave: { saveToast = $0 }
       )
     }
@@ -245,31 +239,17 @@ struct FridgeHomeView: View {
     )
   }
 
-  private var enabledLogBrands: [BrandPreference] {
-    // A new tracking record needs one durable brand identity. Disabled and incomplete preferences
-    // remain preserved in Settings but are not offered as destinations for a fresh can.
-    brandPreferencesController.document.orderedBrands.filter {
-      $0.isEnabled && $0.hasUserManagedIdentity
-    }
-  }
-
   private func beginLoggingCan() {
-    guard !enabledLogBrands.isEmpty else {
+    guard let request = NewDrinkBrandPolicy.request(
+      forFridgeScope: activeScope,
+      preferences: brandPreferencesController.document
+    ) else {
       showingMissingLogBrandAlert = true
       return
     }
-
-    // Start with the active brand when possible, while the Fridge-only picker inside CanFormView
-    // remains available for changing the destination before saving.
-    let initialBrandID: BrandID
-    if case .brand(let brandID) = activeScope,
-      enabledLogBrands.contains(where: { $0.id == brandID })
-    {
-      initialBrandID = brandID
-    } else {
-      initialBrandID = enabledLogBrands[0].id
-    }
-    canLogRequest = FridgeCanLogRequest(brandID: initialBrandID)
+    // The shared policy preserves the existing active-brand preference and picker order while the
+    // widget route can apply the stricter configured-scope variant of the same eligibility rules.
+    canLogRequest = request
   }
 
   private var fridge: some View {

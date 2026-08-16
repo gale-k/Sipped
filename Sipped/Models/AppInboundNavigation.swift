@@ -1,6 +1,12 @@
 import Combine
 import Foundation
 
+// Presentation events are versioned route payloads rather than durable navigation-stack entries.
+// The new-drink case opens the existing form and never performs a data mutation on route receipt.
+nonisolated enum AppPresentation: String, Codable, Equatable, Hashable, Sendable {
+  case newDrink = "new-drink"
+}
+
 // An inbound request describes the complete destination selected by a URL or notification. Log
 // and Random identifiers are compatibility inputs that RootView presents from Fridge, while the
 // path continues to contain only lightweight AppRoute values.
@@ -8,11 +14,18 @@ nonisolated struct AppNavigationRequest: Codable, Equatable, Hashable, Sendable 
   let selectedTab: AppTab
   let scope: BrandScope
   let path: [AppRoute]
+  let presentation: AppPresentation?
 
-  init(selectedTab: AppTab, scope: BrandScope, path: [AppRoute] = []) {
+  init(
+    selectedTab: AppTab,
+    scope: BrandScope,
+    path: [AppRoute] = [],
+    presentation: AppPresentation? = nil
+  ) {
     self.selectedTab = selectedTab
     self.scope = scope
     self.path = path
+    self.presentation = presentation
   }
 
   static let fridge = AppNavigationRequest(selectedTab: .home, scope: .allEnabled)
@@ -128,6 +141,17 @@ nonisolated enum AppRouteValidator {
       )
     }
 
+    guard presentationHasValidGrammar(request) else {
+      return recovery(
+        for: request,
+        sourceDescription: sourceDescription,
+        reason: .unsupportedDestination,
+        brandID: request.scope.brandID,
+        preferences: preferences,
+        registry: registry
+      )
+    }
+
     guard pathHasValidGrammar(request.path, tab: request.selectedTab, scope: request.scope)
     else {
       return recovery(
@@ -190,6 +214,20 @@ nonisolated enum AppRouteValidator {
       }
     }
     return .ready(request)
+  }
+
+  private static func presentationHasValidGrammar(_ request: AppNavigationRequest) -> Bool {
+    guard let presentation = request.presentation else { return true }
+    switch presentation {
+    case .newDrink:
+      // Quick Log is a Home presentation over an empty durable stack. Include-disabled can never
+      // be supplied by a URL/widget because a new record requires an enabled destination brand.
+      guard request.selectedTab == .home, request.path.isEmpty else { return false }
+      switch request.scope {
+      case .allEnabled, .brand: return true
+      case .allIncludingDisabled: return false
+      }
+    }
   }
 
   static func rejectedURLRecovery(
@@ -709,6 +747,13 @@ nonisolated enum AppRouteURLCodec {
     if destination == ["home"] {
       return .fridge
     }
+    if destination == ["new-drink"] {
+      return AppNavigationRequest(
+        selectedTab: .home,
+        scope: .allEnabled,
+        presentation: .newDrink
+      )
+    }
     if destination == ["log"] {
       return AppNavigationRequest(selectedTab: .log, scope: .allEnabled)
     }
@@ -780,6 +825,13 @@ nonisolated enum AppRouteURLCodec {
     let destination = Array(path.dropFirst(2))
     if destination == ["collection"] {
       return .collection(brandID)
+    }
+    if destination == ["new-drink"] {
+      return AppNavigationRequest(
+        selectedTab: .home,
+        scope: scope,
+        presentation: .newDrink
+      )
     }
     if destination == ["wishlist"] {
       return AppNavigationRequest(
@@ -878,6 +930,23 @@ nonisolated enum AppRouteURLCodec {
   }
 
   private static func canonicalPath(for request: AppNavigationRequest) throws -> [String] {
+    if request.presentation == .newDrink,
+      request.selectedTab == .home,
+      request.path.isEmpty
+    {
+      switch request.scope {
+      case .allEnabled:
+        return ["global", "new-drink"]
+      case .brand(let brandID):
+        return ["brand", brandID.rawValue, "new-drink"]
+      case .allIncludingDisabled:
+        throw AppRouteURLCodecError.unsupportedDestination
+      }
+    }
+    guard request.presentation == nil else {
+      throw AppRouteURLCodecError.unsupportedDestination
+    }
+
     if request.scope == .allEnabled {
       if request.path.isEmpty {
         switch request.selectedTab {

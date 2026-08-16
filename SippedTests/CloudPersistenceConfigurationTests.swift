@@ -103,10 +103,15 @@ final class CloudPersistenceConfigurationTests: XCTestCase {
       cloudEntitlements["com.apple.developer.icloud-services"] as? [String],
       ["CloudKit"]
     )
-    XCTAssertEqual(cloudEntitlements["aps-environment"] as? String, "development")
+    // The source plist is shared by Debug and Release; the build setting supplies the effective
+    // development or production push value that is verified separately in signed archives.
+    XCTAssertEqual(
+      cloudEntitlements["aps-environment"] as? String,
+      "$(SIPPED_APS_ENVIRONMENT)"
+    )
     XCTAssertEqual(
       cloudEntitlements["com.apple.developer.aps-environment"] as? String,
-      "development"
+      "$(SIPPED_APS_ENVIRONMENT)"
     )
 
     let visionEntitlements = try propertyList("Sipped/SippedVision.entitlements")
@@ -129,12 +134,11 @@ final class CloudPersistenceConfigurationTests: XCTestCase {
       XCTAssertTrue(project.contains(requiredSetting), "Missing project setting \(requiredSetting)")
     }
 
-    // Both development and distribution builds use the deliberate TestFlight candidate number.
-    // Keeping this assertion next to the entitlement checks prevents an old build string from
-    // being uploaded after a persistence or CloudKit change.
+    // Both app and extension configurations use the deliberate TestFlight candidate number.
+    // Keeping all four settings together prevents an embedded extension version mismatch.
     XCTAssertEqual(
       project.components(separatedBy: "CURRENT_PROJECT_VERSION = 2;").count - 1,
-      2
+      4
     )
 
     // Debug keeps its convenient development identity, while Release allows automatic signing to
@@ -145,6 +149,42 @@ final class CloudPersistenceConfigurationTests: XCTestCase {
       ).count - 1,
       1
     )
+  }
+
+  func testWidgetTargetsShareOnlyTheIOSAppGroupContract() throws {
+    // Widgets are iOS-only, so the shared group belongs on the iOS app override and extension
+    // without broadening the already-reviewed macOS or visionOS entitlement surfaces.
+    let macEntitlements = try propertyList("Sipped/Sipped.entitlements")
+    let iOSEntitlements = try propertyList("Sipped/SippediOS.entitlements")
+    let visionEntitlements = try propertyList("Sipped/SippedVision.entitlements")
+    let widgetEntitlements = try propertyList("SippedWidgets/SippedWidgets.entitlements")
+    XCTAssertNil(macEntitlements["com.apple.security.application-groups"])
+    XCTAssertNil(visionEntitlements["com.apple.security.application-groups"])
+    XCTAssertEqual(
+      iOSEntitlements["com.apple.security.application-groups"] as? [String],
+      [SippedWidgetConstants.appGroupIdentifier]
+    )
+    XCTAssertEqual(
+      widgetEntitlements["com.apple.security.application-groups"] as? [String],
+      [SippedWidgetConstants.appGroupIdentifier]
+    )
+
+    // The app keeps its existing CloudKit capability, while the extension is deliberately limited
+    // to the snapshot container and therefore cannot open or migrate the production SwiftData store.
+    XCTAssertEqual(
+      iOSEntitlements["com.apple.developer.icloud-container-identifiers"] as? [String],
+      [SippedCloudContainer.identifier]
+    )
+    XCTAssertNil(widgetEntitlements["com.apple.developer.icloud-container-identifiers"])
+
+    let project = try sourceText("Sipped.xcodeproj/project.pbxproj")
+    for requiredSetting in [
+      "\"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]\" = Sipped/SippediOS.entitlements;",
+      "\"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]\" = Sipped/SippediOS.entitlements;",
+      "CODE_SIGN_ENTITLEMENTS = SippedWidgets/SippedWidgets.entitlements;",
+    ] {
+      XCTAssertTrue(project.contains(requiredSetting), "Missing widget setting \(requiredSetting)")
+    }
   }
 
   #if DEBUG && !os(visionOS)

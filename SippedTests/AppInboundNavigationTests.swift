@@ -39,6 +39,11 @@ final class AppInboundNavigationTests: XCTestCase {
     let packID = UUID()
     let requests: [AppNavigationRequest] = [
       .fridge,
+      AppNavigationRequest(
+        selectedTab: .home,
+        scope: .allEnabled,
+        presentation: .newDrink
+      ),
       AppNavigationRequest(selectedTab: .log, scope: .allEnabled),
       AppNavigationRequest(selectedTab: .random, scope: .allEnabled),
       AppNavigationRequest(selectedTab: .stats, scope: .allEnabled),
@@ -71,6 +76,11 @@ final class AppInboundNavigationTests: XCTestCase {
         path: [.notificationSettings]
       ),
       .collection(.redBull),
+      AppNavigationRequest(
+        selectedTab: .home,
+        scope: .brand(.redBull),
+        presentation: .newDrink
+      ),
       AppNavigationRequest(
         selectedTab: .home,
         scope: .brand(.redBull),
@@ -134,6 +144,86 @@ final class AppInboundNavigationTests: XCTestCase {
       let url = try AppRouteURLCodec.url(for: request)
       XCTAssertEqual(try AppRouteURLCodec.request(from: url), request, url.absoluteString)
     }
+  }
+
+  func testNewDrinkURLsRoundTripAsPresentationEventsWithoutInventingAStackRoute() throws {
+    let globalURL = try XCTUnwrap(URL(string: "sipped://v1/global/new-drink"))
+    let brandURL = try XCTUnwrap(URL(string: "sipped://v1/brand/red-bull/new-drink"))
+    let global = AppNavigationRequest(
+      selectedTab: .home,
+      scope: .allEnabled,
+      presentation: .newDrink
+    )
+    let brand = AppNavigationRequest(
+      selectedTab: .home,
+      scope: .brand(.redBull),
+      presentation: .newDrink
+    )
+
+    XCTAssertEqual(try AppRouteURLCodec.request(from: globalURL), global)
+    XCTAssertEqual(try AppRouteURLCodec.url(for: global), globalURL)
+    XCTAssertEqual(try AppRouteURLCodec.request(from: brandURL), brand)
+    XCTAssertEqual(try AppRouteURLCodec.url(for: brand), brandURL)
+    XCTAssertTrue(global.path.isEmpty)
+    XCTAssertTrue(brand.path.isEmpty)
+    XCTAssertEqual(
+      AppRouteValidator.validate(
+        brand,
+        preferences: enabledTwoBrandPreferences(),
+        inventory: AppNavigationInventory()
+      ),
+      .ready(brand)
+    )
+  }
+
+  func testNavigationRequestsFromBeforePresentationEventsStillDecode() throws {
+    // The optional presentation field was added for widgets. Omitting it must continue to decode
+    // every previously persisted startup destination as an ordinary navigation-only request.
+    let legacyJSON = #"{"selectedTab":"stats","scope":{"kind":"all-enabled"},"path":[]}"#
+
+    XCTAssertEqual(
+      try JSONDecoder().decode(
+        AppNavigationRequest.self,
+        from: try XCTUnwrap(legacyJSON.data(using: .utf8))
+      ),
+      AppNavigationRequest(selectedTab: .stats, scope: .allEnabled)
+    )
+  }
+
+  func testValidatorRejectsNewDrinkPresentationOutsideHomeAndRecoversDisabledBrand() {
+    let invalid = AppNavigationRequest(
+      selectedTab: .stats,
+      scope: .allEnabled,
+      presentation: .newDrink
+    )
+    XCTAssertEqual(
+      recoveryReason(
+        AppRouteValidator.validate(
+          invalid,
+          preferences: enabledTwoBrandPreferences(),
+          inventory: AppNavigationInventory()
+        )
+      ),
+      .unsupportedDestination
+    )
+
+    var preferences = enabledTwoBrandPreferences()
+    preferences.setEnabled(false, for: .redBull)
+    let disabled = AppNavigationRequest(
+      selectedTab: .home,
+      scope: .brand(.redBull),
+      presentation: .newDrink
+    )
+    XCTAssertEqual(
+      recoveryReason(
+        AppRouteValidator.validate(
+          disabled,
+          preferences: preferences,
+          inventory: AppNavigationInventory()
+        )
+      ),
+      .disabledBrand
+    )
   }
 
   func testURLParserRejectsMalformedAndUnsupportedInputs() throws {
