@@ -42,6 +42,9 @@ struct RootView: View {
     @State private var selectedTab: AppTab = .home
     @State private var hasMountedStats = false
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
+    @State private var newDrinkRequest: NewDrinkPresentationRequest?
+    @State private var showingMissingNewDrinkBrandAlert = false
+    @State private var newDrinkSaveToast: SaveToastPayload?
     @State private var hasRestoredStartup = false
     @State private var isRestoringStartup = false
     // Route application still rotates this presentation event for timeline deep links. Stats does
@@ -426,6 +429,12 @@ struct RootView: View {
                 notificationService: achievementNotificationService
             )
             .equatable()
+
+            #if os(iOS)
+            // The observer writes only a versioned scalar snapshot after committed changes. It is
+            // invisible and does not add another SwiftData query to the tab shell's render inputs.
+            SippedWidgetSnapshotObserver()
+            #endif
         }
         .sheet(item: presentedFridgeFeatureBinding) { feature in
             fridgeFeatureSheet(feature)
@@ -439,6 +448,22 @@ struct RootView: View {
                     }
                 }
         }
+        .sheet(item: presentedNewDrinkBinding) { request in
+            // Route receipt opens the existing form with the validated stable brand selection. No
+            // model is inserted until CanFormView's ordinary explicit Save action succeeds.
+            CanFormView(
+                trackingContext: TrackingRecordContext(brandID: request.brandID),
+                selectableBrandIDs: request.selectableBrandIDs,
+                onSave: { newDrinkSaveToast = $0 }
+            )
+        }
+        .alert("Add a brand first", isPresented: $showingMissingNewDrinkBrandAlert) {
+            Button("Manage Brands", action: openBrandManagement)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Sipped needs a brand before it can log a new can.")
+        }
+        .saveToast($newDrinkSaveToast)
     }
 
     @ViewBuilder
@@ -495,6 +520,25 @@ struct RootView: View {
                 presentedFridgeFeature = nextPresentation
             }
         )
+    }
+
+    private var presentedNewDrinkBinding: Binding<NewDrinkPresentationRequest?> {
+        Binding(
+            // Keep modal content below the opaque startup cover just like route-recovery sheets.
+            get: { isStartupCovered ? nil : newDrinkRequest },
+            set: { newDrinkRequest = $0 }
+        )
+    }
+
+    private func presentNewDrink(for scope: BrandScope) {
+        guard let request = NewDrinkBrandPolicy.request(
+            for: scope,
+            preferences: brandPreferencesController.document
+        ) else {
+            showingMissingNewDrinkBrandAlert = true
+            return
+        }
+        newDrinkRequest = request
     }
 
     private var homeTab: some View {
@@ -1097,6 +1141,11 @@ struct RootView: View {
         if selectedTab != result.selectedTab {
             prepareStatsLifecycleChange(from: selectedTab, to: result.selectedTab)
             selectedTab = result.selectedTab
+        }
+        if result.presentation == .newDrink {
+            // Resolve eligibility again at presentation time. A brand can be disabled or removed
+            // after WidgetKit rendered its snapshot but before the app consumes the queued URL.
+            presentNewDrink(for: request.scope)
         }
         scheduleNavigationSnapshot()
     }

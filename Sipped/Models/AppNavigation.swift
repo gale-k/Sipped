@@ -466,17 +466,20 @@ final class AppRouter: ObservableObject {
 nonisolated struct AppRouteApplicationResult: Equatable, Sendable {
   let selectedTab: AppTab
   let presentedFridgeFeature: FridgeFeaturePresentation?
+  let presentation: AppPresentation?
   let replaysStatsTimeline: Bool
   let presentsExactAchievement: Bool
 
   init(
     selectedTab: AppTab,
     presentedFridgeFeature: FridgeFeaturePresentation? = nil,
+    presentation: AppPresentation? = nil,
     replaysStatsTimeline: Bool,
     presentsExactAchievement: Bool
   ) {
     self.selectedTab = selectedTab
     self.presentedFridgeFeature = presentedFridgeFeature
+    self.presentation = presentation
     self.replaysStatsTimeline = replaysStatsTimeline
     self.presentsExactAchievement = presentsExactAchievement
   }
@@ -496,6 +499,9 @@ enum AppRouteApplicationCoordinator {
     statsRouter: AppRouter,
     settingsRouter: AppRouter
   ) -> Bool {
+    // A presentation is an event, not durable router state. Repeated widget taps must reach Root
+    // even when Home and its scope already match the requested destination exactly.
+    guard request.presentation == nil else { return false }
     // Exact achievement requests are presentation events as well as durable paths. They must pass
     // through even when their stored route matches so a dismissed detail sheet can reopen.
     guard !request.path.contains(where: {
@@ -550,6 +556,7 @@ enum AppRouteApplicationCoordinator {
       // Compatibility routes select Fridge before presenting their complete reusable flow.
       selectedTab: presentedFeature == nil ? request.selectedTab : .home,
       presentedFridgeFeature: presentedFeature,
+      presentation: request.presentation,
       replaysStatsTimeline: request.selectedTab == .stats && currentSelectedTab != .stats,
       // This remains true even when the stable path is identical. Root converts the event into a
       // fresh nonce so a repeated notification reopens a detail sheet without duplicate pushes.

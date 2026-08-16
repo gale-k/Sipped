@@ -139,6 +139,59 @@ final class AppNavigationTests: XCTestCase {
     )
   }
 
+  @MainActor
+  func testApplicationCoordinatorAlwaysReplaysNewDrinkPresentationEvents() {
+    let home = AppRouter(tab: .home)
+    let log = AppRouter(tab: .log)
+    let random = AppRouter(tab: .random)
+    let stats = AppRouter(tab: .stats)
+    let settings = AppRouter(tab: .settings)
+    let request = AppNavigationRequest(
+      selectedTab: .home,
+      scope: .allEnabled,
+      presentation: .newDrink
+    )
+
+    // Presentation requests are transient events, so an identical second widget tap must still
+    // reach RootView after the first form has been dismissed.
+    XCTAssertFalse(
+      AppRouteApplicationCoordinator.isAlreadyApplied(
+        request,
+        selectedTab: .home,
+        presentedFridgeFeature: nil,
+        homeRouter: home,
+        logRouter: log,
+        randomRouter: random,
+        statsRouter: stats,
+        settingsRouter: settings
+      )
+    )
+    let first = AppRouteApplicationCoordinator.apply(
+      request,
+      currentSelectedTab: .home,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+    let repeated = AppRouteApplicationCoordinator.apply(
+      request,
+      currentSelectedTab: .home,
+      homeRouter: home,
+      logRouter: log,
+      randomRouter: random,
+      statsRouter: stats,
+      settingsRouter: settings
+    )
+
+    XCTAssertEqual(first.presentation, .newDrink)
+    XCTAssertEqual(repeated.presentation, .newDrink)
+    XCTAssertEqual(repeated.selectedTab, .home)
+    XCTAssertEqual(home.scope, .allEnabled)
+    XCTAssertTrue(home.path.isEmpty)
+  }
+
   func testEveryRouteRoundTripsThroughStableCodableContract() throws {
     let backupID = UUID()
     let packID = UUID()

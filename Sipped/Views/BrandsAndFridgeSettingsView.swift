@@ -955,7 +955,9 @@ private struct BrandManagementView: View {
     {
       modelContext.delete(association)
     }
-    try modelContext.save()
+    // Use the authoritative save boundary so a successful brand-data deletion refreshes widgets,
+    // while a failed transaction rolls back before either app UI or shared snapshot can advance.
+    try modelContext.saveWithRollback()
   }
 
   private func moveBrandData(from sourceID: BrandID, to destinationID: BrandID) throws {

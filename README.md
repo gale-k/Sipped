@@ -6,6 +6,11 @@ A personal energy drink tracker for iOS, iPadOS, and macOS. Sipped is brand-neut
 create their own local brands, while existing installations keep every migrated brand and drink
 under the same stable identifiers.
 
+On iPhone and iPad, configurable **Quick Log**, **Total Logged**, and **Sipped Overview** Home
+Screen widgets provide scoped logging and Stats access without opening or migrating the app's data
+store from the extension. See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for configuration,
+metric, App Group, routing, stale-data, accessibility, and verification contracts.
+
 Card-oriented screens share one responsive 680-point content lane across iPhone, iPad, and macOS.
 See [Primary Content Layout](docs/PRIMARY_CONTENT_LAYOUT.md) before adding or resizing a page.
 
@@ -113,6 +118,19 @@ validation and fallback rules, and [Brand-aware Routing](docs/BRAND_ROUTING.md) 
 notifications, consume-once delivery and recovery states.
 The [Simplified Main Tabs](docs/SIMPLIFIED_MAIN_TABS.md) note documents the three-tab shell,
 Fridge-owned feature sheets, and compatibility behaviour for old state and deep links.
+
+### iOS Home Screen widgets
+
+- Configure each widget for explicit **All Enabled** scope or one stable enabled brand identity.
+- Open the existing new-drink form from **Quick Log**, with no record created until Save.
+- Show confirmed all-time/current-month totals in **Total Logged** and headline Stats metrics in
+  **Sipped Overview**, with distinct zero, missing, stale, and unavailable-brand states.
+- Share only an atomic versioned scalar snapshot through `group.Kai.Sipped`; the extension never
+  opens the SwiftData/CloudKit store or depends on a network request.
+- Follow Sipped theme accents, Dynamic Type, VoiceOver, and system full-colour, tinted, and accented
+  widget rendering.
+
+See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for the complete data and route contract.
 
 ### Collection
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**

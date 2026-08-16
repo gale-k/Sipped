@@ -2403,7 +2403,9 @@ nonisolated enum BackupRestorer {
             guard !shouldAbort() else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
-            try context.save()
+            // Restores are authoritative collection mutations too. Reusing the shared commit
+            // boundary refreshes widgets only after this background transaction succeeds.
+            try context.saveWithRollback()
             progress(total, total)
             return restoredCount
         } catch {

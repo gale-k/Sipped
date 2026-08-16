@@ -1,0 +1,93 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Add a brand first" : {
+
+    },
+    "All Enabled" : {
+
+    },
+    "Average" : {
+
+    },
+    "Brand" : {
+
+    },
+    "Brand unavailable" : {
+
+    },
+    "Choose All Enabled or one enabled brand." : {
+
+    },
+    "Choose another enabled brand in the widget settings." : {
+
+    },
+    "Enable a brand in Sipped before using this widget." : {
+
+    },
+    "Favourites" : {
+
+    },
+    "Logged" : {
+
+    },
+    "Most recent" : {
+
+    },
+    "No logged drinks yet" : {
+
+    },
+    "Open Sipped to refresh" : {
+
+    },
+    "Open Sipped to set up" : {
+
+    },
+    "Open the new drink form" : {
+
+    },
+    "Quick Log" : {
+
+    },
+    "Recent drink" : {
+
+    },
+    "Saved widget data is out of date." : {
+
+    },
+    "Show confirmed all-time and current-month logged drink totals." : {
+
+    },
+    "Sipped Overview" : {
+
+    },
+    "Sipped Scope" : {
+
+    },
+    "Sipped Widgets" : {
+
+    },
+    "See the matching Sipped Stats headline metrics at a glance." : {
+
+    },
+    "This month" : {
+
+    },
+    "Total Logged" : {
+
+    },
+    "Total logged" : {
+
+    },
+    "Tracked" : {
+
+    },
+    "Unavailable brand" : {
+
+    },
+    "Widget data is not available yet." : {
+
+    }
+  },
+  "version" : "1.0"
+}
