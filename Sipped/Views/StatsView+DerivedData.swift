@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Charts
 
 nonisolated struct StatsAnalysisTaskIdentity: Hashable {
     let request: StatsAnalysisRequest
@@ -33,13 +32,6 @@ extension StatsView {
 
     func statsAnalysisTaskIdentity(cans: [Can], tags: [Tag]) -> StatsAnalysisTaskIdentity {
         StatsAnalysisTaskIdentity(request: statsAnalysisRequest(cans: cans, tags: tags))
-    }
-
-    // Legacy Brand Statistics cache APIs accept an integer revision. Hashing the already-bounded
-    // request is O(1) with respect to relationships and remains stable for this process lifetime.
-    var statsDataSignature: Int {
-        (activeStatsRequest ?? currentStatsSnapshot?.request)?.hashValue
-            ?? statsAnalysisRequest(cans: cans, tags: tags).hashValue
     }
 
     private func statsPreferencesRevision(brandIDs: Set<BrandID>) -> Int {
@@ -440,83 +432,6 @@ extension StatsView {
         )
     }
 
-    var timelineBaselineDate: Date? {
-        let boughtFirst = filteredCans
-            .filter { $0.status == .bought || $0.status == .drank }
-            .map(\.dateAdded)
-            .min()
-        let drankFirst = filteredCans
-            .filter { $0.status == .drank }
-            .compactMap(\.dateDrank)
-            .min()
-
-        return [boughtFirst, drankFirst].compactMap { $0 }.min()
-    }
-
-    func timelineWithBaseline(_ points: [GrowthPoint], prefix: String) -> [GrowthPoint] {
-        guard let baseline = timelineBaselineDate else { return points }
-        if let first = points.first, first.date <= baseline, first.count == 0 {
-            return points
-        }
-        return [GrowthPoint(id: "\(prefix)-baseline", date: baseline, count: 0)] + points
-    }
-
-    func bucket(by keyPath: KeyPath<Can, [Tag]>) -> [CategoryBucket] {
-        var counts: [String: Int] = [:]
-
-        for can in filteredCans {
-            let tags = can[keyPath: keyPath]
-            if tags.isEmpty {
-                counts[statsCategoryLabel("Unspecified", can: can), default: 0] += 1
-            } else {
-                for tag in tags {
-                    counts[statsCategoryLabel(tag.name, can: can), default: 0] += 1
-                }
-            }
-        }
-
-        return counts.map { CategoryBucket(category: $0.key, count: $0.value) }
-            .sorted {
-                if $0.count == $1.count {
-                    return $0.category.localizedCaseInsensitiveCompare($1.category) == .orderedAscending
-                }
-                return $0.count > $1.count
-            }
-    }
-
-    func averageRatingBuckets(
-        by keyPath: KeyPath<Can, [Tag]>,
-        color: SippedThemeColor.Role
-    ) -> [AverageRatingBucket] {
-        var ratingsByTag: [String: [Double]] = [:]
-
-        for can in filteredCans where can.status == .drank && can.rating > 0 {
-            for tag in can[keyPath: keyPath] {
-                ratingsByTag[statsCategoryLabel(tag.name, can: can), default: []].append(can.rating)
-            }
-        }
-
-        return ratingsByTag.compactMap { name, ratings in
-            guard !ratings.isEmpty else { return nil }
-            let average = ratings.reduce(0, +) / Double(ratings.count)
-            return AverageRatingBucket(category: name, average: average, count: ratings.count, color: color)
-        }
-        .sorted {
-            if $0.average == $1.average {
-                if $0.count == $1.count {
-                    return $0.category.localizedCaseInsensitiveCompare($1.category) == .orderedAscending
-                }
-                return $0.count > $1.count
-            }
-            return $0.average > $1.average
-        }
-    }
-
-    func tagNames(for kind: TagKind) -> [String] {
-        Set(tags.filter { $0.kind == kind }.map { statsTagDisplayName($0) })
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
-
     func drinks(in category: String, by keyPath: KeyPath<Can, [Tag]>) -> [Can] {
         filteredCans
             .filter { can in
@@ -553,38 +468,6 @@ extension StatsView {
         let baseOpacity = bucket.count == 0 ? 0.35 : 1.0
         guard let selectedSillyRatingLabel else { return baseOpacity }
         return selectedSillyRatingLabel == bucket.ratingLabel ? baseOpacity : 0.22
-    }
-
-    func updateSelectedSillyRatingLabel(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
-        guard let plotFrame = proxy.plotFrame else {
-            selectedSillyRatingLabel = nil
-            return
-        }
-
-        let frame = geometry[plotFrame]
-        guard frame.contains(location) else {
-            selectedSillyRatingLabel = nil
-            return
-        }
-
-        let bucketWidth = frame.width / CGFloat(Self.ratingBreakdownValues.count)
-        guard bucketWidth > 0 else {
-            selectedSillyRatingLabel = nil
-            return
-        }
-
-        let bucketIndex = min(
-            max(Int((location.x - frame.minX) / bucketWidth), 0),
-            Self.ratingBreakdownValues.count - 1
-        )
-        let rating = Self.ratingBreakdownValues[bucketIndex]
-        let label = String(format: "%.1f★", rating)
-
-        guard sillyRatingComparison.contains(where: { $0.ratingLabel == label && $0.count > 0 }) else {
-            selectedSillyRatingLabel = nil
-            return
-        }
-        selectedSillyRatingLabel = label
     }
 
     static func ratingValue(from label: String) -> Double? {
@@ -747,10 +630,6 @@ extension StatsView {
         return "\(brandName) · \(tag.name)"
     }
 
-    func relevantDate(_ can: Can) -> Date {
-        if can.status == .drank, let dateDrank = can.dateDrank { return dateDrank }
-        return can.dateAdded
-    }
 }
 
 struct StatsComparisonPickerSheet: View {

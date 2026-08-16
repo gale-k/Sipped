@@ -244,12 +244,3 @@ struct UnsupportedAppRouteView: View {
     .sippedScreenBackground()
   }
 }
-
-private extension BrandResolution {
-  var fallbackVisualForNavigation: BrandFallbackVisual {
-    switch self {
-    case .known(let definition): definition.fallbackVisual
-    case .unknown(let definition): definition.fallbackVisual
-    }
-  }
-}

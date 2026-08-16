@@ -1545,14 +1545,6 @@ enum ExpeditionStore {
         ExpeditionDrinkSnapshot(backupID: can.backupID, name: can.name, statusRawValue: can.status.rawValue)
     }
 
-    nonisolated static func associationSnapshot(_ association: GlobalDrinkAssociation) -> ExpeditionAssociationSnapshot {
-        ExpeditionAssociationSnapshot(
-            globalDrinkKey: association.globalDrinkKey,
-            targetDrinkBackupID: association.targetDrinkBackupID,
-            requiresResolution: association.requiresResolution
-        )
-    }
-
     nonisolated private static func brandAssignmentIndex(
         packs: [ExpeditionPack],
         associations: [GlobalDrinkAssociation],

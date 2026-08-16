@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Charts
 
 extension StatsView {
     // One shared analytics value keeps the screen and its tests on the same eligibility rules.
@@ -229,35 +228,8 @@ extension StatsView {
         sillyStatsAnalytics.average(for: can)
     }
 
-    func sillyAverage(_ ratings: [Double]) -> Double? {
-        sillyStatsAnalytics.average(ratings)
-    }
-
     func sillyKey(for can: Can) -> PersistentIdentifier {
         // Store identity remains unique even when migrated records share a brand and backup UUID.
         can.persistentModelID
-    }
-
-    func nearestScatterKey(
-        at location: CGPoint,
-        proxy: ChartProxy,
-        geometry: GeometryProxy
-    ) -> PersistentIdentifier? {
-        guard let plotFrame = proxy.plotFrame else { return nil }
-        let origin = geometry[plotFrame].origin
-        let plotLocation = CGPoint(x: location.x - origin.x, y: location.y - origin.y)
-        let plotSize = proxy.plotSize
-        guard plotLocation.x >= 0,
-              plotLocation.y >= 0,
-              plotLocation.x <= plotSize.width,
-              plotLocation.y <= plotSize.height,
-              let values: (Double, Double) = proxy.value(at: plotLocation, as: (Double, Double).self) else {
-            return nil
-        }
-        return sillyScatterRows.min {
-            let lhsDistance = pow($0.taste - values.0, 2) + pow($0.chaos - values.1, 2)
-            let rhsDistance = pow($1.taste - values.0, 2) + pow($1.chaos - values.1, 2)
-            return lhsDistance < rhsDistance
-        }?.id
     }
 }

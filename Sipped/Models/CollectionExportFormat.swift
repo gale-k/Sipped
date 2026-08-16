@@ -736,27 +736,6 @@ enum CollectionExporter {
         }
     }
 
-    private static func projectedAchievementHistory(
-        _ document: AchievementNotificationHistoryDocument?,
-        selection: BackupExportSelection
-    ) -> AchievementNotificationHistoryDocument? {
-        guard let document else { return nil }
-        switch selection {
-        case .completeApp:
-            return document
-        case .preferencesOnly:
-            return nil
-        case .selectedBrand(let brandID):
-            return AchievementNotificationHistoryDocument(
-                version: document.version,
-                handledIdentities: document.handledIdentities.filter {
-                    $0.scopeRaw == AchievementNotificationIdentity.brandScopeRawValue
-                        && $0.brandIDRaw == brandID.rawValue
-                }
-            )
-        }
-    }
-
     private static func normalisedTagKey(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
     }

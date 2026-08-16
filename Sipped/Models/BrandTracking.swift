@@ -82,14 +82,6 @@ nonisolated struct BrandTrackingSnapshot: Hashable, Sendable {
   let explicitCaffeineMilligrams: Int?
   let explicitTaurineMilligrams: Int?
   let explicitSugarGrams: Int?
-
-  var activityDate: Date {
-    switch status {
-    case .drank: dateDrank ?? dateBought ?? dateAdded
-    case .bought: dateBought ?? dateAdded
-    case .wishlist: dateAdded
-    }
-  }
 }
 
 extension BrandTrackingSnapshot {

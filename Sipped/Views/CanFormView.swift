@@ -790,25 +790,6 @@ struct CanFormView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func optionalMenu<Selection: CanMetadataPreset, Content: View>(
-        _ title: String,
-        selection: Binding<Selection?>,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
-            // "Skip" keeps the field optional so the form still feels like a quick log screen.
-            Picker(title, selection: selection) {
-                Text("Skip").tag(nil as Selection?)
-                content()
-            }
-            .pickerStyle(.menu)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func dateToggleRow(title: String, isOn: Binding<Bool>, date: Binding<Date>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(title, isOn: isOn)
