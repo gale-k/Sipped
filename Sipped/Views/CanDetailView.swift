@@ -60,6 +60,9 @@ struct CanDetailView: View {
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     @EnvironmentObject private var sipLogAnimator: SipLoggingAnimationCoordinator
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var packagingFamilies: [DrinkFamily]
+    @Query private var packagingVariants: [PackagingVariant]
+    @Query private var packagingLinks: [PackagingVariantLink]
     @Namespace private var photoViewerNamespace
     @StateObject private var detailCache = CanDetailCache()
     // Observation keeps phase publications scoped to the one-point timing overlay instead of
@@ -128,6 +131,36 @@ struct CanDetailView: View {
             for: routeIdentity,
             drinkKey: can.catalogueDrinkKey
         )
+    }
+
+    private var packagingVariantResolution: PackagingVariantResolution {
+        PackagingVariantStore.resolve(
+            can: can,
+            families: packagingFamilies,
+            variants: packagingVariants,
+            links: packagingLinks
+        )
+    }
+
+    private var hasPackagingVariantLink: Bool {
+        // Catalogue identity alone never makes packaging visible. Detail shows this optional
+        // section only after an explicit live assignment has been saved for the physical record.
+        PackagingVariantStore.activeLink(for: can, links: packagingLinks) != nil
+    }
+
+    private var storySharingFamily: DrinkFamily? {
+        // Only a completely resolved explicit assignment offers family sharing. A partially
+        // hydrated or invalid link keeps the ordinary package-specific story editor available.
+        guard case .resolved = packagingVariantResolution,
+              let link = PackagingVariantStore.activeLink(for: can, links: packagingLinks),
+              let family = PackagingVariantStore.canonicalFamily(
+                id: link.familyID,
+                families: packagingFamilies
+              ),
+              family.brandIDRaw == can.brandIDRaw else {
+            return nil
+        }
+        return family
     }
 
     private var exactVerifiedNutrition: VerifiedNutrition? {
@@ -338,6 +371,10 @@ struct CanDetailView: View {
 
                 contextSection
 
+                if hasPackagingVariantLink {
+                    packagingVariantSection
+                }
+
                 datesSection
 
                 infoSection
@@ -514,7 +551,11 @@ struct CanDetailView: View {
             // route's display payload so the edited text is immediate without rescanning records.
             refreshSelectedDetailDisplay()
         }) {
-            CanStoryEditorView(can: can)
+            CanStoryEditorView(
+                can: can,
+                family: storySharingFamily,
+                packagingLinks: packagingLinks
+            )
         }
         .canPhotoViewerPresentation(
             item: $presentedPhotoViewer,
@@ -1006,6 +1047,61 @@ struct CanDetailView: View {
                     metadataChip(label: "Drank", value: dateDrank.formatted(date: .abbreviated, time: .omitted))
                 }
             }
+        }
+    }
+
+    private var packagingVariantSection: some View {
+        compactSection(title: "Packaging", systemImage: "shippingbox") {
+            NavigationLink {
+                PackagingVariantsView(
+                    anchorCan: can,
+                    allCans: allCans,
+                    navigationPath: $navigationPath
+                )
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Packaging Variant")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.secondaryText)
+                        switch packagingVariantResolution {
+                        case .unassigned:
+                            Text("Not specified")
+                                .font(.subheadline.bold())
+                        case .resolved(let variant):
+                            Text(variant.displayLabel)
+                                .font(.subheadline.bold())
+                            let details = [variant.periodDescription, variant.market]
+                                .compactMap { $0 }
+                            if !details.isEmpty {
+                                Text(details.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(SippedThemeColor.secondaryText)
+                            }
+                        case .downloading:
+                            Text("Packaging variant is still downloading")
+                                .font(.subheadline.bold())
+                        case .invalidStoredLink:
+                            Text("Packaging variant needs attention")
+                                .font(.subheadline.bold())
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background(
+                    SippedThemeColor.elevatedCard,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("can-detail.packaging-variants")
+            .accessibilityHint("Shows every packaging variant and its exact physical records.")
         }
     }
 

@@ -10,7 +10,7 @@ private CloudKit release. A checked box means that the named environment produce
 evidence; automated coverage is not presented as proof of a physical-device, remote CloudKit or
 TestFlight result.
 
-CloudKit is synchronisation, not a point-in-time backup. Manual version 15 ZIP backups remain the
+CloudKit is synchronisation, not a point-in-time backup. Manual version 16 ZIP backups remain the
 point-in-time recovery path, while readable version 13 archives remain merge-only and version 14
 archives retain their original V4 identity contract.
 
@@ -67,7 +67,7 @@ Status meanings:
 | ADOPT-01 | Existing V3 collection copies to V4 without reopening V3 with CloudKit | `SippedCloudAdoptionSafetyTests`, `SippedSchemaV4Tests` | Existing-user physical iPhone reached verified cloud V4 `.available` state | Automated and physical iPhone pass |
 | ADOPT-02 | Verified v13 safety backup is created before the first V4 write | `SippedCloudAdoptionSafetyTests` | Stale generation was retained, refreshed generation verified and share action remained available | Automated and physical iPhone pass; independently opening exported ZIP remains pending |
 | ADOPT-03 | One authoritative installation seeds the private database once | `testExplicitAuthoritySeedsExactlyOnceAfterManagedSetupAndExport` | Physical iPhone reached the post-export, verified-lease `.available` checkpoint; the Development Console exposes the content-free seed-lease type | Automated, physical iPhone and Console inspection pass |
-| ADOPT-04 | Counts, identities, payloads, photos, relationships and portable settings match | `SippedCloudAdoptionSafetyTests` | iPhone and Mac independently showed 35 tracked, 33 logged, 2 bought and 5 favourites; the inspected can identity, payload and photo also matched | Automated and partial live cross-platform pass; a complete relationship and portable-preference ledger remains pending |
+| ADOPT-04 | Counts, identities, payloads, photos, relationships, packaging graph and portable settings match | `SippedCloudAdoptionSafetyTests`, `PackagingVariantTests` | iPhone and Mac independently showed 35 tracked, 33 logged, 2 bought and 5 favourites; the inspected can identity, payload and photo also matched | Automated and partial live cross-platform pass; a complete relationship, packaging and portable-preference ledger remains pending |
 | ADOPT-05 | Interrupted adoption resumes the same operation and identities | `testVerifiedSameOperationLeaseResumesWithoutWaitingForAnotherExport`, `testSeedWrittenResumeUsesDurableExportEvidenceWithoutASecondExport` | Terminate at each displayed checkpoint and relaunch | Automated pass; manual pending |
 | ADOPT-06 | Failed verification selects the preserved local V4 copy and keeps V3/ZIP evidence | `SippedCloudAdoptionControllerTests` rollback and projection tests | Force a failed verification and inspect the recovery files | Automated pass; manual pending |
 
@@ -141,6 +141,15 @@ was performed.
 | RELEASE-04 | Internal TestFlight iPhone uses Production and passes the release-candidate baseline | Build number, device/OS, signed entitlements and results | Blocked pending a distribution-signed iPhone archive and internal TestFlight upload |
 | RELEASE-05 | Internal TestFlight macOS uses Production and passes the release-candidate baseline | Build number, Mac/OS, signed entitlements and results | Blocked pending a distribution-signed macOS archive and internal TestFlight upload |
 | RELEASE-06 | visionOS is deliberately excluded from cloud sync | `SippedVision.entitlements` is empty; platform policy selects local V4 | Automated pass |
+
+### Additive V7 packaging schema gate
+
+The previously recorded V4 deployment does not approve this change: the additive V7 production schema remains unpromoted.
+**Blocked pending approval.** Do not select **Deploy Schema Changes** for
+the three packaging record types or their V6/V7 family-profile, story and tombstone fields until Kai has reviewed the
+generated Development schema and given fresh confirmation. Retain the before/after exports and
+record the explicitly approved promotion before treating any Production or TestFlight packaging
+sync result as evidence.
 
 ## Development-schema inspection record
 

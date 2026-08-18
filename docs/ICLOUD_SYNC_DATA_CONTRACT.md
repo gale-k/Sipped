@@ -2,10 +2,11 @@
 
 - Status: **normative implementation contract**
 - Applies to: GitHub issues [#145](https://github.com/gale-k/Sipped/issues/145),
-  [#146](https://github.com/gale-k/Sipped/issues/146) and
-  [#150](https://github.com/gale-k/Sipped/issues/150)
+  [#146](https://github.com/gale-k/Sipped/issues/146),
+  [#150](https://github.com/gale-k/Sipped/issues/150) and
+  [#233](https://github.com/gale-k/Sipped/issues/233)
 - Investigation: [#144](https://github.com/gale-k/Sipped/issues/144)
-- Last reviewed: 28 July 2026
+- Last reviewed: 16 August 2026
 
 ## Authority and scope
 
@@ -102,11 +103,35 @@ states otherwise.
 | `ExpeditionPack` and active state | Synchronised source | Installed user expedition state follows the user. One-active-pack-per-brand is enforced by deterministic reconciliation rather than `.unique`. |
 | `ExpeditionItem` | Synchronised source | Imported items and user notes are durable expedition data with immutable V4 sync identity. |
 | `GlobalDrinkAssociation` | Synchronised source | Manual/automatic links and unresolved state follow the user; conflicting links remain unresolved rather than silently retargeted. |
+| `DrinkFamily` | Synchronised source | Exact catalogue tuples or explicit UUIDs identify one same-brand underlying drink; mutable names, barcodes and photos never establish identity. |
+| `PackagingVariant` | Synchronised source | Stable variant ID, label, optional period/year, market, note, order, archive state and mutation clock are durable collector metadata. |
+| `PackagingVariantLink` | Synchronised source | A scalar Can/family/variant assignment follows the user. Partial hydration retains its IDs and renders a neutral downloading state instead of clearing intent. |
 | SwiftData `PersistentIdentifier` | Device-local implementation identity | A local object identifier is valid only inside one store. It must not be exposed as cross-device identity. |
 
 Drink history and consumption logs are not separate records in the current architecture. Their source
 is the synchronised `Can` status and date fields. Separately logged cans remain separate even when
 they share a `backupID`, catalogue drink, name, barcode or date.
+
+V5 is additive over V4: it opens the established store in place, reuses every unchanged V4 model
+type, and adds only the three packaging entities. Migrating an existing store creates no inferred
+families, variants or links. Logical duplicate and ownership rules are reconciled in code because
+CloudKit-backed Core Data models cannot use uniqueness constraints. See
+[Packaging variants](PACKAGING_VARIANTS.md).
+
+Initial adoption and explicitly reviewed additional-local-data recovery include the resolved V5
+packaging graph in their insert-only preflight and verification hash. An incomplete or conflicting
+family, variant or assignment fails before it can overwrite cloud content; unrelated cloud records
+remain untouched.
+
+V6 extends each family with its canonical shared name, aliases, overall/taste ratings and flavour
+tag IDs. The V5→V6 migration is lightweight; existing V5 families begin unseeded and application
+reconciliation selects the earliest linked Can deterministically before projecting that profile to
+all family members. Physical status, dates and packaging/context values remain separate Can data.
+
+V7 adds an optional shared Can Story to each family. Nil keeps stories package-specific; a value
+projects to every resolved family member and newly linked package. V7 retains the frozen model
+`isDeleted` fields for additive CloudKit migration, adds separate durable `isTombstoned` fields for
+live deletion, and keeps v16's JSON `isDeleted` key as the portable backup contract.
 
 ### Brand preference document
 
@@ -256,8 +281,8 @@ that every peer has received every change.
 
 - A new cloud-backed installation starts in hydration, not in empty-collection onboarding.
 - The first empty fetch is not evidence that the CloudKit private database is empty.
-- Base records may render before relationships. Missing tags, expedition links or brand preferences
-  use neutral fallbacks and update when the related record arrives.
+- Base records may render before relationships. Missing tags, expedition links, packaging
+  definitions or brand preferences use neutral fallbacks and update when the related record arrives.
 - Can metadata may render before its photo asset. Lists and editors must not block on asset download.
 - User edits made during a temporary delay remain local source changes and are exported later.
 - Default-brand or catalogue seeding must not run merely because remote import has not populated the
@@ -330,7 +355,7 @@ These are expected gaps, not permission to implement later issue scope in #146:
 | Restore already preserves duplicate `backupID` records and previews changed records. | Reuse these semantics with V4 sync identity and cloud-aware checkpoints. | #150, #153 |
 | Revision-aware, idempotent remote reconciliation observes successful managed imports; can forms three-way merge non-overlapping changes and review overlapping edits, while delete wins without reusing the deleted sync identity. | Retain live conflict evidence and finish deferred resilience verification before public release. | #151 and #168 complete; #171 |
 | iOS and macOS now share bounded ImageIO normalisation; thumbnails stay local, delayed assets have placeholders/retry, and managed-export failures preserve local bytes. | Retain cross-device hydration evidence; quota-recovery remains a public-release gate. | #152 complete; #171 |
-| Backup v14 preserves stable sync IDs, warns when sync is active and requires verified recovery checkpoints for replacement. | Retain manual ZIP backup after sync; verify cross-device restore behaviour before public release. | #153 complete; #171 |
+| Backup v16 preserves stable sync IDs and packaging graphs, warns when sync is active and requires verified recovery checkpoints for replacement. | Retain manual ZIP backup after sync; verify cross-device restore behaviour before public release. | #153 and #233 complete; #171 |
 | The Development schema and live iPhone/macOS baseline are verified; Production remains unpromoted and no TestFlight candidate has been uploaded. | Perform additive Production promotion and signed internal TestFlight verification, while #171 remains the public-release gate. | #154 |
 
 ## Acceptance map for issue #146

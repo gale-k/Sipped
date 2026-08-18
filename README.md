@@ -55,15 +55,18 @@ open. See
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md), plus
 [iCloud sync release verification](docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md).
 
-Manual ZIP backup remains available with iCloud Sync. Version 14 round-trips immutable V4 sync
-identities, exports only portable preferences, previews merge or scope replacement, and requires a
+Manual ZIP backup remains available with iCloud Sync. Version 16 round-trips immutable sync
+identities and packaging-variant graphs, exports only portable preferences, previews merge or scope replacement, and requires a
 verified local recovery ZIP plus a second confirmation before destructive replacement. See
 [iCloud-aware backup, import and restore](docs/ICLOUD_SYNC_BACKUP_RESTORE.md).
 
 The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
-named private V4 SwiftData configuration. The live runtime uses V4 only after a non-destructive,
+named private SwiftData configuration. The live runtime reaches additive V7 only after a non-destructive,
 hash-verified V3-to-V4 copy; tests, previews, fixtures, migrations, recovery and visionOS remain
-explicitly local. iPad also selects an explicit local V4 store for this release. See
+explicitly local. V5 adds drink-family, packaging-variant and assignment entities without changing
+physical records; V6 adds the family's shared taste profile, and V7 adds opt-in shared Can Stories
+plus durable family/variant deletion tombstones.
+iPad also selects an explicit local store. See
 [iCloud and CloudKit setup](docs/ICLOUD_SYNC_SETUP.md).
 
 ## Features
@@ -141,12 +144,19 @@ See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for the complete data and rou
 - Create any personal brand, including a familiar real-world name, without generating drinks or expeditions
 - Use the same searchable **Collection** and Pokédex-style **Shelf** layouts for every saved brand
 - Open every tracked drink in one full detail layout with photos, ratings and personal data
+- Group explicitly selected same-brand physical records into stable drink families and label,
+  order, archive, move or safely delete their packaging variants while sharing the underlying
+  name, aliases, overall/taste ratings and flavour tags across every linked package, with an
+  optional shared Can Story that can be switched back to package-specific copies without data loss
+- Show variant labels on Collection/Shelf cards, filter by presence or exact variant, and keep
+  **Not specified** as a valid state with packaging totals separate from tracked/Drank totals
 - Open **All Enabled Brands** to combine fridge-hidden enabled brands while keeping duplicate names distinct
 - See tracked and Drank record totals for every brand
 
 See [Brand-scoped Collections](docs/BRAND_COLLECTIONS.md) for record identity, filtering and route
 behaviour, and [Optional Wishlist Features](docs/OPTIONAL_WISHLIST_FEATURES.md) for the shared
-visibility policy and data-preservation contract.
+visibility policy and data-preservation contract. See [Packaging variants](docs/PACKAGING_VARIANTS.md)
+for stable family identity, linking, archive/deletion, CloudKit and backup rules.
 
 ### Appearance
 - Open a dedicated Appearance page from Settings for theme, app appearance, can-header, collection,
@@ -181,7 +191,8 @@ backup, and fallback guarantees.
 
 ### Search
 - Search within any saved brand or **All Enabled Brands** without merging equal names
-- Match names, aliases, local notes/stories, tags, sizes and verified/manual barcodes on device
+- Match names, aliases, local notes/stories, packaging labels/notes, tags, sizes and
+  verified/manual barcodes on device
 - Rank exact barcodes, canonical names and aliases above conservative prefix or text matches
 - Keep hidden enabled brands searchable while excluding disabled brands from ordinary results
 - Show every branded owner of a conflicting barcode and never guess a destination
@@ -236,10 +247,11 @@ migration, notification and disabled-brand rules.
 - Restore summary shows added / replaced / skipped counts
 - Preserve images, expeditions, themes, fridge preferences and scoped notification history while leaving local-only records untouched
 - Keep disabled and unknown-brand data stored without silently enabling it
-- Restore explicitly scoped Sipped v14 ZIP backups, while retained v13 archives remain readable
-  for merge-only recovery; raw JSON and versions 1–12 are intentionally unsupported
-- Backup v14 preserves immutable V4 sync identity and mutation metadata as well as stable brand and
-  imported-definition identity, aliases, manual barcodes, scoped tags, and expedition metadata
+- Restore explicitly scoped Sipped v16 ZIP backups, while retained v13–v15 archives remain readable;
+  v13 remains merge-only, and raw JSON and versions 1–12 are intentionally unsupported
+- Backup v16 preserves immutable sync identity and mutation metadata as well as stable brand,
+  imported-definition and packaging-family identity, aliases, manual barcodes, scoped tags,
+  expedition metadata, variant definitions and exact physical-record assignments
 - Per-device app icons, system permissions and recent activity are intentionally excluded
 
 See [JSON formats](docs/JSON_FORMATS.md) for the complete format inventory and

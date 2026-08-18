@@ -482,7 +482,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
         }
     }
 
-    func testVersionFifteenRoundTripsCanonicalRedBullSourceIntoUUIDOwner() throws {
+    func testCurrentBackupRoundTripsCanonicalRedBullSourceIntoUUIDOwner() throws {
         let ownerBrandID = BrandID(rawValue: "b96904c1-a25f-4ab6-bdaf-76c24da6a332")
         let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
         let target = Can(
@@ -510,7 +510,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
 
         let analysis = try analyse(snapshot: snapshot, existingCans: [])
 
-        XCTAssertEqual(analysis.export.version, 15)
+        XCTAssertEqual(analysis.export.version, 16)
         XCTAssertEqual(analysis.export.expeditions?.packs.first?.brandIDRaw, ownerBrandID.rawValue)
         XCTAssertEqual(
             analysis.export.expeditions?.packs.first?.items.first?.brandIDRaw,

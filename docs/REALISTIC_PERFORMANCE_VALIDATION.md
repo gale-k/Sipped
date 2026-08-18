@@ -126,16 +126,16 @@ app-owned leaked type. Physical footprint fell from 84.3 MB to 78.7 MB; peak foo
 Seven realistic fixture tests independently proved exact counts, stable identities, relationship
 roles, photo proportions, portable determinism, a non-future ten-year history and production Stats
 totals at all four scales.
-Generated v13, v14 and v15 archives restored the complete 100-record graph. The current v15
+Generated v13, v14, v15 and v16 archives restored the complete 100-record graph. The current v16
 5,000-record graph restored exactly 5,000 drinks, 168 tags, five packs, 5,000 items and 2,500
 associations:
 
 | Phase | Time |
 | --- | ---: |
-| Responsive model snapshot | 674 ms |
-| ZIP creation (16.76 MB) | 1,105 ms |
-| Analysis and validation | 4,952 ms |
-| One atomic restore commit | 8,231 ms |
+| Responsive model snapshot | 1,384 ms |
+| ZIP creation (16.75 MB) | 2,206 ms |
+| Analysis and validation | 10,251 ms |
+| One atomic restore commit | 17,033 ms |
 
 The complete existing backup/Expedition contract suite passed 32/32. Representative measurements
 were backup analysis 67 ms and commit 254 ms at 1,000 records, and Expedition file/paste analysis

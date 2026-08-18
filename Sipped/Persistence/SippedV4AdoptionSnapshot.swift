@@ -6,20 +6,28 @@ import SwiftData
 nonisolated struct SippedV4AdoptionSnapshot: Sendable {
   let content: SippedV3ToV4Snapshot
   let portable: SippedV4PortablePreferencesSnapshot
+  let packaging: SippedV5PackagingAdoptionSnapshot?
   let verification: SippedV4VerificationSnapshot
 
   @MainActor
   static func capture(from container: ModelContainer) throws -> Self {
     let content = try SippedV4VerificationSnapshot.contentSnapshot(from: container)
     let portable = try SippedV4PortablePreferencesSnapshot.capture(from: container)
+    let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
     let verification = try SippedV4VerificationSnapshot.expected(
       content: content,
-      portable: portable
+      portable: portable,
+      packaging: packaging
     )
     try SippedV4VerificationSnapshot.capture(from: container).verify(
       matches: verification
     )
-    return Self(content: content, portable: portable, verification: verification)
+    return Self(
+      content: content,
+      portable: portable,
+      packaging: packaging,
+      verification: verification
+    )
   }
 
   @MainActor
@@ -31,6 +39,10 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       portable,
       in: destination
     )
+    try packaging?.preflightInitialSeed(
+      in: destination,
+      incomingCanIdentities: content.cans.map { ($0.syncID, $0.brandIDRaw) }
+    )
     _ = try SippedV3ToV4Copy.copy(
       content,
       to: destination,
@@ -41,6 +53,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       to: destination,
       existingRecordPolicy: .insertOnly
     )
+    try packaging?.copy(to: destination)
     try SippedV4VerificationSnapshot.capture(from: destination).verify(
       matches: verification
     )

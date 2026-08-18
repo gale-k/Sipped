@@ -77,6 +77,9 @@ private struct UnifiedBrandCollectionView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
+  @Query private var packagingFamilies: [DrinkFamily]
+  @Query private var packagingVariants: [PackagingVariant]
+  @Query private var packagingLinks: [PackagingVariantLink]
   @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
   private var collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
@@ -210,6 +213,28 @@ private struct UnifiedBrandCollectionView: View {
 
   private var hasCatalogueEntries: Bool { overlay.entries.contains { $0.definition != nil } }
 
+  private var packagingVariantFilterOptions: [PackagingVariantFilterOption] {
+    var labelsByID: [UUID: String] = [:]
+    for record in recordSnapshots {
+      guard let id = record.packagingVariantID,
+            let label = record.packagingVariantLabel else { continue }
+      labelsByID[id] = label
+    }
+    return labelsByID.map { PackagingVariantFilterOption(id: $0.key, label: $0.value) }
+      .sorted {
+        let order = $0.label.localizedCaseInsensitiveCompare($1.label)
+        return order == .orderedSame
+          ? $0.id.uuidString < $1.id.uuidString
+          : order == .orderedAscending
+      }
+  }
+
+  private var allowsExactPackagingVariantFilter: Bool {
+    Set(recordSnapshots.compactMap {
+      $0.hasPackagingVariant ? $0.packagingFamilyIDRaw : nil
+    }).count == 1
+  }
+
   private var supportsCanTextureFilter: Bool {
     // Texture is a brand-level capability, so the filter only appears when at least one brand in
     // the current collection scope has enabled it.
@@ -245,6 +270,45 @@ private struct UnifiedBrandCollectionView: View {
     }
     hasher.combine(filter.missingDataOnly)
     hasher.combine(derivedRecords.revision(for: scope, preferences: preferences))
+    // Variant definitions and assignments are separate entities, so their mutation clocks must
+    // explicitly invalidate the detached Can snapshots used by filtering and search.
+    for family in packagingFamilies.sorted(by: PackagingVariantStore.familyMutationPrecedes) {
+      hasher.combine(family.syncID)
+      hasher.combine(family.revision)
+      hasher.combine(family.updatedAt)
+      hasher.combine(family.familyIDRaw)
+      hasher.combine(family.brandIDRaw)
+      hasher.combine(family.catalogueDrinkIDRaw)
+      hasher.combine(family.displayName)
+      hasher.combine(family.isArchived)
+      hasher.combine(family.isTombstoned)
+    }
+    for variant in packagingVariants.sorted(by: PackagingVariantStore.variantMutationPrecedes) {
+      hasher.combine(variant.syncID)
+      hasher.combine(variant.revision)
+      hasher.combine(variant.updatedAt)
+      hasher.combine(variant.familyIDRaw)
+      hasher.combine(variant.brandIDRaw)
+      hasher.combine(variant.displayLabel)
+      hasher.combine(variant.releaseYear)
+      hasher.combine(variant.periodLabel)
+      hasher.combine(variant.market)
+      hasher.combine(variant.distinguishingNote)
+      hasher.combine(variant.logicalOrder)
+      hasher.combine(variant.isArchived)
+      hasher.combine(variant.isTombstoned)
+    }
+    for link in packagingLinks.sorted(by: PackagingVariantStore.linkMutationPrecedes) {
+      hasher.combine(link.syncID)
+      hasher.combine(link.revision)
+      hasher.combine(link.updatedAt)
+      hasher.combine(link.canSyncID)
+      hasher.combine(link.variantID)
+      hasher.combine(link.familyIDRaw)
+      hasher.combine(link.brandIDRaw)
+      hasher.combine(link.isLinked)
+      hasher.combine(link.requiresResolution)
+    }
     return hasher.finalize()
   }
 
@@ -397,7 +461,9 @@ private struct UnifiedBrandCollectionView: View {
         availableAvailabilities: availableAvailabilities,
         supportsCanTexture: supportsCanTextureFilter,
         supportsCanStory: supportsCanStoryFilter,
-        hasCatalogueEntries: hasCatalogueEntries
+        hasCatalogueEntries: hasCatalogueEntries,
+        packagingVariantOptions: packagingVariantFilterOptions,
+        allowsExactPackagingVariant: allowsExactPackagingVariantFilter
       )
     }
     .sheet(item: $addRequest) { request in
@@ -491,7 +557,39 @@ private struct UnifiedBrandCollectionView: View {
         cacheHit: capture.wasCacheHit
       )
       guard !Task.isCancelled else { return }
-      recordSnapshots = capture.records
+      let linksByCanID: [UUID: PackagingVariantLink] = Dictionary(
+        grouping: packagingLinks.filter(\.isLinked),
+        by: \.canSyncID
+      ).compactMapValues { candidates -> PackagingVariantLink? in
+        guard let canSyncID = candidates.first?.canSyncID else { return nil }
+        return PackagingVariantStore.activeLink(canSyncID: canSyncID, links: candidates)
+      }
+      let variantsByID: [UUID: PackagingVariant] = Dictionary(
+        grouping: packagingVariants,
+        by: \.syncID
+      ).compactMapValues { candidates -> PackagingVariant? in
+        guard let variantID = candidates.first?.syncID else { return nil }
+        return PackagingVariantStore.canonicalVariant(id: variantID, variants: candidates)
+      }
+      let familiesByID: [String: DrinkFamily] = Dictionary(
+        grouping: packagingFamilies,
+        by: \.familyIDRaw
+      ).compactMapValues { candidates -> DrinkFamily? in
+        guard let familyIDRaw = candidates.first?.familyIDRaw else { return nil }
+        return PackagingVariantStore.canonicalFamily(
+          id: DrinkFamilyID(rawValue: familyIDRaw),
+          families: candidates
+        )
+      }
+      recordSnapshots = capture.records.map { record in
+        guard let syncID = record.syncID else { return record }
+        let link = linksByCanID[syncID]
+        return record.applyingPackaging(
+          link: link,
+          variant: link.flatMap { variantsByID[$0.variantID] },
+          family: link.flatMap { familiesByID[$0.familyIDRaw] }
+        )
+      }
       // The live index contains references only; expensive editable fields remain in value
       // snapshots, and visible cards resolve exact duplicate identities in O(1).
       liveRecordIndex = BrandCollectionLiveRecordIndex(cans: requestedCans)
@@ -717,6 +815,16 @@ private struct UnifiedBrandCollectionView: View {
     }
     .buttonStyle(.plain)
     .sippedPressableCard()
+    // Stable backup identity lets UI automation select one physical record even when several
+    // cards intentionally share the same drink and family display names.
+    .accessibilityIdentifier(
+      can.map { "brand-collection.record.\($0.backupID.uuidString.lowercased())" }
+        ?? "brand-collection.catalogue.\(entry.id)"
+    )
+    // The Button is the final accessibility element on iOS, so repeat the card's meaningful
+    // semantics here instead of allowing decorative rating labels to become its entire value.
+    .accessibilityLabel(collectionEntryAccessibilityLabel(for: entry))
+    .accessibilityValue(collectionEntryAccessibilityValue(for: entry))
     // A local tap can safely carry exact SwiftData identity even when the durable backup ID is
     // duplicated. Only a detached snapshot with no live match remains non-interactive.
     .disabled(entry.record != nil && can == nil)
@@ -732,6 +840,33 @@ private struct UnifiedBrandCollectionView: View {
           ? "Catalogue-only drinks cannot be selected for personal record actions."
           : ""
     )
+  }
+
+  private func collectionEntryAccessibilityLabel(for entry: BrandCollectionEntry) -> String {
+    var parts = [brandName(entry.brandID), entry.displayName]
+    if let variantLabel = entry.record?.packagingVariantLabel {
+      parts.append("packaging variant \(variantLabel)")
+    }
+    return parts.joined(separator: ", ")
+  }
+
+  private func collectionEntryAccessibilityValue(for entry: BrandCollectionEntry) -> String {
+    var parts: [String] = []
+    if entry.hasAmbiguousRecordIdentity {
+      parts.append("Identity needs recovery")
+    } else if let status = entry.status,
+              WishlistFeatureVisibility.presents(
+                status: status,
+                isEnabled: wishlistFeaturesEnabled
+              ) {
+      parts.append(status.rawValue)
+    } else if entry.status == nil {
+      parts.append("Not tracked")
+    }
+    if entry.rating > 0 { parts.append("rating \(entry.rating.formatted()) out of 5") }
+    if entry.isFavourite { parts.append("favourite") }
+    parts.append(contentsOf: entry.editionNames + entry.flavourNames + entry.specialTagNames)
+    return parts.joined(separator: ", ")
   }
 
   private func handleCollectionEntryTap(
@@ -914,6 +1049,17 @@ private struct UnifiedBrandCollectionView: View {
               #else
               .foregroundStyle(SippedThemeColor.secondaryText)
               #endif
+            let variantCount = Set(recordSnapshots.compactMap { record in
+              record.brandID == progress.id && record.hasPackagingVariant
+                ? record.packagingVariantID
+                : nil
+            }).count
+            if variantCount > 0 {
+              Text("Packaging variants collected: \(variantCount)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .accessibilityLabel("Packaging variants collected, \(variantCount)")
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1289,6 +1435,12 @@ private struct BrandCollectionCard: View {
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(SippedThemeColor.primaryText)
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+        if let variantLabel = entry.record?.packagingVariantLabel {
+          Label(variantLabel, systemImage: "shippingbox")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        }
         Text(metadata)
           .font(.caption)
           .foregroundStyle(SippedThemeColor.secondaryText)
@@ -1352,6 +1504,9 @@ private struct BrandCollectionCard: View {
     var parts = statusText.map { [$0] } ?? []
     if entry.rating > 0 { parts.append("rating \(entry.rating.formatted()) out of 5") }
     if entry.isFavourite { parts.append("favourite") }
+    if let variantLabel = entry.record?.packagingVariantLabel {
+      parts.append("packaging variant \(variantLabel)")
+    }
     parts.append(contentsOf: entry.editionNames + entry.flavourNames + entry.specialTagNames)
     if entry.hasMissingUserData { parts.append("missing some personal details") }
     if entry.isAdditionalRecordForCatalogueDrink { parts.append("additional tracking record") }
@@ -1472,6 +1627,12 @@ private struct BrandCollectionShelfCard: View {
           .font(.subheadline.weight(.bold))
           .foregroundStyle(SippedThemeColor.primaryText)
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+        if let variantLabel = entry.record?.packagingVariantLabel {
+          Label(variantLabel, systemImage: "shippingbox")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.secondaryText)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        }
         if isTried, entry.rating > 0 {
           StarRatingDisplay(rating: entry.rating, size: 11, spacing: 2)
         } else {
@@ -1549,8 +1710,11 @@ private struct BrandCollectionShelfCard: View {
   }
 
   private var accessibilityStatusValue: String {
-    if let presentedStatus { return presentedStatus.rawValue }
-    return entry.status == nil ? "Not tracked" : "Tracked drink"
+    var parts = [presentedStatus?.rawValue ?? (entry.status == nil ? "Not tracked" : "Tracked drink")]
+    if let variantLabel = entry.record?.packagingVariantLabel {
+      parts.append("packaging variant \(variantLabel)")
+    }
+    return parts.joined(separator: ", ")
   }
 }
 
@@ -1816,6 +1980,11 @@ private extension View {
   }
 }
 
+private struct PackagingVariantFilterOption: Identifiable {
+  let id: UUID
+  let label: String
+}
+
 // The unified collection keeps the full BrandCollectionFilter model, but presents it with the
 // compact chip-and-card controls used by the collection before the full-width Form redesign.
 private struct CompactBrandCollectionFilterSheet: View {
@@ -1832,6 +2001,8 @@ private struct CompactBrandCollectionFilterSheet: View {
   let supportsCanTexture: Bool
   let supportsCanStory: Bool
   let hasCatalogueEntries: Bool
+  let packagingVariantOptions: [PackagingVariantFilterOption]
+  let allowsExactPackagingVariant: Bool
 
   var body: some View {
     NavigationStack {
@@ -1842,6 +2013,7 @@ private struct CompactBrandCollectionFilterSheet: View {
           if hasTags { tagsCard }
           datesCard
           if supportsCanTexture || supportsCanStory { canAttributesCard }
+          packagingVariantsCard
           if !contextTagOptions.isEmpty { contextTagsCard }
           if scope == .allEnabled || scope == .allIncludingDisabled { brandsCard }
           if !availableAvailabilities.isEmpty { availabilityCard }
@@ -2039,6 +2211,43 @@ private struct CompactBrandCollectionFilterSheet: View {
         }
       }
     }
+  }
+
+  private var packagingVariantsCard: some View {
+    card(title: "Packaging Variants", systemImage: "shippingbox") {
+      VStack(alignment: .leading, spacing: 10) {
+        presenceFilterRow(
+          title: "Assignment",
+          hasLabel: "Has packaging variant",
+          hasNoLabel: "Not specified",
+          selection: $filter.packagingVariantFilter
+        )
+
+        if allowsExactPackagingVariant, !packagingVariantOptions.isEmpty {
+          Divider().opacity(0.4)
+          labelledSection("Exact variant") {
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+              BrandCollectionFilterChip(
+                label: "Any",
+                isSelected: filter.exactPackagingVariantID == nil
+              ) {
+                filter.exactPackagingVariantID = nil
+              }
+              ForEach(packagingVariantOptions) { option in
+                BrandCollectionFilterChip(
+                  label: option.label,
+                  isSelected: filter.exactPackagingVariantID == option.id
+                ) {
+                  filter.exactPackagingVariantID =
+                    filter.exactPackagingVariantID == option.id ? nil : option.id
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    .accessibilityIdentifier("collection-filter.packaging-variants")
   }
 
   private func presenceFilterRow(

@@ -248,12 +248,12 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
             data: try JSONEncoder().encode(metrics),
             uniformTypeIdentifier: "public.json"
         )
-        attachment.name = "issue-198-backup-v13-v14-v15-realistic-100.json"
+        attachment.name = "issue-198-backup-v13-v14-v15-v16-realistic-100.json"
         attachment.lifetime = .keepAlways
         add(attachment)
     }
 
-    func testV15UpperBoundBackupPhasesRestoreExactDurableState() async throws {
+    func testV16UpperBoundBackupPhasesRestoreExactDurableState() async throws {
         let specification = try XCTUnwrap(
             SippedRealisticPerformanceFixtureSpecification(canCount: 5_000)
         )
@@ -271,7 +271,10 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
 
         let archiveStartedAt = CFAbsoluteTimeGetCurrent()
         let archiveWorker = Task.detached(priority: .userInitiated) {
-            try CollectionExporter.makeZipData(snapshot: snapshot, version: 15)
+            try CollectionExporter.makeZipData(
+                snapshot: snapshot,
+                version: CollectionExporter.currentVersion
+            )
         }
         let archiveData = try await archiveWorker.value
         let archiveMilliseconds = elapsedMilliseconds(since: archiveStartedAt)
@@ -301,7 +304,7 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
         let analysisMilliseconds = elapsedMilliseconds(since: analysisStartedAt)
         XCTAssertEqual(analysis.newCans.count, specification.canCount)
 
-        let targetContainer = try SippedStoreConfiguration.makeV4TestContainer()
+        let targetContainer = try SippedStoreConfiguration.makeV7TestContainer()
         let plan = try analysis.makeCommitPlan(
             replacingIDs: [],
             replacingExpeditionPackIDs: [],
@@ -313,7 +316,7 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
         let target = ModelContext(targetContainer)
 
         // Counts cover every persisted graph boundary in the fixture. Legacy field parity remains
-        // covered by the v13/v14/v15 test above, while this case proves current-format scale.
+        // covered by the v13-v16 test above, while this case proves current-format scale.
         XCTAssertEqual(try target.fetchCount(FetchDescriptor<Can>()), specification.canCount)
         XCTAssertEqual(try target.fetchCount(FetchDescriptor<Tag>()), specification.tagCount)
         XCTAssertEqual(
@@ -338,7 +341,7 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
         XCTAssertLessThanOrEqual(commitMilliseconds, 25_000)
 
         let metric = UpperBoundBackupMetric(
-            version: 15,
+            version: CollectionExporter.currentVersion,
             records: specification.canCount,
             tags: specification.tagCount,
             expeditionItems: specification.expeditionItemCount,
@@ -353,7 +356,7 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
             data: try JSONEncoder().encode(metric),
             uniformTypeIdentifier: "public.json"
         )
-        attachment.name = "issue-198-backup-v15-realistic-5000.json"
+        attachment.name = "issue-233-backup-v16-realistic-5000.json"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

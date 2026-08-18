@@ -13,10 +13,13 @@ nonisolated struct CollectionExport: Codable, Sendable {
     var backupScope: BackupExportScope?
     var personalisation: BackupPersonalisation?
     var achievementNotificationHistory: AchievementNotificationHistoryDocument?
+    // V16 adds stable drink-family, packaging-variant and per-record assignment data. Older
+    // readable archives decode nil and leave every restored physical record unassigned.
+    var packagingVariants: PackagingVariantBackupPayload?
 
     enum CodingKeys: String, CodingKey {
         case version, exportDate, cans, tagNutrition, expeditions
-        case backupScope, personalisation, achievementNotificationHistory
+        case backupScope, personalisation, achievementNotificationHistory, packagingVariants
     }
 
     init(
@@ -27,7 +30,8 @@ nonisolated struct CollectionExport: Codable, Sendable {
         expeditions: ExpeditionBackupPayload? = nil,
         backupScope: BackupExportScope? = nil,
         personalisation: BackupPersonalisation? = nil,
-        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil
+        achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil,
+        packagingVariants: PackagingVariantBackupPayload? = nil
     ) {
         self.version = version
         self.exportDate = exportDate
@@ -37,6 +41,7 @@ nonisolated struct CollectionExport: Codable, Sendable {
         self.backupScope = backupScope
         self.personalisation = personalisation
         self.achievementNotificationHistory = achievementNotificationHistory
+        self.packagingVariants = packagingVariants
     }
 
     init(from decoder: Decoder) throws {
@@ -51,6 +56,10 @@ nonisolated struct CollectionExport: Codable, Sendable {
         achievementNotificationHistory = try c.decodeIfPresent(
             AchievementNotificationHistoryDocument.self,
             forKey: .achievementNotificationHistory
+        )
+        packagingVariants = try c.decodeIfPresent(
+            PackagingVariantBackupPayload.self,
+            forKey: .packagingVariants
         )
     }
 }
@@ -295,10 +304,10 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 15
+    nonisolated static let currentVersion = 16
     // V13 remains the merge-only legacy contract, while v14 carries the first complete V4
-    // mutation clocks. V15 changes only Expedition identity semantics and adds no JSON fields.
-    nonisolated static let readableVersions: Set<Int> = [13, 14, currentVersion]
+    // mutation clocks. V15 changes Expedition identity semantics; V16 adds packaging variants.
+    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, currentVersion]
 
     nonisolated struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -307,6 +316,7 @@ enum CollectionExporter {
         var backupScope: BackupExportScope
         var personalisation: BackupPersonalisation?
         var achievementNotificationHistory: AchievementNotificationHistoryDocument?
+        var packagingVariants: PackagingVariantBackupPayload?
     }
 
     nonisolated struct CanSnapshot: Sendable, Equatable {
@@ -418,6 +428,21 @@ enum CollectionExporter {
             exportCans.append(export)
         }
 
+        let packagingPayload: PackagingVariantBackupPayload?
+        if version >= 16 {
+            guard let payload = snapshot.packagingVariants else {
+                throw PackagingVariantBackupValidator.ValidationError.invalid(
+                    "A version 16 backup requires a packaging-variant payload."
+                )
+            }
+            // Refuse to write an archive from a partially hydrated or malformed graph. Failing
+            // here is safer than producing a ZIP that can never pass the restore preflight.
+            try PackagingVariantBackupValidator.validate(payload, cans: exportCans)
+            packagingPayload = payload
+        } else {
+            packagingPayload = nil
+        }
+
         let tagNutrition = version >= 14 ? snapshot.tagNutrition : snapshot.tagNutrition.map {
             var tag = $0
             tag.syncID = nil
@@ -437,7 +462,8 @@ enum CollectionExporter {
             expeditions: expeditions,
             backupScope: snapshot.backupScope,
             personalisation: snapshot.personalisation,
-            achievementNotificationHistory: snapshot.achievementNotificationHistory
+            achievementNotificationHistory: snapshot.achievementNotificationHistory,
+            packagingVariants: packagingPayload
         )
 
         var entries: [(name: String, data: Data)] = [
@@ -512,6 +538,9 @@ enum CollectionExporter {
         tags: [Tag],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
+        drinkFamilies: [DrinkFamily] = [],
+        packagingVariants: [PackagingVariant] = [],
+        packagingVariantLinks: [PackagingVariantLink] = [],
         selection: BackupExportSelection = .completeApp,
         brandPreferences: BrandPreferencesDocument? = nil,
         fridgeLayout: FridgeLayoutDocument? = nil,
@@ -555,7 +584,14 @@ enum CollectionExporter {
             ),
             backupScope: selection.scope,
             personalisation: personalisation,
-            achievementNotificationHistory: projectedHistory
+            achievementNotificationHistory: projectedHistory,
+            packagingVariants: packagingBackup(
+                families: drinkFamilies,
+                variants: packagingVariants,
+                links: packagingVariantLinks,
+                scopedCans: projected.cans,
+                selection: selection
+            )
         )
     }
 
@@ -565,6 +601,9 @@ enum CollectionExporter {
         tags: [Tag],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
+        drinkFamilies: [DrinkFamily] = [],
+        packagingVariants: [PackagingVariant] = [],
+        packagingVariantLinks: [PackagingVariantLink] = [],
         selection: BackupExportSelection = .completeApp,
         brandPreferences: BrandPreferencesDocument? = nil,
         fridgeLayout: FridgeLayoutDocument? = nil,
@@ -625,6 +664,13 @@ enum CollectionExporter {
         let capturedCans = canSnapshots
         let capturedTags = tagNutrition
         let backupScope = selection.scope
+        let capturedPackaging = packagingBackup(
+            families: drinkFamilies,
+            variants: packagingVariants,
+            links: packagingVariantLinks,
+            scopedCans: projected.cans,
+            selection: selection
+        )
 
         // Once every model has become a Sendable value, sorting no longer needs the MainActor.
         // Explicitly cancelling this worker preserves the pre-mutation cancellation guarantee.
@@ -636,7 +682,8 @@ enum CollectionExporter {
                 expeditions: deterministicallySorted(expeditions),
                 backupScope: backupScope,
                 personalisation: personalisation,
-                achievementNotificationHistory: nil
+                achievementNotificationHistory: nil,
+                packagingVariants: capturedPackaging
             )
         }
         return try await withTaskCancellationHandler(
@@ -683,6 +730,133 @@ enum CollectionExporter {
                 }
             )
         }
+    }
+
+    static func packagingBackup(
+        families: [DrinkFamily],
+        variants: [PackagingVariant],
+        links: [PackagingVariantLink],
+        scopedCans: [Can],
+        selection: BackupExportSelection
+    ) -> PackagingVariantBackupPayload {
+        guard selection != .preferencesOnly else { return .empty }
+        let scopedCanIDs = Set(scopedCans.map(\.syncID))
+        let liveLinks = links.filter {
+            $0.isLinked && !$0.requiresResolution && scopedCanIDs.contains($0.canSyncID)
+        }
+
+        let projectedFamilies: [DrinkFamily]
+        let projectedVariants: [PackagingVariant]
+        let projectedLinks: [PackagingVariantLink]
+        switch selection {
+        case .completeApp:
+            // Complete backups retain active and archived user definitions, including an unused
+            // definition that a collector may want to assign again after restore.
+            projectedFamilies = families.filter { !$0.isTombstoned }
+            projectedVariants = variants.filter { !$0.isTombstoned }
+            projectedLinks = liveLinks
+        case .selectedBrand(let brandID):
+            // A brand backup carries only the graph reachable from physical records in scope. This
+            // keeps other brands' definitions out while retaining stable IDs for future merging.
+            let scopedLinks = liveLinks.filter { $0.brandIDRaw == brandID.rawValue }
+            let variantIDs = Set(scopedLinks.map(\.variantID))
+            let familyIDs = Set(scopedLinks.map(\.familyIDRaw))
+            projectedFamilies = families.filter {
+                !$0.isTombstoned && $0.brandIDRaw == brandID.rawValue
+                    && familyIDs.contains($0.familyIDRaw)
+            }
+            projectedVariants = variants.filter {
+                !$0.isTombstoned && $0.brandIDRaw == brandID.rawValue
+                    && variantIDs.contains($0.syncID)
+                    && familyIDs.contains($0.familyIDRaw)
+            }
+            projectedLinks = scopedLinks
+        case .preferencesOnly:
+            return .empty
+        }
+
+        let familyBackups = projectedFamilies.map(familyBackup(for:)).sorted {
+            if $0.brandIDRaw != $1.brandIDRaw { return $0.brandIDRaw < $1.brandIDRaw }
+            if $0.familyIDRaw != $1.familyIDRaw { return $0.familyIDRaw < $1.familyIDRaw }
+            return $0.syncID.uuidString < $1.syncID.uuidString
+        }
+        let variantBackups = projectedVariants.map(variantBackup(for:)).sorted {
+            if $0.familyIDRaw != $1.familyIDRaw { return $0.familyIDRaw < $1.familyIDRaw }
+            if $0.logicalOrder != $1.logicalOrder { return $0.logicalOrder < $1.logicalOrder }
+            return $0.syncID.uuidString < $1.syncID.uuidString
+        }
+        let linkBackups = projectedLinks.map(variantLinkBackup(for:)).sorted {
+            if $0.brandIDRaw != $1.brandIDRaw { return $0.brandIDRaw < $1.brandIDRaw }
+            if $0.canSyncID != $1.canSyncID {
+                return $0.canSyncID.uuidString < $1.canSyncID.uuidString
+            }
+            return $0.syncID.uuidString < $1.syncID.uuidString
+        }
+        return PackagingVariantBackupPayload(
+            families: familyBackups,
+            variants: variantBackups,
+            links: linkBackups
+        )
+    }
+
+    // These scalar projections are shared by backup export and restore fingerprints so no
+    // context-bound SwiftData object ever crosses into a detached ZIP or validation worker.
+    nonisolated static func familyBackup(for family: DrinkFamily) -> DrinkFamilyBackup {
+        DrinkFamilyBackup(
+            syncID: family.syncID,
+            familyIDRaw: family.familyIDRaw,
+            brandIDRaw: family.brandIDRaw,
+            catalogueDrinkIDRaw: family.catalogueDrinkIDRaw,
+            displayName: family.displayName,
+            sharedProfileIsSet: family.sharedProfileIsSet,
+            sharedAliases: family.sharedAliases,
+            sharedRating: family.sharedProfileIsSet ? family.sharedRating : nil,
+            sharedTasteRating: family.sharedTasteRating,
+            sharedFlavourTagSyncIDRaws: family.sharedFlavourTagSyncIDRaws,
+            sharedStoryIsSet: family.sharedStory != nil,
+            sharedStory: family.sharedStory,
+            isArchived: family.isArchived,
+            isDeleted: family.isTombstoned,
+            createdAt: family.createdAt,
+            updatedAt: family.updatedAt,
+            revision: family.revision
+        )
+    }
+
+    nonisolated static func variantBackup(for variant: PackagingVariant) -> PackagingVariantBackup {
+        PackagingVariantBackup(
+            syncID: variant.syncID,
+            familyIDRaw: variant.familyIDRaw,
+            brandIDRaw: variant.brandIDRaw,
+            displayLabel: variant.displayLabel,
+            releaseYear: variant.releaseYear,
+            periodLabel: variant.periodLabel,
+            market: variant.market,
+            distinguishingNote: variant.distinguishingNote,
+            logicalOrder: variant.logicalOrder,
+            isArchived: variant.isArchived,
+            isDeleted: variant.isTombstoned,
+            createdAt: variant.createdAt,
+            updatedAt: variant.updatedAt,
+            revision: variant.revision
+        )
+    }
+
+    nonisolated static func variantLinkBackup(
+        for link: PackagingVariantLink
+    ) -> PackagingVariantLinkBackup {
+        PackagingVariantLinkBackup(
+            syncID: link.syncID,
+            canSyncID: link.canSyncID,
+            variantID: link.variantID,
+            familyIDRaw: link.familyIDRaw,
+            brandIDRaw: link.brandIDRaw,
+            isLinked: link.isLinked,
+            requiresResolution: link.requiresResolution,
+            createdAt: link.createdAt,
+            updatedAt: link.updatedAt,
+            revision: link.revision
+        )
     }
 
     private static func projectedPersonalisation(
@@ -1024,6 +1198,19 @@ nonisolated struct BackupRestoreAnalysisInput: Sendable {
     let cans: [BackupRestoreExistingCanSnapshot]
     let expeditionPacks: [BackupRestoreExistingExpeditionPackSnapshot]
     let expeditionAssociations: [ExpeditionAssociationBackup]
+    let packagingVariants: PackagingVariantBackupPayload
+
+    init(
+        cans: [BackupRestoreExistingCanSnapshot],
+        expeditionPacks: [BackupRestoreExistingExpeditionPackSnapshot],
+        expeditionAssociations: [ExpeditionAssociationBackup],
+        packagingVariants: PackagingVariantBackupPayload = .empty
+    ) {
+        self.cans = cans
+        self.expeditionPacks = expeditionPacks
+        self.expeditionAssociations = expeditionAssociations
+        self.packagingVariants = packagingVariants
+    }
 }
 
 nonisolated struct BackupRestoreFingerprintCan: Equatable, Sendable {
@@ -1051,6 +1238,21 @@ nonisolated struct BackupRestoreFingerprintAssociation: Equatable, Sendable {
     let targetCanPersistentID: PersistentIdentifier?
 }
 
+nonisolated struct BackupRestoreFingerprintFamily: Equatable, Sendable {
+    let persistentID: PersistentIdentifier
+    let value: DrinkFamilyBackup
+}
+
+nonisolated struct BackupRestoreFingerprintVariant: Equatable, Sendable {
+    let persistentID: PersistentIdentifier
+    let value: PackagingVariantBackup
+}
+
+nonisolated struct BackupRestoreFingerprintVariantLink: Equatable, Sendable {
+    let persistentID: PersistentIdentifier
+    let value: PackagingVariantLinkBackup
+}
+
 // The preview's complete durable source state travels with the eventual write plan. This catches
 // unused-tag edits and cross-context changes that duplicate matching alone does not inspect.
 nonisolated struct BackupRestoreStoreFingerprint: Sendable {
@@ -1058,6 +1260,9 @@ nonisolated struct BackupRestoreStoreFingerprint: Sendable {
     let tags: [BackupRestoreFingerprintTag]
     let expeditionPacks: [BackupRestoreFingerprintPack]
     let expeditionAssociations: [BackupRestoreFingerprintAssociation]
+    let drinkFamilies: [BackupRestoreFingerprintFamily]
+    let packagingVariants: [BackupRestoreFingerprintVariant]
+    let packagingVariantLinks: [BackupRestoreFingerprintVariantLink]
 }
 
 nonisolated struct PreparedBackupRestoreCan: Sendable {
@@ -1078,6 +1283,20 @@ nonisolated struct PreparedExpeditionPackRestoreConflict: Sendable {
     let incoming: ExpeditionPackBackup
 }
 
+nonisolated enum PackagingRestoreConflictKind: String, Sendable {
+    case family = "Drink family"
+    case variant = "Packaging variant"
+    case assignment = "Physical drink assignment"
+}
+
+nonisolated struct PackagingRestoreConflict: Identifiable, Equatable, Sendable {
+    let id: String
+    let kind: PackagingRestoreConflictKind
+    let title: String
+    let existingDetail: String
+    let incomingDetail: String
+}
+
 // This is the complete background-worker result. It deliberately contains no ModelContext,
 // PersistentIdentifier, Can, Tag or ExpeditionPack references.
 nonisolated struct PreparedBackupRestoreAnalysis: Sendable {
@@ -1088,6 +1307,7 @@ nonisolated struct PreparedBackupRestoreAnalysis: Sendable {
     let exactDuplicateCount: Int
     let expeditionPackConflicts: [PreparedExpeditionPackRestoreConflict]
     let exactExpeditionPackIDs: Set<UUID>
+    let packagingConflicts: [PackagingRestoreConflict]
 }
 
 nonisolated struct BackupRestoreCommitReplacement: Sendable {
@@ -1106,6 +1326,7 @@ nonisolated struct BackupRestoreCommitPlan: Sendable {
     let expeditions: ExpeditionBackupPayload?
     let mode: BackupRestoreMode
     let sourceFingerprint: BackupRestoreStoreFingerprint?
+    let replacingPackagingConflictIDs: Set<String>
 }
 
 nonisolated struct BackupRestoreAnalysisProgress: Equatable, Sendable {
@@ -1137,6 +1358,7 @@ struct BackupRestoreAnalysis: Identifiable {
     let exactDuplicateCount: Int
     let expeditionPackConflicts: [ExpeditionPackRestoreConflict]
     let exactExpeditionPackIDs: Set<UUID>
+    let packagingConflicts: [PackagingRestoreConflict]
     // Production analyses retain their source-store fingerprint so a long-lived preview can be
     // invalidated before commit. Tests and legacy in-process callers may omit it explicitly.
     let validationSession: BackupRestoreAnalysisSession?
@@ -1152,6 +1374,7 @@ struct BackupRestoreAnalysis: Identifiable {
         exactDuplicateCount: Int = 0,
         expeditionPackConflicts: [ExpeditionPackRestoreConflict] = [],
         exactExpeditionPackIDs: Set<UUID> = [],
+        packagingConflicts: [PackagingRestoreConflict] = [],
         validationSession: BackupRestoreAnalysisSession? = nil,
         sourceFingerprint: BackupRestoreStoreFingerprint? = nil
     ) {
@@ -1162,6 +1385,7 @@ struct BackupRestoreAnalysis: Identifiable {
         self.exactDuplicateCount = exactDuplicateCount
         self.expeditionPackConflicts = expeditionPackConflicts
         self.exactExpeditionPackIDs = exactExpeditionPackIDs
+        self.packagingConflicts = packagingConflicts
         self.validationSession = validationSession
         self.sourceFingerprint = sourceFingerprint
     }
@@ -1180,7 +1404,14 @@ struct BackupRestoreAnalysis: Identifiable {
         let historyIDs = export.achievementNotificationHistory?.handledIdentities.compactMap {
             $0.brandIDRaw.map(BrandID.init(rawValue:))
         } ?? []
-        return Set(canIDs + tagIDs + expeditionIDs + preferenceIDs + historyIDs)
+        let packagingIDs = (export.packagingVariants?.families.map {
+            BrandID(rawValue: $0.brandIDRaw)
+        } ?? []) + (export.packagingVariants?.variants.map {
+            BrandID(rawValue: $0.brandIDRaw)
+        } ?? []) + (export.packagingVariants?.links.map {
+            BrandID(rawValue: $0.brandIDRaw)
+        } ?? [])
+        return Set(canIDs + tagIDs + expeditionIDs + preferenceIDs + historyIDs + packagingIDs)
             .sorted { $0.rawValue < $1.rawValue }
     }
 
@@ -1202,19 +1433,26 @@ struct BackupRestoreAnalysis: Identifiable {
         cans: [Can],
         expeditionPacks: [ExpeditionPack],
         expeditionAssociations: [GlobalDrinkAssociation],
-        tags: [Tag] = []
+        tags: [Tag] = [],
+        drinkFamilies: [DrinkFamily] = [],
+        packagingVariants: [PackagingVariant] = [],
+        packagingVariantLinks: [PackagingVariantLink] = []
     ) async throws {
         try await validationSession?.validateResponsively(
             currentCans: cans,
             currentExpeditionPacks: expeditionPacks,
             currentExpeditionAssociations: expeditionAssociations,
-            currentTags: tags
+            currentTags: tags,
+            currentDrinkFamilies: drinkFamilies,
+            currentPackagingVariants: packagingVariants,
+            currentPackagingVariantLinks: packagingVariantLinks
         )
     }
 
     func makeCommitPlan(
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
+        replacingPackagingConflictIDs: Set<String> = [],
         mode: BackupRestoreMode
     ) throws -> BackupRestoreCommitPlan {
         if mode == .replace, export.version < 14 {
@@ -1267,7 +1505,10 @@ struct BackupRestoreAnalysis: Identifiable {
             replacements: replacements,
             expeditions: restoredExpeditions,
             mode: mode,
-            sourceFingerprint: sourceFingerprint
+            sourceFingerprint: sourceFingerprint,
+            replacingPackagingConflictIDs: mode == .replace
+                ? Set(packagingConflicts.map(\.id))
+                : replacingPackagingConflictIDs
         )
     }
 }
@@ -1285,7 +1526,10 @@ struct BackupRestoreAnalysisSession {
         existingCans: [Can],
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
-        existingTags: [Tag] = []
+        existingTags: [Tag] = [],
+        existingDrinkFamilies: [DrinkFamily] = [],
+        existingPackagingVariants: [PackagingVariant] = [],
+        existingPackagingVariantLinks: [PackagingVariantLink] = []
     ) {
         var canSnapshots: [BackupRestoreExistingCanSnapshot] = []
         var canPersistentIDs: [UUID: PersistentIdentifier] = [:]
@@ -1323,6 +1567,13 @@ struct BackupRestoreAnalysisSession {
             expeditionPacks: packSnapshots,
             expeditionAssociations: Self.sortedAssociationSnapshots(
                 expeditionBackup.associations
+            ),
+            packagingVariants: CollectionExporter.packagingBackup(
+                families: existingDrinkFamilies,
+                variants: existingPackagingVariants,
+                links: existingPackagingVariantLinks,
+                scopedCans: existingCans,
+                selection: .completeApp
             )
         )
         canPersistentIDsByToken = canPersistentIDs
@@ -1338,7 +1589,10 @@ struct BackupRestoreAnalysisSession {
                 expeditionBackup.associations
             ).map {
                 Self.fingerprint(for: $0.0, backup: $0.1)
-            }
+            },
+            drinkFamilies: existingDrinkFamilies.map(Self.fingerprint(for:)),
+            packagingVariants: existingPackagingVariants.map(Self.fingerprint(for:)),
+            packagingVariantLinks: existingPackagingVariantLinks.map(Self.fingerprint(for:))
         )
     }
 
@@ -1347,6 +1601,9 @@ struct BackupRestoreAnalysisSession {
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
         existingTags: [Tag] = [],
+        existingDrinkFamilies: [DrinkFamily] = [],
+        existingPackagingVariants: [PackagingVariant] = [],
+        existingPackagingVariantLinks: [PackagingVariantLink] = [],
         batchSize: Int = 32
     ) async throws -> BackupRestoreAnalysisSession {
         // Yield between small MainActor batches. SwiftData remains isolated correctly, while a
@@ -1403,6 +1660,13 @@ struct BackupRestoreAnalysisSession {
                 expeditionPacks: packSnapshots,
                 expeditionAssociations: sortedAssociationSnapshots(
                     expeditionBackup.associations
+                ),
+                packagingVariants: CollectionExporter.packagingBackup(
+                    families: existingDrinkFamilies,
+                    variants: existingPackagingVariants,
+                    links: existingPackagingVariantLinks,
+                    scopedCans: existingCans,
+                    selection: .completeApp
                 )
             ),
             canPersistentIDsByToken: canPersistentIDs,
@@ -1421,7 +1685,10 @@ struct BackupRestoreAnalysisSession {
                     expeditionBackup.associations
                 ).map {
                     fingerprint(for: $0.0, backup: $0.1)
-                }
+                },
+                drinkFamilies: existingDrinkFamilies.map(fingerprint(for:)),
+                packagingVariants: existingPackagingVariants.map(fingerprint(for:)),
+                packagingVariantLinks: existingPackagingVariantLinks.map(fingerprint(for:))
             )
         )
     }
@@ -1443,13 +1710,19 @@ struct BackupRestoreAnalysisSession {
         currentCans: [Can],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
-        currentTags: [Tag] = []
+        currentTags: [Tag] = [],
+        currentDrinkFamilies: [DrinkFamily] = [],
+        currentPackagingVariants: [PackagingVariant] = [],
+        currentPackagingVariantLinks: [PackagingVariantLink] = []
     ) throws -> BackupRestoreAnalysis {
         try validate(
             currentCans: currentCans,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
-            currentTags: currentTags
+            currentTags: currentTags,
+            currentDrinkFamilies: currentDrinkFamilies,
+            currentPackagingVariants: currentPackagingVariants,
+            currentPackagingVariantLinks: currentPackagingVariantLinks
         )
         return try materializeValidated(
             prepared,
@@ -1463,13 +1736,19 @@ struct BackupRestoreAnalysisSession {
         currentCans: [Can],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
-        currentTags: [Tag] = []
+        currentTags: [Tag] = [],
+        currentDrinkFamilies: [DrinkFamily] = [],
+        currentPackagingVariants: [PackagingVariant] = [],
+        currentPackagingVariantLinks: [PackagingVariantLink] = []
     ) async throws -> BackupRestoreAnalysis {
         try await validateResponsively(
             currentCans: currentCans,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
-            currentTags: currentTags
+            currentTags: currentTags,
+            currentDrinkFamilies: currentDrinkFamilies,
+            currentPackagingVariants: currentPackagingVariants,
+            currentPackagingVariantLinks: currentPackagingVariantLinks
         )
         return try materializeValidated(
             prepared,
@@ -1482,7 +1761,10 @@ struct BackupRestoreAnalysisSession {
         currentCans: [Can],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
-        currentTags: [Tag] = []
+        currentTags: [Tag] = [],
+        currentDrinkFamilies: [DrinkFamily] = [],
+        currentPackagingVariants: [PackagingVariant] = [],
+        currentPackagingVariantLinks: [PackagingVariantLink] = []
     ) throws {
         let expeditionBackup = ExpeditionStore.makeBackup(
             packs: currentExpeditionPacks,
@@ -1493,7 +1775,10 @@ struct BackupRestoreAnalysisSession {
             currentTags: currentTags,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
-            expeditionBackup: expeditionBackup
+            expeditionBackup: expeditionBackup,
+            currentDrinkFamilies: currentDrinkFamilies,
+            currentPackagingVariants: currentPackagingVariants,
+            currentPackagingVariantLinks: currentPackagingVariantLinks
         )
     }
 
@@ -1502,6 +1787,9 @@ struct BackupRestoreAnalysisSession {
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
+        currentDrinkFamilies: [DrinkFamily] = [],
+        currentPackagingVariants: [PackagingVariant] = [],
+        currentPackagingVariantLinks: [PackagingVariantLink] = [],
         batchSize: Int = 32
     ) async throws {
         let currentCansByID = Dictionary(uniqueKeysWithValues: currentCans.map {
@@ -1516,11 +1804,24 @@ struct BackupRestoreAnalysisSession {
         let currentAssociationsByID = Dictionary(uniqueKeysWithValues:
             currentExpeditionAssociations.map { ($0.persistentModelID, $0) }
         )
+        let currentFamiliesByID = Dictionary(uniqueKeysWithValues:
+            currentDrinkFamilies.map { ($0.persistentModelID, $0) }
+        )
+        let currentVariantsByID = Dictionary(uniqueKeysWithValues:
+            currentPackagingVariants.map { ($0.persistentModelID, $0) }
+        )
+        let currentVariantLinksByID = Dictionary(uniqueKeysWithValues:
+            currentPackagingVariantLinks.map { ($0.persistentModelID, $0) }
+        )
         guard currentCans.count == storeFingerprint.cans.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
-                == storeFingerprint.expeditionAssociations.count else {
+                == storeFingerprint.expeditionAssociations.count,
+              currentDrinkFamilies.count == storeFingerprint.drinkFamilies.count,
+              currentPackagingVariants.count == storeFingerprint.packagingVariants.count,
+              currentPackagingVariantLinks.count
+                == storeFingerprint.packagingVariantLinks.count else {
             throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
         }
 
@@ -1574,6 +1875,24 @@ struct BackupRestoreAnalysisSession {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
         }
+        for expected in storeFingerprint.drinkFamilies {
+            guard let current = currentFamiliesByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.packagingVariants {
+            guard let current = currentVariantsByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.packagingVariantLinks {
+            guard let current = currentVariantLinksByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
         try Task.checkCancellation()
     }
 
@@ -1582,7 +1901,10 @@ struct BackupRestoreAnalysisSession {
         currentTags: [Tag],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
-        expeditionBackup: ExpeditionBackupPayload
+        expeditionBackup: ExpeditionBackupPayload,
+        currentDrinkFamilies: [DrinkFamily],
+        currentPackagingVariants: [PackagingVariant],
+        currentPackagingVariantLinks: [PackagingVariantLink]
     ) throws {
         let currentCansByID = Dictionary(uniqueKeysWithValues:
             currentCans.map { ($0.persistentModelID, $0) }
@@ -1596,11 +1918,24 @@ struct BackupRestoreAnalysisSession {
         let currentAssociationsByID = Dictionary(uniqueKeysWithValues:
             currentExpeditionAssociations.map { ($0.persistentModelID, $0) }
         )
+        let currentFamiliesByID = Dictionary(uniqueKeysWithValues:
+            currentDrinkFamilies.map { ($0.persistentModelID, $0) }
+        )
+        let currentVariantsByID = Dictionary(uniqueKeysWithValues:
+            currentPackagingVariants.map { ($0.persistentModelID, $0) }
+        )
+        let currentVariantLinksByID = Dictionary(uniqueKeysWithValues:
+            currentPackagingVariantLinks.map { ($0.persistentModelID, $0) }
+        )
         guard currentCans.count == storeFingerprint.cans.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
-                == storeFingerprint.expeditionAssociations.count else {
+                == storeFingerprint.expeditionAssociations.count,
+              currentDrinkFamilies.count == storeFingerprint.drinkFamilies.count,
+              currentPackagingVariants.count == storeFingerprint.packagingVariants.count,
+              currentPackagingVariantLinks.count
+                == storeFingerprint.packagingVariantLinks.count else {
             throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
         }
         for expected in storeFingerprint.cans {
@@ -1636,6 +1971,24 @@ struct BackupRestoreAnalysisSession {
             guard let current = currentAssociationsByID[expected.persistentID],
                   let backup = associationBackupsByID[expected.persistentID],
                   Self.fingerprint(for: current, backup: backup) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.drinkFamilies {
+            guard let current = currentFamiliesByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.packagingVariants {
+            guard let current = currentVariantsByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.packagingVariantLinks {
+            guard let current = currentVariantLinksByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
         }
@@ -1684,6 +2037,7 @@ struct BackupRestoreAnalysisSession {
             exactDuplicateCount: prepared.exactDuplicateCount,
             expeditionPackConflicts: expeditionConflicts,
             exactExpeditionPackIDs: prepared.exactExpeditionPackIDs,
+            packagingConflicts: prepared.packagingConflicts,
             validationSession: self,
             sourceFingerprint: storeFingerprint
         )
@@ -1735,6 +2089,33 @@ struct BackupRestoreAnalysisSession {
             persistentID: association.persistentModelID,
             value: backup,
             targetCanPersistentID: association.targetCanRecord?.persistentModelID
+        )
+    }
+
+    nonisolated fileprivate static func fingerprint(
+        for family: DrinkFamily
+    ) -> BackupRestoreFingerprintFamily {
+        BackupRestoreFingerprintFamily(
+            persistentID: family.persistentModelID,
+            value: CollectionExporter.familyBackup(for: family)
+        )
+    }
+
+    nonisolated fileprivate static func fingerprint(
+        for variant: PackagingVariant
+    ) -> BackupRestoreFingerprintVariant {
+        BackupRestoreFingerprintVariant(
+            persistentID: variant.persistentModelID,
+            value: CollectionExporter.variantBackup(for: variant)
+        )
+    }
+
+    nonisolated fileprivate static func fingerprint(
+        for link: PackagingVariantLink
+    ) -> BackupRestoreFingerprintVariantLink {
+        BackupRestoreFingerprintVariantLink(
+            persistentID: link.persistentModelID,
+            value: CollectionExporter.variantLinkBackup(for: link)
         )
     }
 
@@ -1938,13 +2319,19 @@ nonisolated enum BackupRestorer {
         existingCans: [Can],
         existingExpeditionPacks: [ExpeditionPack] = [],
         existingExpeditionAssociations: [GlobalDrinkAssociation] = [],
-        existingTags: [Tag] = []
+        existingTags: [Tag] = [],
+        existingDrinkFamilies: [DrinkFamily] = [],
+        existingPackagingVariants: [PackagingVariant] = [],
+        existingPackagingVariantLinks: [PackagingVariantLink] = []
     ) throws -> BackupRestoreAnalysis {
         let session = BackupRestoreAnalysisSession(
             existingCans: existingCans,
             existingExpeditionPacks: existingExpeditionPacks,
             existingExpeditionAssociations: existingExpeditionAssociations,
-            existingTags: existingTags
+            existingTags: existingTags,
+            existingDrinkFamilies: existingDrinkFamilies,
+            existingPackagingVariants: existingPackagingVariants,
+            existingPackagingVariantLinks: existingPackagingVariantLinks
         )
         let prepared = try prepareAnalysis(at: url, input: session.input)
         return try session.materialize(
@@ -1952,7 +2339,10 @@ nonisolated enum BackupRestorer {
             currentCans: existingCans,
             currentExpeditionPacks: existingExpeditionPacks,
             currentExpeditionAssociations: existingExpeditionAssociations,
-            currentTags: existingTags
+            currentTags: existingTags,
+            currentDrinkFamilies: existingDrinkFamilies,
+            currentPackagingVariants: existingPackagingVariants,
+            currentPackagingVariantLinks: existingPackagingVariantLinks
         )
     }
 
@@ -1974,7 +2364,7 @@ nonisolated enum BackupRestorer {
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, or v15 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13, v14, v15, or v16 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
@@ -1985,6 +2375,24 @@ nonisolated enum BackupRestorer {
         if let history = export.achievementNotificationHistory {
             do { _ = try AchievementNotificationHistory.validatedBackupDocument(history) }
             catch { throw BackupRestoreError.invalidFormat(error.localizedDescription) }
+        }
+        if export.version >= 16 {
+            guard let packagingVariants = export.packagingVariants else {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 16 backup is missing its packaging-variant payload."
+                )
+            }
+            do {
+                try PackagingVariantBackupValidator.validate(
+                    packagingVariants,
+                    cans: export.cans
+                )
+            } catch {
+                throw BackupRestoreError.invalidFormat(error.localizedDescription)
+            }
+        } else {
+            // Old formats never assign variants, even if a hand-edited document adds a future key.
+            export.packagingVariants = nil
         }
         // V13 keeps its legacy backup-ID merge path. V14 additionally requires the immutable V4
         // identity and mutation metadata needed for deterministic cross-device reconciliation.
@@ -2169,6 +2577,13 @@ nonisolated enum BackupRestorer {
             export.expeditions?.packs ?? [],
             existingPacks: input.expeditionPacks
         )
+        let packagingConflicts = try analysePackagingConflicts(
+            incoming: export.packagingVariants,
+            backupVersion: export.version,
+            incomingCans: export.cans,
+            existing: input.packagingVariants,
+            existingCans: input.cans.map(\.value)
+        )
         progress(BackupRestoreAnalysisProgress(
             phase: .matchingExpeditions,
             completed: max(export.expeditions?.packs.count ?? 0, 1),
@@ -2181,8 +2596,223 @@ nonisolated enum BackupRestorer {
             duplicates: duplicates,
             exactDuplicateCount: exactDuplicateCount,
             expeditionPackConflicts: expeditionAnalysis.conflicts,
-            exactExpeditionPackIDs: expeditionAnalysis.exactIDs
+            exactExpeditionPackIDs: expeditionAnalysis.exactIDs,
+            packagingConflicts: packagingConflicts
         )
+    }
+
+    nonisolated private static func analysePackagingConflicts(
+        incoming: PackagingVariantBackupPayload?,
+        backupVersion: Int,
+        incomingCans: [CanExport],
+        existing: PackagingVariantBackupPayload,
+        existingCans: [CollectionExporter.CanSnapshot]
+    ) throws -> [PackagingRestoreConflict] {
+        // V13 has no immutable Can sync identity, so it cannot safely claim an existing variant
+        // assignment. Newly inserted legacy records remain unassigned and replace-mode handling
+        // clears the selected scope explicitly during commit.
+        guard backupVersion >= 14 else { return [] }
+        let incoming = incoming ?? .empty
+        let existingFamilies = canonicalFamilies(existing.families)
+        let existingVariants = canonicalVariants(existing.variants)
+        let existingLinks = canonicalLinks(existing.links)
+        var conflicts: [PackagingRestoreConflict] = []
+
+        let existingFamilyBySyncID = Dictionary(
+            grouping: existing.families,
+            by: \.syncID
+        ).compactMapValues(canonicalFamily)
+        for family in incoming.families {
+            if let sameSyncID = existingFamilyBySyncID[family.syncID],
+               sameSyncID.familyIDRaw != family.familyIDRaw {
+                throw BackupRestoreError.invalidFormat(
+                    "A drink-family sync ID identifies different stable families."
+                )
+            }
+            guard let local = existingFamilies[family.familyIDRaw] else { continue }
+            guard local.brandIDRaw == family.brandIDRaw,
+                  local.catalogueDrinkIDRaw == family.catalogueDrinkIDRaw else {
+                throw BackupRestoreError.invalidFormat(
+                    "A drink family conflicts with existing brand or catalogue ownership."
+                )
+            }
+            if !sameFamilyDefinition(local, family) {
+                conflicts.append(PackagingRestoreConflict(
+                    id: packagingFamilyConflictID(family.familyIDRaw),
+                    kind: .family,
+                    title: family.displayName,
+                    existingDetail: familyDetail(local),
+                    incomingDetail: familyDetail(family)
+                ))
+            }
+        }
+
+        for variant in incoming.variants {
+            guard let local = existingVariants[variant.syncID] else { continue }
+            guard local.familyIDRaw == variant.familyIDRaw,
+                  local.brandIDRaw == variant.brandIDRaw else {
+                throw BackupRestoreError.invalidFormat(
+                    "A packaging variant conflicts with existing family or brand ownership."
+                )
+            }
+            if !sameVariantDefinition(local, variant) {
+                conflicts.append(PackagingRestoreConflict(
+                    id: packagingVariantConflictID(variant.syncID),
+                    kind: .variant,
+                    title: variant.displayLabel,
+                    existingDetail: variantDetail(local),
+                    incomingDetail: variantDetail(variant)
+                ))
+            }
+        }
+
+        let incomingCanIDs = Set(incomingCans.compactMap(\.syncID))
+        let existingCanIDs = Set(existingCans.map(\.syncID))
+        let incomingLinks = canonicalLinks(incoming.links)
+        for canID in incomingCanIDs.intersection(existingCanIDs).sorted(by: uuidPrecedes) {
+            let local = existingLinks[canID]
+            let restored = incomingLinks[canID]
+            guard local?.variantID != restored?.variantID
+                    || local?.familyIDRaw != restored?.familyIDRaw else { continue }
+            conflicts.append(PackagingRestoreConflict(
+                id: packagingAssignmentConflictID(canID),
+                kind: .assignment,
+                title: "Record \(canID.uuidString.lowercased())",
+                existingDetail: assignmentDetail(local, variants: existingVariants),
+                incomingDetail: assignmentDetail(restored, variants: canonicalVariants(incoming.variants))
+            ))
+        }
+        return conflicts.sorted {
+            if $0.kind.rawValue != $1.kind.rawValue { return $0.kind.rawValue < $1.kind.rawValue }
+            return $0.id < $1.id
+        }
+    }
+
+    nonisolated private static func canonicalFamilies(
+        _ families: [DrinkFamilyBackup]
+    ) -> [String: DrinkFamilyBackup] {
+        Dictionary(grouping: families, by: \.familyIDRaw).compactMapValues { group in
+            canonicalFamily(group)
+        }
+    }
+
+    nonisolated private static func canonicalFamily(
+        _ group: [DrinkFamilyBackup]
+    ) -> DrinkFamilyBackup? {
+        group.max {
+            if $0.revision != $1.revision { return $0.revision < $1.revision }
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+            return $0.syncID.uuidString < $1.syncID.uuidString
+        }
+    }
+
+    nonisolated private static func canonicalVariants(
+        _ variants: [PackagingVariantBackup]
+    ) -> [UUID: PackagingVariantBackup] {
+        Dictionary(grouping: variants, by: \.syncID).compactMapValues { group in
+            group.max {
+                if $0.revision != $1.revision { return $0.revision < $1.revision }
+                if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+                return $0.displayLabel < $1.displayLabel
+            }
+        }
+    }
+
+    nonisolated private static func canonicalLinks(
+        _ links: [PackagingVariantLinkBackup]
+    ) -> [UUID: PackagingVariantLinkBackup] {
+        Dictionary(grouping: links.filter(\.isLinked), by: \.canSyncID).compactMapValues { group in
+            group.max {
+                if $0.revision != $1.revision { return $0.revision < $1.revision }
+                if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+                return $0.syncID.uuidString < $1.syncID.uuidString
+            }
+        }
+    }
+
+    nonisolated private static func sameFamilyDefinition(
+        _ lhs: DrinkFamilyBackup,
+        _ rhs: DrinkFamilyBackup
+    ) -> Bool {
+        let sharedProfileMatches = lhs.sharedProfileIsSet == nil || rhs.sharedProfileIsSet == nil
+            || (
+                lhs.sharedProfileIsSet == rhs.sharedProfileIsSet
+                    && lhs.sharedAliases == rhs.sharedAliases
+                    && lhs.sharedRating == rhs.sharedRating
+                    && lhs.sharedTasteRating == rhs.sharedTasteRating
+                    && lhs.sharedFlavourTagSyncIDRaws == rhs.sharedFlavourTagSyncIDRaws
+            )
+        let sharedStoryMatches = lhs.sharedStoryIsSet == nil || rhs.sharedStoryIsSet == nil
+            || (
+                lhs.sharedStoryIsSet == rhs.sharedStoryIsSet
+                    && lhs.sharedStory == rhs.sharedStory
+            )
+        // Early v16 archives have no shared-profile keys. Treating absence as a wildcard preserves
+        // newer family data instead of presenting a destructive conflict for values never archived.
+        return lhs.familyIDRaw == rhs.familyIDRaw
+            && lhs.brandIDRaw == rhs.brandIDRaw
+            && lhs.catalogueDrinkIDRaw == rhs.catalogueDrinkIDRaw
+            && lhs.displayName == rhs.displayName
+            && sharedProfileMatches
+            && sharedStoryMatches
+            && lhs.isArchived == rhs.isArchived
+            && lhs.isDeleted == rhs.isDeleted
+    }
+
+    nonisolated private static func sameVariantDefinition(
+        _ lhs: PackagingVariantBackup,
+        _ rhs: PackagingVariantBackup
+    ) -> Bool {
+        lhs.syncID == rhs.syncID
+            && lhs.familyIDRaw == rhs.familyIDRaw
+            && lhs.brandIDRaw == rhs.brandIDRaw
+            && lhs.displayLabel == rhs.displayLabel
+            && lhs.releaseYear == rhs.releaseYear
+            && lhs.periodLabel == rhs.periodLabel
+            && lhs.market == rhs.market
+            && lhs.distinguishingNote == rhs.distinguishingNote
+            && lhs.logicalOrder == rhs.logicalOrder
+            && lhs.isArchived == rhs.isArchived
+            && lhs.isDeleted == rhs.isDeleted
+    }
+
+    nonisolated private static func familyDetail(_ family: DrinkFamilyBackup) -> String {
+        family.isArchived ? "\(family.displayName) (archived)" : family.displayName
+    }
+
+    nonisolated private static func variantDetail(_ variant: PackagingVariantBackup) -> String {
+        let period = variant.releaseYear.map(String.init)
+            ?? variant.periodLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let metadata = [period, variant.market, variant.distinguishingNote]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let suffix = metadata.isEmpty ? "" : " — \(metadata.joined(separator: ", "))"
+        return variant.displayLabel + suffix + (variant.isArchived ? " (archived)" : "")
+    }
+
+    nonisolated private static func assignmentDetail(
+        _ link: PackagingVariantLinkBackup?,
+        variants: [UUID: PackagingVariantBackup]
+    ) -> String {
+        guard let link else { return "Not specified" }
+        return variants[link.variantID]?.displayLabel
+            ?? "Variant \(link.variantID.uuidString.lowercased())"
+    }
+
+    nonisolated private static func packagingFamilyConflictID(_ familyIDRaw: String) -> String {
+        "family:\(familyIDRaw)"
+    }
+
+    nonisolated private static func packagingVariantConflictID(_ variantID: UUID) -> String {
+        "variant:\(variantID.uuidString.lowercased())"
+    }
+
+    nonisolated private static func packagingAssignmentConflictID(_ canID: UUID) -> String {
+        "assignment:\(canID.uuidString.lowercased())"
+    }
+
+    nonisolated private static func uuidPrecedes(_ lhs: UUID, _ rhs: UUID) -> Bool {
+        lhs.uuidString < rhs.uuidString
     }
 
     @discardableResult
@@ -2191,16 +2821,41 @@ nonisolated enum BackupRestorer {
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID> = [],
+        replacingPackagingConflictIDs: Set<String> = [],
         mode: BackupRestoreMode = .merge,
         context: ModelContext,
         existingTags: [Tag]
     ) throws -> Int {
+        if mode == .replace, analysis.export.version < 14 {
+            // Reject a legacy destructive request before inspecting its destination context. This
+            // preserves the historical v13 contract even when a caller supplies a short-lived V4
+            // test/recovery container with no V5 packaging entities.
+            throw BackupRestoreError.unsupportedBackup(
+                "Whole-scope replacement requires a version 14 or newer backup with stable sync identities."
+            )
+        }
+        let supportsPackaging = contextSupportsPackaging(context)
+        let existingFamilies = supportsPackaging
+            ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
+        let existingVariants = supportsPackaging
+            ? try context.fetch(FetchDescriptor<PackagingVariant>()) : []
+        let existingVariantLinks = supportsPackaging
+            ? try context.fetch(FetchDescriptor<PackagingVariantLink>()) : []
+        if !supportsPackaging,
+           analysis.export.packagingVariants.map({
+               !$0.families.isEmpty || !$0.variants.isEmpty || !$0.links.isEmpty
+           }) == true {
+            throw BackupRestoreError.invalidFormat(
+                "The destination store does not support packaging variants."
+            )
+        }
+        try validateExistingPackagingGraph(
+            incoming: analysis.export.packagingVariants,
+            existingFamilies: existingFamilies,
+            existingVariants: existingVariants,
+            existingLinks: existingVariantLinks
+        )
         if mode == .replace {
-            guard analysis.export.version >= 14 else {
-                throw BackupRestoreError.unsupportedBackup(
-                    "Whole-scope replacement requires a version 14 or newer backup with stable sync identities."
-                )
-            }
             try deleteRecordsAbsentFromReplacement(analysis, context: context)
         }
         let tagState = TagRestoreState(context: context, existingTags: existingTags)
@@ -2240,6 +2895,16 @@ nonisolated enum BackupRestorer {
         ) {
             try ExpeditionStore.restore(expeditions, context: context)
         }
+
+        try applyPackagingBackup(
+            export: analysis.export,
+            scope: analysis.scope,
+            mode: mode,
+            replacingConflictIDs: mode == .replace
+                ? Set(analysis.packagingConflicts.map(\.id))
+                : replacingPackagingConflictIDs,
+            context: context
+        )
 
         return count
     }
@@ -2290,6 +2955,27 @@ nonisolated enum BackupRestorer {
                 ($0.persistentModelID, $0)
             })
             let existingTags = try context.fetch(FetchDescriptor<Tag>())
+            let supportsPackaging = contextSupportsPackaging(context)
+            let existingFamilies = supportsPackaging
+                ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
+            let existingVariants = supportsPackaging
+                ? try context.fetch(FetchDescriptor<PackagingVariant>()) : []
+            let existingVariantLinks = supportsPackaging
+                ? try context.fetch(FetchDescriptor<PackagingVariantLink>()) : []
+            if !supportsPackaging,
+               plan.export.packagingVariants.map({
+                   !$0.families.isEmpty || !$0.variants.isEmpty || !$0.links.isEmpty
+               }) == true {
+                throw BackupRestoreError.invalidFormat(
+                    "The destination store does not support packaging variants."
+                )
+            }
+            try validateExistingPackagingGraph(
+                incoming: plan.export.packagingVariants,
+                existingFamilies: existingFamilies,
+                existingVariants: existingVariants,
+                existingLinks: existingVariantLinks
+            )
             if let sourceFingerprint = plan.sourceFingerprint {
                 try validateStoreFingerprint(
                     sourceFingerprint,
@@ -2319,12 +3005,17 @@ nonisolated enum BackupRestorer {
                     + payload.packs.reduce(0) { $0 + $1.items.count }
                     + payload.associations.count
             } ?? 0
+            let packagingWork = plan.export.packagingVariants.map { payload in
+                payload.families.count + payload.variants.count
+                    + max(payload.links.count, plan.export.cans.count)
+            } ?? (plan.mode == .replace ? existingVariantLinks.filter(\.isLinked).count : 0)
             let total = max(
                 plan.export.tagNutrition.count
                     + plan.newCans.count
                     + plan.replacements.count
                     + deletionWork
-                    + expeditionWork,
+                    + expeditionWork
+                    + packagingWork,
                 1
             )
             let boundedBatchSize = max(batchSize, 1)
@@ -2396,6 +3087,14 @@ nonisolated enum BackupRestorer {
                     progress: reportMutation
                 )
             }
+            try applyPackagingBackup(
+                export: plan.export,
+                scope: plan.scope,
+                mode: plan.mode,
+                replacingConflictIDs: plan.replacingPackagingConflictIDs,
+                context: context,
+                progress: reportMutation
+            )
             guard !shouldAbort() else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
@@ -2419,12 +3118,12 @@ nonisolated enum BackupRestorer {
     ) throws {
         guard CollectionExporter.readableVersions.contains(plan.export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(plan.export.version) cannot be restored. Sipped restores version 13, 14, and 15 ZIP backups."
+                "Version \(plan.export.version) cannot be restored. Sipped restores version 13, 14, 15, and 16 ZIP backups."
             )
         }
         guard let archivedScope = plan.export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, or v15 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13, v14, v15, or v16 ZIP backups can be restored."
             )
         }
         do {
@@ -2453,6 +3152,25 @@ nonisolated enum BackupRestorer {
         for tag in plan.export.tagNutrition {
             try validate(tag, backupVersion: plan.export.version)
         }
+        if plan.export.version >= 16 {
+            guard let packagingVariants = plan.export.packagingVariants else {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 16 backup is missing its packaging-variant payload."
+                )
+            }
+            do {
+                try PackagingVariantBackupValidator.validate(
+                    packagingVariants,
+                    cans: plan.export.cans
+                )
+            } catch {
+                throw BackupRestoreError.invalidFormat(error.localizedDescription)
+            }
+        } else if plan.export.packagingVariants != nil {
+            throw BackupRestoreError.invalidFormat(
+                "A legacy backup cannot supply packaging-variant assignments."
+            )
+        }
         try validateScopeConsistency(export: plan.export, scope: plan.scope)
     }
 
@@ -2466,10 +3184,20 @@ nonisolated enum BackupRestorer {
         let existingAssociations = try context.fetch(
             FetchDescriptor<GlobalDrinkAssociation>()
         )
+        let supportsPackaging = contextSupportsPackaging(context)
+        let existingFamilies = supportsPackaging
+            ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
+        let existingVariants = supportsPackaging
+            ? try context.fetch(FetchDescriptor<PackagingVariant>()) : []
+        let existingVariantLinks = supportsPackaging
+            ? try context.fetch(FetchDescriptor<PackagingVariantLink>()) : []
         guard existingCans.count == expected.cans.count,
               existingTags.count == expected.tags.count,
               existingPacks.count == expected.expeditionPacks.count,
-              existingAssociations.count == expected.expeditionAssociations.count else {
+              existingAssociations.count == expected.expeditionAssociations.count,
+              existingFamilies.count == expected.drinkFamilies.count,
+              existingVariants.count == expected.packagingVariants.count,
+              existingVariantLinks.count == expected.packagingVariantLinks.count else {
             throw BackupRestoreError.dataChangedDuringAnalysis
         }
 
@@ -2526,6 +3254,447 @@ nonisolated enum BackupRestorer {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
         }
+        let familiesByID = Dictionary(uniqueKeysWithValues: existingFamilies.map {
+            ($0.persistentModelID, $0)
+        })
+        for fingerprint in expected.drinkFamilies {
+            guard let family = familiesByID[fingerprint.persistentID],
+                  BackupRestoreAnalysisSession.fingerprint(for: family) == fingerprint else {
+                throw BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        let variantsByID = Dictionary(uniqueKeysWithValues: existingVariants.map {
+            ($0.persistentModelID, $0)
+        })
+        for fingerprint in expected.packagingVariants {
+            guard let variant = variantsByID[fingerprint.persistentID],
+                  BackupRestoreAnalysisSession.fingerprint(for: variant) == fingerprint else {
+                throw BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        let variantLinksByID = Dictionary(uniqueKeysWithValues: existingVariantLinks.map {
+            ($0.persistentModelID, $0)
+        })
+        for fingerprint in expected.packagingVariantLinks {
+            guard let link = variantLinksByID[fingerprint.persistentID],
+                  BackupRestoreAnalysisSession.fingerprint(for: link) == fingerprint else {
+                throw BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+    }
+
+    nonisolated private static func validateExistingPackagingGraph(
+        incoming: PackagingVariantBackupPayload?,
+        existingFamilies: [DrinkFamily],
+        existingVariants: [PackagingVariant],
+        existingLinks: [PackagingVariantLink]
+    ) throws {
+        guard let incoming else { return }
+
+        for family in incoming.families {
+            if existingFamilies.contains(where: {
+                $0.syncID == family.syncID && $0.familyIDRaw != family.familyIDRaw
+            }) {
+                throw BackupRestoreError.invalidFormat(
+                    "A drink-family sync ID identifies different stable families."
+                )
+            }
+            if existingFamilies.contains(where: {
+                $0.familyIDRaw == family.familyIDRaw
+                    && ($0.brandIDRaw != family.brandIDRaw
+                        || $0.catalogueDrinkIDRaw != family.catalogueDrinkIDRaw)
+            }) {
+                throw BackupRestoreError.invalidFormat(
+                    "A drink family conflicts with existing brand or catalogue ownership."
+                )
+            }
+        }
+        for variant in incoming.variants where existingVariants.contains(where: {
+            $0.syncID == variant.syncID
+                && ($0.familyIDRaw != variant.familyIDRaw
+                    || $0.brandIDRaw != variant.brandIDRaw)
+        }) {
+            throw BackupRestoreError.invalidFormat(
+                "A packaging variant conflicts with existing family or brand ownership."
+            )
+        }
+        for link in incoming.links where existingLinks.contains(where: {
+            $0.syncID == link.syncID && $0.canSyncID != link.canSyncID
+        }) {
+            throw BackupRestoreError.invalidFormat(
+                "A packaging assignment sync ID targets different physical records."
+            )
+        }
+    }
+
+    nonisolated private static func applyPackagingBackup(
+        export: CollectionExport,
+        scope: BackupExportScope,
+        mode: BackupRestoreMode,
+        replacingConflictIDs: Set<String>,
+        context: ModelContext,
+        progress: () -> Void = {}
+    ) throws {
+        guard contextSupportsPackaging(context) else { return }
+        var families = try context.fetch(FetchDescriptor<DrinkFamily>())
+        var variants = try context.fetch(FetchDescriptor<PackagingVariant>())
+        var links = try context.fetch(FetchDescriptor<PackagingVariantLink>())
+        let now = Date.now
+
+        func recordLinkTombstone(_ link: PackagingVariantLink) {
+            guard link.isLinked || link.requiresResolution else { return }
+            link.isLinked = false
+            link.requiresResolution = false
+            link.revision += 1
+            link.updatedAt = now
+            progress()
+        }
+
+        func isInScope(brandIDRaw: String) -> Bool {
+            switch scope.kind {
+            case .completeApp: true
+            case .selectedBrand: brandIDRaw == scope.selectedBrandIDRaw
+            case .preferencesOnly: false
+            }
+        }
+
+        guard export.version >= 16, let payload = export.packagingVariants else {
+            // Legacy backups contain no assignment intent. Merge preserves an existing assignment
+            // unless the preview explicitly replaces that v14/v15 assignment conflict; whole-scope
+            // replacement makes every surviving physical record unassigned.
+            if mode == .replace {
+                for link in links where link.isLinked && isInScope(brandIDRaw: link.brandIDRaw) {
+                    recordLinkTombstone(link)
+                }
+            } else if export.version >= 14 {
+                for canID in export.cans.compactMap(\.syncID)
+                where replacingConflictIDs.contains(packagingAssignmentConflictID(canID)) {
+                    for link in links where link.canSyncID == canID && link.isLinked {
+                        recordLinkTombstone(link)
+                    }
+                }
+            }
+            return
+        }
+
+        let familyBackups = canonicalFamilies(payload.families)
+        let variantBackups = canonicalVariants(payload.variants)
+        for incoming in payload.families {
+            let candidates = families.filter { $0.familyIDRaw == incoming.familyIDRaw }
+            let existing = candidates.max(by: packagingFamilyModelPrecedes)
+            if let existing {
+                let local = CollectionExporter.familyBackup(for: existing)
+                let hasConflict = !sameFamilyDefinition(local, incoming)
+                let replaces = !hasConflict
+                    || replacingConflictIDs.contains(packagingFamilyConflictID(incoming.familyIDRaw))
+                guard replaces else { continue }
+                guard hasConflict || incoming.revision > existing.revision else { continue }
+                existing.brandIDRaw = incoming.brandIDRaw
+                existing.catalogueDrinkIDRaw = incoming.catalogueDrinkIDRaw
+                existing.displayName = incoming.displayName
+                if let sharedProfileIsSet = incoming.sharedProfileIsSet {
+                    // Early v16 archives predate the shared-profile keys. Absence means the
+                    // archive has no opinion, so a newer local V6 profile must survive even when
+                    // the older archive carries a higher family revision for other metadata.
+                    existing.sharedProfileIsSet = sharedProfileIsSet
+                    existing.sharedAliases = incoming.sharedAliases
+                    existing.sharedRating = incoming.sharedRating ?? 0
+                    existing.sharedTasteRating = incoming.sharedTasteRating
+                    existing.sharedFlavourTagSyncIDRaws = incoming.sharedFlavourTagSyncIDRaws
+                }
+                if let sharedStoryIsSet = incoming.sharedStoryIsSet {
+                    // Missing keys in an early v16 archive have no opinion. Current archives carry
+                    // an explicit flag so they can intentionally enable or disable story sharing.
+                    existing.sharedStory = sharedStoryIsSet ? (incoming.sharedStory ?? "") : nil
+                }
+                existing.isArchived = incoming.isArchived
+                existing.isTombstoned = incoming.isDeleted
+                existing.createdAt = incoming.createdAt
+                existing.updatedAt = incoming.updatedAt
+                existing.revision = incoming.revision
+                progress()
+            } else {
+                let inserted = DrinkFamily(
+                    syncID: incoming.syncID,
+                    familyIDRaw: incoming.familyIDRaw,
+                    brandIDRaw: incoming.brandIDRaw,
+                    catalogueDrinkIDRaw: incoming.catalogueDrinkIDRaw,
+                    displayName: incoming.displayName,
+                    sharedProfileIsSet: incoming.sharedProfileIsSet ?? false,
+                    sharedAliases: incoming.sharedAliases,
+                    sharedRating: incoming.sharedRating ?? 0,
+                    sharedTasteRating: incoming.sharedTasteRating,
+                    sharedFlavourTagSyncIDRaws: incoming.sharedFlavourTagSyncIDRaws,
+                    sharedStory: incoming.sharedStoryIsSet == true
+                        ? (incoming.sharedStory ?? "") : nil,
+                    isArchived: incoming.isArchived,
+                    isTombstoned: incoming.isDeleted,
+                    createdAt: incoming.createdAt,
+                    updatedAt: incoming.updatedAt,
+                    revision: incoming.revision
+                )
+                context.insert(inserted)
+                families.append(inserted)
+                progress()
+            }
+        }
+
+        for incoming in payload.variants {
+            let candidates = variants.filter { $0.syncID == incoming.syncID }
+            let existing = candidates.max(by: packagingVariantModelPrecedes)
+            if let existing {
+                let local = CollectionExporter.variantBackup(for: existing)
+                let hasConflict = !sameVariantDefinition(local, incoming)
+                let replaces = !hasConflict
+                    || replacingConflictIDs.contains(packagingVariantConflictID(incoming.syncID))
+                guard replaces else { continue }
+                guard hasConflict || incoming.revision > existing.revision else { continue }
+                existing.familyIDRaw = incoming.familyIDRaw
+                existing.brandIDRaw = incoming.brandIDRaw
+                existing.displayLabel = incoming.displayLabel
+                existing.releaseYear = incoming.releaseYear
+                existing.periodLabel = incoming.periodLabel
+                existing.market = incoming.market
+                existing.distinguishingNote = incoming.distinguishingNote
+                existing.logicalOrder = incoming.logicalOrder
+                existing.isArchived = incoming.isArchived
+                existing.isTombstoned = incoming.isDeleted
+                existing.createdAt = incoming.createdAt
+                existing.updatedAt = incoming.updatedAt
+                existing.revision = incoming.revision
+                progress()
+            } else {
+                let inserted = PackagingVariant(
+                    syncID: incoming.syncID,
+                    familyIDRaw: incoming.familyIDRaw,
+                    brandIDRaw: incoming.brandIDRaw,
+                    displayLabel: incoming.displayLabel,
+                    releaseYear: incoming.releaseYear,
+                    periodLabel: incoming.periodLabel,
+                    market: incoming.market,
+                    distinguishingNote: incoming.distinguishingNote,
+                    logicalOrder: incoming.logicalOrder,
+                    isArchived: incoming.isArchived,
+                    isTombstoned: incoming.isDeleted,
+                    createdAt: incoming.createdAt,
+                    updatedAt: incoming.updatedAt,
+                    revision: incoming.revision
+                )
+                context.insert(inserted)
+                variants.append(inserted)
+                progress()
+            }
+        }
+
+        let incomingCanIDs = Set(export.cans.compactMap(\.syncID))
+        let incomingLinks = canonicalLinks(payload.links)
+        for canID in incomingCanIDs.sorted(by: uuidPrecedes) {
+            let local = links.filter { $0.canSyncID == canID && $0.isLinked }
+                .max(by: packagingLinkModelPrecedes)
+            let incoming = incomingLinks[canID]
+            let differs = local?.variantID != incoming?.variantID
+                || local?.familyIDRaw != incoming?.familyIDRaw
+            if differs,
+               !replacingConflictIDs.contains(packagingAssignmentConflictID(canID)),
+               mode != .replace,
+               local != nil {
+                continue
+            }
+
+            guard let incoming else {
+                for link in links where link.canSyncID == canID && link.isLinked {
+                    recordLinkTombstone(link)
+                }
+                continue
+            }
+
+            // Preserve an already-converged local link identity during merge. A changed or new
+            // assignment uses the archived sync ID so replace restores the portable graph exactly.
+            let target = links.first(where: { $0.syncID == incoming.syncID })
+                ?? (!differs ? local : nil)
+                ?? PackagingVariantLink(
+                    syncID: incoming.syncID,
+                    canSyncID: incoming.canSyncID,
+                    variantID: incoming.variantID,
+                    familyIDRaw: incoming.familyIDRaw,
+                    brandIDRaw: incoming.brandIDRaw,
+                    isLinked: incoming.isLinked,
+                    requiresResolution: false,
+                    createdAt: incoming.createdAt,
+                    updatedAt: incoming.updatedAt,
+                    revision: incoming.revision
+                )
+            if target.modelContext == nil {
+                context.insert(target)
+                links.append(target)
+                progress()
+            } else if target.syncID == incoming.syncID || differs {
+                target.canSyncID = incoming.canSyncID
+                target.variantID = incoming.variantID
+                target.familyIDRaw = incoming.familyIDRaw
+                target.brandIDRaw = incoming.brandIDRaw
+                target.isLinked = true
+                target.requiresResolution = false
+                target.createdAt = incoming.createdAt
+                target.updatedAt = incoming.updatedAt
+                target.revision = incoming.revision
+                progress()
+            }
+            for duplicate in links where duplicate !== target
+                && duplicate.canSyncID == canID && duplicate.isLinked {
+                recordLinkTombstone(duplicate)
+            }
+        }
+
+        try reconcileRestoredSharedProfiles(
+            families: families,
+            links: links,
+            context: context,
+            at: now,
+            progress: progress
+        )
+
+        if mode == .replace {
+            // Deleted or out-of-archive physical records cannot retain a live scalar assignment.
+            for link in links where link.isLinked && isInScope(brandIDRaw: link.brandIDRaw)
+                && !incomingCanIDs.contains(link.canSyncID) {
+                recordLinkTombstone(link)
+            }
+        }
+
+        guard mode == .replace, scope.kind == .completeApp else { return }
+        let incomingFamilyIDs = Set(familyBackups.keys)
+        let incomingVariantIDs = Set(variantBackups.keys)
+        for variant in variants where !incomingVariantIDs.contains(variant.syncID)
+            && !variant.isTombstoned {
+            variant.isArchived = true
+            variant.isTombstoned = !links.contains {
+                $0.isLinked && $0.variantID == variant.syncID
+            }
+            variant.revision += 1
+            variant.updatedAt = now
+            progress()
+        }
+        for family in families where !incomingFamilyIDs.contains(family.familyIDRaw)
+            && !family.isTombstoned {
+            family.isArchived = true
+            family.isTombstoned = !links.contains {
+                $0.isLinked && $0.familyIDRaw == family.familyIDRaw
+            }
+            family.revision += 1
+            family.updatedAt = now
+            progress()
+        }
+    }
+
+    nonisolated private static func reconcileRestoredSharedProfiles(
+        families: [DrinkFamily],
+        links: [PackagingVariantLink],
+        context: ModelContext,
+        at date: Date,
+        progress: () -> Void
+    ) throws {
+        let cans = try context.fetch(FetchDescriptor<Can>())
+        let cansByID = Dictionary(
+            cans.map { ($0.syncID, $0) },
+            uniquingKeysWith: { current, _ in current }
+        )
+        let tagsByID = Dictionary(
+            try context.fetch(FetchDescriptor<Tag>()).map { ($0.syncID, $0) },
+            uniquingKeysWith: { current, _ in current }
+        )
+
+        for family in families where !family.isTombstoned {
+            let linkedCans = links.filter {
+                $0.isLinked && !$0.requiresResolution && $0.familyIDRaw == family.familyIDRaw
+            }.compactMap { cansByID[$0.canSyncID] }
+            guard !linkedCans.isEmpty else { continue }
+
+            if !family.sharedProfileIsSet,
+               let source = linkedCans.min(by: {
+                   if $0.dateAdded != $1.dateAdded { return $0.dateAdded < $1.dateAdded }
+                   return $0.syncID.uuidString.lowercased()
+                       < $1.syncID.uuidString.lowercased()
+               }) {
+                // Early v16 archives predate family profiles. Seed them inside the restore
+                // transaction so the interface never observes divergent linked taste values.
+                family.sharedProfileIsSet = true
+                family.sharedAliases = source.aliases
+                family.sharedRating = source.rating
+                family.sharedTasteRating = source.tasteRating
+                family.sharedFlavourTagSyncIDRaws = source.flavourTags.map {
+                    $0.syncID.uuidString.lowercased()
+                }.sorted()
+                family.revision += 1
+                family.updatedAt = date
+                progress()
+            }
+
+            let flavourIDs = (family.sharedFlavourTagSyncIDRaws ?? []).compactMap(
+                UUID.init(uuidString:)
+            )
+            if flavourIDs.count == (family.sharedFlavourTagSyncIDRaws ?? []).count,
+               flavourIDs.allSatisfy({ tagsByID[$0] != nil }) {
+                let sharedFlavours = flavourIDs.compactMap { tagsByID[$0] }
+                for can in linkedCans {
+                    let differs = can.name != family.displayName
+                        || can.aliases != family.sharedAliases
+                        || can.rating != family.sharedRating
+                        || can.tasteRating != family.sharedTasteRating
+                        || Set(can.flavourTags.map(\.syncID)) != Set(flavourIDs)
+                    guard differs else { continue }
+                    can.name = family.displayName
+                    can.aliases = family.sharedAliases
+                    can.rating = family.sharedRating
+                    can.tasteRating = family.sharedTasteRating
+                    can.flavourTags = sharedFlavours
+                    can.recordMutation(at: date)
+                    progress()
+                }
+            }
+            if let sharedStory = family.sharedStory {
+                for can in linkedCans where can.story != sharedStory {
+                    // The family revision is the shared-story clock, matching the live editor's
+                    // established behaviour of not advancing each Can's general edit revision.
+                    can.story = sharedStory
+                    progress()
+                }
+            }
+        }
+    }
+
+    nonisolated private static func packagingFamilyModelPrecedes(
+        _ lhs: DrinkFamily,
+        _ rhs: DrinkFamily
+    ) -> Bool {
+        if lhs.revision != rhs.revision { return lhs.revision < rhs.revision }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.syncID.uuidString < rhs.syncID.uuidString
+    }
+
+    nonisolated private static func packagingVariantModelPrecedes(
+        _ lhs: PackagingVariant,
+        _ rhs: PackagingVariant
+    ) -> Bool {
+        if lhs.revision != rhs.revision { return lhs.revision < rhs.revision }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.displayLabel < rhs.displayLabel
+    }
+
+    nonisolated private static func packagingLinkModelPrecedes(
+        _ lhs: PackagingVariantLink,
+        _ rhs: PackagingVariantLink
+    ) -> Bool {
+        if lhs.revision != rhs.revision { return lhs.revision < rhs.revision }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.syncID.uuidString < rhs.syncID.uuidString
+    }
+
+    nonisolated private static func contextSupportsPackaging(_ context: ModelContext) -> Bool {
+        let entities = context.container.schema.entitiesByName
+        return entities["DrinkFamily"] != nil
+            && entities["PackagingVariant"] != nil
+            && entities["PackagingVariantLink"] != nil
     }
 
     nonisolated private static func buildBackgroundCan(
@@ -2778,7 +3947,7 @@ nonisolated enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13, v14, or v15 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13, v14, v15, or v16 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -2823,7 +3992,7 @@ nonisolated enum BackupRestorer {
 
         guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped restores version 13, 14, and 15 ZIP backups."
+                "Version \(export.version) cannot be restored. Sipped restores version 13, 14, 15, and 16 ZIP backups."
             )
         }
         return (export, entries)
@@ -3009,6 +4178,9 @@ nonisolated enum BackupRestorer {
                   export.tagNutrition.isEmpty,
                   export.expeditions?.packs.isEmpty ?? true,
                   export.expeditions?.associations.isEmpty ?? true,
+                  export.packagingVariants?.families.isEmpty ?? true,
+                  export.packagingVariants?.variants.isEmpty ?? true,
+                  export.packagingVariants?.links.isEmpty ?? true,
                   export.achievementNotificationHistory == nil,
                   export.personalisation != nil else {
                 throw BackupRestoreError.invalidFormat(
@@ -3036,6 +4208,19 @@ nonisolated enum BackupRestorer {
                       expeditions.associations.allSatisfy({ $0.brandIDRaw == selectedBrandIDRaw }) else {
                     throw BackupRestoreError.invalidFormat(
                         "A selected-brand backup contains another brand's expedition data."
+                    )
+                }
+            }
+            if let packaging = export.packagingVariants {
+                guard packaging.families.allSatisfy({
+                    $0.brandIDRaw == selectedBrandIDRaw
+                }), packaging.variants.allSatisfy({
+                    $0.brandIDRaw == selectedBrandIDRaw
+                }), packaging.links.allSatisfy({
+                    $0.brandIDRaw == selectedBrandIDRaw
+                }) else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A selected-brand backup contains another brand's packaging data."
                     )
                 }
             }

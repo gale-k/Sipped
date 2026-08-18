@@ -134,6 +134,9 @@ struct SettingsView: View {
     @Query private var expeditionPacks: [ExpeditionPack]
     @Query private var expeditionItems: [ExpeditionItem]
     @Query private var expeditionAssociations: [GlobalDrinkAssociation]
+    @Query private var drinkFamilies: [DrinkFamily]
+    @Query private var packagingVariants: [PackagingVariant]
+    @Query private var packagingVariantLinks: [PackagingVariantLink]
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
@@ -529,12 +532,14 @@ struct SettingsView: View {
                         onRestore: {
                             replacingIDs,
                             replacingExpeditionPackIDs,
+                            replacingPackagingConflictIDs,
                             restoresPersonalisation,
                             restoreMode in
                             startBackupRestore(
                                 analysis,
                                 replacingIDs: replacingIDs,
                                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                                replacingPackagingConflictIDs: replacingPackagingConflictIDs,
                                 restoresPersonalisation: restoresPersonalisation,
                                 mode: restoreMode
                             )
@@ -1527,7 +1532,7 @@ struct SettingsView: View {
             } label: {
                 SettingsActionLabel(
                     title: "Restore Backup",
-                    subtitle: "Select a Sipped v13, v14 or v15 ZIP backup from Files.",
+                    subtitle: "Select a Sipped v13, v14, v15 or v16 ZIP backup from Files.",
                     systemImage: "square.and.arrow.down"
                 )
             }
@@ -2098,6 +2103,9 @@ struct SettingsView: View {
             tags: tags,
             expeditionPacks: expeditionPacks,
             expeditionAssociations: expeditionAssociations,
+            drinkFamilies: drinkFamilies,
+            packagingVariants: packagingVariants,
+            packagingVariantLinks: packagingVariantLinks,
             selection: selection,
             brandPreferences: brandPreferencesController.document,
             fridgeLayout: fridgeLayoutController.document,
@@ -2171,7 +2179,10 @@ struct SettingsView: View {
                     existingCans: cans,
                     existingExpeditionPacks: expeditionPacks,
                     existingExpeditionAssociations: expeditionAssociations,
-                    existingTags: tags
+                    existingTags: tags,
+                    existingDrinkFamilies: drinkFamilies,
+                    existingPackagingVariants: packagingVariants,
+                    existingPackagingVariantLinks: packagingVariantLinks
                 )
                 try Task.checkCancellation()
                 backupRestoreProgressRelay.update(
@@ -2209,7 +2220,10 @@ struct SettingsView: View {
                     currentCans: cans,
                     currentExpeditionPacks: expeditionPacks,
                     currentExpeditionAssociations: expeditionAssociations,
-                    currentTags: tags
+                    currentTags: tags,
+                    currentDrinkFamilies: drinkFamilies,
+                    currentPackagingVariants: packagingVariants,
+                    currentPackagingVariantLinks: packagingVariantLinks
                 )
                 guard backupRestoreProgressRelay.isCurrent(operationID) else { return }
                 backupRestoreProgressRelay.finish(operationID)
@@ -2251,7 +2265,8 @@ struct SettingsView: View {
                 version: CollectionExporter.currentVersion,
                 exportDate: .now,
                 cans: [],
-                backupScope: BackupExportScope(kind: .completeApp)
+                backupScope: BackupExportScope(kind: .completeApp),
+                packagingVariants: .empty
             )
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -2278,6 +2293,7 @@ struct SettingsView: View {
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
+        replacingPackagingConflictIDs: Set<String>,
         restoresPersonalisation: Bool,
         mode: BackupRestoreMode
     ) {
@@ -2289,6 +2305,7 @@ struct SettingsView: View {
                 analysis,
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                replacingPackagingConflictIDs: replacingPackagingConflictIDs,
                 restoresPersonalisation: restoresPersonalisation,
                 mode: mode,
                 operationID: operationID
@@ -2300,6 +2317,7 @@ struct SettingsView: View {
         _ analysis: BackupRestoreAnalysis,
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
+        replacingPackagingConflictIDs: Set<String>,
         restoresPersonalisation: Bool,
         mode: BackupRestoreMode,
         operationID: UUID
@@ -2333,7 +2351,10 @@ struct SettingsView: View {
                 cans: cans,
                 expeditionPacks: expeditionPacks,
                 expeditionAssociations: expeditionAssociations,
-                tags: tags
+                tags: tags,
+                drinkFamilies: drinkFamilies,
+                packagingVariants: packagingVariants,
+                packagingVariantLinks: packagingVariantLinks
             )
             guard !modelContext.hasChanges else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
@@ -2347,6 +2368,9 @@ struct SettingsView: View {
                     tags: tags,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
+                    drinkFamilies: drinkFamilies,
+                    packagingVariants: packagingVariants,
+                    packagingVariantLinks: packagingVariantLinks,
                     selection: .completeApp,
                     brandPreferences: previousPreferences,
                     fridgeLayout: previousLayout,
@@ -2360,7 +2384,10 @@ struct SettingsView: View {
                     cans: cans,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
-                    tags: tags
+                    tags: tags,
+                    drinkFamilies: drinkFamilies,
+                    packagingVariants: packagingVariants,
+                    packagingVariantLinks: packagingVariantLinks
                 )
                 guard !modelContext.hasChanges else {
                     throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
@@ -2379,7 +2406,10 @@ struct SettingsView: View {
                     cans: cans,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
-                    tags: tags
+                    tags: tags,
+                    drinkFamilies: drinkFamilies,
+                    packagingVariants: packagingVariants,
+                    packagingVariantLinks: packagingVariantLinks
                 )
                 guard !modelContext.hasChanges else {
                     throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
@@ -2391,6 +2421,7 @@ struct SettingsView: View {
             let commitPlan = try analysis.makeCommitPlan(
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
+                replacingPackagingConflictIDs: replacingPackagingConflictIDs,
                 mode: mode
             )
             try Task.checkCancellation()
@@ -2512,12 +2543,16 @@ struct SettingsView: View {
             }
             let replacedConflictCount = mode == .replace
                 ? analysis.duplicates.count + analysis.expeditionPackConflicts.count
+                    + analysis.packagingConflicts.count
                 : replacingIDs.count + replacingExpeditionPackIDs.count
+                    + replacingPackagingConflictIDs.count
             let skippedConflictCount = mode == .replace
                 ? 0
                 : analysis.duplicates.count - replacingIDs.count
                     + analysis.expeditionPackConflicts.count
                     - replacingExpeditionPackIDs.count
+                    + analysis.packagingConflicts.count
+                    - replacingPackagingConflictIDs.count
             deferredBackupRestoreMessage = .success(
                 added: analysis.newCans.count,
                 replaced: replacedConflictCount,

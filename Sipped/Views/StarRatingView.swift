@@ -5,13 +5,32 @@ struct StarRatingView: View {
     var maxRating: Int = 5
     var size: CGFloat = 28
     var spacing: CGFloat = 6
+    var previewRatings: [Double] = []
+    var previewDescription: String? = nil
 
     var body: some View {
         HStack(spacing: spacing) {
             ForEach(1...maxRating, id: \.self) { star in
-                starImage(for: star)
-                    .font(.system(size: size))
-                    .foregroundStyle(rating >= Double(star) - 0.5 ? SippedThemeColor.rating : SippedThemeColor.secondaryText.opacity(0.5))
+                ZStack {
+                    starImage(for: star)
+                        .font(.system(size: size))
+                        .foregroundStyle(
+                            rating >= Double(star) - 0.5
+                                ? SippedThemeColor.rating
+                                : SippedThemeColor.secondaryText.opacity(0.5)
+                        )
+
+                    // Sibling package scores reuse the same star geometry as a translucent accent
+                    // overlay. They remain visible across both filled and empty parts of the
+                    // current rating, while stacked siblings strengthen their shared ranges.
+                    ForEach(Array(previewRatings.enumerated()), id: \.offset) { _, previewRating in
+                        if let previewImage = previewStarImage(for: star, rating: previewRating) {
+                            previewImage
+                                .font(.system(size: size))
+                                .foregroundStyle(SippedThemeColor.accent.opacity(0.20))
+                        }
+                    }
+                }
                     .overlay {
                         HStack(spacing: 0) {
                             Color.clear
@@ -48,7 +67,11 @@ struct StarRatingView: View {
     }
 
     private var accessibilityValue: String {
-        rating == 0 ? "Not rated" : "\(rating.formatted()) out of \(maxRating) stars"
+        let currentValue = rating == 0
+            ? "Not rated"
+            : "\(rating.formatted()) out of \(maxRating) stars"
+        guard let previewDescription, !previewDescription.isEmpty else { return currentValue }
+        return "\(currentValue). Other package scores: \(previewDescription)"
     }
 
     private func starImage(for star: Int) -> Image {
@@ -59,6 +82,15 @@ struct StarRatingView: View {
         } else {
             return Image(systemName: "star")
         }
+    }
+
+    private func previewStarImage(for star: Int, rating: Double) -> Image? {
+        if rating >= Double(star) {
+            return Image(systemName: "star.fill")
+        } else if rating >= Double(star) - 0.5 {
+            return Image(systemName: "star.leadinghalf.filled")
+        }
+        return nil
     }
 }
 

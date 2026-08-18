@@ -28,15 +28,19 @@ records share one optional catalogue identity, both cards remain visible. Custom
 legacy catalogue references and unknown brands remain visible intentionally.
 
 Collection headers show each brand's tracked and Drank record totals. Combined scope keeps those
-totals separate by brand so the source of every count remains clear.
+totals separate by brand so the source of every count remains clear. Packaging-variant totals are
+an additional labelled measure and never replace or alter those physical-record counts.
 
 ## Search and filters
 
 Collections use the versioned per-brand index for names, aliases, brand terms, local notes/stories,
-context and taxonomy tags, sizes, availability and verified/manual barcodes. Exact names, aliases
+packaging labels/notes, context and taxonomy tags, sizes, availability and verified/manual barcodes. Exact names, aliases
 and barcodes rank above loose text; an exact barcode with several owners shows every branded result
 and never guesses. Filters cover brand (combined scope only), tracking status, buy-again choice,
 minimum rating, drank dates, flavour, edition, special tags, favourites and missing personal data.
+Packaging filters provide **Any**, **Has variant** and **Not specified**. An exact variant choice is
+available only when the visible records resolve to one stable drink family, preventing an equal
+label in another family or brand from being treated as the same variant.
 Catalogue-only controls are hidden when no loaded definition supports them. Flavour and edition
 selections are qualified by brand, while special tags remain global. Filters reconcile against the
 current scope so a disabled brand, removed tag or unavailable capability cannot remain as an
@@ -64,6 +68,11 @@ status, edit, tag, context, date, story and notes behaviour. Exact catalogue fac
 additional section. Retained legacy records preserve their compatible saved values; current records
 use personal values first, then explicitly imported exact-size catalogue nutrition, and otherwise
 show the value as unavailable. Missing display metadata uses `Unknown brand` without exposing raw IDs.
+
+Tracked cards show a resolved packaging label as secondary metadata. A live assignment whose
+definition is still hydrating remains present with neutral downloading copy rather than being
+reported as **Not specified**. See [Packaging variants](PACKAGING_VARIANTS.md) for the complete
+identity and partial-data contract.
 
 ## Visual and accessibility contract
 

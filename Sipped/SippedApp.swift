@@ -376,6 +376,7 @@ enum SippedUITestConfiguration {
             if [
                 "user-created-brands",
                 "user-created-populated",
+                "packaging-variants",
                 "photo-navigation",
                 "route-owner-navigation",
                 "context-insights-navigation",
@@ -542,6 +543,7 @@ enum SippedUITestConfiguration {
         )
         guard realisticSpecification != nil || [
             "user-created-populated",
+            "packaging-variants",
             "photo-navigation",
             "route-owner-navigation",
             "context-insights-navigation",
@@ -608,6 +610,11 @@ enum SippedUITestConfiguration {
         }
 
         #if os(iOS)
+        if fixture == "packaging-variants" {
+            installPackagingVariantsFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
         if fixture == "photo-navigation" {
             installPhotoNavigationFixture(in: context, brandIDRaw: auroraID)
             try context.saveWithRollback()
@@ -744,6 +751,149 @@ enum SippedUITestConfiguration {
         context.insert(pack)
         try context.saveWithRollback()
     }
+
+    #if os(iOS)
+    private static func installPackagingVariantsFixture(
+        in context: ModelContext,
+        brandIDRaw: String
+    ) {
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let familyID = DrinkFamilyID.user(
+            UUID(uuidString: "23300000-0000-4000-8000-000000000001")!
+        )
+        let family = DrinkFamily(
+            syncID: UUID(uuidString: "23300000-0000-4000-8000-000000000002")!,
+            familyIDRaw: familyID.rawValue,
+            brandIDRaw: brandIDRaw,
+            displayName: "Aurora Citrus",
+            createdAt: fixedDate,
+            updatedAt: fixedDate,
+            revision: 1
+        )
+        let variants = [
+            PackagingVariant(
+                syncID: UUID(uuidString: "23300000-0000-4000-8000-000000000011")!,
+                familyIDRaw: familyID.rawValue,
+                brandIDRaw: brandIDRaw,
+                displayLabel: "2004 silver launch",
+                releaseYear: 2004,
+                market: "UK",
+                distinguishingNote: "Polished silver rim",
+                logicalOrder: 0,
+                createdAt: fixedDate,
+                updatedAt: fixedDate,
+                revision: 1
+            ),
+            PackagingVariant(
+                syncID: UUID(uuidString: "23300000-0000-4000-8000-000000000012")!,
+                familyIDRaw: familyID.rawValue,
+                brandIDRaw: brandIDRaw,
+                displayLabel: "2012 black tab",
+                releaseYear: 2012,
+                market: "Europe",
+                distinguishingNote: "Matte midnight rim",
+                logicalOrder: 1,
+                createdAt: fixedDate,
+                updatedAt: fixedDate,
+                revision: 1
+            ),
+            PackagingVariant(
+                syncID: UUID(uuidString: "23300000-0000-4000-8000-000000000013")!,
+                familyIDRaw: familyID.rawValue,
+                brandIDRaw: brandIDRaw,
+                displayLabel: "2024 anniversary",
+                releaseYear: 2024,
+                market: "UK",
+                distinguishingNote: "Archived foil celebration can",
+                logicalOrder: 2,
+                isArchived: true,
+                createdAt: fixedDate,
+                updatedAt: fixedDate,
+                revision: 1
+            ),
+        ]
+        let photos = [
+            photoFixtureData(
+                size: CGSize(width: 720, height: 1_280),
+                color: .systemTeal,
+                stripeFraction: 0.22
+            ),
+            photoFixtureData(
+                size: CGSize(width: 720, height: 1_280),
+                color: .systemIndigo,
+                stripeFraction: 0.51
+            ),
+            photoFixtureData(
+                size: CGSize(width: 720, height: 1_280),
+                color: .systemOrange,
+                stripeFraction: 0.78
+            ),
+        ]
+        let canIDs = [
+            UUID(uuidString: "23300000-0000-4000-8000-000000000021")!,
+            UUID(uuidString: "23300000-0000-4000-8000-000000000022")!,
+            UUID(uuidString: "23300000-0000-4000-8000-000000000023")!,
+        ]
+        let canDesignRatings = [2.5, 3.5, 4.5]
+        let chaosRatings = [1.0, 3.0, 5.0]
+        let emotionalAttachmentRatings = [4.0, 2.5, 3.5]
+        for index in variants.indices {
+            let date = fixedDate.addingTimeInterval(Double(index * 86_400))
+            let can = Can(
+                syncID: canIDs[index],
+                name: "Aurora Citrus",
+                backupID: UUID(uuidString: String(
+                    format: "23300000-0000-4000-8000-%012d",
+                    31 + index
+                ))!,
+                createdAt: date,
+                updatedAt: date,
+                revision: 1,
+                brandIDRaw: brandIDRaw,
+                status: .drank,
+                rating: Double(3 + index) / 1.0,
+                canDesignRating: canDesignRatings[index],
+                chaosRating: chaosRatings[index],
+                emotionalAttachmentRating: emotionalAttachmentRatings[index],
+                photoData: photos[index],
+                dateAdded: date,
+                dateDrank: date
+            )
+            context.insert(can)
+            context.insert(PackagingVariantLink(
+                syncID: UUID(uuidString: String(
+                    format: "23300000-0000-4000-8000-%012d",
+                    41 + index
+                ))!,
+                canSyncID: can.syncID,
+                variantID: variants[index].syncID,
+                familyIDRaw: familyID.rawValue,
+                brandIDRaw: brandIDRaw,
+                isLinked: true,
+                requiresResolution: false,
+                createdAt: date,
+                updatedAt: date,
+                revision: 1
+            ))
+        }
+
+        // A fourth same-brand, non-catalogue record remains explicitly unassigned. It proves the
+        // collection presence filter and link workflow without relying on a matching name or photo.
+        context.insert(Can(
+            syncID: UUID(uuidString: "23300000-0000-4000-8000-000000000024")!,
+            name: "Aurora Citrus prototype",
+            backupID: UUID(uuidString: "23300000-0000-4000-8000-000000000034")!,
+            createdAt: fixedDate.addingTimeInterval(3 * 86_400),
+            updatedAt: fixedDate.addingTimeInterval(3 * 86_400),
+            revision: 1,
+            brandIDRaw: brandIDRaw,
+            status: .bought,
+            dateAdded: fixedDate.addingTimeInterval(3 * 86_400)
+        ))
+        context.insert(family)
+        variants.forEach(context.insert)
+    }
+    #endif
 
     private static func statsPerformanceRecordCount(fixture: String?) -> Int? {
         switch fixture {

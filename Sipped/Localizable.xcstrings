@@ -550,12 +550,6 @@
     "Adds this context to the drink." : {
 
     },
-    "After" : {
-
-    },
-    "After date" : {
-
-    },
     "After must be on or before Before." : {
 
     },
@@ -626,7 +620,10 @@
     "Applying icon…" : {
 
     },
-    "Ascending" : {
+    "Archive" : {
+
+    },
+    "Archived" : {
 
     },
     "Auto-detected from collection (%lld can%@)" : {
@@ -668,12 +665,6 @@
 
     },
     "Based on this device's latest completed iCloud import or upload; it does not confirm that every device is up to date." : {
-
-    },
-    "Before" : {
-
-    },
-    "Before date" : {
 
     },
     "Bought" : {
@@ -782,9 +773,6 @@
     "Cans" : {
 
     },
-    "Catalogue availability" : {
-
-    },
     "Catalogue-only drinks cannot be selected for personal record actions." : {
 
     },
@@ -816,9 +804,6 @@
 
     },
     "Choose a brand to import, replace or manage its expedition packs." : {
-
-    },
-    "Choose a personal size before catalogue nutrition can be matched exactly." : {
 
     },
     "Choose Filters" : {
@@ -935,7 +920,13 @@
     "COOLER" : {
 
     },
+    "Could not change packaging variants" : {
+
+    },
     "Could Not Link Drink" : {
+
+    },
+    "Could not link packaging variants" : {
 
     },
     "Could not load collection" : {
@@ -962,7 +953,7 @@
     "Could not save story" : {
 
     },
-    "Could not update drink" : {
+    "Could not save variant" : {
 
     },
     "Couldn’t Move Brand Data" : {
@@ -998,6 +989,12 @@
     "Create Backup" : {
 
     },
+    "Create the first named package without changing this physical drink record." : {
+
+    },
+    "Create Variant" : {
+
+    },
     "Create your first brand from Brand & Fridge in Settings. Sipped does not add or suggest a real-world brand for you." : {
 
     },
@@ -1008,9 +1005,6 @@
 
     },
     "Criteria: %@" : {
-
-    },
-    "Current status" : {
 
     },
     "Custom ml" : {
@@ -1107,13 +1101,16 @@
     "Delete this can?" : {
 
     },
+    "Delete Variant" : {
+
+    },
     "Delete your entire Sipped collection from this device." : {
 
     },
     "Delete your whole collection?" : {
 
     },
-    "Descending" : {
+    "Delete…" : {
 
     },
     "Description (optional)" : {
@@ -1126,9 +1123,6 @@
 
     },
     "Details" : {
-
-    },
-    "Direction" : {
 
     },
     "Disable Brand" : {
@@ -1146,9 +1140,6 @@
     "Drank" : {
 
     },
-    "Drank date" : {
-
-    },
     "Drink" : {
 
     },
@@ -1161,6 +1152,12 @@
           }
         }
       }
+    },
+    "Drink family" : {
+
+    },
+    "Drink family ID" : {
+
     },
     "Drink Log" : {
 
@@ -1184,6 +1181,9 @@
 
     },
     "Edit Note" : {
+
+    },
+    "Edit Variant" : {
 
     },
     "Edition" : {
@@ -1240,6 +1240,9 @@
     "Expeditions" : {
 
     },
+    "Explicitly link same-brand records to create a UUID-backed drink family. Sipped will not infer one from names, barcodes or photos." : {
+
+    },
     "Export Again" : {
 
     },
@@ -1250,12 +1253,6 @@
 
     },
     "Favourite Colour" : {
-
-    },
-    "Favourites only" : {
-
-    },
-    "Field" : {
 
     },
     "Filter & Sort" : {
@@ -1357,6 +1354,9 @@
     "Import Preview" : {
 
     },
+    "In backup" : {
+
+    },
     "In Per Brand mode, this theme is used while browsing this brand. Global inherits the app-wide choice." : {
 
     },
@@ -1390,13 +1390,25 @@
     "Keeps the brand enabled and preserves all saved data." : {
 
     },
+    "Label" : {
+
+    },
     "Last successful iCloud transfer" : {
 
     },
     "Lifetime charts hidden. Scoped statistics use %@." : {
 
     },
+    "Link as packaging variants" : {
+
+    },
     "Link Drink" : {
+
+    },
+    "Link Packaging Variants" : {
+
+    },
+    "Link Records" : {
 
     },
     "Link to %@" : {
@@ -1463,6 +1475,9 @@
     "Manage" : {
 
     },
+    "Manage %@" : {
+
+    },
     "Manage Brands" : {
 
     },
@@ -1484,6 +1499,9 @@
     "Mark Drank" : {
 
     },
+    "Market or region" : {
+
+    },
     "Mass Edit" : {
 
     },
@@ -1503,12 +1521,6 @@
 
     },
     "Minimum rating" : {
-
-    },
-    "Minimum rating: %@" : {
-
-    },
-    "Missing personal data only" : {
 
     },
     "Monster fact" : {
@@ -1542,19 +1554,28 @@
     "Move down" : {
 
     },
+    "Move earlier" : {
+
+    },
+    "Move later" : {
+
+    },
     "Move left" : {
 
     },
     "Move right" : {
 
     },
-    "Move to" : {
-
-    },
     "Move up" : {
 
     },
     "Name" : {
+
+    },
+    "Name, aliases, overall and taste ratings, and flavour tags are shared. Package details and tracking history remain separate below." : {
+
+    },
+    "Names the underlying drink shared by these packaging variants." : {
 
     },
     "Near completion" : {
@@ -1567,6 +1588,9 @@
 
     },
     "New Can" : {
+
+    },
+    "New packaging variant stable ID" : {
 
     },
     "Next" : {
@@ -1599,6 +1623,9 @@
     "No context tags have been created yet. Add context tags in Settings." : {
 
     },
+    "No drink family yet" : {
+
+    },
     "No drink log yet" : {
 
     },
@@ -1620,9 +1647,6 @@
     "No enabled brands are hidden. Set up more brands in Settings, then return here to place them." : {
 
     },
-    "No exact catalogue definition is attached. Personal data is preserved without guessed brand defaults." : {
-
-    },
     "No filters active" : {
 
     },
@@ -1635,10 +1659,16 @@
     "No matching drinks" : {
 
     },
+    "No packaging variants" : {
+
+    },
     "No photo" : {
 
     },
     "No photo yet" : {
+
+    },
+    "No physical records linked" : {
 
     },
     "No rated drank drinks match the current filters." : {
@@ -1651,6 +1681,9 @@
 
     },
     "No tags" : {
+
+    },
+    "No unassigned same-brand records are available to link." : {
 
     },
     "No unlocked awards yet." : {
@@ -1683,6 +1716,9 @@
     "Not Set" : {
 
     },
+    "Not specified" : {
+
+    },
     "Not tracked" : {
 
     },
@@ -1705,6 +1741,9 @@
 
     },
     "OK" : {
+
+    },
+    "On this device" : {
 
     },
     "One recognised alias per line" : {
@@ -1792,6 +1831,9 @@
     "Opens themes, icons and visual presentation settings." : {
 
     },
+    "Opens this exact physical drink record." : {
+
+    },
     "Opens this story for editing" : {
 
     },
@@ -1810,6 +1852,12 @@
     "Optional vibe ratings" : {
 
     },
+    "Optional. Variants are linked only by an explicit choice and never by a similar name, barcode or photo." : {
+
+    },
+    "Original 2024 design" : {
+
+    },
     "Overview" : {
 
     },
@@ -1817,6 +1865,39 @@
 
     },
     "Pack identity: %@" : {
+
+    },
+    "Packaging family is still downloading" : {
+
+    },
+    "Packaging variant" : {
+
+    },
+    "Packaging Variant" : {
+
+    },
+    "Packaging variant ID" : {
+
+    },
+    "Packaging variant is still downloading" : {
+
+    },
+    "Packaging variant is still downloading. Saving other fields keeps its stored identity." : {
+
+    },
+    "Packaging variant label" : {
+
+    },
+    "Packaging variant needs attention" : {
+
+    },
+    "Packaging Variants" : {
+
+    },
+    "Packaging variants collected, %lld" : {
+
+    },
+    "Packaging variants collected: %lld" : {
 
     },
     "Paragraph breaks and punctuation will appear exactly as written on the can profile." : {
@@ -1837,7 +1918,16 @@
     "Per-device app icon selection and system notification permission are never restored." : {
 
     },
+    "Period" : {
+
+    },
+    "Period, for example Summer 2024" : {
+
+    },
     "Permission will be requested when you enable either option." : {
+
+    },
+    "Photo available" : {
 
     },
     "Photos gently pick up the active theme accent without losing detail." : {
@@ -1941,6 +2031,9 @@
     "Regions" : {
 
     },
+    "Release year" : {
+
+    },
     "Remove Association" : {
 
     },
@@ -2030,6 +2123,9 @@
     "Restore complete" : {
 
     },
+    "Restore decision" : {
+
+    },
     "Restore Default Layout" : {
 
     },
@@ -2082,6 +2178,12 @@
 
     },
     "Save Copy" : {
+
+    },
+    "Save creates only the shown IDs. Similar names, barcodes and photos do not select or merge records." : {
+
+    },
+    "Save creates these identities exactly. Names, barcodes and photos are never used to link records automatically." : {
 
     },
     "Save Local Safety Backup" : {
@@ -2186,6 +2288,9 @@
     "SF Symbol name (optional)" : {
 
     },
+    "Share across packaging variants" : {
+
+    },
     "Share this nonsense" : {
 
     },
@@ -2199,6 +2304,9 @@
 
     },
     "Shares the verified backup created before migration" : {
+
+    },
+    "Short distinguishing note" : {
 
     },
     "Show" : {
@@ -2237,6 +2345,9 @@
 
     },
     "Shows award details below the awards grid" : {
+
+    },
+    "Shows every packaging variant and its exact physical records." : {
 
     },
     "Shows or hides stories for every drink in this brand." : {
@@ -2323,7 +2434,19 @@
     "Sort: %@" : {
 
     },
+    "Stable drink family ID" : {
+
+    },
+    "Stable family ID" : {
+
+    },
     "Stable ID: %@" : {
+
+    },
+    "Stable identity" : {
+
+    },
+    "Stable identity preview" : {
 
     },
     "Stable pack ID: %@" : {
@@ -2371,10 +2494,16 @@
     "The brand colour for %@ and selected second colour update every design immediately." : {
 
     },
+    "The family's underlying name, aliases, overall and taste ratings, and flavour tags will be applied to newly linked records." : {
+
+    },
     "The linked catalogue entry is unavailable. Your personal tracking data remains unchanged." : {
 
     },
     "The saved design “%@” is unavailable in this version. Classic is shown safely until you choose another design." : {
+
+    },
+    "The saved identity is retained. Its family definition has not arrived on this device yet." : {
 
     },
     "The saved second colour “%@” is unavailable. White / Black is shown safely until you choose another option." : {
@@ -2384,6 +2513,9 @@
 
     },
     "The tale printed on the back of the can" : {
+
+    },
+    "The underlying name, aliases, overall and taste ratings, and flavour tags will be shared from this record." : {
 
     },
     "Theme behaviour" : {
@@ -2467,9 +2599,6 @@
     "Track this drink" : {
 
     },
-    "Tracking status" : {
-
-    },
     "Tracking view" : {
 
     },
@@ -2495,6 +2624,9 @@
 
     },
     "Unavailable for this brand (%@)" : {
+
+    },
+    "Underlying drink" : {
 
     },
     "Unfavourite" : {
@@ -2537,6 +2669,9 @@
 
     },
     "Use one of the defaults above, or type a custom millilitre amount." : {
+
+    },
+    "Use one story for every linked package in this family. Turning sharing off keeps each current copy in place." : {
 
     },
     "Use Previous Local Copy" : {

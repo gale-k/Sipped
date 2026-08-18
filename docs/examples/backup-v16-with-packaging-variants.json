@@ -1,0 +1,80 @@
+{
+  "version": 16,
+  "exportDate": "2026-08-16T12:00:00Z",
+  "cans": [
+    {
+      "syncID": "10000000-0000-0000-0000-000000000001",
+      "createdAt": "2026-08-16T12:00:00Z",
+      "updatedAt": "2026-08-16T12:00:00Z",
+      "revision": 0,
+      "photoRevision": "10000000-0000-0000-0000-000000000002",
+      "id": "10000000-0000-0000-0000-000000000003",
+      "brandIDRaw": "monster-energy",
+      "name": "Example Original",
+      "flavourTags": [],
+      "editionTags": [],
+      "specialTags": [],
+      "status": "Drank",
+      "rating": 4,
+      "notes": "",
+      "story": "An example story shared by every linked package.",
+      "dateAdded": "2026-08-16T12:00:00Z"
+    }
+  ],
+  "tagNutrition": [],
+  "backupScope": {
+    "formatVersion": 1,
+    "kind": "complete-app"
+  },
+  "packagingVariants": {
+    "families": [
+      {
+        "syncID": "20000000-0000-0000-0000-000000000001",
+        "familyIDRaw": "user|20000000-0000-0000-0000-000000000002",
+        "brandIDRaw": "monster-energy",
+        "displayName": "Example Original",
+        "sharedProfileIsSet": true,
+        "sharedRating": 4,
+        "sharedFlavourTagSyncIDRaws": [],
+        "sharedStoryIsSet": true,
+        "sharedStory": "An example story shared by every linked package.",
+        "isArchived": false,
+        "isDeleted": false,
+        "createdAt": "2026-08-16T12:00:00Z",
+        "updatedAt": "2026-08-16T12:00:00Z",
+        "revision": 0
+      }
+    ],
+    "variants": [
+      {
+        "syncID": "30000000-0000-0000-0000-000000000001",
+        "familyIDRaw": "user|20000000-0000-0000-0000-000000000002",
+        "brandIDRaw": "monster-energy",
+        "displayLabel": "Black tab launch",
+        "releaseYear": 2002,
+        "market": "UK",
+        "distinguishingNote": "Short-lived silver rim",
+        "logicalOrder": 0,
+        "isArchived": false,
+        "isDeleted": false,
+        "createdAt": "2026-08-16T12:00:00Z",
+        "updatedAt": "2026-08-16T12:00:00Z",
+        "revision": 0
+      }
+    ],
+    "links": [
+      {
+        "syncID": "40000000-0000-0000-0000-000000000001",
+        "canSyncID": "10000000-0000-0000-0000-000000000001",
+        "variantID": "30000000-0000-0000-0000-000000000001",
+        "familyIDRaw": "user|20000000-0000-0000-0000-000000000002",
+        "brandIDRaw": "monster-energy",
+        "isLinked": true,
+        "requiresResolution": false,
+        "createdAt": "2026-08-16T12:00:00Z",
+        "updatedAt": "2026-08-16T12:00:00Z",
+        "revision": 0
+      }
+    ]
+  }
+}

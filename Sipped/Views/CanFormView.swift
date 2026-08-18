@@ -44,6 +44,10 @@ struct CanFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+    @Query private var packagingFamilies: [DrinkFamily]
+    @Query private var packagingVariants: [PackagingVariant]
+    @Query private var packagingLinks: [PackagingVariantLink]
+    @Query private var allCans: [Can]
 
     let can: Can?
     // Most entry points keep identity fixed. The Fridge Log action can opt into a short list of
@@ -105,6 +109,11 @@ struct CanFormView: View {
     @State private var activePhotoLoadID: UUID?
     @State private var saveError: String?
     @State private var conflictReview: CanEditConflictReview?
+    @State private var selectedPackagingVariantID: UUID? = nil
+    @State private var originalPackagingVariantID: UUID? = nil
+    @State private var didLoadPackagingSelection = false
+    @State private var stagedPackagingVariant: PackagingVariantCreationDraft? = nil
+    @State private var packagingVariantCreationContext: PackagingVariantCreationContext? = nil
     @FocusState private var focusedField: Field?
     private let originalAliasesText: String
     private let originalManualBarcodesText: String
@@ -171,6 +180,77 @@ struct CanFormView: View {
     }
     private var isSaveDisabled: Bool {
         requiredFieldsRemaining > 0 || formValidationMessage != nil
+    }
+
+    private var selectedStoredPackagingVariant: PackagingVariant? {
+        guard let selectedPackagingVariantID else { return nil }
+        return PackagingVariantStore.canonicalVariant(
+            id: selectedPackagingVariantID,
+            variants: packagingVariants
+        )
+    }
+
+    private var selectedResolvedPackagingVariant: PackagingVariant? {
+        guard let variant = selectedStoredPackagingVariant,
+              let family = PackagingVariantStore.canonicalFamily(
+                id: variant.familyID,
+                families: packagingFamilies
+              ),
+              family.brandIDRaw == trackingContext.brandID.rawValue,
+              variant.brandIDRaw == family.brandIDRaw
+        else { return nil }
+        return variant
+    }
+
+    private var packagingFamilyID: DrinkFamilyID? {
+        if let stagedPackagingVariant { return stagedPackagingVariant.familyID }
+        if let selectedStoredPackagingVariant { return selectedStoredPackagingVariant.familyID }
+        if let can,
+           let activeLink = PackagingVariantStore.activeLink(for: can, links: packagingLinks) {
+            return activeLink.familyID
+        }
+        guard let catalogueDrinkID = trackingContext.catalogueDrinkID else { return nil }
+        return .catalogue(
+            brandID: trackingContext.brandID,
+            catalogueDrinkID: catalogueDrinkID
+        )
+    }
+
+    private var packagingFamily: DrinkFamily? {
+        packagingFamilyID.flatMap {
+            PackagingVariantStore.canonicalFamily(id: $0, families: packagingFamilies)
+        }
+    }
+
+    private var packagingSillyScoreReferences: [PackagingVariantSillyScoreReference] {
+        guard let packagingFamilyID,
+              let selectedPackagingVariantID
+        else { return [] }
+        return PackagingVariantStore.sillyScoreReferences(
+            familyID: packagingFamilyID,
+            excludingCanSyncID: can?.syncID,
+            excludingVariantID: selectedPackagingVariantID,
+            brandID: trackingContext.brandID,
+            cans: allCans,
+            variants: packagingVariants,
+            links: packagingLinks
+        )
+    }
+
+    private var selectablePackagingVariants: [PackagingVariant] {
+        guard let packagingFamilyID, packagingFamily != nil else { return [] }
+        var result = PackagingVariantStore.activeVariants(
+            brandID: trackingContext.brandID,
+            familyID: packagingFamilyID,
+            variants: packagingVariants
+        )
+        // An archived historical choice stays visible while editing, but archived variants never
+        // appear as new choices for another record.
+        if let selectedResolvedPackagingVariant,
+           !result.contains(where: { $0.syncID == selectedResolvedPackagingVariant.syncID }) {
+            result.append(selectedResolvedPackagingVariant)
+        }
+        return result.sorted(by: PackagingVariantStore.variantOrderPrecedes)
     }
 
     private var formValidationMessage: String? {
@@ -470,6 +550,13 @@ struct CanFormView: View {
                         }
                     }
 
+                    if isEditing {
+                        // Packaging is secondary record metadata. Keeping it out of new-can forms
+                        // reduces initial logging clutter, while editing still exposes the complete
+                        // explicit assignment workflow requested for an existing physical record.
+                        packagingVariantCard
+                    }
+
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 8) {
@@ -618,6 +705,16 @@ struct CanFormView: View {
             .onChange(of: selectedItem) { _, newValue in
                 startPhotoLoad(for: newValue)
             }
+            .onChange(of: selectedPackagingVariantID) { _, newValue in
+                // A staged definition is form-owned. Selecting another existing variant or Not
+                // specified discards it before it ever reaches SwiftData.
+                if stagedPackagingVariant?.id != newValue {
+                    stagedPackagingVariant = nil
+                }
+            }
+            .onAppear {
+                loadPackagingSelectionIfNeeded()
+            }
             .onDisappear {
                 // A picker task must not assign an old image after this sheet has gone away.
                 photoLoadTask?.cancel()
@@ -684,6 +781,12 @@ struct CanFormView: View {
                     }
                 )
             }
+            .sheet(item: $packagingVariantCreationContext) { context in
+                PackagingVariantCreationView(context: context) { draft in
+                    stagedPackagingVariant = draft
+                    selectedPackagingVariantID = draft.id
+                }
+            }
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
@@ -740,6 +843,7 @@ struct CanFormView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("can-form.advanced-metadata")
 
             if isExpanded.wrappedValue {
                 content()
@@ -764,6 +868,65 @@ struct CanFormView: View {
             .background(
                 Capsule().fill((isSatisfied ? SippedThemeColor.success : SippedThemeColor.danger).opacity(0.14))
             )
+    }
+
+    private var packagingVariantCard: AnyView {
+        // Erase this picker subtree before it joins the already-large editor view type. Without
+        // this boundary, Swift's runtime metadata resolver can overflow its stack on a real iPhone
+        // while presenting Edit Can, before any persisted packaging value is read or changed.
+        AnyView(formCard(title: "Packaging Variant", systemImage: "shippingbox") {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Packaging Variant", selection: $selectedPackagingVariantID) {
+                    Text("Not specified").tag(Optional<UUID>.none)
+                    ForEach(selectablePackagingVariants) { variant in
+                        Text(variant.isArchived ? "\(variant.displayLabel) (Archived)" : variant.displayLabel)
+                            .tag(Optional(variant.syncID))
+                    }
+                    if let stagedPackagingVariant {
+                        Text(stagedPackagingVariant.values.displayLabel)
+                            .tag(Optional(stagedPackagingVariant.id))
+                    } else if let selectedPackagingVariantID,
+                              selectedResolvedPackagingVariant == nil {
+                        // Keep an unresolved CloudKit identity selected instead of coercing it to
+                        // Not specified while its definition is still downloading.
+                        Text("Packaging variant is still downloading")
+                            .tag(Optional(selectedPackagingVariantID))
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("can-form.packaging-variant")
+
+                Button {
+                    presentPackagingVariantCreation()
+                } label: {
+                    Label("Create Variant", systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+
+                if selectedPackagingVariantID != nil,
+                   selectedResolvedPackagingVariant == nil,
+                   stagedPackagingVariant == nil {
+                    Label(
+                        "Packaging variant is still downloading. Saving other fields keeps its stored identity.",
+                        systemImage: "icloud.and.arrow.down"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                } else {
+                    Text("Optional. Variants are linked only by an explicit choice and never by a similar name, barcode or photo.")
+                        .font(.footnote)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                }
+
+                if let stagedPackagingVariant {
+                    Text(verbatim: stagedPackagingVariant.id.uuidString.lowercased())
+                        .font(.caption.monospaced())
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("New packaging variant stable ID")
+                }
+            }
+        })
     }
 
     private func numericValidationLabel(_ text: String) -> some View {
@@ -808,30 +971,75 @@ struct CanFormView: View {
     }
 
     @ViewBuilder
-    private func ratingRow(title: String, systemImage: String, rating: Binding<Double>) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 10) {
-                ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: false)
-                StarRatingView(rating: rating, size: 23, spacing: 4)
-                if rating.wrappedValue > 0 {
-                    Button("Clear") { rating.wrappedValue = 0 }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.accentText)
+    private func ratingRow(
+        title: String,
+        systemImage: String,
+        rating: Binding<Double>,
+        packagingMetric: PackagingVariantSillyScoreMetric? = nil
+    ) -> some View {
+        let previewItems = packagingMetric.map(packagingSillyScoreItems(for:)) ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: false)
+                    StarRatingView(
+                        rating: rating,
+                        size: 23,
+                        spacing: 4,
+                        previewRatings: previewItems.map(\.score),
+                        previewDescription: packagingSillyScoreDescription(previewItems)
+                    )
+                    .accessibilityIdentifier(
+                        "can-form.rating.\(packagingMetric?.rawValue ?? "standard")"
+                    )
+                    if rating.wrappedValue > 0 {
+                        Button("Clear") { rating.wrappedValue = 0 }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.accentText)
+                    }
                 }
-            }
-        } else {
-            HStack(spacing: 10) {
-                ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: true)
-                StarRatingView(rating: rating, size: isCompact ? 21 : 23, spacing: isCompact ? 3 : 4)
-                Spacer(minLength: 0)
-                if rating.wrappedValue > 0 {
-                    Button("Clear") { rating.wrappedValue = 0 }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.accentText)
+            } else {
+                HStack(spacing: 10) {
+                    ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: true)
+                    StarRatingView(
+                        rating: rating,
+                        size: isCompact ? 21 : 23,
+                        spacing: isCompact ? 3 : 4,
+                        previewRatings: previewItems.map(\.score),
+                        previewDescription: packagingSillyScoreDescription(previewItems)
+                    )
+                    .accessibilityIdentifier(
+                        "can-form.rating.\(packagingMetric?.rawValue ?? "standard")"
+                    )
+                    Spacer(minLength: 0)
+                    if rating.wrappedValue > 0 {
+                        Button("Clear") { rating.wrappedValue = 0 }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(SippedThemeColor.accentText)
+                    }
                 }
+                .frame(minHeight: 34)
             }
-            .frame(minHeight: 34)
         }
+    }
+
+    private func packagingSillyScoreItems(
+        for metric: PackagingVariantSillyScoreMetric
+    ) -> [(reference: PackagingVariantSillyScoreReference, score: Double)] {
+        packagingSillyScoreReferences.compactMap { reference in
+            metric.score(in: reference).map { (reference, $0) }
+        }
+    }
+
+    private func packagingSillyScoreDescription(
+        _ items: [(reference: PackagingVariantSillyScoreReference, score: Double)]
+    ) -> String? {
+        guard !items.isEmpty else { return nil }
+        // VoiceOver receives the labels which the visual overlap deliberately omits to remain
+        // inside the existing stars without adding a second package-score component.
+        return items.map {
+            "\($0.reference.displayLabel), \($0.score.formatted()) out of 5"
+        }.joined(separator: "; ")
     }
 
     private func ratingLabel(
@@ -863,9 +1071,24 @@ struct CanFormView: View {
                     .foregroundStyle(SippedThemeColor.secondaryText)
 
                 ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
-                ratingRow(title: "Can Design", systemImage: "paintpalette.fill", rating: $canDesignRating)
-                ratingRow(title: "Chaos Level", systemImage: "sparkles", rating: $chaosRating)
-                ratingRow(title: "Emotional Attachment", systemImage: "heart.fill", rating: $emotionalAttachmentRating)
+                ratingRow(
+                    title: "Can Design",
+                    systemImage: "paintpalette.fill",
+                    rating: $canDesignRating,
+                    packagingMetric: .canDesign
+                )
+                ratingRow(
+                    title: "Chaos Level",
+                    systemImage: "sparkles",
+                    rating: $chaosRating,
+                    packagingMetric: .chaos
+                )
+                ratingRow(
+                    title: "Emotional Attachment",
+                    systemImage: "heart.fill",
+                    rating: $emotionalAttachmentRating,
+                    packagingMetric: .emotionalAttachment
+                )
             }
         }
     }
@@ -1021,8 +1244,11 @@ struct CanFormView: View {
         }
     }
 
-    private var searchMetadataCard: some View {
-        formCard(title: "Search Metadata", systemImage: "magnifyingglass") {
+    private var searchMetadataCard: AnyView {
+        // Keep this styled-text-field subtree behind its own concrete erasure boundary. On a real
+        // iPhone, resolving it as part of the already-large editor type can exhaust Swift's type
+        // metadata stack precisely when Advanced Metadata expands.
+        AnyView(formCard(title: "Search Metadata", systemImage: "magnifyingglass") {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Aliases")
@@ -1053,6 +1279,7 @@ struct CanFormView: View {
                 }
             }
         }
+        .accessibilityIdentifier("can-form.advanced-metadata.search"))
     }
 
     @ViewBuilder
@@ -1122,6 +1349,12 @@ struct CanFormView: View {
         flavourTags.removeAll()
         editionTags.removeAll()
         stagedTags.removeAll { $0.kind != .special }
+        // A family and every one of its variants are brand-owned, so an unsaved Fridge brand
+        // switch cannot carry even a staged packaging identity into the new brand.
+        selectedPackagingVariantID = nil
+        originalPackagingVariantID = nil
+        stagedPackagingVariant = nil
+        packagingVariantCreationContext = nil
         trackingContext = TrackingRecordContext(brandID: brandID)
         // A new record starts from the newly selected brand's default; a choice made for one brand
         // must not leak into another brand when the Fridge form changes identity.
@@ -1135,6 +1368,143 @@ struct CanFormView: View {
             // remains staged exactly as entered.
             size = Can.defaultSize(for: brandID)
         }
+    }
+
+    private var hasPackagingSelectionChange: Bool {
+        stagedPackagingVariant != nil
+            || selectedPackagingVariantID != originalPackagingVariantID
+    }
+
+    private func loadPackagingSelectionIfNeeded() {
+        guard !didLoadPackagingSelection else { return }
+        didLoadPackagingSelection = true
+        guard let can,
+              let link = PackagingVariantStore.activeLink(for: can, links: packagingLinks)
+        else {
+            selectedPackagingVariantID = nil
+            originalPackagingVariantID = nil
+            return
+        }
+        selectedPackagingVariantID = link.variantID
+        originalPackagingVariantID = link.variantID
+        guard let family = PackagingVariantStore.canonicalFamily(
+            id: link.familyID,
+            families: packagingFamilies
+        ), let sharedValues = family.sharedValues else { return }
+
+        // The family is authoritative for drink-level values. Loading them into ordinary form
+        // state keeps the editor familiar while packaging/context fields stay specific to this Can.
+        name = sharedValues.name
+        aliasesText = (sharedValues.aliases ?? []).joined(separator: "\n")
+        rating = sharedValues.rating
+        tasteRating = sharedValues.tasteRating ?? 0
+        let tagsByID = availableTagsBySyncID()
+        if sharedValues.flavourTagSyncIDs.allSatisfy({ tagsByID[$0] != nil }) {
+            flavourTags = sharedValues.flavourTagSyncIDs.compactMap { tagsByID[$0] }
+        }
+    }
+
+    private func presentPackagingVariantCreation() {
+        let familyID: DrinkFamilyID
+        if let packagingFamilyID {
+            // A saved link whose family has not hydrated must remain unresolved. Creating a new
+            // local definition with the same ID could conceal a partial CloudKit graph.
+            if can.map({ PackagingVariantStore.activeLink(for: $0, links: packagingLinks) }) != nil,
+               packagingFamily == nil {
+                saveError = "The packaging family is still downloading. Try again after iCloud finishes."
+                return
+            }
+            familyID = packagingFamilyID
+        } else {
+            familyID = .user(UUID())
+        }
+
+        let existingCount = PackagingVariantStore.variants(
+            brandID: trackingContext.brandID,
+            familyID: familyID,
+            variants: packagingVariants
+        ).count
+        packagingVariantCreationContext = PackagingVariantCreationContext(
+            familyID: familyID,
+            brandID: trackingContext.brandID,
+            catalogueDrinkID: trackingContext.catalogueDrinkID,
+            suggestedFamilyName: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            suggestedVariantLabel: existingCount == 0 ? "Original design" : "",
+            requiresFamilyName: packagingFamily == nil,
+            logicalOrder: existingCount
+        )
+    }
+
+    private func applyPackagingSelection(to savedCan: Can) throws {
+        guard hasPackagingSelectionChange else { return }
+        guard let selectedPackagingVariantID else {
+            PackagingVariantStore.unassign(can: savedCan, links: packagingLinks)
+            return
+        }
+
+        let family: DrinkFamily
+        let variant: PackagingVariant
+        if let draft = stagedPackagingVariant,
+           draft.id == selectedPackagingVariantID {
+            guard draft.brandID == savedCan.resolvedBrandID else {
+                throw PackagingVariantStore.StoreError.crossBrandOwnership
+            }
+            let matchingFamilies = packagingFamilies.filter {
+                !$0.isTombstoned && $0.familyIDRaw == draft.familyID.rawValue
+            }
+            guard matchingFamilies.count <= 1 else {
+                throw PackagingVariantStore.StoreError.duplicateStableIdentity
+            }
+            if let existingFamily = matchingFamilies.first {
+                family = existingFamily
+            } else {
+                family = try PackagingVariantStore.createFamily(
+                    id: draft.familyID,
+                    brandID: draft.brandID,
+                    catalogueDrinkID: draft.catalogueDrinkID,
+                    displayName: draft.familyDisplayName,
+                    sharedValues: DrinkFamilySharedValues(
+                        can: savedCan,
+                        nameOverride: draft.familyDisplayName
+                    ),
+                    context: modelContext
+                )
+            }
+            variant = try PackagingVariantStore.createVariant(
+                id: draft.id,
+                family: family,
+                values: draft.values,
+                logicalOrder: draft.logicalOrder,
+                context: modelContext
+            )
+        } else {
+            let matchingVariants = packagingVariants.filter {
+                !$0.isTombstoned && $0.syncID == selectedPackagingVariantID
+            }
+            guard matchingVariants.count == 1, let selectedVariant = matchingVariants.first else {
+                throw matchingVariants.isEmpty
+                    ? PackagingVariantStore.StoreError.missingVariant
+                    : PackagingVariantStore.StoreError.duplicateStableIdentity
+            }
+            let matchingFamilies = packagingFamilies.filter {
+                !$0.isTombstoned && $0.familyIDRaw == selectedVariant.familyIDRaw
+            }
+            guard matchingFamilies.count == 1, let selectedFamily = matchingFamilies.first else {
+                throw matchingFamilies.isEmpty
+                    ? PackagingVariantStore.StoreError.missingFamily
+                    : PackagingVariantStore.StoreError.duplicateStableIdentity
+            }
+            family = selectedFamily
+            variant = selectedVariant
+        }
+
+        try PackagingVariantStore.assign(
+            can: savedCan,
+            to: variant,
+            family: family,
+            links: packagingLinks,
+            context: modelContext
+        )
     }
 
     private var textureBinding: Binding<Bool> {
@@ -1238,6 +1608,7 @@ struct CanFormView: View {
 
     private func save() {
         endTextInputSession()
+        loadPackagingSelectionIfNeeded()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
         guard formValidationMessage == nil else {
@@ -1304,7 +1675,8 @@ struct CanFormView: View {
                 resolvedValues: merge.valuesKeepingMine,
                 currentValues: merge.remoteValues
             )
-            guard !patch.isEmpty else {
+            let packagingSelectionChanged = hasPackagingSelectionChange
+            guard !patch.isEmpty || packagingSelectionChanged else {
                 // An equal concurrent value or a form saved without edits needs no new revision.
                 // Avoiding even equal assignments keeps SwiftData's persistent history precise.
                 completeSuccessfulSave(for: current, recordsEdit: true)
@@ -1313,7 +1685,9 @@ struct CanFormView: View {
 
             insertStagedTagsIfNeeded()
             let previousPhotoRevision = current.photoRevision
-            patch.apply(to: current, tagsBySyncID: availableTagsBySyncID())
+            if !patch.isEmpty {
+                patch.apply(to: current, tagsBySyncID: availableTagsBySyncID())
+            }
             if patch.requiresStatusNormalisation {
                 // Only status-related edits may produce the model's derived date/buy-again
                 // defaults. A notes-only patch must never rewrite unrelated fields.
@@ -1321,13 +1695,26 @@ struct CanFormView: View {
             }
             // One mutation revision covers the complete atomic patch, including a photo
             // replacement. Unchanged form fields never enter the SwiftData transaction.
-            current.recordMutation()
+            if !patch.isEmpty {
+                current.recordMutation()
+            }
+            if patch.fields.contains(where: \.isDrinkFamilyShared),
+               selectedPackagingVariantID != nil {
+                // Update the family before applying a staged variant change so an edit does not
+                // get overwritten by the family's previous canonical values during assignment.
+                try PackagingVariantStore.updateSharedProfile(
+                    from: current,
+                    context: modelContext
+                )
+            }
+            try applyPackagingSelection(to: current)
             try modelContext.saveWithRollback()
             if previousPhotoRevision != current.photoRevision {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
             }
             completeSuccessfulSave(for: current, recordsEdit: true)
         } catch {
+            modelContext.rollback()
             stagedTagsHaveBeenInserted = false
             saveError = error.localizedDescription
         }
@@ -1391,8 +1778,10 @@ struct CanFormView: View {
         newCan.recordMutation()
         modelContext.insert(newCan)
         do {
+            try applyPackagingSelection(to: newCan)
             try modelContext.saveWithRollback()
         } catch {
+            modelContext.rollback()
             stagedTagsHaveBeenInserted = false
             saveError = error.localizedDescription
             return
@@ -1420,6 +1809,8 @@ struct CanFormView: View {
         onSaveCompletion?(savedCan)
         stagedTags.removeAll()
         stagedTagsHaveBeenInserted = false
+        stagedPackagingVariant = nil
+        originalPackagingVariantID = selectedPackagingVariantID
         dismissAfterTextInputSettles {
             onSave?(toast)
         }
@@ -1646,6 +2037,9 @@ struct CanFormView: View {
             if let current {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
                 try ExpeditionStore.invalidateAssociations(targeting: [current], context: modelContext)
+                // The inactive assignment remains as a CloudKit tombstone while the physical can
+                // deletion continues to use its established independent identity path.
+                PackagingVariantStore.unassign(can: current, links: packagingLinks)
                 modelContext.delete(current)
             }
             try modelContext.saveWithRollback()
@@ -1679,6 +2073,22 @@ struct CanFormView: View {
         }
     }
 
+}
+
+// Each score row selects its own field from the same detached package reference, which keeps the
+// presentation compact without coupling the reusable star control to packaging data.
+private enum PackagingVariantSillyScoreMetric: String {
+    case canDesign = "can-design"
+    case chaos
+    case emotionalAttachment = "emotional-attachment"
+
+    func score(in reference: PackagingVariantSillyScoreReference) -> Double? {
+        switch self {
+        case .canDesign: reference.canDesignRating
+        case .chaos: reference.chaosRating
+        case .emotionalAttachment: reference.emotionalAttachmentRating
+        }
+    }
 }
 
 private struct CanEditConflictReviewView: View {

@@ -1061,27 +1061,30 @@ struct BackupRestorePreviewView: View {
     let analysis: BackupRestoreAnalysis
     let progress: BackupRestoreOperationProgress?
     let onCancel: () -> Void
-    let onRestore: (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
+    let onRestore: (Set<UUID>, Set<UUID>, Set<String>, Bool, BackupRestoreMode) -> Void
 
     @State private var replacingIDs: Set<UUID> = []
     @State private var replacingExpeditionPackIDs: Set<UUID> = []
+    @State private var replacingPackagingConflictIDs: Set<String> = []
     @State private var restoresPersonalisation: Bool
     @State private var restoreMode: BackupRestoreMode = .merge
     @State private var showingReplaceConfirmation = false
 
     private var replacementCount: Int {
         replacingIDs.count + replacingExpeditionPackIDs.count
+            + replacingPackagingConflictIDs.count
     }
 
     private var skippedCount: Int {
-        analysis.duplicates.count + analysis.expeditionPackConflicts.count - replacementCount
+        analysis.duplicates.count + analysis.expeditionPackConflicts.count
+            + analysis.packagingConflicts.count - replacementCount
     }
 
     init(
         analysis: BackupRestoreAnalysis,
         progress: BackupRestoreOperationProgress? = nil,
         onCancel: @escaping () -> Void,
-        onRestore: @escaping (Set<UUID>, Set<UUID>, Bool, BackupRestoreMode) -> Void
+        onRestore: @escaping (Set<UUID>, Set<UUID>, Set<String>, Bool, BackupRestoreMode) -> Void
     ) {
         self.analysis = analysis
         self.progress = progress
@@ -1134,6 +1137,14 @@ struct BackupRestorePreviewView: View {
                         BackupRestorePreviewMetric(
                             label: "Pack conflicts",
                             value: analysis.expeditionPackConflicts.count
+                        )
+                        BackupRestorePreviewMetric(
+                            label: "Packaging variants",
+                            value: analysis.export.packagingVariants?.variants.count ?? 0
+                        )
+                        BackupRestorePreviewMetric(
+                            label: "Packaging conflicts",
+                            value: analysis.packagingConflicts.count
                         )
                         BackupRestorePreviewMetric(
                             label: "Notification history",
@@ -1189,7 +1200,9 @@ struct BackupRestorePreviewView: View {
                             .foregroundStyle(SippedThemeColor.secondaryText)
                     }
 
-                    if !analysis.duplicates.isEmpty || !analysis.expeditionPackConflicts.isEmpty {
+                    if !analysis.duplicates.isEmpty
+                        || !analysis.expeditionPackConflicts.isEmpty
+                        || !analysis.packagingConflicts.isEmpty {
                         Text("Changed records with the same stable ID")
                             .font(.headline)
 
@@ -1223,6 +1236,12 @@ struct BackupRestorePreviewView: View {
                                         replacingExpeditionPackIDs.remove(conflict.id)
                                     }
                                 }
+                            )
+                        }
+                        ForEach(analysis.packagingConflicts) { conflict in
+                            PackagingRestoreConflictRow(
+                                conflict: conflict,
+                                decision: packagingConflictDecision(for: conflict)
                             )
                         }
                     }
@@ -1283,6 +1302,7 @@ struct BackupRestorePreviewView: View {
         onRestore(
             replacingIDs,
             replacingExpeditionPackIDs,
+            replacingPackagingConflictIDs,
             restoresPersonalisation,
             restoreMode
         )
@@ -1301,11 +1321,13 @@ struct BackupRestorePreviewView: View {
             Button("Skip All Conflicts") {
                 replacingIDs.removeAll()
                 replacingExpeditionPackIDs.removeAll()
+                replacingPackagingConflictIDs.removeAll()
             }
                 .buttonStyle(.bordered)
             Button("Replace All Conflicts") {
                 replacingIDs = Set(analysis.duplicates.map(\.id))
                 replacingExpeditionPackIDs = Set(analysis.expeditionPackConflicts.map(\.id))
+                replacingPackagingConflictIDs = Set(analysis.packagingConflicts.map(\.id))
             }
             .buttonStyle(.bordered)
         }
@@ -1348,6 +1370,49 @@ struct BackupRestorePreviewView: View {
                 }
             }
         )
+    }
+
+    private func packagingConflictDecision(
+        for conflict: PackagingRestoreConflict
+    ) -> Binding<BackupRestoreConflictDecision> {
+        Binding(
+            get: {
+                replacingPackagingConflictIDs.contains(conflict.id) ? .replace : .skip
+            },
+            set: { decision in
+                switch decision {
+                case .skip:
+                    replacingPackagingConflictIDs.remove(conflict.id)
+                case .replace:
+                    replacingPackagingConflictIDs.insert(conflict.id)
+                }
+            }
+        )
+    }
+}
+
+private struct PackagingRestoreConflictRow: View {
+    let conflict: PackagingRestoreConflict
+    @Binding var decision: BackupRestoreConflictDecision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(conflict.kind.rawValue)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            Text(conflict.title)
+                .font(.headline)
+            LabeledContent("On this device", value: conflict.existingDetail)
+            LabeledContent("In backup", value: conflict.incomingDetail)
+            Picker("Restore decision", selection: $decision) {
+                Text("Skip").tag(BackupRestoreConflictDecision.skip)
+                Text("Replace").tag(BackupRestoreConflictDecision.replace)
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(14)
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
     }
 }
 

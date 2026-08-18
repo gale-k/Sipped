@@ -1,11 +1,13 @@
 # Multi-brand backups
 
-Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and version 14 remains
-readable with its original identity rules. New exports use version 15. V15 retains the v14 wire
-shape and mutation metadata while separating an Expedition's portable source from its local owner.
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–15 remain
+readable with their original identity rules. New exports use version 16. V16 retains the v15
+Expedition owner/source meaning and adds the packaging-variant graph.
 The exact v13 legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
+The current packaging structure is [backup-v16.schema.json](schemas/backup-v16.schema.json), with a
+[production-restorer example](examples/backup-v16-with-packaging-variants.json).
 
 ## ZIP container
 
@@ -40,7 +42,7 @@ device-local and excluded.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `version` | integer | yes | `15` for new backups; `13` and `14` remain readable. |
+| `version` | integer | yes | `16` for new backups; `13`, `14` and `15` remain readable. |
 | `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
@@ -48,6 +50,7 @@ device-local and excluded.
 | `backupScope` | object | yes | Explicit validated backup scope. |
 | `personalisation` | object/null | no | Portable preferences. |
 | `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
+| `packagingVariants` | object | v16 | Families, variants and exact per-Can assignments. |
 
 Unknown object keys are ignored and not preserved. Missing optional keys and explicit null decode as
 absent. Scope and cross-brand validation happen after decoding.
@@ -72,6 +75,23 @@ Every restorable record requires a durable UUID `id`, non-empty `brandIDRaw`, `n
 Tag definitions contain required `name` and `kind` (`flavour`, `edition`, or
 `special`), optional nutrition/completion integers, and optional `brandIDRaw`. Identity is stable
 `(kind, brand, normalised name)`; special tags may be global.
+
+## Packaging variants in v16
+
+`packagingVariants` has `families`, `variants` and `links` arrays. Definitions carry immutable IDs,
+same-brand ownership, editable metadata, archive state and complete mutation clocks. A live link
+stores the target Can `syncID`, family ID, variant ID and brand; its resolution flag must be false
+in an export.
+
+Complete backups include all active or archived non-deleted definitions. Selected-brand backups
+include only definitions reachable from Cans in that archive, and preferences-only backups use
+empty arrays. V13–v15 omit the key and restore physical records without assigning a variant.
+
+Production validation rejects duplicate family identities, duplicate definition/link sync IDs,
+more than one live assignment per Can, missing definitions or Cans, invalid user/catalogue family
+identities, deleted or unresolved records and every brand/family mismatch before mutation. Mutable
+names, barcodes and images are never identity evidence. See
+[Packaging variants](PACKAGING_VARIANTS.md) for editor, CloudKit and deletion behaviour.
 
 ## Expeditions in backups
 
@@ -136,6 +156,8 @@ Every valid archive is analysed before changes:
    and any known association target owned by another local brand.
 7. Personalisation is opt-in for data-bearing backups and necessary for preferences-only. Unknown or
    disabled brands remain stored and are never silently enabled.
+8. Changed family metadata, variant metadata and physical-record assignments conflict
+   independently; each defaults to Skip and exposes an explicit Replace choice.
 
 All model changes save together. Preference stores use verified compare-and-swap writes; failure
 restores and rereads exact pre-restore documents. If compensation cannot be proven, writes are blocked
@@ -144,7 +166,7 @@ restore never replays old achievements.
 
 ## Unsupported historical formats
 
-Normal restore accepts only ZIP files whose `collection.json` is version 13, 14, or 15 and contains
+Normal restore accepts only ZIP files whose `collection.json` is version 13, 14, 15, or 16 and contains
 an explicit valid scope. Raw JSON, versions 1–12, future versions, and scope-less early v13 archives
 fail safely before model or preference mutation. The automatic pre-migration safety archive remains
 a private recovery artefact; it is not a normal user backup and is handled only by the migration
@@ -152,6 +174,7 @@ recovery system.
 
 ## Examples and verification
 
+- [Current v16 packaging graph](examples/backup-v16-with-packaging-variants.json)
 - [Minimal v13](examples/backup-v13-minimal.json)
 - [Complete two-brand](examples/backup-v13-complete-two-brand.json)
 - [Selected brand](examples/backup-v13-selected-brand.json)

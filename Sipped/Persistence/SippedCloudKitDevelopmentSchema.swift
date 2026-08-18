@@ -45,10 +45,10 @@ nonisolated enum SippedCloudKitDevelopmentSchema {
 
   @MainActor
   private static func initialize() throws {
-    let configuration = SippedStoreConfiguration.v4ProductionCloudConfiguration()
+    let configuration = SippedStoreConfiguration.v7ProductionCloudConfiguration()
     guard
       let managedObjectModel = NSManagedObjectModel.makeManagedObjectModel(
-        for: SippedStoreConfiguration.v4Schema
+        for: SippedStoreConfiguration.v7Schema
       )
     else {
       throw SippedCloudKitDevelopmentSchemaError.managedObjectModelUnavailable
@@ -97,9 +97,9 @@ nonisolated enum SippedCloudKitDevelopmentSchemaError: LocalizedError, Equatable
   var errorDescription: String? {
     switch self {
     case .managedObjectModelUnavailable:
-      "SwiftData could not create the V4 managed object model for CloudKit inspection."
+      "SwiftData could not create the V7 managed object model for CloudKit inspection."
     case .storeDidNotLoad:
-      "The empty V4 development store did not load before CloudKit schema initialisation."
+      "The empty V7 development store did not load before CloudKit schema initialisation."
     }
   }
 }

@@ -204,6 +204,9 @@ struct LaunchLoadingView: View {
             #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
             try SippedUITestConfiguration.installPopulatedFixtureIfRequested(in: container)
             #endif
+            // V7 seeds families created by earlier packaging builds and repairs delayed shared
+            // profile/story projections before collection or detail views can observe divergence.
+            try PackagingVariantStore.reconcile(in: container.mainContext)
             try Task.checkCancellation()
 
             interfaceDidRestoreStartup = false

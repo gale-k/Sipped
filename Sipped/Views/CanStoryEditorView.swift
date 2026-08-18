@@ -3,17 +3,27 @@ import SwiftUI
 
 struct CanStoryEditorView: View {
     let can: Can
+    let family: DrinkFamily?
+    let packagingLinks: [PackagingVariantLink]
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @State private var story: String
+    @State private var sharesAcrossPackagingVariants: Bool
     @State private var saveError: String?
     @FocusState private var isStoryFocused: Bool
 
-    init(can: Can) {
+    init(
+        can: Can,
+        family: DrinkFamily? = nil,
+        packagingLinks: [PackagingVariantLink] = []
+    ) {
         self.can = can
+        self.family = family
+        self.packagingLinks = packagingLinks
         // A draft keeps Cancel non-destructive and prevents every keystroke from changing SwiftData.
-        _story = State(initialValue: can.story)
+        _story = State(initialValue: family?.sharedStory ?? can.story)
+        _sharesAcrossPackagingVariants = State(initialValue: family?.sharedStory != nil)
     }
 
     private var trimmedStory: String {
@@ -21,7 +31,8 @@ struct CanStoryEditorView: View {
     }
 
     private var hasChanges: Bool {
-        story != can.story
+        story != (family?.sharedStory ?? can.story)
+            || sharesAcrossPackagingVariants != (family?.sharedStory != nil)
     }
 
     private var wordCount: Int {
@@ -33,6 +44,9 @@ struct CanStoryEditorView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     storyHeader
+                    if family != nil {
+                        storySharingCard
+                    }
                     storyWritingCard
                     writingHint
                 }
@@ -151,6 +165,33 @@ struct CanStoryEditorView: View {
         )
     }
 
+    private var storySharingCard: some View {
+        Toggle(isOn: $sharesAcrossPackagingVariants) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Share across packaging variants", systemImage: "link")
+                    .font(.headline)
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                Text(
+                    "Use one story for every linked package in this family. Turning sharing off keeps each current copy in place."
+                )
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(SippedThemeColor.accent)
+        .padding(16)
+        .background(
+            SippedThemeColor.elevatedCard,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(SippedThemeColor.accent.opacity(0.3), lineWidth: 1)
+        )
+        .accessibilityIdentifier("can-story.share-packaging-variants")
+    }
+
     private var writingHint: some View {
         Label("Paragraph breaks and punctuation will appear exactly as written on the can profile.", systemImage: "sparkles")
             .font(.caption)
@@ -160,10 +201,17 @@ struct CanStoryEditorView: View {
     }
 
     private func save() {
-        can.story = story
-        // Story visibility belongs to the brand. Saving text must not rewrite the retained
-        // compatibility flag that older backups and app versions may still inspect.
         do {
+            try PackagingVariantStore.updateStory(
+                story,
+                for: can,
+                family: family,
+                shareAcrossVariants: sharesAcrossPackagingVariants,
+                links: packagingLinks,
+                context: modelContext
+            )
+            // Story visibility belongs to the brand. Saving text must not rewrite the retained
+            // compatibility flag that older backups and app versions may still inspect.
             try modelContext.saveWithRollback()
             let event = TrackingActivityEvent(
                 brandID: can.resolvedBrandID,

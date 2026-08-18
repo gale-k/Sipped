@@ -3,7 +3,8 @@ import Foundation
 // Search indexes are deliberately in-memory. This keeps private notes and stories out of another
 // persisted file while the version still gives every cache entry an explicit invalidation boundary.
 nonisolated enum BrandSearchIndexVersion {
-  static let current = 1
+  // V2 adds packaging variant labels and notes to otherwise unchanged exact record documents.
+  static let current = 2
 }
 
 // The first search release renders drink results, but the stable kind vocabulary leaves room for
@@ -361,7 +362,15 @@ extension BrandSearchDocument {
     detailTerms.append(contentsOf: sizes)
     detailTerms.append(contentsOf: availability)
     detailTerms.append(contentsOf: status)
+    // Variant labels are public metadata; distinguishing notes remain in the private in-memory
+    // corpus beside personal notes and never leave the process search index.
+    if let variantLabel = entry.record?.packagingVariantLabel {
+      detailTerms.append(variantLabel)
+    }
     var privateTerms = [entry.record?.notes, entry.record?.story].compactMap { $0 }
+    if let variantNote = entry.record?.packagingVariantNote {
+      privateTerms.append(variantNote)
+    }
     privateTerms.append(contentsOf: entry.record?.occasionNames ?? [])
     privateTerms.append(contentsOf: entry.record?.moodNames ?? [])
     let barcodes = (entry.definition?.verifiedBarcodes.map(\.value) ?? [])

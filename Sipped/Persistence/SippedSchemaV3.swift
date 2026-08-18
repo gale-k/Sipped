@@ -92,11 +92,11 @@ extension SippedStoreConfiguration {
     )
   }
 
-  // Live aliases now point at V4, so previews must use the V4-only in-memory role. Historical V3
-  // migration tests continue to call makeCurrentContainer explicitly and never discover CloudKit.
+  // Live feature code uses V4 physical entities inside the additive V7 schema, so previews open
+  // the current in-memory role. Historical V3/V4/V5 tests keep their explicit factories local.
   nonisolated static func makePreviewContainer() -> ModelContainer {
     do {
-      return try makeV4PreviewContainer()
+      return try makeV7PreviewContainer()
     } catch {
       preconditionFailure("Unable to create the local preview store: \(error)")
     }

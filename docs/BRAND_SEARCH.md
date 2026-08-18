@@ -19,7 +19,8 @@ expedition, achievement and settings results later.
 
 ## Index and privacy
 
-`BrandSearchIndexVersion.current` is version 1. `BrandSearchIndexRepository` is an actor with one
+`BrandSearchIndexVersion.current` is version 2. Version 2 adds packaging labels and distinguishing
+notes to otherwise unchanged record documents. `BrandSearchIndexRepository` is an actor with one
 immutable component per brand and source revision. A change to one brand rebuilds only that
 component; combined search queries components without copying documents into a second global
 index. Every query is structured and cancellable, and the 220 ms view debounce prevents obsolete
@@ -33,12 +34,17 @@ cached component, so there is no corrupt disk index to migrate or recover.
 
 ## Fields and normalisation
 
-Search covers canonical names, recognised aliases, textual brand names and aliases, flavour,
+Search covers canonical names, recognised aliases, textual brand names and aliases, packaging
+variant labels and distinguishing notes, flavour,
 edition and special tags, context/occasion/mood values, status, size, catalogue availability, local
 notes, stories, verified catalogue barcodes and manually stored barcodes where present. The drink
 form stages aliases and numeric manual barcodes one per line; cancelling changes nothing. Untouched
 legacy nil arrays remain nil, while an explicit clear remains an intentionally empty array for
 lossless backup round trips.
+
+Variant labels are ordinary public detail terms. Distinguishing notes remain private, memory-only
+terms beside Can notes and stories. Both still return the exact physical Can route; neither a label
+nor a note can establish or merge family identity.
 
 Text uses a fixed British-English normaliser. Case, width, diacritics, repeated spacing,
 apostrophes, hyphens and other punctuation are handled consistently. Matching is conservative:
@@ -60,6 +66,8 @@ No result opens automatically, and partial barcodes are not treated as exact loo
 
 Search relevance and filters are separate. Existing status, buy-again, tag matching, minimum
 rating, inclusive drank-before date, favourites, missing-data and sort semantics are preserved.
+Variant presence filtering is independent from search, and an exact-variant filter is offered only
+inside one resolved family.
 Brand filters appear only in combined scope. Catalogue-only controls appear only when the current
 scope actually contains catalogue definitions/availability, and unsupported stale values are
 removed during reconciliation. The sheet exposes an active-filter count and a clear-all action.

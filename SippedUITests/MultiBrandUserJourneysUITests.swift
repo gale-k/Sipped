@@ -907,6 +907,270 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 100 - Largest Dynamic Type toolbar", from: app)
     }
 
+    func testPackagingVariantCollectionDetailManagementAndUnlinkJourney() {
+        let firstCanID = "23300000-0000-4000-8000-000000000021"
+        let secondCanID = "23300000-0000-4000-8000-000000000022"
+        let thirdCanID = "23300000-0000-4000-8000-000000000023"
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "packaging-variants",
+            ]
+        )
+
+        let firstCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000031"
+        ]
+        let secondCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000032"
+        ]
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 10))
+        XCTAssertTrue(secondCard.exists)
+        XCTAssertTrue(
+            firstCard.label.localizedCaseInsensitiveContains("2004 silver launch"),
+            firstCard.label
+        )
+        XCTAssertTrue(
+            secondCard.label.localizedCaseInsensitiveContains("2012 black tab"),
+            secondCard.label
+        )
+
+        // The private distinguishing note is searchable but does not replace the public package
+        // label on the resulting card. Clearing search restores the full physical-record grid.
+        // iPhone's automatic searchable placement begins collapsed above the top scroll edge.
+        app.swipeDown()
+        let searchField = app.searchFields.firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("midnight rim")
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 8))
+        XCTAssertFalse(firstCard.exists)
+        let clearSearch = app.buttons["Clear text"]
+        XCTAssertTrue(clearSearch.waitForExistence(timeout: 5))
+        clearSearch.tap()
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 8))
+        let closeSearch = app.buttons["Close"]
+        XCTAssertTrue(closeSearch.waitForExistence(timeout: 5))
+        closeSearch.tap()
+
+        // Presence and exact-variant filters narrow the collection by stable variant identity.
+        let overflow = app.buttons["collection-toolbar.overflow"]
+        XCTAssertTrue(overflow.waitForExistence(timeout: 5))
+        overflow.tap()
+        let filterAction = app.buttons["Filter and Sort"]
+        XCTAssertTrue(filterAction.waitForExistence(timeout: 5))
+        filterAction.tap()
+        let hasPackagingVariant = app.buttons["Has packaging variant"]
+        scrollToElement(hasPackagingVariant, in: app)
+        hasPackagingVariant.tap()
+        let exactVariant = app.buttons["2012 black tab"]
+        scrollToElement(exactVariant, in: app)
+        exactVariant.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 8))
+        XCTAssertFalse(firstCard.exists)
+        secondCard.tap()
+
+        let packagingDestination = app.descendants(matching: .any)[
+            "can-detail.packaging-variants"
+        ]
+        scrollToElement(packagingDestination, in: app)
+        XCTAssertTrue(app.staticTexts["2012 black tab"].exists)
+        packagingDestination.tap()
+        XCTAssertTrue(app.navigationBars["Packaging Variants"].waitForExistence(timeout: 8))
+
+        // The explicit linking workflow uses the same selected theme as the rest of Sipped rather
+        // than falling back to an unstyled system form. Its content identifier and candidate prove
+        // the themed page is presented without changing the existing family.
+        app.buttons["packaging-variants.link-records"].tap()
+        XCTAssertTrue(app.navigationBars["Link Packaging Variants"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["link-packaging-variants.content"].exists
+        )
+        XCTAssertTrue(app.staticTexts["Aurora Citrus prototype"].exists)
+        keepScreenshot(named: "Issue 233 - Themed packaging link sheet", from: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Packaging Variants"].waitForExistence(timeout: 5))
+
+        // The authored order is visible, then Move Earlier updates the same stable variant rather
+        // than relabelling or recreating it. Each encountered record also proves the photo-first
+        // card path without comparing unstable rendered pixels in XCTest.
+        let firstLabel = app.staticTexts["2004 silver launch"]
+        let secondLabel = app.staticTexts["2012 black tab"]
+        let firstRecord = app.buttons["packaging-record.\(firstCanID)"]
+        scrollToElement(firstRecord, in: app)
+        XCTAssertEqual(firstRecord.value as? String, "Photo available")
+        scrollToElement(secondLabel, in: app)
+        let secondRecord = app.buttons["packaging-record.\(secondCanID)"]
+        XCTAssertEqual(secondRecord.value as? String, "Photo available")
+        XCTAssertLessThan(firstLabel.frame.minY, secondLabel.frame.minY)
+        app.buttons["Manage 2012 black tab"].tap()
+        app.buttons["Move earlier"].tap()
+        let movedAbove = NSPredicate { _, _ in
+            secondLabel.frame.minY < firstLabel.frame.minY
+        }
+        expectation(for: movedAbove, evaluatedWith: secondLabel)
+        waitForExpectations(timeout: 5)
+
+        // Delete now explains why a linked variant cannot be removed directly and offers one
+        // explicit unlink-and-delete action. Cancelling proves the existing variant remains intact.
+        app.buttons["Manage 2012 black tab"].tap()
+        app.buttons["Delete…"].tap()
+        let unlinkAndDelete = app.buttons["Unlink 1 Record and Delete"]
+        XCTAssertTrue(unlinkAndDelete.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", "tracking history will be kept")
+            ).firstMatch.exists
+        )
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(secondLabel.waitForExistence(timeout: 5))
+
+        // Metadata editing and archive actions remain separate from physical-record history.
+        app.buttons["Manage 2012 black tab"].tap()
+        app.buttons["Edit"].tap()
+        let note = app.textFields.matching(
+            NSPredicate(format: "value == %@", "Matte midnight rim")
+        ).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        // iOS places the insertion point at the start of this multiline field when XCTest taps it.
+        note.typeText("Updated: ")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Updated: Matte midnight rim"].waitForExistence(timeout: 5))
+
+        let archivedLabels = app.staticTexts.matching(identifier: "Archived")
+        let archivedCount = archivedLabels.count
+        scrollToElement(firstLabel, in: app)
+        app.buttons["Manage 2004 silver launch"].tap()
+        app.buttons["Archive"].tap()
+        let oneMoreArchived = NSPredicate { _, _ in
+            archivedLabels.count == archivedCount + 1
+        }
+        expectation(for: oneMoreArchived, evaluatedWith: app)
+        waitForExpectations(timeout: 5)
+        let thirdRecord = app.buttons["packaging-record.\(thirdCanID)"]
+        scrollToElement(thirdRecord, in: app)
+        XCTAssertEqual(thirdRecord.value as? String, "Photo available")
+        XCTAssertTrue(app.staticTexts["2024 anniversary"].exists)
+
+        // Confirming deletion of an archived linked variant must survive the ModelContext save.
+        // V5 used SwiftData's reserved isDeleted name, which reset and made this row reappear.
+        app.buttons["Manage 2024 anniversary"].tap()
+        app.buttons["Delete…"].tap()
+        let deleteArchivedVariant = app.buttons["Unlink 1 Record and Delete"]
+        XCTAssertTrue(deleteArchivedVariant.waitForExistence(timeout: 5))
+        deleteArchivedVariant.tap()
+        XCTAssertFalse(app.staticTexts["2024 anniversary"].waitForExistence(timeout: 1))
+
+        // Unlinking through the ordinary Can editor keeps the detail route alive and returns the
+        // assignment to its explicit neutral state; the family and historical variants remain.
+        app.navigationBars["Packaging Variants"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        let picker = app.descendants(matching: .any)["can-form.packaging-variant"]
+        scrollToElement(picker, in: app)
+        picker.tap()
+        app.buttons["Not specified"].tap()
+        app.buttons["Save"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)[
+                "drink-detail.\(auroraBrandID).23300000-0000-4000-8000-000000000032"
+            ].exists
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["can-detail.packaging-variants"]
+                .waitForExistence(timeout: 1)
+        )
+    }
+
+    func testCanStoryCanShareAcrossPackagingVariants() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "packaging-variants",
+            ]
+        )
+        let firstCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000031"
+        ]
+        let secondCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000032"
+        ]
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 10))
+        secondCard.tap()
+
+        let emptyStory = app.staticTexts["Add the story printed on the back of this can"]
+        scrollToElement(emptyStory, in: app)
+        emptyStory.tap()
+        let storyEditor = app.textViews["Can story"]
+        XCTAssertTrue(storyEditor.waitForExistence(timeout: 5))
+        let sharingToggle = app.switches["can-story.share-packaging-variants"]
+        scrollToElement(sharingToggle, in: app)
+        XCTAssertEqual(sharingToggle.value as? String, "0")
+        sharingToggle.tap()
+        storyEditor.tap()
+        let sharedStory = "One story for every Aurora Citrus package."
+        storyEditor.typeText(sharedStory)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts[sharedStory].waitForExistence(timeout: 5))
+
+        // Opening another physical package proves the family authority projected the same text,
+        // rather than merely updating the Can which presented the editor.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 5))
+        firstCard.tap()
+        let sharedStoryOnFirstPackage = app.staticTexts[sharedStory]
+        scrollToElement(sharedStoryOnFirstPackage, in: app)
+        XCTAssertTrue(sharedStoryOnFirstPackage.exists)
+    }
+
+    func testPackagingVariantEditPreviewsSiblingSillyScores() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "packaging-variants",
+            ]
+        )
+        let secondCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000032"
+        ]
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 10))
+        secondCard.tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+
+        // The current 2012 score remains editable while sibling values overlap translucently in
+        // the same five stars. VoiceOver retains the exact labels and half-star values which the
+        // compact visual overlay intentionally does not spell out beside the control.
+        let designRating = app.descendants(matching: .any)["can-form.rating.can-design"]
+        scrollToElement(designRating, in: app)
+        XCTAssertTrue(designRating.waitForExistence(timeout: 5))
+        let designValue = designRating.value as? String ?? ""
+        XCTAssertTrue(designValue.contains("3.5 out of 5 stars"), designValue)
+        XCTAssertTrue(designValue.contains("2004 silver launch, 2.5 out of 5"), designValue)
+        XCTAssertTrue(designValue.contains("2024 anniversary, 4.5 out of 5"), designValue)
+
+        let chaosRating = app.descendants(matching: .any)["can-form.rating.chaos"]
+        scrollToElement(chaosRating, in: app)
+        XCTAssertTrue(chaosRating.waitForExistence(timeout: 5))
+        let chaosValue = chaosRating.value as? String ?? ""
+        XCTAssertTrue(chaosValue.contains("3 out of 5 stars"), chaosValue)
+        XCTAssertTrue(chaosValue.contains("2004 silver launch, 1 out of 5"), chaosValue)
+        XCTAssertTrue(chaosValue.contains("2024 anniversary, 5 out of 5"), chaosValue)
+
+        // Expanding the final metadata subtree previously overflowed Swift's type-metadata stack
+        // on a physical iPhone. Reaching its first styled field proves the disclosure constructed.
+        let advancedMetadata = app.buttons["can-form.advanced-metadata"]
+        scrollToElement(advancedMetadata, in: app)
+        advancedMetadata.tap()
+        let searchMetadataCard = app.descendants(matching: .any)[
+            "can-form.advanced-metadata.search"
+        ]
+        XCTAssertTrue(searchMetadataCard.waitForExistence(timeout: 5))
+        keepScreenshot(named: "Issue 233 - Sibling silly score previews", from: app)
+    }
+
     func testIPhoneCollectionToolbarRetainsPortraitContractAfterRotationRequest() {
         // The iPhone target intentionally supports portrait only, so a device rotation request must
         // leave the compact toolbar and its overflow action in the supported geometry.

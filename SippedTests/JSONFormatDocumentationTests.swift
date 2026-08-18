@@ -26,6 +26,13 @@ final class JSONFormatDocumentationTests: XCTestCase {
       )
       XCTAssertEqual(analysis.export.version, 13, name)
     }
+
+    let v16URL = try backupURL(for: exampleURL("backup-v16-with-packaging-variants.json"))
+    defer { try? FileManager.default.removeItem(at: v16URL) }
+    let v16 = try BackupRestorer.analyze(at: v16URL, existingCans: [])
+    XCTAssertEqual(v16.export.version, 16)
+    XCTAssertEqual(v16.export.packagingVariants?.variants.count, 1)
+    XCTAssertEqual(v16.export.packagingVariants?.links.count, 1)
   }
 
   func testDocumentedImageExampleBuildsAValidBackupZIP() throws {
@@ -110,6 +117,10 @@ final class JSONFormatDocumentationTests: XCTestCase {
     )
     try validateExamples(["expedition-v2-example.json"], schema: "expedition-v2.schema.json")
     try validateExamples(["catalogue-v1-example.json"], schema: "catalogue-v1.schema.json")
+    try validateExamples(
+      ["backup-v16-with-packaging-variants.json"],
+      schema: "backup-v16.schema.json"
+    )
   }
 
   func testLegacyV13ProjectionStillConformsToCheckedInSchema() throws {

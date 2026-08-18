@@ -3,7 +3,7 @@
 - Status: **implemented locally; not active in production**
 - GitHub issue: [#147](https://github.com/gale-k/Sipped/issues/147)
 - Depends on: [#146](https://github.com/gale-k/Sipped/issues/146)
-- Last reviewed: 26 July 2026
+- Last reviewed: 16 August 2026
 
 ## Safety boundary
 
@@ -76,6 +76,37 @@ price/size defaults. Neither contains navigation, window restoration, notificati
 temporary UI state. `FridgeLayout` stores one complete versioned logical placement payload so an
 asynchronous element-by-element merge cannot manufacture an invalid layout. Issue #148 implemented
 the file split, deterministic identities, value-only staging snapshot and runtime wiring.
+
+## Additive V5 packaging extension
+
+Issue [#233](https://github.com/gale-k/Sipped/issues/233) adds `SippedSchemaV5` without changing any
+V4 entity type or attribute. The lightweight V4→V5 stage opens the same physical production and
+local store URLs, then adds scalar-only `DrinkFamily`, `PackagingVariant` and
+`PackagingVariantLink` entities. Existing V4 Cans therefore retain exact identity and receive no
+inferred packaging data.
+
+The three new entities follow the same CloudKit rules above: required scalar defaults, no
+uniqueness constraints and immutable app-owned stable IDs. Links deliberately use scalar Can,
+family and variant IDs rather than required SwiftData relationships so an assignment can survive
+out-of-order CloudKit hydration. Application reconciliation enforces same-brand ownership,
+one-live-link-per-Can and stable-ID duplicate handling. The complete contract is in
+[Packaging variants](PACKAGING_VARIANTS.md).
+
+The adoption snapshot also has an additive V5 companion. It validates and hashes every resolved
+family, variant and assignment before the first managed write, copies them insert-only after their
+referenced Cans, and verifies the complete destination. The same preflight supports an explicitly
+reviewed additional-local-data import while preserving unrelated cloud records.
+
+V6 retains the V5 variant and link shapes and adds defaulted/optional shared-profile fields to
+`DrinkFamily`. The lightweight V5→V6 stage preserves every existing stable ID. At launch,
+families created by the first V5 build are seeded deterministically from their earliest linked Can,
+then the canonical name, aliases, overall/taste ratings and flavour IDs are projected to every
+linked physical record.
+
+V7 adds the optional family-shared Can Story and separate durable family/variant tombstones. It
+retains the frozen `isDeleted` fields because CloudKit-backed stores cannot rename properties, while
+live code uses the additive `isTombstoned` fields instead of SwiftData's reserved lifecycle name.
+The lightweight V6→V7 stage preserves every stable ID and package-specific story.
 
 ## V3 representation and identity ledger
 

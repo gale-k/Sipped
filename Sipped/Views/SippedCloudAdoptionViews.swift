@@ -57,6 +57,18 @@ struct SippedAdditionalLocalDataReviewView: View {
             )
             BackupRestorePreviewMetric(label: "Links", value: review.associationCount)
             BackupRestorePreviewMetric(
+              label: "Drink families",
+              value: review.drinkFamilyCount
+            )
+            BackupRestorePreviewMetric(
+              label: "Packaging variants",
+              value: review.packagingVariantCount
+            )
+            BackupRestorePreviewMetric(
+              label: "Variant links",
+              value: review.packagingLinkCount
+            )
+            BackupRestorePreviewMetric(
               label: "Portable preferences",
               value: review.portablePreferenceCount
             )

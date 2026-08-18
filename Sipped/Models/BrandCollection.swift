@@ -17,6 +17,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   // Store-local identity never becomes a URL or backup key. It only lets the current process map
   // a value snapshot back to the exact live record when malformed legacy backup IDs collide.
   let persistentModelID: PersistentIdentifier?
+  let syncID: UUID?
   let brandID: BrandID
   let backupID: UUID
   let catalogueDrinkID: String?
@@ -46,6 +47,13 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   let dateAdded: Date
   let dateBought: Date?
   let dateDrank: Date?
+  // Packaging metadata remains a subtitle/filter/search fact on the exact physical row. A live
+  // link can be present while its definition is still hydrating, so presence and label are separate.
+  var packagingFamilyIDRaw: String?
+  var packagingVariantID: UUID?
+  var packagingVariantLabel: String?
+  var packagingVariantNote: String?
+  var hasPackagingVariant: Bool
 
   var catalogueKey: DrinkKey? {
     guard let catalogueDrinkID, !catalogueDrinkID.isEmpty else { return nil }
@@ -54,6 +62,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
 
   init(
     persistentModelID: PersistentIdentifier? = nil,
+    syncID: UUID? = nil,
     brandID: BrandID,
     backupID: UUID,
     catalogueDrinkID: String? = nil,
@@ -78,9 +87,15 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     specialTagNames: [String] = [],
     dateAdded: Date = .distantPast,
     dateBought: Date? = nil,
-    dateDrank: Date? = nil
+    dateDrank: Date? = nil,
+    packagingFamilyIDRaw: String? = nil,
+    packagingVariantID: UUID? = nil,
+    packagingVariantLabel: String? = nil,
+    packagingVariantNote: String? = nil,
+    hasPackagingVariant: Bool = false
   ) {
     self.persistentModelID = persistentModelID
+    self.syncID = syncID
     self.brandID = brandID
     self.backupID = backupID
     self.catalogueDrinkID = catalogueDrinkID
@@ -106,6 +121,11 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     self.dateAdded = dateAdded
     self.dateBought = dateBought
     self.dateDrank = dateDrank
+    self.packagingFamilyIDRaw = packagingFamilyIDRaw
+    self.packagingVariantID = packagingVariantID
+    self.packagingVariantLabel = packagingVariantLabel
+    self.packagingVariantNote = packagingVariantNote
+    self.hasPackagingVariant = hasPackagingVariant
   }
 }
 
@@ -114,6 +134,7 @@ extension BrandCollectionRecordSnapshot {
   init(can: Can, hasPhoto: Bool?) {
     self.init(
       persistentModelID: can.persistentModelID,
+      syncID: can.syncID,
       brandID: can.resolvedBrandID,
       backupID: can.backupID,
       catalogueDrinkID: can.catalogueDrinkIDRaw,
@@ -142,6 +163,39 @@ extension BrandCollectionRecordSnapshot {
       dateBought: can.displayDateBought,
       dateDrank: can.dateDrank
     )
+  }
+
+  // Collection derives packaging joins after its bounded Can capture. This avoids making every
+  // retained Can observer depend on three global queries while still invalidating through one
+  // explicit packaging revision in the owning view.
+  @MainActor
+  func applyingPackaging(
+    link: PackagingVariantLink?,
+    variant: PackagingVariant?,
+    family: DrinkFamily?
+  ) -> BrandCollectionRecordSnapshot {
+    var copy = self
+    copy.hasPackagingVariant = link?.isLinked == true
+    copy.packagingFamilyIDRaw = link?.isLinked == true ? link?.familyIDRaw : nil
+    copy.packagingVariantID = link?.isLinked == true ? link?.variantID : nil
+    if let link, link.isLinked,
+       !link.requiresResolution,
+       let variant,
+       let family,
+       !variant.isTombstoned,
+       !family.isTombstoned,
+       variant.syncID == link.variantID,
+       variant.familyIDRaw == link.familyIDRaw,
+       variant.brandIDRaw == link.brandIDRaw,
+       family.familyIDRaw == link.familyIDRaw,
+       family.brandIDRaw == link.brandIDRaw {
+      copy.packagingVariantLabel = variant.displayLabel
+      copy.packagingVariantNote = variant.distinguishingNote
+    } else {
+      copy.packagingVariantLabel = nil
+      copy.packagingVariantNote = nil
+    }
+    return copy
   }
 }
 
@@ -569,6 +623,16 @@ actor BrandCollectionResultsRepository {
     })
     let availableContextTags = Set(entries.flatMap(\.contextTagNames))
     let availableAvailabilities = Set(entries.compactMap(\.availability))
+    let availablePackagingVariantIDs = Set(
+      entries.compactMap { $0.record?.packagingVariantID }
+    )
+    let packagingFamilyIDs = Set(
+      entries.compactMap { entry in
+        entry.record?.hasPackagingVariant == true
+          ? entry.record?.packagingFamilyIDRaw
+          : nil
+      }
+    )
     var visibleFilter = filter
     // Repository-level sanitising protects restored/deep-linked state before SwiftUI has a chance
     // to reconcile its local draft and prevents an invisible wishlist-only filter.
@@ -589,7 +653,9 @@ actor BrandCollectionResultsRepository {
       supportsStoryFilter: brandIDs.contains {
         preferences.displaySettings(for: $0).showsStories
       },
-      hasCatalogueEntries: entries.contains { $0.definition != nil }
+      hasCatalogueEntries: entries.contains { $0.definition != nil },
+      availablePackagingVariantIDs: availablePackagingVariantIDs,
+      allowsExactPackagingVariant: packagingFamilyIDs.count == 1
     )
     // Filters run independently from relevance. With no query the existing explicit sort remains
     // authoritative; with a query the search index ranks the already-eligible stable identities.
@@ -707,6 +773,8 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var missingDataOnly = false
   var textureFilter: BrandCollectionPresenceFilter = .any
   var storyFilter: BrandCollectionPresenceFilter = .any
+  var packagingVariantFilter: BrandCollectionPresenceFilter = .any
+  var exactPackagingVariantID: UUID?
   var includesUntracked = true
   // New collection screens start with the most recently drunk cans, matching the established
   // collection default while leaving the controls free to select another field or direction.
@@ -718,7 +786,8 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
       || !flavourTokens.isEmpty || !editionTokens.isEmpty || !specialTagNames.isEmpty
       || !contextTagNames.isEmpty
       || minimumRating > 0 || dateDrankAfter != nil || dateDrankBefore != nil || favouritesOnly
-      || missingDataOnly || textureFilter != .any || storyFilter != .any || !includesUntracked
+      || missingDataOnly || textureFilter != .any || storyFilter != .any
+      || packagingVariantFilter != .any || exactPackagingVariantID != nil || !includesUntracked
   }
 
   var activeFilterCount: Int {
@@ -738,6 +807,8 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     if missingDataOnly { count += 1 }
     if textureFilter != .any { count += 1 }
     if storyFilter != .any { count += 1 }
+    if packagingVariantFilter != .any { count += 1 }
+    if exactPackagingVariantID != nil { count += 1 }
     if !includesUntracked { count += 1 }
     return count
   }
@@ -757,7 +828,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     availableAvailabilities: Set<DrinkAvailability>? = nil,
     supportsTextureFilter: Bool? = nil,
     supportsStoryFilter: Bool? = nil,
-    hasCatalogueEntries: Bool? = nil
+    hasCatalogueEntries: Bool? = nil,
+    availablePackagingVariantIDs: Set<UUID>? = nil,
+    allowsExactPackagingVariant: Bool? = nil
   ) -> BrandCollectionFilter {
     var copy = self
     switch scope {
@@ -775,6 +848,14 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     if supportsTextureFilter == false { copy.textureFilter = .any }
     if supportsStoryFilter == false { copy.storyFilter = .any }
     if hasCatalogueEntries == false { copy.includesUntracked = true }
+    if let availablePackagingVariantIDs {
+      if availablePackagingVariantIDs.isEmpty { copy.packagingVariantFilter = .any }
+      if let exactPackagingVariantID = copy.exactPackagingVariantID,
+         !availablePackagingVariantIDs.contains(exactPackagingVariantID) {
+        copy.exactPackagingVariantID = nil
+      }
+    }
+    if allowsExactPackagingVariant == false { copy.exactPackagingVariantID = nil }
     return copy
   }
 
@@ -822,6 +903,18 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
         if entry.record?.hasStory != true { return false }
       case .hasNoValue:
         if entry.record?.hasStory != false { return false }
+      }
+      switch packagingVariantFilter {
+      case .any:
+        break
+      case .hasValue:
+        if entry.record?.hasPackagingVariant != true { return false }
+      case .hasNoValue:
+        if entry.record?.hasPackagingVariant != false { return false }
+      }
+      if let exactPackagingVariantID,
+         entry.record?.packagingVariantID != exactPackagingVariantID {
+        return false
       }
       if minimumRating > 0, entry.rating < minimumRating { return false }
       if let dateDrankAfter {

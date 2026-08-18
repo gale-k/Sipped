@@ -24,15 +24,24 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   let relationshipHash: String
   let photoHash: String
   let portableHash: String
+  // Optional fields preserve byte-compatible V4 verification for stores without packaging data,
+  // while a non-empty V5 graph participates in the seed lease and source-change boundary.
+  let packagingCounts: SippedV5PackagingAdoptionSnapshot.Counts?
+  let packagingHash: String?
   let combinedHash: String
 
   static func expected(
     content: SippedV3ToV4Snapshot,
-    portable: SippedV4PortablePreferencesSnapshot
+    portable: SippedV4PortablePreferencesSnapshot,
+    packaging: SippedV5PackagingAdoptionSnapshot? = nil
   ) throws -> Self {
     let normalisedContent = normalised(content)
     let portableRecords = try expectedPortableRecords(from: portable)
-    return try make(content: normalisedContent, portableRecords: portableRecords)
+    return try make(
+      content: normalisedContent,
+      portableRecords: portableRecords,
+      packaging: packaging
+    )
   }
 
   @MainActor
@@ -46,7 +55,12 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let context = ModelContext(container)
     let content = try contentSnapshot(from: context)
     let portableRecords = try actualPortableRecords(from: context)
-    return try make(content: content, portableRecords: portableRecords)
+    let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
+    return try make(
+      content: content,
+      portableRecords: portableRecords,
+      packaging: packaging
+    )
   }
 
   @MainActor
@@ -68,7 +82,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
 
   private static func make(
     content: SippedV3ToV4Snapshot,
-    portableRecords: [PortableRecord]
+    portableRecords: [PortableRecord],
+    packaging: SippedV5PackagingAdoptionSnapshot?
   ) throws -> Self {
     try validateStableIdentities(in: content, portableRecords: portableRecords)
     try validateRelationships(in: content)
@@ -124,14 +139,30 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       photos: canonicalHash(photos),
       portable: canonicalHash(portableRecords)
     )
-    return try Self(
+    let v4CombinedHash = try canonicalHash(CombinedMaterial(counts: counts, hashes: hashes))
+    let packagingHash = try packaging.map(canonicalHash)
+    let combinedHash: String
+    if let packaging, let packagingHash {
+      combinedHash = try canonicalHash(V5CombinedMaterial(
+        v4CombinedHash: v4CombinedHash,
+        packagingCounts: packaging.counts,
+        packagingHash: packagingHash
+      ))
+    } else {
+      // Keeping this exact legacy hash lets an interrupted V4 adoption resume after the app has
+      // migrated its empty local store to the additive V5 schema.
+      combinedHash = v4CombinedHash
+    }
+    return Self(
       counts: counts,
       identityHash: hashes.identity,
       payloadHash: hashes.payload,
       relationshipHash: hashes.relationships,
       photoHash: hashes.photos,
       portableHash: hashes.portable,
-      combinedHash: canonicalHash(CombinedMaterial(counts: counts, hashes: hashes))
+      packagingCounts: packaging?.counts,
+      packagingHash: packagingHash,
+      combinedHash: combinedHash
     )
   }
 
@@ -792,6 +823,12 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   private struct CombinedMaterial: Codable {
     let counts: Counts
     let hashes: Hashes
+  }
+
+  private struct V5CombinedMaterial: Codable {
+    let v4CombinedHash: String
+    let packagingCounts: SippedV5PackagingAdoptionSnapshot.Counts
+    let packagingHash: String
   }
 }
 

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/backup-v16.schema.json",
+  "title": "Sipped backup v16 collection.json",
+  "type": "object",
+  "required": ["version", "exportDate", "cans", "tagNutrition", "backupScope", "packagingVariants"],
+  "properties": {
+    "version": {"const": 16},
+    "exportDate": {"type": "string", "format": "date-time"},
+    "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
+    "tagNutrition": {"type": "array"},
+    "backupScope": {"$ref": "#/$defs/scope"},
+    "packagingVariants": {"$ref": "#/$defs/packagingPayload"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "date": {"type": "string", "format": "date-time"},
+    "scope": {
+      "type": "object",
+      "required": ["formatVersion", "kind"],
+      "properties": {
+        "formatVersion": {"const": 1},
+        "kind": {"enum": ["complete-app", "selected-brand", "preferences-only"]},
+        "selectedBrandIDRaw": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "selected-brand"}}, "required": ["kind"]},
+          "then": {
+            "required": ["selectedBrandIDRaw"],
+            "properties": {"selectedBrandIDRaw": {"type": "string", "minLength": 1}}
+          },
+          "else": {"properties": {"selectedBrandIDRaw": {"type": "null"}}}
+        }
+      ],
+      "additionalProperties": true
+    },
+    "can": {
+      "type": "object",
+      "required": [
+        "syncID", "createdAt", "updatedAt", "revision", "photoRevision",
+        "id", "brandIDRaw", "name", "status", "dateAdded"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "revision": {"type": "integer", "minimum": 0},
+        "photoRevision": {"$ref": "#/$defs/uuid"},
+        "id": {"$ref": "#/$defs/uuid"},
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "catalogueDrinkIDRaw": {"type": ["string", "null"]},
+        "name": {"type": "string", "minLength": 1},
+        "flavourTags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "editionTags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "specialTags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "status": {"enum": ["Drank", "Bought", "Wishlist"]},
+        "rating": {"type": "number", "minimum": 0, "maximum": 5},
+        "notes": {"type": "string"},
+        "story": {"type": "string"},
+        "dateAdded": {"$ref": "#/$defs/date"}
+      },
+      "additionalProperties": true
+    },
+    "packagingPayload": {
+      "type": "object",
+      "required": ["families", "variants", "links"],
+      "properties": {
+        "families": {"type": "array", "items": {"$ref": "#/$defs/family"}},
+        "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/link"}}
+      },
+      "additionalProperties": false
+    },
+    "family": {
+      "type": "object",
+      "required": [
+        "syncID", "familyIDRaw", "brandIDRaw", "displayName", "isArchived",
+        "isDeleted", "createdAt", "updatedAt", "revision"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "familyIDRaw": {
+          "type": "string",
+          "pattern": "^(catalogue\\|.+|user\\|[0-9a-fA-F-]{36})$"
+        },
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "catalogueDrinkIDRaw": {"type": ["string", "null"]},
+        "displayName": {"type": "string", "minLength": 1},
+        "sharedProfileIsSet": {"type": "boolean"},
+        "sharedAliases": {"type": "array", "items": {"type": "string"}},
+        "sharedRating": {"type": "number", "minimum": 0, "maximum": 5},
+        "sharedTasteRating": {"type": "number", "minimum": 0, "maximum": 5},
+        "sharedFlavourTagSyncIDRaws": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/uuid"}
+        },
+        "sharedStoryIsSet": {"type": "boolean"},
+        "sharedStory": {"type": "string"},
+        "isArchived": {"type": "boolean"},
+        "isDeleted": {"const": false},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "revision": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "variant": {
+      "type": "object",
+      "required": [
+        "syncID", "familyIDRaw", "brandIDRaw", "displayLabel", "logicalOrder",
+        "isArchived", "isDeleted", "createdAt", "updatedAt", "revision"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "familyIDRaw": {"type": "string", "minLength": 1},
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "displayLabel": {"type": "string", "minLength": 1},
+        "releaseYear": {"type": ["integer", "null"], "minimum": 1800, "maximum": 3000},
+        "periodLabel": {"type": ["string", "null"]},
+        "market": {"type": ["string", "null"]},
+        "distinguishingNote": {"type": ["string", "null"]},
+        "logicalOrder": {"type": "integer", "minimum": 0},
+        "isArchived": {"type": "boolean"},
+        "isDeleted": {"const": false},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "revision": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "syncID", "canSyncID", "variantID", "familyIDRaw", "brandIDRaw",
+        "isLinked", "requiresResolution", "createdAt", "updatedAt", "revision"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "canSyncID": {"$ref": "#/$defs/uuid"},
+        "variantID": {"$ref": "#/$defs/uuid"},
+        "familyIDRaw": {"type": "string", "minLength": 1},
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "isLinked": {"const": true},
+        "requiresResolution": {"const": false},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "revision": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  }
+}

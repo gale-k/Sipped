@@ -64,6 +64,17 @@ nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, 
     case .specialTags: "Special tags"
     }
   }
+
+  // These fields describe the underlying drink. Packaging-specific presentation, context and
+  // physical tracking fields remain on each Can even when several records share one family.
+  var isDrinkFamilyShared: Bool {
+    switch self {
+    case .name, .aliases, .rating, .tasteRating, .flavourTags:
+      true
+    default:
+      false
+    }
+  }
 }
 
 // Photo bytes participate in conflict detection, while the revision token provides a compact,
