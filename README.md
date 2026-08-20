@@ -205,6 +205,8 @@ normalisation, privacy, filter reconciliation and performance guarantees.
 ### Logging
 Per-can fields include:
 - Overall star rating + four vibe ratings: **Taste**, **Can Design**, **Chaos Level**, **Emotional Attachment**
+- Optionally expand **Help me rate this** for deterministic, category-aware questions that never
+  change the selected star values or become part of the saved record
 - Buy-again decision (Yes / No / Unsure)
 - Photo, notes, standard or custom can size, custom price, caffeine, taurine, sugar, and drink temperature
 - Date added, bought, and drank
@@ -215,7 +217,9 @@ Combined rows identify their brand textually, monthly reports consume the same e
 successful user changes enter a local versioned activity ledger only after persistence succeeds.
 Adding a drink creates one explicitly branded record on Save; cancellation creates nothing.
 See [Brand-scoped Personal Tracking](docs/BRAND_TRACKING.md) for identity, safe totals, activity,
-tag taxonomy and restore-conflict rules.
+tag taxonomy and restore-conflict rules. See
+[Contextual rating prompts](docs/CONTEXTUAL_RATING_PROMPTS.md) for prompt selection, accessibility,
+localisation and persistence boundaries.
 
 ### Stats
 - Switch between a selected brand, **All Enabled Brands**, and an explicit historical

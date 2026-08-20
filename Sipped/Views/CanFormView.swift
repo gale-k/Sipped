@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import SwiftData
 import PhotosUI
+import Accessibility
 
 #if canImport(UIKit)
 import UIKit
@@ -83,6 +84,8 @@ struct CanFormView: View {
     @State private var canDesignRating: Double = 0
     @State private var chaosRating: Double = 0
     @State private var emotionalAttachmentRating: Double = 0
+    // Prompt state belongs only to this form presentation and is never copied into edit values.
+    @State private var ratingPromptSession = RatingPromptSession()
     @State private var photoData: Data? = nil
     // This in-memory revision changes only when the staged photo changes. It lets the preview
     // decode once instead of rebuilding a full-resolution image whenever another form field moves.
@@ -120,6 +123,7 @@ struct CanFormView: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
@@ -972,7 +976,7 @@ struct CanFormView: View {
 
     @ViewBuilder
     private func ratingRow(
-        title: String,
+        category: RatingPromptCategory,
         systemImage: String,
         rating: Binding<Double>,
         packagingMetric: PackagingVariantSillyScoreMetric? = nil
@@ -981,39 +985,61 @@ struct CanFormView: View {
         VStack(alignment: .leading, spacing: 8) {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) {
-                    ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: false)
+                    ratingLabel(
+                        title: category.displayName,
+                        systemImage: systemImage,
+                        usesFixedWidth: false
+                    )
                     StarRatingView(
                         rating: rating,
                         size: 23,
                         spacing: 4,
                         previewRatings: previewItems.map(\.score),
-                        previewDescription: packagingSillyScoreDescription(previewItems)
+                        previewDescription: packagingSillyScoreDescription(previewItems),
+                        accessibilityLabel: category.displayName,
+                        onInteraction: { focusRatingPrompt(on: category) }
                     )
                     .accessibilityIdentifier(
+                        // Preserve the pre-existing automation contract: main and taste shared the
+                        // standard suffix, while package-aware fields used their metric raw value.
                         "can-form.rating.\(packagingMetric?.rawValue ?? "standard")"
                     )
                     if rating.wrappedValue > 0 {
-                        Button("Clear") { rating.wrappedValue = 0 }
+                        Button("Clear") {
+                            focusRatingPrompt(on: category)
+                            rating.wrappedValue = 0
+                        }
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(SippedThemeColor.accentText)
                     }
                 }
             } else {
                 HStack(spacing: 10) {
-                    ratingLabel(title: title, systemImage: systemImage, usesFixedWidth: true)
+                    ratingLabel(
+                        title: category.displayName,
+                        systemImage: systemImage,
+                        usesFixedWidth: true
+                    )
                     StarRatingView(
                         rating: rating,
                         size: isCompact ? 21 : 23,
                         spacing: isCompact ? 3 : 4,
                         previewRatings: previewItems.map(\.score),
-                        previewDescription: packagingSillyScoreDescription(previewItems)
+                        previewDescription: packagingSillyScoreDescription(previewItems),
+                        accessibilityLabel: category.displayName,
+                        onInteraction: { focusRatingPrompt(on: category) }
                     )
                     .accessibilityIdentifier(
+                        // Prompt focus is carried separately, so existing rating identifiers do not
+                        // need to change to distinguish the category-aware help context.
                         "can-form.rating.\(packagingMetric?.rawValue ?? "standard")"
                     )
                     Spacer(minLength: 0)
                     if rating.wrappedValue > 0 {
-                        Button("Clear") { rating.wrappedValue = 0 }
+                        Button("Clear") {
+                            focusRatingPrompt(on: category)
+                            rating.wrappedValue = 0
+                        }
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(SippedThemeColor.accentText)
                     }
@@ -1021,6 +1047,10 @@ struct CanFormView: View {
                 .frame(minHeight: 34)
             }
         }
+        // A tap anywhere in the row can select its help context without requiring a rating change.
+        .simultaneousGesture(
+            TapGesture().onEnded { focusRatingPrompt(on: category) }
+        )
     }
 
     private func packagingSillyScoreItems(
@@ -1062,7 +1092,15 @@ struct CanFormView: View {
     private var ratingsCard: some View {
         formCard(title: "Ratings", systemImage: "star.fill") {
             VStack(alignment: .leading, spacing: 12) {
-                ratingRow(title: "Main Rating", systemImage: "star.fill", rating: $rating)
+                ratingPromptHelp
+
+                Divider()
+
+                ratingRow(
+                    category: .main,
+                    systemImage: "star.fill",
+                    rating: $rating
+                )
 
                 Divider()
 
@@ -1070,27 +1108,198 @@ struct CanFormView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SippedThemeColor.secondaryText)
 
-                ratingRow(title: "Taste", systemImage: "mouth.fill", rating: $tasteRating)
                 ratingRow(
-                    title: "Can Design",
+                    category: .taste,
+                    systemImage: "mouth.fill",
+                    rating: $tasteRating
+                )
+                ratingRow(
+                    category: .canDesign,
                     systemImage: "paintpalette.fill",
                     rating: $canDesignRating,
                     packagingMetric: .canDesign
                 )
                 ratingRow(
-                    title: "Chaos Level",
+                    category: .chaosLevel,
                     systemImage: "sparkles",
                     rating: $chaosRating,
                     packagingMetric: .chaos
                 )
                 ratingRow(
-                    title: "Emotional Attachment",
+                    category: .emotionalAttachment,
                     systemImage: "heart.fill",
                     rating: $emotionalAttachmentRating,
                     packagingMetric: .emotionalAttachment
                 )
             }
         }
+    }
+
+    private var ratingPromptHelp: AnyView {
+        let toggleTitle = ratingPromptSession.isExpanded
+            ? String(localized: "Hide rating help")
+            : String(localized: "Help me rate this")
+        let toggleHint = ratingPromptSession.isExpanded
+            ? String(localized: "Hides the optional rating question.")
+            : String(localized: "Shows one optional question without changing your ratings.")
+        // Type erasure keeps this optional subtree from deepening CanFormView's already-large
+        // metadata graph, which previously overflowed on a physical iPhone for another form card.
+        return AnyView(VStack(alignment: .leading, spacing: ratingPromptSession.isExpanded ? 12 : 0) {
+            Button {
+                toggleRatingPromptHelp()
+            } label: {
+                Label(
+                    toggleTitle,
+                    systemImage: "questionmark.circle"
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.accentText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("can-form.rating-help.toggle")
+            .accessibilityHint(Text(toggleHint))
+
+            if ratingPromptSession.isExpanded {
+                ratingPromptCard
+                    // Reduce Motion receives an immediate content change instead of decorative
+                    // movement, while the default fade keeps the disclosure easy to follow.
+                    .transition(accessibilityReduceMotion ? .identity : .opacity)
+            }
+        })
+    }
+
+    private var ratingPromptCard: some View {
+        let prompt = ratingPromptSession.selectedPrompt()
+        return VStack(alignment: .leading, spacing: 10) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Prompt for")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    ratingPromptCategoryMenu
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text("Prompt for")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    ratingPromptCategoryMenu
+                    Spacer(minLength: 0)
+                }
+            }
+
+            Text(prompt.question)
+                .font(.body.weight(.medium))
+                .foregroundStyle(SippedThemeColor.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(ratingPromptAnnouncement(for: prompt)))
+                .accessibilityIdentifier("can-form.rating-help.prompt.\(prompt.id)")
+
+            if let anchor = RatingPromptCatalogue.anchor(
+                for: ratingPromptSession.focusedCategory,
+                rating: focusedRatingPromptValue
+            ) {
+                // Anchors appear only when help is requested, preserving the compact existing form.
+                // The unchanged star control remains the authoritative exact value.
+                Text(anchor.text)
+                    .font(.caption)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(
+                        "can-form.rating-anchor.\(ratingPromptSession.focusedCategory.accessibilityIdentifierSuffix)"
+                    )
+            }
+
+            Button {
+                let next = ratingPromptSession.advance()
+                announceRatingPrompt(next)
+            } label: {
+                Label("Another prompt", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Another rating prompt")
+            .accessibilityHint("Shows the next question without changing your rating.")
+            .accessibilityIdentifier("can-form.rating-help.another")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+            SippedThemeColor.accent.opacity(0.10),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("can-form.rating-help.card")
+    }
+
+    private var ratingPromptCategoryMenu: some View {
+        Menu {
+            ForEach(RatingPromptCategory.fixedCategories) { category in
+                Button(category.displayName) {
+                    focusRatingPrompt(on: category)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(ratingPromptSession.focusedCategory.displayName)
+                    .font(.caption.weight(.bold))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(SippedThemeColor.accentText)
+        }
+        .accessibilityLabel("Rating prompt category")
+        .accessibilityValue(ratingPromptSession.focusedCategory.displayName)
+        .accessibilityHint("Choose which rating the optional question should consider.")
+        .accessibilityIdentifier("can-form.rating-help.category")
+    }
+
+    private func toggleRatingPromptHelp() {
+        let isOpening = !ratingPromptSession.isExpanded
+        // The prompt session is independent from the saved edit draft; disclosure changes therefore
+        // cannot mark a field dirty or enter the persistence and activity paths below.
+        withAnimation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            ratingPromptSession.toggleExpanded()
+        }
+        if isOpening {
+            announceRatingPrompt(ratingPromptSession.selectedPrompt())
+        }
+    }
+
+    private var focusedRatingPromptValue: Double {
+        switch ratingPromptSession.focusedCategory {
+        case .main: rating
+        case .taste: tasteRating
+        case .canDesign: canDesignRating
+        case .chaosLevel: chaosRating
+        case .emotionalAttachment: emotionalAttachmentRating
+        // Future custom rating storage must opt into this presentation API explicitly; prompt help
+        // does not infer or persist a value for a category Sipped does not yet store.
+        case .custom: 0
+        }
+    }
+
+    private func focusRatingPrompt(on category: RatingPromptCategory) {
+        let didChangeCategory = ratingPromptSession.focusedCategory != category
+        ratingPromptSession.focus(category)
+        // Star touch, keyboard Clear and row taps share this helper. The comparison prevents their
+        // overlapping gestures from announcing the same category prompt twice.
+        if didChangeCategory, ratingPromptSession.isExpanded {
+            announceRatingPrompt(ratingPromptSession.selectedPrompt())
+        }
+    }
+
+    private func announceRatingPrompt(_ prompt: RatingPrompt) {
+        // Posting an announcement updates VoiceOver without programmatically moving its focus away
+        // from the category or Another Prompt control that initiated the change.
+        AccessibilityNotification.Announcement(
+            ratingPromptAnnouncement(for: prompt)
+        ).post()
+    }
+
+    private func ratingPromptAnnouncement(for prompt: RatingPrompt) -> String {
+        String(
+            localized: "Rating prompt for \(ratingPromptSession.focusedCategory.displayName): \(prompt.question)"
+        )
     }
 
     private var datesCard: some View {

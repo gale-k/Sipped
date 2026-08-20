@@ -7,6 +7,150 @@
     " " : {
 
     },
+    "Another prompt" : {
+
+    },
+    "Another rating prompt" : {
+
+    },
+    "Chaos Level" : {
+
+    },
+    "Choose which rating the optional question should consider." : {
+
+    },
+    "Do the colours, type and layout work well together?" : {
+
+    },
+    "Does its intensity feel deliberate or simply busy?" : {
+
+    },
+    "Does your rating still feel right after the aftertaste?" : {
+
+    },
+    "Emotional Attachment" : {
+
+    },
+    "Help me rate this" : {
+
+    },
+    "Hide rating help" : {
+
+    },
+    "Hides the optional rating question." : {
+
+    },
+    "How balanced do the flavours feel?" : {
+
+    },
+    "How clearly does the artwork express the drink's identity?" : {
+
+    },
+    "How does the aftertaste affect your view?" : {
+
+    },
+    "How far does it depart from what you expected?" : {
+
+    },
+    "How memorable does this drink feel to you?" : {
+
+    },
+    "How surprising or unpredictable does this drink feel?" : {
+
+    },
+    "How well does the whole experience come together?" : {
+
+    },
+    "How distinctive does the can look beside similar drinks?" : {
+
+    },
+    "Main Rating" : {
+
+    },
+    "Prompt for" : {
+
+    },
+    "Rating prompt category" : {
+
+    },
+    "Rating prompt for %@: %@" : {
+
+    },
+    "Shows one optional question without changing your ratings." : {
+
+    },
+    "Shows the next question without changing your rating." : {
+
+    },
+    "Taste" : {
+
+    },
+    "The flavour balance is not working for you." : {
+
+    },
+    "The flavours work especially well for you." : {
+
+    },
+    "The overall experience feels especially strong to you." : {
+
+    },
+    "The overall experience feels mixed to you." : {
+
+    },
+    "The overall experience is not working for you." : {
+
+    },
+    "The visual design is not working for you." : {
+
+    },
+    "The visual design stands out positively for you." : {
+
+    },
+    "This feels calm and familiar to you." : {
+
+    },
+    "This feels highly unpredictable to you." : {
+
+    },
+    "This feels moderately surprising to you." : {
+
+    },
+    "This holds a strong personal connection for you." : {
+
+    },
+    "This holds little personal connection for you." : {
+
+    },
+    "This holds some personal connection for you." : {
+
+    },
+    "What is your overall first impression?" : {
+
+    },
+    "What matters most to you when considering %@?" : {
+
+    },
+    "What personal feeling does this drink bring back?" : {
+
+    },
+    "What stands out in the first sip?" : {
+
+    },
+    "What would move your %@ rating up or down?" : {
+
+    },
+    "Which part of %@ most shapes your response?" : {
+
+    },
+    "Would you feel a connection to it beyond the flavour?" : {
+
+    },
+    "Your response to the flavours feels mixed." : {
+
+    },
+    "Your response to the visual design feels mixed." : {
+
+    },
     " · %lld tracked · %@" : {
       "localizations" : {
         "en" : {
