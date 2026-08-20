@@ -3063,6 +3063,39 @@
     },
     "Zoom %lld percent" : {
 
+    },
+    "Based on %@" : {
+
+    },
+    "Checking your matching history…" : {
+
+    },
+    "Not enough explicit drink details" : {
+
+    },
+    "Not enough matching history" : {
+
+    },
+    "Not enough rated history" : {
+
+    },
+    "Predict rating" : {
+
+    },
+    "Predicted for you" : {
+
+    },
+    "Private on-device model • %@" : {
+
+    },
+    "Sipped only estimates a rating when your own explicit, matching history is strong enough." : {
+
+    },
+    "Why this prediction" : {
+
+    },
+    "Your matching history is not reliable enough yet" : {
+
     }
   },
   "version" : "1.0"

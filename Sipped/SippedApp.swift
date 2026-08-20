@@ -381,6 +381,7 @@ enum SippedUITestConfiguration {
                 "route-owner-navigation",
                 "context-insights-navigation",
                 "taste-dna",
+                "rating-prediction",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
                 "stats-performance-small",
@@ -549,6 +550,7 @@ enum SippedUITestConfiguration {
             "route-owner-navigation",
             "context-insights-navigation",
             "taste-dna",
+            "rating-prediction",
             "silly-stats-multi-brand",
             "wishlist-hidden",
             "stats-performance-small",
@@ -634,6 +636,11 @@ enum SippedUITestConfiguration {
         }
         if fixture == "taste-dna" {
             installTasteDNAFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        if fixture == "rating-prediction" {
+            installRatingPredictionFixture(in: context, brandIDRaw: auroraID)
             try context.saveWithRollback()
             return
         }
@@ -757,6 +764,53 @@ enum SippedUITestConfiguration {
         context.insert(specialTag)
         context.insert(pack)
         try context.saveWithRollback()
+    }
+
+    private static func installRatingPredictionFixture(
+        in context: ModelContext,
+        brandIDRaw: String
+    ) {
+        let citrus = Tag(name: "Citrus", kind: .flavour, brandIDRaw: brandIDRaw)
+        let berry = Tag(name: "Berry", kind: .flavour, brandIDRaw: brandIDRaw)
+        let ultra = Tag(name: "Ultra", kind: .edition, brandIDRaw: brandIDRaw)
+        let original = Tag(name: "Original", kind: .edition, brandIDRaw: brandIDRaw)
+        context.insert(citrus)
+        context.insert(berry)
+        context.insert(ultra)
+        context.insert(original)
+
+        for index in 0..<16 {
+            let likesCitrus = index.isMultiple(of: 2)
+            let can = Can(
+                backupID: UUID(uuidString: String(
+                    format: "64000000-0000-4000-8000-%012d",
+                    index
+                ))!,
+                name: "Prediction History \(index)",
+                brandIDRaw: brandIDRaw,
+                status: .drank,
+                rating: likesCitrus ? 4.5 : 1.5,
+                dateAdded: Date(timeIntervalSince1970: 1_700_010_000 + Double(index)),
+                dateDrank: Date(timeIntervalSince1970: 1_700_010_000 + Double(index)),
+                customSizeMilliliters: likesCitrus ? 355 : 500
+            )
+            can.flavourTags = [likesCitrus ? citrus : berry]
+            can.editionTags = [likesCitrus ? ultra : original]
+            context.insert(can)
+        }
+
+        let candidate = Can(
+            backupID: UUID(uuidString: "64000000-0000-4000-8000-000000000099")!,
+            name: "Aurora Citrus Future",
+            brandIDRaw: brandIDRaw,
+            status: .wishlist,
+            rating: 0,
+            dateAdded: Date(timeIntervalSince1970: 1_700_020_000),
+            customSizeMilliliters: 355
+        )
+        candidate.flavourTags = [citrus]
+        candidate.editionTags = [ultra]
+        context.insert(candidate)
     }
 
     #if os(iOS)

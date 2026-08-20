@@ -985,7 +985,9 @@ private struct ExpeditionDisplayRow: Identifiable {
 struct ExpeditionPackDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
+    @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
     @Query private var cans: [Can]
+    @Query private var tags: [Tag]
     @Query private var associations: [GlobalDrinkAssociation]
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
     let pack: ExpeditionPack
@@ -995,6 +997,7 @@ struct ExpeditionPackDetailView: View {
     @State private var filter: ExpeditionDetailFilter = .all
     @State private var presentedSheet: ExpeditionAssociationSheet?
     @State private var message: String?
+    @State private var catalogueLoad: CollectionCatalogueLoad?
 
     private func rows(
         using matchingIndex: ExpeditionStore.MatchingIndex
@@ -1077,6 +1080,18 @@ struct ExpeditionPackDetailView: View {
                 message = error.localizedDescription
             }
         }
+        .task(id: pack.resolvedBrandID) {
+            guard let brandID = pack.resolvedBrandID else {
+                catalogueLoad = nil
+                return
+            }
+            // Prediction eligibility is resolved from the immutable catalogue key. The item name
+            // and notes are never used as an identity fallback or model input.
+            catalogueLoad = await CatalogueRepository.shared.load(
+                scope: .brand(brandID),
+                preferences: brandPreferencesController.document
+            )
+        }
         .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
             // A previously selected wishlist-only filter falls back to Missing, where those
             // preserved matches are presented while the feature is disabled.
@@ -1111,6 +1126,29 @@ struct ExpeditionPackDetailView: View {
                 FuzzyMatchConfirmationView(request: request)
             case .customIcon:
                 ExpeditionPackIconEditor(pack: pack)
+            case .prediction(let request):
+                NavigationStack {
+                    RatingPredictionView(
+                        candidate: request.candidate,
+                        records: cans.compactMap(RatingPredictionRecord.init(can:)),
+                        openContributor: { contributor in
+                            guard let can = cans.first(where: {
+                                $0.backupID == contributor.id
+                                  && $0.resolvedBrandID == contributor.brandID
+                            }) else { return }
+                            presentedSheet = nil
+                            // Dismiss the modal before changing the owning Expedition path.
+                            Task { @MainActor in
+                                await Task.yield()
+                                openCan(can)
+                            }
+                        }
+                    )
+                    .padding()
+                    .sippedScreenBackground()
+                    .navigationTitle("Predicted for you")
+                    .sippedInlineNavigationTitle()
+                }
             }
         }
         .alert("Expedition", isPresented: Binding(
@@ -1236,6 +1274,13 @@ struct ExpeditionPackDetailView: View {
                             presentedSheet = .link(linkRequest(for: row.item, matchingIndex: matchingIndex))
                         }
                         Button("Rerun Automatic Matching", systemImage: "arrow.clockwise") { rerun(row.item) }
+                        if pack.isActive,
+                           let candidate = expeditionPredictionCandidate(for: row.item) {
+                            Divider()
+                            Button("Predict rating", systemImage: "wand.and.stars") {
+                                presentedSheet = .prediction(.init(candidate: candidate))
+                            }
+                        }
                     } label: {
                         ExpeditionMenuPillLabel(title: "Add or Link")
                     }
@@ -1261,6 +1306,24 @@ struct ExpeditionPackDetailView: View {
         }
         .padding(16)
         .sippedGlassCardStyle(cornerRadius: 18)
+    }
+
+    private func expeditionPredictionCandidate(
+        for item: ExpeditionItem
+    ) -> RatingPredictionCandidate? {
+        guard let brandID = item.resolvedBrandID ?? pack.resolvedBrandID else { return nil }
+        let prefix = "\(brandID.rawValue):"
+        guard item.globalDrinkKey.hasPrefix(prefix) else { return nil }
+        let catalogueID = String(item.globalDrinkKey.dropFirst(prefix.count))
+        guard !catalogueID.isEmpty,
+              let definition = catalogueLoad?.packsByBrand[brandID]?.drinks.first(where: {
+                  $0.id == catalogueID
+              }) else { return nil }
+        return RatingPredictionFeatures.candidate(
+            key: DrinkKey(brandID: brandID, catalogueDrinkID: catalogueID),
+            definition: definition,
+            tags: tags
+        )
     }
 
     private func setLink(_ item: ExpeditionItem, _ can: Can) {
@@ -1435,11 +1498,17 @@ private struct ExpeditionIconEditorRequest: Identifiable {
     let id = UUID()
 }
 
+private struct ExpeditionPredictionRequest: Identifiable {
+    let id = UUID()
+    let candidate: RatingPredictionCandidate
+}
+
 private enum ExpeditionAssociationSheet: Identifiable {
     case link(ExpeditionLinkRequest)
     case add(ExpeditionAddRequest)
     case fuzzyReview(ExpeditionFuzzyReviewRequest)
     case customIcon(ExpeditionIconEditorRequest)
+    case prediction(ExpeditionPredictionRequest)
 
     var id: UUID {
         switch self {
@@ -1447,6 +1516,7 @@ private enum ExpeditionAssociationSheet: Identifiable {
         case .add(let request): request.id
         case .fuzzyReview(let request): request.id
         case .customIcon(let request): request.id
+        case .prediction(let request): request.id
         }
     }
 }
@@ -1738,6 +1808,8 @@ struct GlobalDrinkLinksView: View {
             case .add:
                 EmptyView()
             case .customIcon:
+                EmptyView()
+            case .prediction:
                 EmptyView()
             }
         }
