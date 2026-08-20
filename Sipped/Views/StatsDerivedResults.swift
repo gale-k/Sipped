@@ -85,14 +85,26 @@ nonisolated struct StatsAnalysisRecord: Hashable, Sendable {
     let status: CanStatus
     let rating: Double
     let isFavourite: Bool
+    let buyAgain: BuyAgain?
+    let tasteRating: Double?
+    let canDesignRating: Double?
+    let chaosRating: Double?
+    let emotionalAttachmentRating: Double?
     let dateAdded: Date
     let dateBought: Date?
     let dateDrank: Date?
     let price: Double?
+    let priceSource: TasteDNAValueSource?
     let caffeineMilligrams: Int?
+    let caffeineSource: TasteDNAValueSource?
     let taurineMilligrams: Int?
+    let taurineSource: TasteDNAValueSource?
     let sugarGrams: Int?
+    let sugarSource: TasteDNAValueSource?
     let sizeMillilitres: Int?
+    let tasteDNASizeMillilitres: Int?
+    let sizeSource: TasteDNAValueSource?
+    let temperature: DrinkTemperature?
     let editionTags: [StatsAnalysisTagReference]
     let flavourTags: [StatsAnalysisTagReference]
     let specialTags: [StatsAnalysisTagReference]
@@ -108,6 +120,7 @@ nonisolated struct StatsAnalysisRecord: Hashable, Sendable {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .first
         let usesLegacyMonsterDefaults = brandID == .monsterEnergy
+        let brandDefaults = BrandDefaultsStore.values(for: brandID)
 
         persistentModelID = can.persistentModelID
         self.brandID = brandID
@@ -117,27 +130,107 @@ nonisolated struct StatsAnalysisRecord: Hashable, Sendable {
         status = can.status
         rating = can.rating
         isFavourite = can.isFavourite
+        buyAgain = can.buyAgain
+        tasteRating = can.tasteRating
+        canDesignRating = can.canDesignRating
+        chaosRating = can.chaosRating
+        emotionalAttachmentRating = can.emotionalAttachmentRating
         dateAdded = can.dateAdded
         dateBought = can.dateBought
         dateDrank = can.dateDrank
         price = can.estimatedPrice
+        priceSource = can.customPrice == nil ? .brandDefault : .explicit
         caffeineMilligrams = can.customCaffeineMilligrams
             ?? nutritionTag?.caffeineMilligrams
             ?? (usesLegacyMonsterDefaults ? Tag.defaultCaffeineMilligrams : nil)
+        caffeineSource = Self.valueSource(
+            hasExplicitValue: can.customCaffeineMilligrams != nil,
+            hasEditionValue: nutritionTag?.caffeineMilligrams != nil,
+            hasDefaultValue: usesLegacyMonsterDefaults
+        )
         taurineMilligrams = can.customTaurineMilligrams
             ?? nutritionTag?.taurineMilligrams
             ?? (usesLegacyMonsterDefaults ? Tag.defaultTaurineMilligrams : nil)
+        taurineSource = Self.valueSource(
+            hasExplicitValue: can.customTaurineMilligrams != nil,
+            hasEditionValue: nutritionTag?.taurineMilligrams != nil,
+            hasDefaultValue: usesLegacyMonsterDefaults
+        )
         sugarGrams = can.customSugarGrams
             ?? nutritionTag?.sugarGrams
             ?? (usesLegacyMonsterDefaults ? Tag.defaultSugarGrams : nil)
+        sugarSource = Self.valueSource(
+            hasExplicitValue: can.customSugarGrams != nil,
+            hasEditionValue: nutritionTag?.sugarGrams != nil,
+            hasDefaultValue: usesLegacyMonsterDefaults
+        )
+        // Keep the established Brand Statistics size contract unchanged: its legacy fallback is
+        // Monster-only. Taste DNA separately records the resolved per-brand default so it can
+        // explain why inherited serving metadata was excluded from preference signals.
         sizeMillilitres = can.customSizeMilliliters
             ?? can.size?.volumeMilliliters
             ?? (usesLegacyMonsterDefaults ? Can.defaultSize.volumeMilliliters : nil)
+        tasteDNASizeMillilitres = can.customSizeMilliliters
+            ?? can.size?.volumeMilliliters
+            ?? brandDefaults.size.volumeMilliliters
+        sizeSource = can.customSizeMilliliters != nil || can.size != nil ? .explicit : .brandDefault
+        temperature = can.temperature
         self.editionTags = editionTags
         flavourTags = can.flavourTags.map(StatsAnalysisTagReference.init(tag:))
         specialTags = can.specialTags.map(StatsAnalysisTagReference.init(tag:))
         moodNames = can.displayMoodTags.sorted()
         occasionNames = can.displayOccasionTags.sorted()
+    }
+
+    private static func valueSource(
+        hasExplicitValue: Bool,
+        hasEditionValue: Bool,
+        hasDefaultValue: Bool
+    ) -> TasteDNAValueSource? {
+        // Match the value resolution order above so evidence never attributes a default to an
+        // edition or a directly entered value to inherited metadata.
+        if hasExplicitValue { return .explicit }
+        if hasEditionValue { return .edition }
+        if hasDefaultValue { return .brandDefault }
+        return nil
+    }
+
+    var tasteDNARecord: TasteDNARecord {
+        TasteDNARecord(
+            stableID: backupID,
+            brandID: brandID,
+            eventDate: dateDrank,
+            status: status,
+            rating: rating,
+            isFavourite: isFavourite,
+            buyAgain: buyAgain,
+            tasteRating: tasteRating,
+            canDesignRating: canDesignRating,
+            chaosRating: chaosRating,
+            emotionalAttachmentRating: emotionalAttachmentRating,
+            flavourTags: flavourTags.map {
+                TasteDNATagValue(syncID: $0.syncID, name: $0.name, brandID: $0.brandID)
+            },
+            editionTags: editionTags.map {
+                TasteDNATagValue(syncID: $0.syncID, name: $0.name, brandID: $0.brandID)
+            },
+            specialTags: specialTags.map {
+                TasteDNATagValue(syncID: $0.syncID, name: $0.name, brandID: $0.brandID)
+            },
+            sizeMillilitres: tasteDNASizeMillilitres,
+            sizeSource: sizeSource,
+            temperature: temperature,
+            price: price,
+            priceSource: priceSource,
+            caffeineMilligrams: caffeineMilligrams,
+            caffeineSource: caffeineSource,
+            sugarGrams: sugarGrams,
+            sugarSource: sugarSource,
+            taurineMilligrams: taurineMilligrams,
+            taurineSource: taurineSource,
+            moodNames: moodNames,
+            occasionNames: occasionNames
+        )
     }
 
     var brandStatisticsRecord: BrandStatisticsRecordSnapshot {
@@ -240,6 +333,7 @@ nonisolated struct StatsAnalysisOutput: Sendable {
     let editionCompletionRows: [EditionCompletionRow]
     let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
+    let tasteDNA: TasteDNAProfile
 }
 
 struct StatsSnapshot {
@@ -270,6 +364,7 @@ struct StatsSnapshot {
     let editionCompletionRows: [EditionCompletionRow]
     let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
+    let tasteDNA: TasteDNAProfile
     let brandStatisticsRecords: [BrandStatisticsRecordSnapshot]
     let sourceCaptureMilliseconds: Double
     let analysisMilliseconds: Double
@@ -406,6 +501,12 @@ nonisolated enum StatsAnalysisCalculator {
         guard !isCancelled() else { return nil }
         let contextInsights = ContextInsightsBuilder.build(from: drankRecords.map(\.contextLog))
         guard !isCancelled() else { return nil }
+        let tasteDNA = TasteDNACalculator.calculate(
+            records: filteredRecords.map(\.tasteDNARecord),
+            scope: request.scope,
+            brandNames: input.brandNames
+        )
+        guard !isCancelled() else { return nil }
 
         return StatsAnalysisOutput(
             request: request,
@@ -443,7 +544,8 @@ nonisolated enum StatsAnalysisCalculator {
             ratingHistogram: ratingHistogram,
             editionCompletionRows: completionRows,
             calendarProjections: calendarProjections,
-            contextInsights: contextInsights
+            contextInsights: contextInsights,
+            tasteDNA: tasteDNA
         )
     }
 
@@ -967,6 +1069,7 @@ final class StatsDerivedResults: ObservableObject {
             editionCompletionRows: output.editionCompletionRows,
             calendarProjections: output.calendarProjections,
             contextInsights: output.contextInsights,
+            tasteDNA: output.tasteDNA,
             brandStatisticsRecords: output.brandStatisticsRecords,
             sourceCaptureMilliseconds: sourceCaptureMilliseconds,
             analysisMilliseconds: analysisMilliseconds,
@@ -1095,6 +1198,11 @@ final class StatsDerivedResults: ObservableObject {
             _ = can.statusRaw
             _ = can.rating
             _ = can.isFavourite
+            _ = can.buyAgainRaw
+            _ = can.tasteRating
+            _ = can.canDesignRating
+            _ = can.chaosRating
+            _ = can.emotionalAttachmentRating
             _ = can.dateAdded
             _ = can.dateBought
             _ = can.dateDrank
@@ -1104,6 +1212,7 @@ final class StatsDerivedResults: ObservableObject {
             _ = can.customSugarGrams
             _ = can.customSizeMilliliters
             _ = can.sizeRaw
+            _ = can.temperatureRaw
             _ = can.moodTagRaw
             _ = can.occasionTagRaw
             _ = can.moodTags

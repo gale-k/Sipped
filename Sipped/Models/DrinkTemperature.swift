@@ -1,6 +1,6 @@
 import Foundation
 
-enum DrinkTemperature: String, Codable, CaseIterable, Identifiable {
+enum DrinkTemperature: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case cold = "Cold"
     case roomTemperature = "Room Temp"
     case iced = "Iced"

@@ -7,6 +7,192 @@
     " " : {
 
     },
+    "%@ average from %lld ratings" : {
+
+    },
+    "%@ from %lld" : {
+
+    },
+    "%@ stars, %lld ratings" : {
+
+    },
+    "%lld ml" : {
+
+    },
+    "0 g sugar" : {
+
+    },
+    "0 mg taurine" : {
+
+    },
+    "1,000–1,999 mg taurine" : {
+
+    },
+    "100–199 mg caffeine" : {
+
+    },
+    "1–19 g sugar" : {
+
+    },
+    "1–999 mg taurine" : {
+
+    },
+    "2,000 mg taurine or more" : {
+
+    },
+    "200 mg caffeine or more" : {
+
+    },
+    "20–39 g sugar" : {
+
+    },
+    "40 g sugar or more" : {
+
+    },
+    "Build your rating profile" : {
+
+    },
+    "Brands" : {
+
+    },
+    "Can Design" : {
+
+    },
+    "Chaos" : {
+
+    },
+    "Cold" : {
+
+    },
+    "Context" : {
+
+    },
+    "Explore your rating patterns" : {
+
+    },
+    "Emotional Attachment" : {
+
+    },
+    "Favourite: %lld of %lld (%@)" : {
+
+    },
+    "Flavours" : {
+
+    },
+    "Included only finished drinks with a Main Rating. This signal needs at least 3 examples and a 0.25-star difference." : {
+
+    },
+    "Iced" : {
+
+    },
+    "Keep rating your drinks" : {
+
+    },
+    "No strong associations yet" : {
+
+    },
+    "Opens a private profile calculated from your main ratings." : {
+
+    },
+    "Private and on device" : {
+
+    },
+    "Private, on-device associations from %lld rated drinks." : {
+
+    },
+    "Rate %lld more finished drinks to reveal associations." : {
+
+    },
+    "Rate 1 more finished drink to reveal associations." : {
+
+    },
+    "Rated %@ stars above the scoped average" : {
+
+    },
+    "Rated %@ stars below the scoped average" : {
+
+    },
+    "Rated higher with" : {
+
+    },
+    "Rated lower with" : {
+
+    },
+    "Rating dimensions" : {
+
+    },
+    "Room Temp" : {
+
+    },
+    "Scoped baseline: %@ stars. This group differs by %@ stars." : {
+
+    },
+    "Serving preferences" : {
+
+    },
+    "Strongest signals" : {
+
+    },
+    "Taste DNA" : {
+
+    },
+    "Taste" : {
+
+    },
+    "Taste DNA needs 10 finished drinks with a Main Rating. Rate %lld more, including drinks already in your history, to get started." : {
+
+    },
+    "These are associations in your saved history, not causes or predictions." : {
+
+    },
+    "This profile is calculated from your saved ratings. It is not uploaded, synced, backed up or compared with anyone else." : {
+
+    },
+    "Under 100 mg caffeine" : {
+
+    },
+    "Under £1.50" : {
+
+    },
+    "Unknown brand" : {
+
+    },
+    "Values used: %@" : {
+
+    },
+    "Why am I seeing this?" : {
+
+    },
+    "Would buy again: %lld of %lld answered (%@)" : {
+
+    },
+    "Your rating history" : {
+
+    },
+    "Your eligible ratings are currently too similar. Signals appear only with at least 3 examples and a 0.25-star difference from your scoped average." : {
+
+    },
+    "average rating" : {
+
+    },
+    "eligible ratings" : {
+
+    },
+    "resolved from its edition" : {
+
+    },
+    "resolved from the brand default" : {
+
+    },
+    "saved on the drink" : {
+
+    },
+    "£1.50–£2.49" : {
+
+    },
+    "£2.50 or more" : {
+
+    },
     "Another prompt" : {
 
     },

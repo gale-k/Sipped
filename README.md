@@ -231,10 +231,13 @@ localisation and persistence boundaries.
 - Drinking calendar, growth timeline, monthly reports, and a Year in Review
 - Edition completion tracking
 - Head-to-head drink comparison
+- A private, on-device **Taste DNA** child page with explainable higher/lower associations across
+  brands, tags, serving metadata and saved context
 - **Silly Stats** page with vibe rating charts, scatter plots, and silly awards
 
 See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache, time-range and
-disabled-brand rules.
+disabled-brand rules, and [Taste DNA](docs/TASTE_DNA.md) for eligibility, evidence, provenance,
+privacy and verification contracts.
 
 ### Achievements
 - Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour
