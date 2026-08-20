@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum BuyAgain: String, Codable, CaseIterable, Identifiable {
+enum BuyAgain: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case yes = "Would Buy Again"
     case no = "Wouldn't Buy Again"
     case unsure = "Unsure"

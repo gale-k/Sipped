@@ -657,6 +657,105 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "UI Fix - Top rating row", from: app)
     }
 
+    func testTasteDNAPresentsInsufficientAndPopulatedPrivateProfiles() throws {
+        let insufficientApp = launchApp(usesUserCreatedBrandFixture: true)
+        openTab("Stats", in: insufficientApp)
+        let insufficientEntry = insufficientApp.descendants(matching: .any)["stats.taste-dna"]
+        scrollToElement(insufficientEntry, in: insufficientApp)
+        insufficientEntry.tap()
+        XCTAssertTrue(insufficientApp.navigationBars["Taste DNA"].waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            insufficientApp.descendants(matching: .any)["taste-dna.insufficient"]
+                .waitForExistence(timeout: 5)
+        )
+        XCTAssertTrue(insufficientApp.staticTexts["Private and on device"].exists)
+        keepScreenshot(named: "Issue 232 - Insufficient Taste DNA", from: insufficientApp)
+        insufficientApp.terminate()
+
+        let populatedApp = launchApp(
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "taste-dna"]
+        )
+        openTab("Stats", in: populatedApp)
+        let populatedEntry = populatedApp.descendants(matching: .any)["stats.taste-dna"]
+        scrollToElement(populatedEntry, in: populatedApp)
+        populatedEntry.tap()
+        XCTAssertTrue(populatedApp.navigationBars["Taste DNA"].waitForExistence(timeout: 8))
+        XCTAssertTrue(populatedApp.staticTexts["12"].waitForExistence(timeout: 5))
+        XCTAssertTrue(populatedApp.staticTexts["Strongest signals"].exists)
+        XCTAssertTrue(populatedApp.staticTexts["Berry"].exists)
+        XCTAssertTrue(populatedApp.staticTexts["Citrus"].exists)
+        XCTAssertTrue(populatedApp.staticTexts["These are associations in your saved history, not causes or predictions."].exists)
+        keepScreenshot(named: "Issue 232 - Populated Taste DNA", from: populatedApp)
+
+        // The destination is entirely local and exposes text equivalents for directional values.
+        // XCTest audits the instrumented Stats markers and content dimmed beneath the floating tab
+        // bar as though both were visible Taste DNA content. Retain findings for named Taste DNA
+        // elements and for labelled or interactive content in the unobscured viewport.
+        let safeContentTop = populatedApp.navigationBars["Taste DNA"].frame.maxY
+        let floatingTabBarTop = populatedApp.images
+            .matching(identifier: "AdditionalDimmingOverlay")
+            .firstMatch.frame.minY
+        var tasteDNAAuditIssues: [String] = []
+        try populatedApp.performAccessibilityAudit(
+            for: [.contrast, .elementDetection, .sufficientElementDescription]
+        ) { issue in
+            let element = issue.element
+            let identifier = element?.identifier ?? ""
+            let label = element?.label ?? ""
+            let frame = element?.frame ?? .zero
+            let isNamedTasteDNAElement = identifier.hasPrefix("taste-dna.")
+            let isUnobscuredContent = frame.minY >= safeContentTop
+                && frame.maxY <= floatingTabBarTop
+                && (!label.isEmpty || element?.isHittable == true)
+            if isNamedTasteDNAElement || isUnobscuredContent {
+                tasteDNAAuditIssues.append(
+                    "\(issue.compactDescription): \(label) [\(identifier)] frame=\(frame)"
+                )
+            }
+            return true
+        }
+        XCTAssertTrue(tasteDNAAuditIssues.isEmpty, tasteDNAAuditIssues.joined(separator: "\n"))
+    }
+
+    func testTasteDNAWrapsAtAccessibilityXXXL() throws {
+        let app = launchApp(
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "taste-dna"]
+        )
+        openTab("Stats", in: app)
+        let entry = app.descendants(matching: .any)["stats.taste-dna"]
+        scrollToElement(entry, in: app)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Taste DNA"].waitForExistence(timeout: 8))
+        // SwiftUI forwards a container identifier through hosting ancestors at very large type
+        // sizes, so target the concrete ScrollView while still asserting its visible bounds.
+        let page = app.scrollViews["taste-dna.page"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(page.frame.height, 0)
+        XCTAssertGreaterThanOrEqual(page.frame.minX, app.windows.firstMatch.frame.minX)
+        XCTAssertLessThanOrEqual(page.frame.maxX, app.windows.firstMatch.frame.maxX)
+        keepScreenshot(named: "Issue 232 - Accessibility XXXL Taste DNA", from: app)
+        var layoutAuditIssues: [String] = []
+        try app.performAccessibilityAudit(for: [.dynamicType, .textClipped, .hitRegion]) { issue in
+            // The two-pixel marker intentionally exposes the current Reduce Motion value to
+            // performance tests; it is not visible UI and therefore cannot scale with Dynamic Type.
+            let instrumentationMarkers: Set<String> = [
+                "sipped.accessibility.reduce-motion",
+                "stats.first-material-frame",
+                "stats.interactive-frame",
+                "stats.analytics-ready",
+            ]
+            if !instrumentationMarkers.contains(issue.element?.identifier ?? "") {
+                layoutAuditIssues.append(
+                    "\(issue.compactDescription): \(issue.element?.label ?? "") "
+                        + "[\(issue.element?.identifier ?? "")]"
+                )
+            }
+            return true
+        }
+        XCTAssertTrue(layoutAuditIssues.isEmpty, layoutAuditIssues.joined(separator: "\n"))
+    }
+
     func testIssue181TabBackedSettingsFormatting() {
         let app = launchApp(
             routeURL: "sipped://v1/settings/brands",

@@ -390,8 +390,9 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertEqual(results.brandObservedRevisions[Self.summitID, default: 0], 1)
 
     // The chunk must already be rearmed when its first published revision wakes SwiftUI. A second
-    // immediate mutation therefore cannot fall into an observation gap.
-    summit.rating = 3
+    // immediate Taste DNA-only mutation therefore cannot fall into an observation gap or leave the
+    // profile cache stale while ordinary headline Stats values remain unchanged.
+    summit.buyAgain = .yes
     let rearmedSummitRevision = await observedRevision(
       for: Self.summitID,
       in: results,
@@ -598,6 +599,7 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertEqual(snapshot.ratingHistogram, output.ratingHistogram, file: file, line: line)
     XCTAssertEqual(snapshot.editionCompletionRows, output.editionCompletionRows, file: file, line: line)
     XCTAssertEqual(snapshot.contextInsights, output.contextInsights, file: file, line: line)
+    XCTAssertEqual(snapshot.tasteDNA, output.tasteDNA, file: file, line: line)
     XCTAssertEqual(snapshot.brandStatisticsRecords, output.brandStatisticsRecords, file: file, line: line)
   }
 

@@ -380,6 +380,7 @@ enum SippedUITestConfiguration {
                 "photo-navigation",
                 "route-owner-navigation",
                 "context-insights-navigation",
+                "taste-dna",
                 "silly-stats-multi-brand",
                 "wishlist-hidden",
                 "stats-performance-small",
@@ -547,6 +548,7 @@ enum SippedUITestConfiguration {
             "photo-navigation",
             "route-owner-navigation",
             "context-insights-navigation",
+            "taste-dna",
             "silly-stats-multi-brand",
             "wishlist-hidden",
             "stats-performance-small",
@@ -627,6 +629,11 @@ enum SippedUITestConfiguration {
         }
         if fixture == "context-insights-navigation" {
             installContextInsightsNavigationFixture(in: context, auroraIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        if fixture == "taste-dna" {
+            installTasteDNAFixture(in: context, brandIDRaw: auroraID)
             try context.saveWithRollback()
             return
         }
@@ -753,6 +760,58 @@ enum SippedUITestConfiguration {
     }
 
     #if os(iOS)
+    private static func installTasteDNAFixture(
+        in context: ModelContext,
+        brandIDRaw: String
+    ) {
+        let berry = Tag(
+            syncID: UUID(uuidString: "23200000-0000-4000-8000-000000000001")!,
+            name: "Berry",
+            kind: .flavour,
+            brandIDRaw: brandIDRaw
+        )
+        let citrus = Tag(
+            syncID: UUID(uuidString: "23200000-0000-4000-8000-000000000002")!,
+            name: "Citrus",
+            kind: .flavour,
+            brandIDRaw: brandIDRaw
+        )
+        context.insert(berry)
+        context.insert(citrus)
+
+        for index in 0..<12 {
+            let highGroup = index < 6
+            let suffix = String(format: "%012d", index + 1)
+            let can = Can(
+                backupID: UUID(uuidString: "23200000-0000-4000-8001-\(suffix)")!,
+                name: highGroup ? "Berry Signal \(index + 1)" : "Citrus Signal \(index + 1)",
+                brandIDRaw: brandIDRaw,
+                status: .drank,
+                rating: highGroup ? 5 : 2,
+                tasteRating: highGroup ? 4.5 : 2.5,
+                canDesignRating: 3.5,
+                chaosRating: highGroup ? 2 : 4,
+                emotionalAttachmentRating: highGroup ? 4 : 2,
+                dateAdded: Date(timeIntervalSince1970: 1_700_000_000 + Double(index * 86_400)),
+                dateDrank: Date(timeIntervalSince1970: 1_700_000_000 + Double(index * 86_400)),
+                customPrice: highGroup ? 2.75 : 1.25,
+                customCaffeineMilligrams: highGroup ? 200 : 80,
+                customTaurineMilligrams: highGroup ? 2_000 : 500,
+                customSugarGrams: highGroup ? 0 : 35,
+                customSizeMilliliters: highGroup ? 500 : 250,
+                isFavourite: highGroup && index < 3,
+                occasionTags: highGroup ? ["Gaming"] : ["Commute"],
+                moodTags: highGroup ? ["Focused", "Focused"] : ["Tired"],
+                temperature: highGroup ? .cold : .roomTemperature,
+                buyAgain: highGroup ? .yes : .no
+            )
+            // Every association is explicit fixture data, so the journey can validate evidence
+            // without relying on name inference or user defaults from another simulator test.
+            can.flavourTags = [highGroup ? berry : citrus]
+            context.insert(can)
+        }
+    }
+
     private static func installPackagingVariantsFixture(
         in context: ModelContext,
         brandIDRaw: String

@@ -19,10 +19,19 @@ so persistence or import relationship ordering cannot change the result.
 Stats label caffeine, taurine, and sugar as consumed totals and include only Drank records. Estimated
 spend includes Bought and Drank records but excludes Wishlist records.
 
+Taste DNA uses resolved metadata only when it can also retain where that value came from. A value
+saved directly on a drink is explicit, an edition nutrition value is edition-derived, and a brand
+default is inherited. Inherited defaults remain visible to ordinary totals but do not create a
+personal Taste DNA serving or nutrition preference. This prevents a Settings change from rewriting
+the meaning of historical associations.
+
 ## Context fields
 
 Occasions and moods are multi-value fields. Older singular backup values decode into the matching
 arrays, while current recommendation and insight features read the arrays exclusively.
+
+Taste DNA counts a repeated mood or occasion at most once per drink. User-authored values retain
+their exact spelling and are not inferred from a drink name, note, story, photo, barcode or audio.
 
 ## Status and historical fields
 
