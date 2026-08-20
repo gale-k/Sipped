@@ -1118,6 +1118,7 @@ struct CollectionView: View {
                 _ = can.dateDrank
                 _ = can.notes
                 _ = can.story
+                _ = can.hasStory
                 _ = can.contextTags
                 _ = can.occasionTags
                 _ = can.moodTags

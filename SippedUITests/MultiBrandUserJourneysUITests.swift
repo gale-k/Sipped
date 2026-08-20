@@ -1342,6 +1342,51 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(sharedStoryOnFirstPackage.exists)
     }
 
+    func testCanStoryCanBeChosenPerPhysicalCan() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            additionalLaunchEnvironment: [
+                "SIPPED_TEST_BRAND_FIXTURE": "packaging-variants",
+            ]
+        )
+        let secondCard = app.buttons[
+            "brand-collection.record.23300000-0000-4000-8000-000000000032"
+        ]
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 10))
+        secondCard.tap()
+
+        // The feature remains enabled for Aurora, while this saved choice belongs only to the
+        // selected physical can. Its detail pill makes both Yes and No explicit to VoiceOver.
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        let storyChoice = app.switches["can-form.story"]
+        scrollToElement(storyChoice, in: app)
+        XCTAssertEqual(storyChoice.value as? String, "1")
+        storyChoice.tap()
+        app.buttons["Save"].tap()
+
+        let disabledChoice = app.descendants(matching: .any)["can-detail.story-choice"]
+        scrollToElement(disabledChoice, in: app)
+        XCTAssertEqual(disabledChoice.label, "Can story")
+        XCTAssertEqual(disabledChoice.value as? String, "No")
+        XCTAssertFalse(app.staticTexts["Add the story printed on the back of this can"].exists)
+
+        app.buttons["Edit"].tap()
+        let restoredChoice = app.switches["can-form.story"]
+        scrollToElement(restoredChoice, in: app)
+        XCTAssertEqual(restoredChoice.value as? String, "0")
+        restoredChoice.tap()
+        app.buttons["Save"].tap()
+
+        let enabledChoice = app.descendants(matching: .any)["can-detail.story-choice"]
+        scrollToElement(enabledChoice, in: app)
+        XCTAssertEqual(enabledChoice.label, "Can story")
+        XCTAssertEqual(enabledChoice.value as? String, "Yes")
+        let emptyStory = app.staticTexts["Add the story printed on the back of this can"]
+        scrollToElement(emptyStory, in: app)
+        XCTAssertTrue(emptyStory.exists)
+    }
+
     func testPackagingVariantEditPreviewsSiblingSillyScores() {
         let app = launchApp(
             routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",

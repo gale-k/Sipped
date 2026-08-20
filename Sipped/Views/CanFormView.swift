@@ -76,6 +76,7 @@ struct CanFormView: View {
     @State private var customSugarText: String
     @State private var customSizeText: String
     @State private var status: CanStatus = .drank
+    @State private var hasStory: Bool
     @State private var hasTexture: Bool
     @State private var hasManuallyChangedTexture = false
     @State private var buyAgain: BuyAgain = .unsure
@@ -359,6 +360,9 @@ struct CanFormView: View {
         _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init)
             ?? (preferredSize != nil && preferredPreset == nil ? preferredSize.map(String.init) ?? "" : ""))
         _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
+        // Story-enabled brands default new records to Yes. Existing records always restore their
+        // own persisted choice, including legacy or imported records that explicitly opted out.
+        _hasStory = State(initialValue: can?.hasStory ?? true)
         // The enabled-brand default is Yes. Disabled brands hide the control and are normalised to
         // No when a new record saves, while an existing record always retains its stored choice.
         _hasTexture = State(initialValue: can?.hasTexture ?? true)
@@ -524,6 +528,21 @@ struct CanFormView: View {
                                         .accessibilityIdentifier("can-form.texture")
 
                                     Text("Saved for this can only.")
+                                        .font(.caption)
+                                        .foregroundStyle(SippedThemeColor.secondaryText)
+                                }
+                            }
+
+                            if brandDisplaySettings.showsStories {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Toggle("Can has a story", isOn: $hasStory)
+                                        .font(.subheadline.weight(.semibold))
+                                        .accessibilityHint(
+                                            "Choose whether this individual can has a printed story. Turning it off preserves any saved story text."
+                                        )
+                                        .accessibilityIdentifier("can-form.story")
+
+                                    Text("Saved for this can only. Existing story text is preserved when off.")
                                         .font(.caption)
                                         .foregroundStyle(SippedThemeColor.secondaryText)
                                 }
@@ -1570,6 +1589,8 @@ struct CanFormView: View {
         hasTexture = brandPreferencesController.document.displaySettings(
             for: brandID
         ).defaultCanHasTexture
+        // A new record follows the newly selected brand's capability until the person changes it.
+        hasStory = brandPreferencesController.document.displaySettings(for: brandID).showsStories
         hasManuallyChangedTexture = false
         if customSizeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            size == previousDefaultSize {
@@ -1955,9 +1976,9 @@ struct CanFormView: View {
             manuallyStoredBarcodes: values.manuallyStoredBarcodes,
             status: CanStatus(rawValue: values.statusRaw) ?? .drank,
             notes: values.notes,
-            // Recreated records use the current story compatibility flag and the independently
-            // staged texture choice while receiving fresh stable and backup identities.
-            hasStory: brandDisplaySettings.showsStories,
+            // Recreated records keep both per-can optional-feature choices while receiving fresh
+            // stable and backup identities.
+            hasStory: values.hasStory,
             hasTexture: values.hasTexture,
             rating: values.rating,
             tasteRating: values.tasteRating,
@@ -2044,6 +2065,16 @@ struct CanFormView: View {
                 ),
             statusRaw: status.rawValue,
             notes: notes,
+            // A hidden brand-level feature preserves an existing per-can choice. New records in a
+            // story-disabled brand remain opted out without erasing any separately stored text.
+            hasStory:
+                isEditing
+                ? (
+                    brandDisplaySettings.showsStories
+                    ? hasStory
+                    : (base?.hasStory ?? hasStory)
+                )
+                : (brandDisplaySettings.showsStories && hasStory),
             // Hidden brand-level UI never erases an existing choice. New records in a disabled
             // brand normalise to No, while enabled brands persist the visible per-can toggle.
             hasTexture:

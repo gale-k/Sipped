@@ -94,6 +94,37 @@ final class BrandSearchTests: XCTestCase {
     }
   }
 
+  func testCollectionProjectionExcludesPreservedStoryWhenCanOptsOut() async {
+    let repository = BrandSearchIndexRepository()
+    let backupID = UUID(uuidString: "00000000-0000-0000-0000-000000000053")!
+    let record = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: backupID,
+      catalogueDrinkID: nil,
+      name: "Plain package",
+      status: .drank,
+      hasStory: true,
+      storyApplies: false,
+      story: "Preserved dormant legend"
+    )
+    let entry = BrandCollectionEntry(
+      id: .record(brandID: .redBull, backupID: backupID),
+      brandID: .redBull,
+      definition: nil,
+      record: record,
+      isAdditionalRecordForCatalogueDrink: false
+    )
+
+    // Turning the per-can choice off preserves its text for a later re-enable, but that hidden
+    // text cannot produce a search result which opens a detail screen where it is unavailable.
+    let hidden = await repository.search(
+      query: "dormant legend",
+      documents: [BrandSearchDocument(entry: entry)]
+    )
+
+    XCTAssertTrue(hidden.results.isEmpty)
+  }
+
   func testMonsterSnapshotFeedsAliasesNotesStoriesAndManualBarcodesIntoSharedIndex() async {
     let repository = BrandSearchIndexRepository()
     let can = Can(
@@ -125,6 +156,32 @@ final class BrandSearchTests: XCTestCase {
         .drink(brandID: .monsterEnergy, backupID: can.backupID)
       ], "Monster search should match \(query)")
     }
+  }
+
+  @MainActor
+  func testLegacyCollectionSnapshotExcludesDormantStoryWhenCanOptsOut() async {
+    let repository = BrandSearchIndexRepository()
+    let can = Can(
+      name: "Plain Monster can",
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      story: "Archived hidden legend",
+      hasStory: false
+    )
+    let snapshot = CollectionSnapshot(
+      (offset: 0, element: can),
+      backupIDCount: 1,
+      brandSearchTerms: ["Monster Energy"]
+    )
+
+    // This older collection pipeline owns a separate immutable search projection, so it receives
+    // the same hidden-content guarantee as the multi-brand collection implementation.
+    let response = await repository.search(
+      query: "hidden legend",
+      documents: [snapshot.searchDocument]
+    )
+
+    XCTAssertTrue(response.results.isEmpty)
+    XCTAssertEqual(can.story, "Archived hidden legend")
   }
 
   func testSearchCoversAliasesNotesStoriesTagsContextAndManualBarcodes() async {

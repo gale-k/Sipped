@@ -32,6 +32,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   // field; the Missing Data filter resolves it after the first frame through a predicate fetch.
   let hasPhoto: Bool?
   let hasStory: Bool
+  let storyApplies: Bool
   let hasNotes: Bool
   let hasTexture: Bool
   // Private text remains only in transient snapshots/search indexes; it is never persisted to a
@@ -75,6 +76,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     isFavourite: Bool = false,
     hasPhoto: Bool? = nil,
     hasStory: Bool = false,
+    storyApplies: Bool = true,
     hasNotes: Bool = false,
     hasTexture: Bool = false,
     notes: String = "",
@@ -108,6 +110,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
     self.isFavourite = isFavourite
     self.hasPhoto = hasPhoto
     self.hasStory = hasStory
+    self.storyApplies = storyApplies
     self.hasNotes = hasNotes
     self.hasTexture = hasTexture
     self.notes = notes
@@ -149,6 +152,7 @@ extension BrandCollectionRecordSnapshot {
       // external-storage value here would fault every full-resolution blob during Collection entry.
       hasPhoto: hasPhoto,
       hasStory: !can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      storyApplies: can.hasStory,
       hasNotes: !can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       hasTexture: can.hasTexture,
       notes: can.notes,
@@ -289,7 +293,7 @@ nonisolated struct BrandCollectionEntry: Identifiable, Hashable, Sendable {
     return record.hasPhoto == false
       || (record.status == .drank && record.rating <= 0)
       || !record.hasNotes
-      || !record.hasStory
+      || (record.storyApplies && !record.hasStory)
   }
 
   private static func unique(_ values: [String]) -> [String] {
@@ -900,9 +904,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
       case .any:
         break
       case .hasValue:
-        if entry.record?.hasStory != true { return false }
+        if entry.record?.storyApplies != true || entry.record?.hasStory != true { return false }
       case .hasNoValue:
-        if entry.record?.hasStory != false { return false }
+        if entry.record?.storyApplies != true || entry.record?.hasStory != false { return false }
       }
       switch packagingVariantFilter {
       case .any:

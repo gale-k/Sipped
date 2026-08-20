@@ -467,7 +467,15 @@ final class BrandCollectionTests: XCTestCase {
       status: .drank,
       moodNames: ["Relaxed"]
     )
-    let entries = [matchingRecord, otherRecord].map { record in
+    let noStoryRecord = BrandCollectionRecordSnapshot(
+      brandID: .redBull,
+      backupID: UUID(),
+      name: "No printed story",
+      status: .drank,
+      hasStory: false,
+      storyApplies: false
+    )
+    let entries = [matchingRecord, otherRecord, noStoryRecord].map { record in
       BrandCollectionEntry(
         id: .record(brandID: record.brandID, backupID: record.backupID),
         brandID: record.brandID,
@@ -488,6 +496,11 @@ final class BrandCollectionTests: XCTestCase {
     filter.storyFilter = .hasNoValue
     filter.contextTagNames.removeAll()
     XCTAssertEqual(filter.apply(to: entries).map(\.displayName), ["Smooth relaxed drink"])
+
+    // A can explicitly marked as having no printed story is neither Has nor Missing Story.
+    filter.textureFilter = .any
+    filter.storyFilter = .hasValue
+    XCTAssertEqual(filter.apply(to: entries).map(\.displayName), ["Textured gaming drink"])
 
     // Scope reconciliation removes selections that are no longer available or supported.
     let reconciled = filter.reconciled(

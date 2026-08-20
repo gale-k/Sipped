@@ -208,7 +208,8 @@ Per-can fields include:
 - Optionally expand **Help me rate this** for deterministic, category-aware questions that never
   change the selected star values or become part of the saved record
 - Buy-again decision (Yes / No / Unsure)
-- Photo, notes, standard or custom can size, custom price, caffeine, taurine, sugar, and drink temperature
+- Photo, notes, per-can printed-story choice, standard or custom can size, custom price, caffeine,
+  taurine, sugar, and drink temperature
 - Date added, bought, and drank
 - Edition, flavour, and special tags; optional occasion and mood context
 
