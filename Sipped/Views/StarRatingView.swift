@@ -7,6 +7,11 @@ struct StarRatingView: View {
     var spacing: CGFloat = 6
     var previewRatings: [Double] = []
     var previewDescription: String? = nil
+    // Callers can provide the category name so VoiceOver distinguishes neighbouring rating rows.
+    var accessibilityLabel: String = String(localized: "Rating")
+    // The callback reports deliberate touch or accessibility adjustment without owning any value.
+    // CanFormView uses it only to choose relevant transient help copy.
+    var onInteraction: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -36,12 +41,14 @@ struct StarRatingView: View {
                             Color.clear
                                 .contentShape(Rectangle())
                                 .onTapGesture {
+                                    onInteraction?()
                                     let half = Double(star) - 0.5
                                     rating = (rating == half) ? 0 : half
                                 }
                             Color.clear
                                 .contentShape(Rectangle())
                                 .onTapGesture {
+                                    onInteraction?()
                                     let full = Double(star)
                                     rating = (rating == full) ? 0 : full
                                 }
@@ -50,14 +57,16 @@ struct StarRatingView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rating")
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(accessibilityValue)
         .accessibilityHint("Swipe up or down to change the rating by half a star.")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment:
+                onInteraction?()
                 rating = min(rating + 0.5, Double(maxRating))
             case .decrement:
+                onInteraction?()
                 rating = max(rating - 0.5, 0)
             @unknown default:
                 break

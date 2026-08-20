@@ -99,6 +99,124 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
 
+    func testRatingPromptsStayOptionalStableAndRatingNeutralAtCompactAndAccessibilitySizes() throws {
+        let app = launchApp(usesUserCreatedBrandFixture: true)
+        app.buttons["Log a new can"].tap()
+        XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 5))
+
+        let helpToggle = app.buttons["can-form.rating-help.toggle"]
+        scrollToElement(helpToggle, in: app)
+        XCTAssertEqual(helpToggle.label, "Help me rate this")
+        XCTAssertFalse(app.descendants(matching: .any)["can-form.rating-help.card"].exists)
+
+        let mainRating = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "identifier == %@ AND label == %@",
+                "can-form.rating.standard",
+                "Main Rating"
+            )
+        ).firstMatch
+        XCTAssertTrue(mainRating.waitForExistence(timeout: 5))
+        let originalRatingValue = mainRating.value as? String
+        XCTAssertEqual(originalRatingValue, "Not rated")
+
+        helpToggle.tap()
+        let prompt = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "can-form.rating-help.prompt.")
+        ).firstMatch
+        let anotherPrompt = app.buttons["can-form.rating-help.another"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(anotherPrompt.waitForExistence(timeout: 5))
+        let firstPrompt = prompt.label
+        let firstPromptID = prompt.identifier
+        keepScreenshot(named: "Issue 230 - Compact rating prompt", from: app)
+
+        // Scrolling forces redraw work without advancing the transient stable prompt selection.
+        app.swipeDown()
+        scrollToElement(prompt, in: app)
+        XCTAssertEqual(prompt.label, firstPrompt)
+        scrollToElement(anotherPrompt, in: app)
+        anotherPrompt.tap()
+        let advancedPrompt = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@ AND identifier != %@",
+                "can-form.rating-help.prompt.",
+                firstPromptID
+            )
+        ).firstMatch
+        XCTAssertTrue(advancedPrompt.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(advancedPrompt.label, firstPrompt)
+        XCTAssertEqual(mainRating.value as? String, originalRatingValue)
+
+        // The category menu gives keyboard and assistive-technology users a way to ask for help
+        // before selecting a star; its action changes context but no form value.
+        let categoryMenu = app.buttons["can-form.rating-help.category"]
+        scrollToElement(categoryMenu, in: app)
+        categoryMenu.tap()
+        let tasteOption = app.buttons["Taste"]
+        XCTAssertTrue(tasteOption.waitForExistence(timeout: 5))
+        tasteOption.tap()
+        let tastePrompt = app.descendants(matching: .any)[
+            "can-form.rating-help.prompt.taste.balance"
+        ]
+        XCTAssertTrue(tastePrompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(tastePrompt.label.hasPrefix("Rating prompt for Taste:"), tastePrompt.label)
+        XCTAssertEqual(mainRating.value as? String, originalRatingValue)
+
+        scrollToElement(helpToggle, in: app)
+        helpToggle.tap()
+        XCTAssertFalse(app.descendants(matching: .any)["can-form.rating-help.card"].exists)
+        app.buttons["Cancel"].tap()
+
+        // Cancelling and reopening proves disclosure state is not persisted beyond this form.
+        XCTAssertTrue(app.buttons["Log a new can"].waitForExistence(timeout: 5))
+        app.buttons["Log a new can"].tap()
+        let reopenedHelp = app.buttons["can-form.rating-help.toggle"]
+        scrollToElement(reopenedHelp, in: app)
+        XCTAssertEqual(reopenedHelp.label, "Help me rate this")
+        app.buttons["Cancel"].tap()
+        app.terminate()
+
+        let accessibilityApp = launchApp(
+            usesUserCreatedBrandFixture: true,
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
+        )
+        accessibilityApp.buttons["Log a new can"].tap()
+        let accessibilityToggle = accessibilityApp.buttons["can-form.rating-help.toggle"]
+        scrollToElement(accessibilityToggle, in: accessibilityApp)
+        accessibilityToggle.tap()
+
+        let accessibilityCard = accessibilityApp.descendants(matching: .any)[
+            "can-form.rating-help.card"
+        ]
+        let accessibilityPrompt = accessibilityApp.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "can-form.rating-help.prompt.")
+        ).firstMatch
+        let accessibilityAnother = accessibilityApp.buttons["can-form.rating-help.another"]
+        scrollToElement(accessibilityAnother, in: accessibilityApp)
+        XCTAssertTrue(accessibilityCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(accessibilityPrompt.exists)
+        XCTAssertTrue(accessibilityAnother.isHittable)
+        XCTAssertGreaterThan(accessibilityPrompt.frame.height, 0)
+        XCTAssertGreaterThanOrEqual(
+            accessibilityCard.frame.minX,
+            accessibilityApp.windows.firstMatch.frame.minX
+        )
+        XCTAssertLessThanOrEqual(
+            accessibilityCard.frame.maxX,
+            accessibilityApp.windows.firstMatch.frame.maxX
+        )
+        keepScreenshot(named: "Issue 230 - Accessibility XXXL rating prompt", from: accessibilityApp)
+
+        // The native controls retain labels, hit regions and unclipped text at the largest size.
+        try accessibilityApp.performAccessibilityAudit(
+            for: [.dynamicType, .textClipped, .hitRegion]
+        ) { issue in
+            let identifier = issue.element?.identifier ?? ""
+            return !identifier.hasPrefix("can-form.rating-help")
+        }
+    }
+
     func testPrimaryContentEdgesStayAlignedAcrossMainTabs() {
         // Populated fixture data guarantees that Fridge and Stats both expose real primary cards,
         // while the Settings collection card is the unchanged visual reference from issue #137.
