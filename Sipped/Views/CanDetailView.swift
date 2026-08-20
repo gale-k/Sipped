@@ -82,6 +82,7 @@ struct CanDetailView: View {
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
     @State private var preparedDeletion: PreparedCanDeletion?
     @State private var isPreparingDeletion = false
+    @State private var ratingPredictionHistory: [RatingPredictionRecord]?
     @AppStorage(DrinkDetailHeaderLayout.storageKey) private var detailHeaderLayoutRaw: String = DrinkDetailHeaderLayout.fullHero.rawValue
     private let detailScrollCoordinateSpace = "canDetailScroll"
 
@@ -324,6 +325,11 @@ struct CanDetailView: View {
         )
     }
 
+    private var ratingPredictionCandidate: RatingPredictionCandidate? {
+        // A saved main rating is authoritative and removes prediction prominence immediately.
+        RatingPredictionFeatures.candidate(for: can)
+    }
+
     @ViewBuilder
     var body: some View {
         if isPreparingDeletion {
@@ -362,6 +368,13 @@ struct CanDetailView: View {
                 }
 
                 ratingSection
+
+                if let ratingPredictionCandidate, let ratingPredictionHistory {
+                    RatingPredictionView(
+                        candidate: ratingPredictionCandidate,
+                        records: ratingPredictionHistory
+                    )
+                }
 
                 stateActionSection
 
@@ -454,6 +467,9 @@ struct CanDetailView: View {
                 .secondaryContent,
                 isFirstFramePresented: request.isFirstFramePresented
             ) else { return }
+            // Projection waits for the first material frame and runs once per record generation;
+            // body updates then reuse immutable values instead of walking a 5,000-record store.
+            ratingPredictionHistory = allCans.compactMap(RatingPredictionRecord.init(can:))
             // The exact request identity cancels analysis when the route or any observed record
             // revision changes; the cache independently checks identity again before publication.
             await refreshDetailContent(for: request)
@@ -510,6 +526,7 @@ struct CanDetailView: View {
             preparePresentation(for: routeIdentity)
         }
         .onChange(of: routeIdentity) { _, newRoute in
+            ratingPredictionHistory = nil
             preparePresentation(for: newRoute)
         }
         .onChange(of: detailPhotoCacheKey) { _, newKey in

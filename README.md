@@ -239,6 +239,12 @@ See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache
 disabled-brand rules, and [Taste DNA](docs/TASTE_DNA.md) for eligibility, evidence, provenance,
 privacy and verification contracts.
 
+Unrated Wishlist records, catalogue drinks and active Expedition items can show a private
+**Predicted for you** estimate once the user has enough matching rated history. Predictions are
+half-star, bounded and visibly separate from saved ratings, with a confidence range, reasons and
+links to the exact contributing drinks. See [Personal rating predictions](docs/RATING_PREDICTIONS.md)
+for eligibility, validation, privacy and performance contracts.
+
 ### Achievements
 - Lifetime-global badges for ratings, habits, nutrition, stories and tracking behaviour
 - Independently unlockable collection and tag milestones for each saved user-created brand

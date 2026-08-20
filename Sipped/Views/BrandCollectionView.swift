@@ -1749,6 +1749,8 @@ struct CatalogueDrinkDetailView: View {
   let brandName: String
   let accent: Color
   let trackedRecords: [Can]
+  let predictionCandidate: RatingPredictionCandidate
+  let predictionHistory: [RatingPredictionRecord]
 
   var body: some View {
     ZStack {
@@ -1782,6 +1784,13 @@ struct CatalogueDrinkDetailView: View {
           }
           .sippedPrimaryAction()
           .accessibilityHint("Creates one personal tracking record after you review and save the form")
+
+          if !trackedRecords.contains(where: { $0.rating > 0 }) {
+            RatingPredictionView(
+              candidate: predictionCandidate,
+              records: predictionHistory
+            )
+          }
 
           if !trackedRecords.isEmpty {
             detailSection("Your tracking records") {
@@ -1898,6 +1907,7 @@ struct CatalogueDrinkDetailView: View {
 struct CatalogueRouteDestinationView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Query private var cans: [Can]
+  @Query private var tags: [Tag]
   @State private var load: CollectionCatalogueLoad?
   let key: DrinkKey
 
@@ -1911,7 +1921,13 @@ struct CatalogueRouteDestinationView: View {
           definition: definition,
           brandName: brandName,
           accent: accent,
-          trackedRecords: trackedRecords
+          trackedRecords: trackedRecords,
+          predictionCandidate: RatingPredictionFeatures.candidate(
+            key: key,
+            definition: definition,
+            tags: tags
+          ),
+          predictionHistory: cans.compactMap(RatingPredictionRecord.init(can:))
         )
       } else if let message = load?.errorsByBrand[key.brandID] {
         UnsupportedAppRouteView(
