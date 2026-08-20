@@ -216,6 +216,19 @@ final class SettingsTaxonomyIndexTests: XCTestCase {
         await synchronize(store, cans: [can], tags: [edition, flavour])
         XCTAssertEqual(store.indexedPassCount, 1)
 
+        can.hasStory = false
+        try context.save()
+        await waitUntil { store.incrementalUpdateCount >= 1 }
+        XCTAssertTrue(store.snapshot.missingCanIDs(brandID: alpha, category: .story).isEmpty)
+
+        can.hasStory = true
+        try context.save()
+        await waitUntil { store.incrementalUpdateCount >= 2 }
+        XCTAssertEqual(
+            store.snapshot.missingCanIDs(brandID: alpha, category: .story),
+            [can.persistentModelID]
+        )
+
         // One observation callback captures the final transaction and incrementally updates every
         // affected category, relationship count and context count without another indexed pass.
         can.story = "Now complete"
@@ -226,7 +239,7 @@ final class SettingsTaxonomyIndexTests: XCTestCase {
         can.editionTags = []
         _ = can.replacePhotoData(with: Data([0x1]))
         try context.save()
-        await waitUntil { store.incrementalUpdateCount >= 1 }
+        await waitUntil { store.incrementalUpdateCount >= 3 }
         XCTAssertTrue(store.snapshot.missingCanIDs(brandID: alpha, category: .story).isEmpty)
         XCTAssertTrue(store.snapshot.missingCanIDs(brandID: alpha, category: .notes).isEmpty)
         XCTAssertTrue(store.snapshot.missingCanIDs(brandID: alpha, category: .rating).isEmpty)
@@ -246,7 +259,7 @@ final class SettingsTaxonomyIndexTests: XCTestCase {
 
         can.brandIDRaw = beta.rawValue
         try context.save()
-        await waitUntil { store.incrementalUpdateCount >= 2 }
+        await waitUntil { store.incrementalUpdateCount >= 4 }
         XCTAssertTrue(store.snapshot.missingCanIDs(brandID: alpha, category: .originMarket).isEmpty)
         XCTAssertEqual(
             store.snapshot.missingCanIDs(brandID: beta, category: .originMarket),
@@ -257,7 +270,7 @@ final class SettingsTaxonomyIndexTests: XCTestCase {
 
         edition.name = "Alpha"
         try context.save()
-        await waitUntil { store.incrementalUpdateCount >= 3 }
+        await waitUntil { store.incrementalUpdateCount >= 5 }
         XCTAssertEqual(
             store.snapshot.tagIDs(kind: .edition, brandID: alpha),
             [edition.persistentModelID]

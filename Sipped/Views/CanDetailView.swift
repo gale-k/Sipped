@@ -396,7 +396,7 @@ struct CanDetailView: View {
 
                 sillyBreakdownSection
 
-                if brandDisplaySettings.showsStories {
+                if brandDisplaySettings.showsStories && can.hasStory {
                     storyCard
                 }
 
@@ -1131,6 +1131,7 @@ struct CanDetailView: View {
             canTextureValue: brandDisplaySettings.presentedCanTextureValue(
                 canHasTexture: detail.hasTexture
             ),
+            canStoryValue: brandDisplaySettings.showsStories ? can.hasStory : nil,
             highestPrice: detailCacheSnapshot?.highestPrice ?? 0,
             highestCaffeine: detailCacheSnapshot?.highestCaffeine ?? 0,
             highestSugar: detailCacheSnapshot?.highestSugar ?? 0
@@ -1476,6 +1477,7 @@ private struct CanDetailInfoSection: View {
     let detail: CanDetailDisplayData
     let usesCompactHeader: Bool
     let canTextureValue: Bool?
+    let canStoryValue: Bool?
     let highestPrice: Double
     let highestCaffeine: Int
     let highestSugar: Int
@@ -1486,6 +1488,7 @@ private struct CanDetailInfoSection: View {
             || detail.taurineMilligrams != nil
             || detail.sugarGrams != nil
             || canTextureValue != nil
+            || canStoryValue != nil
     }
 
     @ViewBuilder
@@ -1500,6 +1503,7 @@ private struct CanDetailInfoSection: View {
                     detail: detail,
                     usesCompactHeader: usesCompactHeader,
                     canTextureValue: canTextureValue,
+                    canStoryValue: canStoryValue,
                     highestPrice: highestPrice,
                     highestCaffeine: highestCaffeine,
                     highestSugar: highestSugar
@@ -1518,6 +1522,7 @@ private struct CanDetailInfoFlow: View {
     let detail: CanDetailDisplayData
     let usesCompactHeader: Bool
     let canTextureValue: Bool?
+    let canStoryValue: Bool?
     let highestPrice: Double
     let highestCaffeine: Int
     let highestSugar: Int
@@ -1550,6 +1555,16 @@ private struct CanDetailInfoFlow: View {
                     label: "Can texture",
                     value: canTextureValue ? "Yes" : "No"
                 )
+            }
+            if let canStoryValue {
+                // The brand enables story support; this pill reports the individual can's choice
+                // even when No deliberately hides the editor and excludes Missing Data prompts.
+                CanDetailMetadataChip(
+                    label: "Can story",
+                    value: canStoryValue ? "Yes" : "No"
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("can-detail.story-choice")
             }
             // Nutrition values are personal or exact-size verified catalogue facts. Only legacy
             // Monster records retain the historical edition/app fallback before reaching here.

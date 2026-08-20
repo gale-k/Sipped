@@ -8,6 +8,7 @@ nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, 
   case manuallyStoredBarcodes
   case status
   case notes
+  case hasStory
   case hasTexture
   case rating
   case tasteRating
@@ -39,6 +40,7 @@ nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, 
     case .manuallyStoredBarcodes: "Barcodes"
     case .status: "Collection status"
     case .notes: "Notes"
+    case .hasStory: "Can story"
     case .hasTexture: "Can texture"
     case .rating: "Rating"
     case .tasteRating: "Taste rating"
@@ -92,6 +94,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
   var manuallyStoredBarcodes: [String]?
   var statusRaw: String
   var notes: String
+  var hasStory: Bool
   var hasTexture: Bool
   var rating: Double
   var tasteRating: Double?
@@ -123,6 +126,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     manuallyStoredBarcodes = can.manuallyStoredBarcodes
     statusRaw = can.statusRaw
     notes = can.notes
+    hasStory = can.hasStory
     hasTexture = can.hasTexture
     rating = can.rating
     tasteRating = can.tasteRating
@@ -156,6 +160,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     manuallyStoredBarcodes: [String]?,
     statusRaw: String,
     notes: String,
+    hasStory: Bool = true,
     hasTexture: Bool,
     rating: Double,
     tasteRating: Double?,
@@ -185,6 +190,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     self.manuallyStoredBarcodes = manuallyStoredBarcodes
     self.statusRaw = statusRaw
     self.notes = notes
+    self.hasStory = hasStory
     self.hasTexture = hasTexture
     self.rating = rating
     self.tasteRating = tasteRating
@@ -217,6 +223,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     case .manuallyStoredBarcodes: Self.listDescription(manuallyStoredBarcodes)
     case .status: statusRaw
     case .notes: notes.isEmpty ? "None" : notes
+    case .hasStory: hasStory ? "Yes" : "No"
     case .hasTexture: hasTexture ? "Yes" : "No"
     case .rating: Self.numberDescription(rating)
     case .tasteRating: Self.optionalNumberDescription(tasteRating)
@@ -262,6 +269,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
       manuallyStoredBarcodes != other.manuallyStoredBarcodes
     case .status: statusRaw != other.statusRaw
     case .notes: notes != other.notes
+    case .hasStory: hasStory != other.hasStory
     case .hasTexture: hasTexture != other.hasTexture
     case .rating: rating != other.rating
     case .tasteRating: tasteRating != other.tasteRating
@@ -372,6 +380,8 @@ nonisolated struct SippedCanEditPatch: Equatable, Sendable {
         can.statusRaw = values.statusRaw
       case .notes:
         can.notes = values.notes
+      case .hasStory:
+        can.hasStory = values.hasStory
       case .hasTexture:
         can.hasTexture = values.hasTexture
       case .rating:
@@ -500,6 +510,13 @@ nonisolated struct SippedCanEditSession: Equatable, Sendable {
         &conflicts
       ),
       notes: merge(baseValues.notes, draftValues.notes, currentValues.notes, .notes, &conflicts),
+      hasStory: merge(
+        baseValues.hasStory,
+        draftValues.hasStory,
+        currentValues.hasStory,
+        .hasStory,
+        &conflicts
+      ),
       hasTexture: merge(
         baseValues.hasTexture,
         draftValues.hasTexture,

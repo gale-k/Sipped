@@ -367,7 +367,12 @@ extension BrandSearchDocument {
     if let variantLabel = entry.record?.packagingVariantLabel {
       detailTerms.append(variantLabel)
     }
-    var privateTerms = [entry.record?.notes, entry.record?.story].compactMap { $0 }
+    var privateTerms = [entry.record?.notes].compactMap { $0 }
+    if entry.record?.storyApplies == true, let story = entry.record?.story {
+      // A dormant preserved story is deliberately excluded while this physical can is opted out;
+      // search must not route to content which its detail screen intentionally keeps hidden.
+      privateTerms.append(story)
+    }
     if let variantNote = entry.record?.packagingVariantNote {
       privateTerms.append(variantNote)
     }

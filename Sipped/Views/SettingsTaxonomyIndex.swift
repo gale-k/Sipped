@@ -130,6 +130,7 @@ nonisolated struct SettingsTaxonomyCanValue: Hashable, Sendable {
     let hasPhoto: Bool
     let rating: Double
     let notesAreMissing: Bool
+    let storyIsApplicable: Bool
     let storyIsMissing: Bool
     let moodKeys: Set<String>
     let occasionKeys: Set<String>
@@ -147,6 +148,7 @@ nonisolated struct SettingsTaxonomyCanValue: Hashable, Sendable {
         self.hasPhoto = hasPhoto
         rating = can.rating
         notesAreMissing = can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        storyIsApplicable = can.hasStory
         storyIsMissing = can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         moodKeys = Set(can.displayMoodTags.map {
             $0.folding(options: .caseInsensitive, locale: nil)
@@ -170,7 +172,9 @@ nonisolated struct SettingsTaxonomyCanValue: Hashable, Sendable {
             categories.insert(MissingDataCategory.contextTags.rawValue)
         }
         if notesAreMissing { categories.insert(MissingDataCategory.notes.rawValue) }
-        if storyIsMissing { categories.insert(MissingDataCategory.story.rawValue) }
+        if storyIsApplicable && storyIsMissing {
+            categories.insert(MissingDataCategory.story.rawValue)
+        }
         return categories
     }
 }

@@ -587,9 +587,10 @@ nonisolated enum MissingDataCategory: String, CaseIterable, Identifiable, Hashab
         case .notes:
             return can.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .story:
-            // Story cleanup follows the brand-wide display choice. Historical per-can switches
-            // remain backup compatibility data and cannot make one drink diverge from its brand.
+            // The brand is the feature gate, while the persisted per-can choice says whether an
+            // empty printed story is genuinely missing for this particular drink.
             return showsStories
+                && can.hasStory
                 && can.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }

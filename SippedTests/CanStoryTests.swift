@@ -43,6 +43,31 @@ final class CanStoryTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testPerCanStoryChoiceExcludesOnlyOptedOutSiblingFromMissingData() {
+        let expectsStory = Can(
+            name: "Printed story can",
+            brandIDRaw: "test-story-brand",
+            story: "",
+            hasStory: true
+        )
+        let noStory = Can(
+            name: "Plain can",
+            brandIDRaw: "test-story-brand",
+            story: "Preserved dormant text",
+            hasStory: false
+        )
+
+        XCTAssertEqual(
+            MissingDataCategory.story.matchingCans(
+                in: [noStory, expectsStory],
+                showsStories: true
+            ).map(\.name),
+            ["Printed story can"]
+        )
+        XCTAssertEqual(noStory.story, "Preserved dormant text")
+    }
+
     func testAvailableMissingDataCategoriesHideStoryWhenDisabled() {
         XCTAssertTrue(
             MissingDataCategory.availableCategories(showsStories: true).contains(.story)

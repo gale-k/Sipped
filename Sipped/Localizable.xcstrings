@@ -3096,6 +3096,15 @@
     },
     "Your matching history is not reliable enough yet" : {
 
+    },
+    "Can has a story" : {
+
+    },
+    "Choose whether this individual can has a printed story. Turning it off preserves any saved story text." : {
+
+    },
+    "Saved for this can only. Existing story text is preserved when off." : {
+
     }
   },
   "version" : "1.0"

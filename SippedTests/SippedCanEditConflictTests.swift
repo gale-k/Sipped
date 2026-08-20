@@ -109,6 +109,33 @@ final class SippedCanEditConflictTests: XCTestCase {
   }
 
   @MainActor
+  func testStoryChoiceUsesItsOwnConflictSafePatchFieldAndPreservesText() {
+    let base = makeValues(hasStory: true)
+    var draft = base
+    draft.hasStory = false
+    let patch = SippedCanEditPatch(
+      baseValues: base,
+      draftValues: draft,
+      resolvedValues: draft,
+      currentValues: base
+    )
+    let can = Can(
+      name: base.name,
+      brandIDRaw: BrandID.monsterEnergy.rawValue,
+      story: "Keep this dormant story",
+      hasStory: true,
+      hasTexture: true
+    )
+
+    patch.apply(to: can, tagsBySyncID: [:])
+
+    XCTAssertEqual(patch.fields, [.hasStory])
+    XCTAssertFalse(can.hasStory)
+    XCTAssertEqual(can.story, "Keep this dormant story")
+    XCTAssertTrue(can.hasTexture)
+  }
+
+  @MainActor
   func testPatchRetainsOptionalPhotoAndTagRelationshipSemantics() {
     let base = makeValues()
     let photoRevision = UUID()
@@ -253,6 +280,7 @@ final class SippedCanEditConflictTests: XCTestCase {
   private func makeValues(
     name: String = "Original",
     notes: String = "",
+    hasStory: Bool = true,
     hasTexture: Bool = false
   ) -> SippedCanEditValues {
     SippedCanEditValues(
@@ -261,6 +289,7 @@ final class SippedCanEditConflictTests: XCTestCase {
       manuallyStoredBarcodes: nil,
       statusRaw: CanStatus.drank.rawValue,
       notes: notes,
+      hasStory: hasStory,
       hasTexture: hasTexture,
       rating: 0,
       tasteRating: nil,

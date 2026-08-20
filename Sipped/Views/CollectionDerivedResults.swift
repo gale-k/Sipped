@@ -204,7 +204,9 @@ struct CollectionSnapshot: Sendable {
         self.editionTagIDs = Set(can.editionTags.map { String(describing: $0.persistentModelID) })
         self.specialTagIDs = Set(can.specialTags.map { String(describing: $0.persistentModelID) })
         self.notes = can.notes
-        self.story = can.story
+        // Preserve story data on the model while excluding dormant text from the legacy/global
+        // collection search document whenever this individual physical can opts out.
+        self.story = can.hasStory ? can.story : ""
         self.contextNames = can.displayContextTags
         self.occasionNames = can.displayOccasionTags
         self.moodNames = can.displayMoodTags
