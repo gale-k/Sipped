@@ -32,7 +32,8 @@ A difference of at least 0.5 stars between cohort means is described as higher o
 differences are described as stable. When a brand has at least two records in both cohorts, the
 page also reports the equal-brand average of within-brand changes. This is a practical brand-mix
 check, not a causal adjustment. This exact cohort contract is the shared foundation for the future
-Taste Evolution work tracked separately.
+[Taste Evolution](TASTE_EVOLUTION.md), which reuses the cohort sizes, deterministic ordering and
+0.5-star shift threshold rather than defining a conflicting drift metric.
 
 ## Rating versus intent
 

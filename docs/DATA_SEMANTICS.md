@@ -41,6 +41,14 @@ Buy Again and Favourite are comparison signals, never points added to or merged 
 Early/recent change uses equal-count dated cohorts, so periods with more logging do not receive more
 weight merely because they contain more records. See [Rating Calibration](RATING_CALIBRATION.md).
 
+## Taste evolution
+
+Taste Evolution groups `dateDrank` by the current calendar and time zone; it never substitutes
+`dateAdded`. Drank rows without Main Rating can describe logged composition but cannot contribute to
+rating means, medians or distributions. The feature shares Taste DNA's stable trait identities and
+deduplicates repeated mood/occasion values within one record. Rating changes and frequency changes
+are calculated and labelled independently. See [Taste Evolution](TASTE_EVOLUTION.md).
+
 ## Status and historical fields
 
 Status controls where a record appears and which controls are currently shown. Moving an existing

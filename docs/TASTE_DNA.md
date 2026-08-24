@@ -25,6 +25,10 @@ descriptive averages.
 distribution, scale usage and equal-count change over time. It reuses the same immutable Stats
 capture and cache but does not alter Taste DNA association scores or combine vibe ratings.
 
+[Taste Evolution](TASTE_EVOLUTION.md) uses the same stable trait projection to compare dated
+periods. Taste DNA remains the whole-scope association view; Evolution separately distinguishes a
+trait's rating change from a change in how often that trait was logged.
+
 ## Included associations
 
 - Flavour, edition and special tags use stable tag identity. Equal names from separate brands stay

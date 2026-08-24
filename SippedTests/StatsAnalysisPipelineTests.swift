@@ -598,6 +598,7 @@ final class StatsAnalysisPipelineTests: XCTestCase {
     XCTAssertEqual(snapshot.drankGrowthTimeline, output.drankGrowthTimeline, file: file, line: line)
     XCTAssertEqual(snapshot.ratingHistogram, output.ratingHistogram, file: file, line: line)
     XCTAssertEqual(snapshot.ratingCalibration, output.ratingCalibration, file: file, line: line)
+    XCTAssertEqual(snapshot.tasteEvolution, output.tasteEvolution, file: file, line: line)
     XCTAssertEqual(snapshot.editionCompletionRows, output.editionCompletionRows, file: file, line: line)
     XCTAssertEqual(snapshot.contextInsights, output.contextInsights, file: file, line: line)
     XCTAssertEqual(snapshot.tasteDNA, output.tasteDNA, file: file, line: line)

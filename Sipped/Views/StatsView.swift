@@ -457,6 +457,7 @@ struct StatsView: View, Equatable {
             sections.append(.summary)
             sections.append(.tasteDNA)
             sections.append(.ratingCalibration)
+            sections.append(.tasteEvolution)
             if selectedStatus == nil || selectedStatus == .drank {
                 sections.append(.drinkingCalendar)
             }
@@ -484,6 +485,7 @@ struct StatsView: View, Equatable {
         case .summary: AnyView(summaryCard)
         case .tasteDNA: AnyView(tasteDNAEntryCard)
         case .ratingCalibration: AnyView(ratingCalibrationEntryCard)
+        case .tasteEvolution: AnyView(tasteEvolutionEntryCard)
         case .drinkingCalendar: AnyView(drinkingCalendarCard)
         case .contextInsights: AnyView(contextInsightsCard)
         case .collectionBreakdown: AnyView(collectionBreakdownCard)
@@ -517,7 +519,7 @@ struct StatsView: View, Equatable {
 }
 
 private enum StatsCardSection: String, Identifiable, Hashable {
-    case filters, brandOverview, summary, tasteDNA, ratingCalibration, drinkingCalendar, contextInsights
+    case filters, brandOverview, summary, tasteDNA, ratingCalibration, tasteEvolution, drinkingCalendar, contextInsights
     case collectionBreakdown, statusChart, editionCompletion, flavourChart
     case flavourRatingChart, ratingHistogram, headToHead, timelineChart
     case boundedRangeExplanation
