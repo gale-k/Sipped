@@ -33,6 +33,14 @@ arrays, while current recommendation and insight features read the arrays exclus
 Taste DNA counts a repeated mood or occasion at most once per drink. User-authored values retain
 their exact spelling and are not inferred from a drink name, note, story, photo, barcode or audio.
 
+## Rating calibration
+
+Rating Calibration treats Main Rating as its own descriptive scale. Drank records with a value
+greater than zero contribute to distribution statistics; zero contributes only to unrated coverage.
+Buy Again and Favourite are comparison signals, never points added to or merged with Main Rating.
+Early/recent change uses equal-count dated cohorts, so periods with more logging do not receive more
+weight merely because they contain more records. See [Rating Calibration](RATING_CALIBRATION.md).
+
 ## Status and historical fields
 
 Status controls where a record appears and which controls are currently shown. Moving an existing
