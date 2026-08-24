@@ -26,10 +26,10 @@ struct SippedCloudAdoptionConfiguration {
     let adoptionDirectory = try SippedCloudAdoptionLedgerStore.defaultDirectoryURL()
     return Self(
       v3StoreURL: SippedStoreConfiguration.currentStoreURL,
-      // V7 migrates the established V4/V5/V6 URLs in place, so the durable adoption ledger and rollback
+      // V8 migrates the established V4-V7 URLs in place, so the durable adoption ledger and rollback
       // evidence continue referring to the same physical stores.
-      localV4StoreURL: SippedStoreConfiguration.v7LocalApplicationStoreURL,
-      cloudV4StoreURL: SippedStoreConfiguration.v7ProductionCloudStoreURL,
+      localV4StoreURL: SippedStoreConfiguration.v8LocalApplicationStoreURL,
+      cloudV4StoreURL: SippedStoreConfiguration.v8ProductionCloudStoreURL,
       adoptionDirectoryURL: adoptionDirectory,
       safetyBackupDirectoryURL: adoptionDirectory.appendingPathComponent(
         "SafetyBackups",
@@ -38,10 +38,10 @@ struct SippedCloudAdoptionConfiguration {
       legacyMigrationCoordinator: SippedMigrationCoordinator(),
       cloudPermitted: SippedCloudPlatformPolicy.usesPrivateCloudDatabase,
       makeLocalV4Container: {
-        try SippedStoreConfiguration.makeV7LocalApplicationContainer()
+        try SippedStoreConfiguration.makeV8LocalApplicationContainer()
       },
       makeCloudV4Container: {
-        try SippedStoreConfiguration.makeV7ProductionCloudContainer()
+        try SippedStoreConfiguration.makeV8ProductionCloudContainer()
       }
     )
   }
@@ -65,11 +65,11 @@ struct SippedCloudAdoptionConfiguration {
       legacyMigrationCoordinator: legacyMigrationCoordinator,
       cloudPermitted: false,
       makeLocalV4Container: {
-        try SippedStoreConfiguration.makeV7LocalApplicationContainer(at: localV4StoreURL)
+        try SippedStoreConfiguration.makeV8LocalApplicationContainer(at: localV4StoreURL)
       },
       makeCloudV4Container: {
         // This factory exists for injected coordinator tests only and remains explicitly local.
-        try SippedStoreConfiguration.makeV7RecoveryContainer(at: cloudV4StoreURL)
+        try SippedStoreConfiguration.makeV8RecoveryContainer(at: cloudV4StoreURL)
       }
     )
   }
@@ -98,6 +98,7 @@ nonisolated struct SippedAdditionalLocalDataReview: Equatable, Identifiable, Sen
   let drinkFamilyCount: Int
   let packagingVariantCount: Int
   let packagingLinkCount: Int
+  let photoAttachmentCount: Int
   let portablePreferenceCount: Int
   let portableConflictCount: Int
   let duplicateBackupIDCount: Int
@@ -108,7 +109,7 @@ nonisolated struct SippedAdditionalLocalDataReview: Equatable, Identifiable, Sen
 
   var hasLocalContent: Bool {
     canCount + tagCount + expeditionPackCount + expeditionItemCount + associationCount
-      + drinkFamilyCount + packagingVariantCount + packagingLinkCount > 0
+      + drinkFamilyCount + packagingVariantCount + packagingLinkCount + photoAttachmentCount > 0
   }
 
   var canAddDistinctContent: Bool {
@@ -563,6 +564,8 @@ final class SippedCloudAdoptionController: ObservableObject {
       let cloudSyncIDs = Self.allSyncIDs(in: cloudContent)
       let localPackagingIDs = Self.packagingIdentityKeys(in: localSnapshot.packaging)
       let cloudPackagingIDs = Self.packagingIdentityKeys(in: cloudSnapshot.packaging)
+      let localPhotoIDs = Set(localSnapshot.photos?.rows.map(\.syncID) ?? [])
+      let cloudPhotoIDs = Set(cloudSnapshot.photos?.rows.map(\.syncID) ?? [])
       let localPortableSyncIDs = Self.portableSyncIDs(in: localSnapshot.portable)
       let cloudPortableSyncIDs = Self.portableSyncIDs(in: cloudSnapshot.portable)
       let cloudBackupIDs = Set(cloudContent.cans.map(\.backupID))
@@ -591,6 +594,10 @@ final class SippedCloudAdoptionController: ObservableObject {
             ($0.syncID, $0.brandIDRaw)
           }
         )
+        _ = try localSnapshot.photos?.preflight(
+          in: cloud,
+          incomingCanIDs: Set(localSnapshot.content.cans.map(\.syncID))
+        )
         resumesInterruptedImport = true
       } else {
         resumesInterruptedImport = false
@@ -605,12 +612,14 @@ final class SippedCloudAdoptionController: ObservableObject {
         drinkFamilyCount: localSnapshot.packaging?.payload.families.count ?? 0,
         packagingVariantCount: localSnapshot.packaging?.payload.variants.count ?? 0,
         packagingLinkCount: localSnapshot.packaging?.payload.links.count ?? 0,
+        photoAttachmentCount: localSnapshot.photos?.rows.count ?? 0,
         portablePreferenceCount: localPortableSyncIDs.count,
         portableConflictCount:
           localPortableSyncIDs.intersection(cloudPortableSyncIDs).count,
         duplicateBackupIDCount: duplicateBackupIDs,
         overlappingSyncIDCount: localSyncIDs.intersection(cloudSyncIDs).count
-          + localPackagingIDs.intersection(cloudPackagingIDs).count,
+          + localPackagingIDs.intersection(cloudPackagingIDs).count
+          + localPhotoIDs.intersection(cloudPhotoIDs).count,
         resumesInterruptedImport: resumesInterruptedImport,
         replacesPortablePreferencesOnResume:
           ledger?.reviewedLocalImportReplacesPortable ?? false,
@@ -679,7 +688,11 @@ final class SippedCloudAdoptionController: ObservableObject {
               ($0.syncID, $0.brandIDRaw)
             }
           ) ?? 0
-          matchingExistingCount = matchingV4Count + matchingPackagingCount
+          let matchingPhotoCount = try localSnapshot.photos?.preflight(
+            in: cloud,
+            incomingCanIDs: Set(localSnapshot.content.cans.map(\.syncID))
+          ) ?? 0
+          matchingExistingCount = matchingV4Count + matchingPackagingCount + matchingPhotoCount
           if !resumesInterruptedImport, matchingExistingCount > 0 {
             throw SippedCloudAdoptionError.overlappingAdditionalLocalSyncIDs
           }
@@ -691,6 +704,7 @@ final class SippedCloudAdoptionController: ObservableObject {
             existingRecordPolicy: .insertOnly
           )
           try localSnapshot.packaging?.copyReviewedInsert(to: cloud)
+          try localSnapshot.photos?.copy(to: cloud)
           try SippedV3ToV4Copy.verifyExactSubset(
             localSnapshot.content,
             in: cloud
@@ -698,6 +712,8 @@ final class SippedCloudAdoptionController: ObservableObject {
         } catch SippedV3ToV4CopyError.conflictingDestinationRecord(_, _) {
           throw SippedCloudAdoptionError.overlappingAdditionalLocalSyncIDs
         } catch SippedV5PackagingAdoptionError.conflictingDestinationRecord(_) {
+          throw SippedCloudAdoptionError.overlappingAdditionalLocalSyncIDs
+        } catch SippedV8PhotoAdoptionError.conflictingDestinationRecord {
           throw SippedCloudAdoptionError.overlappingAdditionalLocalSyncIDs
         }
         ledger.reviewedLocalContentWrittenAt = .now

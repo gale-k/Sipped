@@ -28,19 +28,23 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   // while a non-empty V5 graph participates in the seed lease and source-change boundary.
   let packagingCounts: SippedV5PackagingAdoptionSnapshot.Counts?
   let packagingHash: String?
+  let photoAttachmentCount: Int?
+  let photoAttachmentHash: String?
   let combinedHash: String
 
   static func expected(
     content: SippedV3ToV4Snapshot,
     portable: SippedV4PortablePreferencesSnapshot,
-    packaging: SippedV5PackagingAdoptionSnapshot? = nil
+    packaging: SippedV5PackagingAdoptionSnapshot? = nil,
+    photoAttachments: SippedV8PhotoAdoptionSnapshot? = nil
   ) throws -> Self {
     let normalisedContent = normalised(content)
     let portableRecords = try expectedPortableRecords(from: portable)
     return try make(
       content: normalisedContent,
       portableRecords: portableRecords,
-      packaging: packaging
+      packaging: packaging,
+      photoAttachments: photoAttachments
     )
   }
 
@@ -56,10 +60,12 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let content = try contentSnapshot(from: context)
     let portableRecords = try actualPortableRecords(from: context)
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
+    let photoAttachments = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
     return try make(
       content: content,
       portableRecords: portableRecords,
-      packaging: packaging
+      packaging: packaging,
+      photoAttachments: photoAttachments
     )
   }
 
@@ -83,7 +89,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   private static func make(
     content: SippedV3ToV4Snapshot,
     portableRecords: [PortableRecord],
-    packaging: SippedV5PackagingAdoptionSnapshot?
+    packaging: SippedV5PackagingAdoptionSnapshot?,
+    photoAttachments: SippedV8PhotoAdoptionSnapshot?
   ) throws -> Self {
     try validateStableIdentities(in: content, portableRecords: portableRecords)
     try validateRelationships(in: content)
@@ -141,9 +148,9 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     )
     let v4CombinedHash = try canonicalHash(CombinedMaterial(counts: counts, hashes: hashes))
     let packagingHash = try packaging.map(canonicalHash)
-    let combinedHash: String
+    let packagingCombinedHash: String
     if let packaging, let packagingHash {
-      combinedHash = try canonicalHash(V5CombinedMaterial(
+      packagingCombinedHash = try canonicalHash(V5CombinedMaterial(
         v4CombinedHash: v4CombinedHash,
         packagingCounts: packaging.counts,
         packagingHash: packagingHash
@@ -151,7 +158,17 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     } else {
       // Keeping this exact legacy hash lets an interrupted V4 adoption resume after the app has
       // migrated its empty local store to the additive V5 schema.
-      combinedHash = v4CombinedHash
+      packagingCombinedHash = v4CombinedHash
+    }
+    let photoAttachmentHash = try photoAttachments.map(canonicalHash)
+    let combinedHash = if let photoAttachments, let photoAttachmentHash {
+      try canonicalHash(V8CombinedMaterial(
+        priorCombinedHash: packagingCombinedHash,
+        photoAttachmentCount: photoAttachments.rows.count,
+        photoAttachmentHash: photoAttachmentHash
+      ))
+    } else {
+      packagingCombinedHash
     }
     return Self(
       counts: counts,
@@ -162,6 +179,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       portableHash: hashes.portable,
       packagingCounts: packaging?.counts,
       packagingHash: packagingHash,
+      photoAttachmentCount: photoAttachments?.rows.count,
+      photoAttachmentHash: photoAttachmentHash,
       combinedHash: combinedHash
     )
   }
@@ -829,6 +848,12 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let v4CombinedHash: String
     let packagingCounts: SippedV5PackagingAdoptionSnapshot.Counts
     let packagingHash: String
+  }
+
+  private struct V8CombinedMaterial: Codable {
+    let priorCombinedHash: String
+    let photoAttachmentCount: Int
+    let photoAttachmentHash: String
   }
 }
 

@@ -7,6 +7,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
   let content: SippedV3ToV4Snapshot
   let portable: SippedV4PortablePreferencesSnapshot
   let packaging: SippedV5PackagingAdoptionSnapshot?
+  let photos: SippedV8PhotoAdoptionSnapshot?
   let verification: SippedV4VerificationSnapshot
 
   @MainActor
@@ -14,10 +15,12 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
     let content = try SippedV4VerificationSnapshot.contentSnapshot(from: container)
     let portable = try SippedV4PortablePreferencesSnapshot.capture(from: container)
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
+    let photos = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
     let verification = try SippedV4VerificationSnapshot.expected(
       content: content,
       portable: portable,
-      packaging: packaging
+      packaging: packaging,
+      photoAttachments: photos
     )
     try SippedV4VerificationSnapshot.capture(from: container).verify(
       matches: verification
@@ -26,6 +29,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       content: content,
       portable: portable,
       packaging: packaging,
+      photos: photos,
       verification: verification
     )
   }
@@ -43,6 +47,10 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       in: destination,
       incomingCanIdentities: content.cans.map { ($0.syncID, $0.brandIDRaw) }
     )
+    _ = try photos?.preflight(
+      in: destination,
+      incomingCanIDs: Set(content.cans.map(\.syncID))
+    )
     _ = try SippedV3ToV4Copy.copy(
       content,
       to: destination,
@@ -54,6 +62,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       existingRecordPolicy: .insertOnly
     )
     try packaging?.copy(to: destination)
+    try photos?.copy(to: destination)
     try SippedV4VerificationSnapshot.capture(from: destination).verify(
       matches: verification
     )

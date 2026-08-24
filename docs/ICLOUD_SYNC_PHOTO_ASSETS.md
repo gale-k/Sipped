@@ -5,11 +5,13 @@ managed SwiftData and CloudKit synchronisation. CloudKit remains the transport c
 SwiftData: Sipped does not create `CKAsset` values, write `CKRecord` objects or add a custom upload
 service.
 
-## Canonical synchronised photo
+## Canonical synchronised gallery
 
-`SippedSchemaV4.Can.photoData` remains `@Attribute(.externalStorage)`. It contains the canonical
-user photo and is part of the private CloudKit-backed V4 record. `photoRevision` changes whenever
-that payload is replaced or removed and provides cache invalidation and edit-conflict evidence.
+V8 stores up to eight canonical images as independent external-storage `PhotoAttachment` records.
+Their scalar owner, order, primary flag and mutation metadata are documented in
+[Multiple Photo Galleries](MULTIPLE_PHOTO_GALLERIES.md). `SippedSchemaV4.Can.photoData` and
+`photoRevision` remain a mirrored primary cache for established single-image consumers and mixed
+app versions; gallery edits update that cache atomically.
 
 New and replacement imports use one ImageIO implementation on iOS, macOS and visionOS:
 

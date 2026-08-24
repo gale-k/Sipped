@@ -1,0 +1,234 @@
+import SwiftData
+import XCTest
+
+@testable import Sipped
+
+@MainActor
+final class CanPhotoGalleryTests: XCTestCase {
+  func testV8SchemaAddsCloudKitSafePhotoAttachment() throws {
+    let schema = SippedStoreConfiguration.v8Schema
+    XCTAssertEqual(schema.version, Schema.Version(8, 0, 0))
+    XCTAssertEqual(
+      Set(schema.entities.map(\.name)),
+      Set(SippedStoreConfiguration.v7Schema.entities.map(\.name)).union(["PhotoAttachment"])
+    )
+
+    let entity = try XCTUnwrap(schema.entitiesByName["PhotoAttachment"])
+    XCTAssertTrue(entity.relationships.isEmpty)
+    for attribute in entity.attributes where !attribute.isOptional {
+      XCTAssertNotNil(attribute.defaultValue, "\(attribute.name) needs a CloudKit-safe default")
+    }
+    XCTAssertNotNil(entity.attributes.first(where: { $0.name == "photoData" }))
+  }
+
+  func testV7MigrationAdoptsLegacyPhotoByteIdenticallyOnce() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-v8-photo-migration-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storeURL = directory.appendingPathComponent("store.sqlite")
+    let canSyncID = UUID()
+    let bytes = Data("legacy-photo".utf8)
+
+    do {
+      let v7 = try SippedStoreConfiguration.makeV7LocalApplicationContainer(at: storeURL)
+      v7.mainContext.insert(Can(
+        syncID: canSyncID,
+        name: "Legacy",
+        brandIDRaw: BrandID.redBull.rawValue,
+        photoData: bytes
+      ))
+      try v7.mainContext.save()
+    }
+
+    let v8 = try SippedStoreConfiguration.makeV8LocalApplicationContainer(at: storeURL)
+    XCTAssertEqual(try CanPhotoGalleryStore.adoptLegacyPhotos(in: v8.mainContext), 1)
+    XCTAssertEqual(try CanPhotoGalleryStore.adoptLegacyPhotos(in: v8.mainContext), 0)
+    let photos = try v8.mainContext.fetch(FetchDescriptor<CanPhotoAttachment>())
+    XCTAssertEqual(photos.count, 1)
+    XCTAssertEqual(photos[0].syncID, CanPhotoGalleryStore.legacyIdentity(canSyncID: canSyncID))
+    XCTAssertEqual(Data(photos[0].photoData), bytes)
+    XCTAssertTrue(photos[0].isPrimary)
+    XCTAssertEqual(photos[0].order, 0)
+  }
+
+  func testGallerySaveNormalisesOrderPrimaryAndLegacyCache() throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let context = container.mainContext
+    let can = Can(name: "Gallery", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    context.insert(can)
+    let first = CanPhotoDraft(data: Data("one".utf8))
+    let second = CanPhotoDraft(data: Data("two".utf8), isPrimary: true)
+    let third = CanPhotoDraft(data: Data("three".utf8))
+
+    try CanPhotoGalleryStore.replaceGallery(for: can, with: [first, second, third], in: context)
+    try context.save()
+    let stored = try CanPhotoGalleryStore.photos(for: can.syncID, in: context)
+    XCTAssertEqual(stored.map(\.id), [first.id, second.id, third.id])
+    XCTAssertEqual(stored.map(\.isPrimary), [false, true, false])
+    XCTAssertEqual(can.photoData, second.data)
+    XCTAssertEqual(can.photoRevision, second.revision)
+
+    var replacement = second
+    replacement.data = Data("two-replaced".utf8)
+    replacement.revision = UUID()
+    try CanPhotoGalleryStore.replaceGallery(
+      for: can,
+      with: [first, replacement, third],
+      in: context
+    )
+    try context.save()
+    let replaced = try CanPhotoGalleryStore.photos(for: can.syncID, in: context)
+    XCTAssertEqual(replaced[1].id, second.id)
+    XCTAssertEqual(replaced[1].data, replacement.data)
+    XCTAssertTrue(replaced[1].isPrimary)
+    XCTAssertEqual(can.photoRevision, replaced[1].revision)
+
+    try CanPhotoGalleryStore.replaceGallery(for: can, with: [third, first], in: context)
+    try context.save()
+    let reduced = try CanPhotoGalleryStore.photos(for: can.syncID, in: context)
+    XCTAssertEqual(reduced.map(\.id), [third.id, first.id])
+    XCTAssertEqual(reduced.map(\.isPrimary), [true, false])
+    XCTAssertEqual(can.photoData, third.data)
+  }
+
+  func testGalleryMergeKeepsIndependentAdditionsAndSurfacesOrderPrimaryConflicts() {
+    let first = CanPhotoDraft(id: UUID(), revision: UUID(), data: Data("one".utf8), isPrimary: true)
+    let second = CanPhotoDraft(id: UUID(), revision: UUID(), data: Data("two".utf8))
+    let localAddition = CanPhotoDraft(id: UUID(), data: Data("local".utf8))
+    let remoteAddition = CanPhotoDraft(id: UUID(), data: Data("remote".utf8))
+
+    let merged = CanPhotoGalleryMerge.evaluate(
+      base: [first, second],
+      draft: [first, second, localAddition],
+      current: [first, second, remoteAddition]
+    )
+    XCTAssertTrue(merged.conflictingChanges.isEmpty)
+    XCTAssertEqual(Set(merged.photos.map(\.id)), Set([first.id, second.id, localAddition.id, remoteAddition.id]))
+
+    let third = CanPhotoDraft(id: UUID(), data: Data("three".utf8))
+    let orderConflict = CanPhotoGalleryMerge.evaluate(
+      base: [first, second, third],
+      draft: [second, first, third],
+      current: [first, third, second]
+    )
+    XCTAssertFalse(orderConflict.conflictingChanges.isEmpty)
+  }
+
+  func testViewerPrefetchIsBoundedToSelectedAndAdjacentPhotos() {
+    XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 0, count: 8), [0, 1])
+    XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 4, count: 8), [3, 4, 5])
+    XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 7, count: 8), [6, 7])
+    XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 0, count: 0), [])
+  }
+
+  func testPhotoAdoptionPreservesUnrelatedDestinationGalleries() throws {
+    let source = try SippedStoreConfiguration.makeV8TestContainer()
+    let sourceCan = Can(name: "Local", brandIDRaw: BrandID.redBull.rawValue)
+    source.mainContext.insert(sourceCan)
+    try CanPhotoGalleryStore.replaceGallery(
+      for: sourceCan,
+      with: [CanPhotoDraft(data: Data("local-photo".utf8), isPrimary: true)],
+      in: source.mainContext
+    )
+    try source.mainContext.save()
+    let snapshot = try XCTUnwrap(SippedV8PhotoAdoptionSnapshot.capture(from: source))
+
+    let destination = try SippedStoreConfiguration.makeV8TestContainer()
+    let destinationOwner = Can(
+      syncID: sourceCan.syncID,
+      name: sourceCan.name,
+      brandIDRaw: sourceCan.brandIDRaw
+    )
+    let cloudOnlyCan = Can(name: "Cloud only", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    destination.mainContext.insert(destinationOwner)
+    destination.mainContext.insert(cloudOnlyCan)
+    try CanPhotoGalleryStore.replaceGallery(
+      for: cloudOnlyCan,
+      with: [CanPhotoDraft(data: Data("cloud-photo".utf8), isPrimary: true)],
+      in: destination.mainContext
+    )
+    try destination.mainContext.save()
+
+    try snapshot.copy(to: destination)
+    let stored = try destination.mainContext.fetch(FetchDescriptor<CanPhotoAttachment>())
+    XCTAssertEqual(stored.count, 2)
+    XCTAssertEqual(Set(stored.map(\.ownerCanSyncID)), Set([sourceCan.syncID, cloudOnlyCan.syncID]))
+  }
+
+  func testV17BackupRoundTripsGalleryAndV16RemainsSinglePhotoReadable() throws {
+    let source = try SippedStoreConfiguration.makeV8TestContainer()
+    let sourceContext = source.mainContext
+    let can = Can(name: "Backup gallery", brandIDRaw: BrandID.redBull.rawValue)
+    sourceContext.insert(can)
+    let drafts = [
+      CanPhotoDraft(data: Data("primary".utf8), isPrimary: true),
+      CanPhotoDraft(data: Data("detail".utf8)),
+    ]
+    try CanPhotoGalleryStore.replaceGallery(for: can, with: drafts, in: sourceContext)
+    try sourceContext.save()
+    let attachments = try sourceContext.fetch(FetchDescriptor<CanPhotoAttachment>())
+    let snapshot = CollectionExporter.makeSnapshot(
+      from: [can],
+      tags: [],
+      photoAttachments: attachments
+    )
+
+    let v17URL = try writeArchive(snapshot: snapshot, version: 17)
+    let v16URL = try writeArchive(snapshot: snapshot, version: 16)
+    defer {
+      try? FileManager.default.removeItem(at: v17URL)
+      try? FileManager.default.removeItem(at: v16URL)
+    }
+
+    let exactAnalysis = try BackupRestorer.analyze(
+      at: v17URL,
+      existingCans: [can],
+      existingPhotoAttachments: attachments
+    )
+    XCTAssertEqual(exactAnalysis.exactDuplicateCount, 1)
+    XCTAssertTrue(exactAnalysis.duplicates.isEmpty)
+
+    let v17Destination = try SippedStoreConfiguration.makeV8TestContainer()
+    let v17Analysis = try BackupRestorer.analyze(at: v17URL, existingCans: [])
+    _ = try BackupRestorer.restore(
+      v17Analysis,
+      replacingIDs: [],
+      context: v17Destination.mainContext,
+      existingTags: []
+    )
+    let restoredCan = try XCTUnwrap(v17Destination.mainContext.fetch(FetchDescriptor<Can>()).first)
+    let restoredPhotos = try CanPhotoGalleryStore.photos(
+      for: restoredCan.syncID,
+      in: v17Destination.mainContext
+    )
+    XCTAssertEqual(restoredPhotos.map(\.data), drafts.map(\.data))
+    XCTAssertEqual(restoredPhotos.map(\.isPrimary), [true, false])
+
+    let v16Destination = try SippedStoreConfiguration.makeV8TestContainer()
+    let v16Analysis = try BackupRestorer.analyze(at: v16URL, existingCans: [])
+    _ = try BackupRestorer.restore(
+      v16Analysis,
+      replacingIDs: [],
+      context: v16Destination.mainContext,
+      existingTags: []
+    )
+    XCTAssertEqual(
+      try v16Destination.mainContext.fetch(FetchDescriptor<CanPhotoAttachment>()).map(\.photoData),
+      [drafts[0].data]
+    )
+  }
+
+  private func writeArchive(
+    snapshot: CollectionExporter.Snapshot,
+    version: Int
+  ) throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-photo-gallery-\(version)-\(UUID().uuidString).zip")
+    try CollectionExporter.makeZipData(snapshot: snapshot, version: version).write(
+      to: url,
+      options: .atomic
+    )
+    return url
+  }
+}

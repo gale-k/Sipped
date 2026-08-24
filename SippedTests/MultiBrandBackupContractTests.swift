@@ -510,7 +510,7 @@ final class MultiBrandBackupContractTests: XCTestCase {
 
         let analysis = try analyse(snapshot: snapshot, existingCans: [])
 
-        XCTAssertEqual(analysis.export.version, 16)
+        XCTAssertEqual(analysis.export.version, 17)
         XCTAssertEqual(analysis.export.expeditions?.packs.first?.brandIDRaw, ownerBrandID.rawValue)
         XCTAssertEqual(
             analysis.export.expeditions?.packs.first?.items.first?.brandIDRaw,

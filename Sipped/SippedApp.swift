@@ -1308,6 +1308,19 @@ enum SippedUITestConfiguration {
                 dateDrank: Date(timeIntervalSince1970: 1_700_001_000 - Double(offset))
             )
             context.insert(can)
+            if offset == 0 {
+                // Alpha exercises the v8 gallery while the remaining records retain the legacy
+                // single-primary fixtures used by rapid cross-record navigation tests.
+                try? CanPhotoGalleryStore.replaceGallery(
+                    for: can,
+                    with: [
+                        CanPhotoDraft(data: portraitRed, isPrimary: true),
+                        CanPhotoDraft(data: landscapeBlue),
+                        CanPhotoDraft(data: portraitGreen),
+                    ],
+                    in: context
+                )
+            }
         }
     }
 

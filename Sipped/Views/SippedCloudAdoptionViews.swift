@@ -69,6 +69,10 @@ struct SippedAdditionalLocalDataReviewView: View {
               value: review.packagingLinkCount
             )
             BackupRestorePreviewMetric(
+              label: "Photo attachments",
+              value: review.photoAttachmentCount
+            )
+            BackupRestorePreviewMetric(
               label: "Portable preferences",
               value: review.portablePreferenceCount
             )

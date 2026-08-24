@@ -1,12 +1,13 @@
 # Multi-brand backups
 
-Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–15 remain
-readable with their original identity rules. New exports use version 16. V16 retains the v15
-Expedition owner/source meaning and adds the packaging-variant graph.
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–16 remain
+readable with their original identity rules. New exports use version 17. V16 introduced the
+packaging-variant graph; v17 adds ordered photo attachments.
 The exact v13 legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
-The current packaging structure is [backup-v16.schema.json](schemas/backup-v16.schema.json), with a
+The current structure is [backup-v17.schema.json](schemas/backup-v17.schema.json); the v16
+packaging boundary remains documented by [backup-v16.schema.json](schemas/backup-v16.schema.json) and its
 [production-restorer example](examples/backup-v16-with-packaging-variants.json).
 
 ## ZIP container
@@ -17,9 +18,9 @@ and deterministic lexical ordering. Sipped rejects malformed paths, duplicate pa
 compression/encryption, invalid sizes or checksums, more than 10,000 entries, any entry over 64 MiB,
 or an archive over 512 MiB before model mutation.
 
-Exported photos use `images/can-<backup UUID>-<SHA-256>.bin`. The content hash distinguishes
-different photos when preserved data contains duplicate durable IDs and safely reuses one entry
-for identical bytes. `photoFilename` must name an existing safe `images/` entry. Inline
+V17 gallery photos use `images/photo-<attachment UUID>-<SHA-256>.bin`. Versions 13–16 use
+`images/can-<Can UUID>-<SHA-256>.bin`. Content hashes distinguish different bytes and safely reuse
+identical immutable entries. `photoFilename` must name an existing safe `images/` entry. Inline
 `photoBase64` fields inside a v13 document remain readable; exporters prefer attachments. See the
 [image JSON](examples/backup-v13-with-image.json) and matching
 [Base64 fixture](examples/backup-v13-image-attachment.base64).
@@ -42,7 +43,7 @@ device-local and excluded.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `version` | integer | yes | `16` for new backups; `13`, `14` and `15` remain readable. |
+| `version` | integer | yes | `17` for new backups; `13`–`16` remain readable. |
 | `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
@@ -50,7 +51,7 @@ device-local and excluded.
 | `backupScope` | object | yes | Explicit validated backup scope. |
 | `personalisation` | object/null | no | Portable preferences. |
 | `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
-| `packagingVariants` | object | v16 | Families, variants and exact per-Can assignments. |
+| `packagingVariants` | object | v16+ | Families, variants and exact per-Can assignments. |
 
 Unknown object keys are ignored and not preserved. Missing optional keys and explicit null decode as
 absent. Scope and cross-brand validation happen after decoding.
@@ -70,7 +71,7 @@ Every restorable record requires a durable UUID `id`, non-empty `brandIDRaw`, `n
 | Dates | ISO-8601 `dateAdded`; nullable `dateBought`, `dateDrank` |
 | Overrides | nullable number `customPrice`; nullable integers `customCaffeineMilligrams`, `customTaurineMilligrams`, `customSugarGrams`, `customSizeMilliliters` |
 | Consumption | nullable `temperature`: `Cold`, `Room Temp`, `Iced`; nullable `size`: `250ml`, `500ml`, `Mega Can` |
-| Photo | nullable safe `photoFilename`; legacy nullable Base64 `photoBase64` |
+| Photos | v17 ordered `photos` array with sync/revision/order/primary/timestamps and safe filename; v13–v16 nullable `photoFilename` or Base64 `photoBase64` |
 
 Tag definitions contain required `name` and `kind` (`flavour`, `edition`, or
 `special`), optional nutrition/completion integers, and optional `brandIDRaw`. Identity is stable

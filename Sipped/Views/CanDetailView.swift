@@ -84,6 +84,7 @@ struct CanDetailView: View {
     @State private var presentationID = UUID()
     @State private var localCacheInvalidationRevision = 0
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
+    @State private var photoGallery: [CanPhotoDraft] = []
     @State private var preparedDeletion: PreparedCanDeletion?
     @State private var isPreparingDeletion = false
     @State private var ratingPredictionHistory: [RatingPredictionRecord]?
@@ -478,6 +479,9 @@ struct CanDetailView: View {
             // revision changes; the cache independently checks identity again before publication.
             await refreshDetailContent(for: request)
         }
+        .task(id: can.photoRevision) {
+            loadPhotoGallery()
+        }
         .task(id: catalogueRequest) {
             let request = catalogueRequest
             guard await readinessScheduler.admit(
@@ -548,6 +552,7 @@ struct CanDetailView: View {
             // Form saves advance the sync revision and schedule secondary recomputation. Refreshing
             // only this route's display prevents old core values during the sheet dismissal.
             refreshSelectedDetailDisplay()
+            loadPhotoGallery()
         }) {
             CanFormView(
                 can: can,
@@ -747,17 +752,63 @@ struct CanDetailView: View {
         // measures the independent 4096-pixel request from the same tap.
         SippedTransitionPerformance.begin(.photoViewerPresent)
         presentationReadiness.beginViewerPresentation(expectedKey: photoViewerCacheKey)
-        presentedPhotoViewer = CanPhotoViewerPresentation(
-            request: DrinkDetailPhotoRequest(
-                photoData: photoData,
-                cacheKey: photoViewerCacheKey,
-                // A 4096-pixel ceiling retains useful detail from high-resolution imports while
-                // bounding decoded memory. Normal iOS photos remain at their stored 1800px source.
-                maxPixelSize: 4_096,
-                accessibilityLabel: "Full-screen photo of \(can.name)"
-            ),
-            previewImage: preview.image
+        let fallback = CanPhotoDraft(
+            id: CanPhotoGalleryStore.legacyIdentity(canSyncID: can.syncID),
+            revision: can.photoRevision,
+            data: Data(photoData),
+            isPrimary: true
         )
+        let gallery = CanPhotoGalleryPolicy.normalised(photoGallery.isEmpty ? [fallback] : photoGallery)
+        let primaryID = CanPhotoGalleryPolicy.primary(in: gallery)?.id ?? fallback.id
+        let items = gallery.enumerated().compactMap { index, photo -> CanPhotoViewerItem? in
+            guard let decoded = photo.id == primaryID ? preview.image : platformImage(from: photo.data)
+            else { return nil }
+            let cacheKey = photo.id == primaryID
+                ? photoViewerCacheKey
+                : "viewer-4096-attachment-\(photo.id.uuidString.lowercased())-\(photo.revision.uuidString.lowercased())"
+            return CanPhotoViewerItem(
+                id: photo.id,
+                request: DrinkDetailPhotoRequest(
+                    photoData: photo.data,
+                    cacheKey: cacheKey,
+                    // The viewer loads only the selected attachment and one neighbour each side.
+                    maxPixelSize: 4_096,
+                    accessibilityLabel: "Photo \(index + 1) of \(gallery.count) for \(can.name)"
+                ),
+                previewImage: decoded
+            )
+        }
+        guard items.contains(where: { $0.id == primaryID }) else { return }
+        presentedPhotoViewer = CanPhotoViewerPresentation(items: items, initialID: primaryID)
+    }
+
+    private func loadPhotoGallery() {
+        do {
+            let persisted = try CanPhotoGalleryStore.photos(for: can.syncID, in: modelContext)
+            if persisted.isEmpty, let data = can.photoData {
+                photoGallery = [CanPhotoDraft(
+                    id: CanPhotoGalleryStore.legacyIdentity(canSyncID: can.syncID),
+                    revision: can.photoRevision,
+                    data: Data(data),
+                    isPrimary: true
+                )]
+            } else {
+                photoGallery = persisted
+            }
+        } catch {
+            // The established primary remains usable if an attachment fetch is temporarily blocked.
+            photoGallery = []
+        }
+    }
+
+    private func platformImage(from data: Data) -> PlatformImage? {
+        #if canImport(UIKit)
+        UIImage(data: data)
+        #elseif canImport(AppKit)
+        NSImage(data: data)
+        #else
+        nil
+        #endif
     }
 
     private func reportThumbnailPhase(_ phase: DrinkDetailPhotoPhase) {

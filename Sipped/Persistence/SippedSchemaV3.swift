@@ -92,11 +92,11 @@ extension SippedStoreConfiguration {
     )
   }
 
-  // Live feature code uses V4 physical entities inside the additive V7 schema, so previews open
+  // Live feature code uses V4 physical entities inside the additive V8 schema, so previews open
   // the current in-memory role. Historical V3/V4/V5 tests keep their explicit factories local.
   nonisolated static func makePreviewContainer() -> ModelContainer {
     do {
-      return try makeV7PreviewContainer()
+      return try makeV8PreviewContainer()
     } catch {
       preconditionFailure("Unable to create the local preview store: \(error)")
     }

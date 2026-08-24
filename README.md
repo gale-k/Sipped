@@ -55,17 +55,18 @@ open. See
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md), plus
 [iCloud sync release verification](docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md).
 
-Manual ZIP backup remains available with iCloud Sync. Version 16 round-trips immutable sync
-identities and packaging-variant graphs, exports only portable preferences, previews merge or scope replacement, and requires a
+Manual ZIP backup remains available with iCloud Sync. Version 17 round-trips immutable sync
+identities, packaging-variant graphs and ordered photo galleries, exports only portable preferences, previews merge or scope replacement, and requires a
 verified local recovery ZIP plus a second confirmation before destructive replacement. See
 [iCloud-aware backup, import and restore](docs/ICLOUD_SYNC_BACKUP_RESTORE.md).
 
 The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
-named private SwiftData configuration. The live runtime reaches additive V7 only after a non-destructive,
+named private SwiftData configuration. The live runtime reaches additive V8 only after a non-destructive,
 hash-verified V3-to-V4 copy; tests, previews, fixtures, migrations, recovery and visionOS remain
 explicitly local. V5 adds drink-family, packaging-variant and assignment entities without changing
 physical records; V6 adds the family's shared taste profile, and V7 adds opt-in shared Can Stories
-plus durable family/variant deletion tombstones.
+plus durable family/variant deletion tombstones. V8 adds independently syncable ordered photo
+attachments while retaining the established primary-photo cache.
 iPad also selects an explicit local store. See
 [iCloud and CloudKit setup](docs/ICLOUD_SYNC_SETUP.md).
 
@@ -311,10 +312,11 @@ with deterministic fallbacks for missing, unknown, disabled, or unavailable choi
 [Alternate App Icons](docs/ALTERNATE_APP_ICONS.md) for icon identity, platform behaviour and
 asset-generation contracts.
 
-Can photos use one bounded ImageIO import contract on iPhone and Mac, remain canonical external
-SwiftData data for private CloudKit synchronisation, and generate every thumbnail locally. Delayed
+Can photos use one bounded ImageIO import contract on iPhone and Mac, support up to eight ordered
+external-storage attachments per drink for private CloudKit synchronisation, and generate every thumbnail locally. Delayed
 assets render non-blocking placeholders with retry, while quota or network export failures retain
-the local photo. See [iCloud Photo Asset Contract](docs/ICLOUD_SYNC_PHOTO_ASSETS.md).
+the local photo. See [Multiple Photo Galleries](docs/MULTIPLE_PHOTO_GALLERIES.md) and the
+[iCloud Photo Asset Contract](docs/ICLOUD_SYNC_PHOTO_ASSETS.md).
 
 See [Data Semantics](docs/DATA_SEMANTICS.md) for the default-value hierarchy and Stats inclusion rules.
 
