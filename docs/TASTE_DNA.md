@@ -21,6 +21,10 @@ Main Rating is the sole primary score. Favourite and Buy Again are displayed as 
 rates and never add points. Taste, Can Design, Chaos and Emotional Attachment remain separate
 descriptive averages.
 
+[Rating Calibration](RATING_CALIBRATION.md) separately describes the scoped Main Rating
+distribution, scale usage and equal-count change over time. It reuses the same immutable Stats
+capture and cache but does not alter Taste DNA association scores or combine vibe ratings.
+
 ## Included associations
 
 - Flavour, edition and special tags use stable tag identity. Equal names from separate brands stay

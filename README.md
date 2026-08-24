@@ -238,11 +238,14 @@ localisation and persistence boundaries.
 - Head-to-head drink comparison
 - A private, on-device **Taste DNA** child page with explainable higher/lower associations across
   brands, tags, serving metadata and saved context
+- A private **Rating Calibration** child page describing distribution, typical range, rated
+  coverage, equal-count scoring shifts, scale precision, and separate Buy Again/Favourite patterns
 - **Silly Stats** page with vibe rating charts, scatter plots, and silly awards
 
 See [Brand-scoped Statistics](docs/BRAND_STATISTICS.md) for scope, record, cache, time-range and
-disabled-brand rules, and [Taste DNA](docs/TASTE_DNA.md) for eligibility, evidence, provenance,
-privacy and verification contracts.
+disabled-brand rules, [Taste DNA](docs/TASTE_DNA.md) for eligibility, evidence and provenance, and
+[Rating Calibration](docs/RATING_CALIBRATION.md) for distribution, cohort, intent, privacy and
+verification contracts.
 
 Unrated Wishlist records, catalogue drinks and active Expedition items can show a private
 **Predicted for you** estimate once the user has enough matching rated history. Predictions are

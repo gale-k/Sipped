@@ -269,6 +269,19 @@ nonisolated struct StatsAnalysisRecord: Hashable, Sendable {
             occasionNames: occasionNames
         )
     }
+
+    var ratingCalibrationRecord: RatingCalibrationRecord {
+        RatingCalibrationRecord(
+            persistentModelID: persistentModelID,
+            stableID: backupID,
+            brandID: brandID,
+            eventDate: dateDrank,
+            status: status,
+            rating: rating,
+            isFavourite: isFavourite,
+            buyAgain: buyAgain
+        )
+    }
 }
 
 extension StatsAnalysisTagReference {
@@ -334,6 +347,7 @@ nonisolated struct StatsAnalysisOutput: Sendable {
     let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
     let tasteDNA: TasteDNAProfile
+    let ratingCalibration: RatingCalibrationProfile
 }
 
 struct StatsSnapshot {
@@ -365,6 +379,7 @@ struct StatsSnapshot {
     let calendarProjections: [Int: StatsCalendarProjection]
     let contextInsights: ContextInsightsSummary
     let tasteDNA: TasteDNAProfile
+    let ratingCalibration: RatingCalibrationProfile
     let brandStatisticsRecords: [BrandStatisticsRecordSnapshot]
     let sourceCaptureMilliseconds: Double
     let analysisMilliseconds: Double
@@ -507,6 +522,10 @@ nonisolated enum StatsAnalysisCalculator {
             brandNames: input.brandNames
         )
         guard !isCancelled() else { return nil }
+        let ratingCalibration = RatingCalibrationCalculator.calculate(
+            records: filteredRecords.map(\.ratingCalibrationRecord)
+        )
+        guard !isCancelled() else { return nil }
 
         return StatsAnalysisOutput(
             request: request,
@@ -545,7 +564,8 @@ nonisolated enum StatsAnalysisCalculator {
             editionCompletionRows: completionRows,
             calendarProjections: calendarProjections,
             contextInsights: contextInsights,
-            tasteDNA: tasteDNA
+            tasteDNA: tasteDNA,
+            ratingCalibration: ratingCalibration
         )
     }
 
@@ -1070,6 +1090,7 @@ final class StatsDerivedResults: ObservableObject {
             calendarProjections: output.calendarProjections,
             contextInsights: output.contextInsights,
             tasteDNA: output.tasteDNA,
+            ratingCalibration: output.ratingCalibration,
             brandStatisticsRecords: output.brandStatisticsRecords,
             sourceCaptureMilliseconds: sourceCaptureMilliseconds,
             analysisMilliseconds: analysisMilliseconds,
