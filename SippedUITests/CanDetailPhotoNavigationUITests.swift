@@ -179,6 +179,33 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertFalse(position.exists)
     }
 
+    func testPrivateVoiceNotePlaysPausesRestartsAndExposesScrubber() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        let detail = app.descendants(matching: .any)[
+            "drink-detail.\(fixtureBrandID).61000000-0000-4000-8000-000000000001"
+        ]
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+
+        let voiceCard = app.descendants(matching: .any)["can-detail.voice-note"]
+        for _ in 0..<5 where !voiceCard.exists { detail.swipeUp() }
+        XCTAssertTrue(voiceCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["Voice note playback position"].exists)
+
+        let play = app.buttons["Play"]
+        XCTAssertTrue(play.exists)
+        play.tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 2))
+        pause.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 2))
+
+        app.buttons["Restart"].tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 2))
+        app.sliders["Voice note playback position"].adjust(toNormalizedSliderPosition: 0.5)
+    }
+
     func testRealisticUpperBoundRepeatedPhotoNavigationUsesMemoryCache() throws {
         // These are the third and fourth date-sorted tried records in Aurora. Keeping them above
         // the fold lets the test exercise the real Collection push while retaining a thumbnail and

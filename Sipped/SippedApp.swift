@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 #if os(iOS)
+import AVFoundation
 import UIKit
 #endif
 
@@ -1320,8 +1321,48 @@ enum SippedUITestConfiguration {
                     ],
                     in: context
                 )
+                if let audio = try? voiceNoteFixtureData() {
+                    // A real five-second AAC container stays active through XCTest's post-tap idle
+                    // wait, so automation can observe pause and scrubbing without microphone access.
+                    context.insert(CanVoiceNoteAttachment(
+                        syncID: CanVoiceNotePolicy.stableIdentity(canSyncID: can.syncID),
+                        ownerCanSyncID: can.syncID,
+                        audioData: audio,
+                        durationMilliseconds: 5_000
+                    ))
+                }
             }
         }
+    }
+
+    private static func voiceNoteFixtureData() throws -> Data {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sipped-ui-voice-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let sourceFormat = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 44_100,
+            channels: 1,
+            interleaved: false
+        )!
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 96_000,
+        ]
+        do {
+            let file = try AVAudioFile(
+                forWriting: url,
+                settings: settings,
+                commonFormat: .pcmFormatFloat32,
+                interleaved: false
+            )
+            let buffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: 220_500)!
+            buffer.frameLength = 220_500
+            try file.write(from: buffer)
+        }
+        return try Data(contentsOf: url)
     }
 
     private static func installRouteOwnerNavigationFixture(

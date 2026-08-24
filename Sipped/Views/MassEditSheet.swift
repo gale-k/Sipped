@@ -426,6 +426,7 @@ struct MassEditSheet: View {
             for can in selectedCans {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
                 try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
+                try CanVoiceNoteStore.removeRows(for: can.syncID, in: modelContext)
                 modelContext.delete(can)
             }
             try modelContext.saveWithRollback()

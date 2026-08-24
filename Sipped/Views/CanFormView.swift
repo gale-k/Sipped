@@ -64,7 +64,7 @@ struct CanFormView: View {
     let onDeletePreparation: ((@escaping PreparedCanDeletion) -> Void)?
     // Editing captures a detached base revision and values before SwiftData can merge a remote
     // import into the live object. New-record forms have no conflict session.
-    private let editSession: SippedCanEditSession?
+    @State private var editSession: SippedCanEditSession?
 
     @State private var name: String
     @State private var notes: String
@@ -96,6 +96,10 @@ struct CanFormView: View {
     @State private var originalPhotoGallery: [CanPhotoDraft]
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var didLoadPersistedPhotoGallery = false
+    @State private var voiceNote: CanVoiceNoteValue?
+    @State private var originalVoiceNote: CanVoiceNoteValue?
+    @State private var didLoadVoiceNote = false
+    @StateObject private var voiceNoteController = VoiceNoteSessionController()
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
     @State private var specialTags: [Tag] = []
@@ -343,7 +347,9 @@ struct CanFormView: View {
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
         self.onDeletePreparation = onDeletePreparation
-        self.editSession = can.map(SippedCanEditSession.init(can:))
+        _editSession = State(initialValue: can.map(SippedCanEditSession.init(can:)))
+        _voiceNote = State(initialValue: nil)
+        _originalVoiceNote = State(initialValue: nil)
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
@@ -656,6 +662,15 @@ struct CanFormView: View {
                     // metadata disclosure, which remains the last section in the form.
                     notesCard
 
+                    if showsConsumedFields {
+                        formCard(title: "Voice Note", systemImage: "waveform") {
+                            VoiceNoteEditorSection(
+                                value: $voiceNote,
+                                controller: voiceNoteController
+                            )
+                        }
+                    }
+
                     formDisclosureCard(
                         title: "Advanced Metadata",
                         systemImage: "slider.horizontal.3",
@@ -755,12 +770,14 @@ struct CanFormView: View {
             }
             .onAppear {
                 loadPackagingSelectionIfNeeded()
+                loadVoiceNoteIfNeeded()
             }
             .onDisappear {
                 // A picker task must not assign an old image after this sheet has gone away.
                 photoLoadTask?.cancel()
                 photoLoadTask = nil
                 activePhotoLoadID = nil
+                voiceNoteController.cancelAll()
                 discardStagedTags()
             }
             // iOS 26 can omit a cancel-role button from a confirmation popover. An alert keeps
@@ -1849,6 +1866,7 @@ struct CanFormView: View {
     }
 
     private func cancelForm() {
+        voiceNoteController.cancelAll()
         discardStagedTags()
         dismissAfterTextInputSettles()
     }
@@ -2028,9 +2046,13 @@ struct CanFormView: View {
                 )
                 return
             }
+            let currentVoiceNote = try CanVoiceNoteStore.value(
+                for: current.syncID,
+                in: modelContext
+            )
             let evaluation = editSession.evaluate(
                 currentRevision: current.revision,
-                currentValues: SippedCanEditValues(can: current),
+                currentValues: SippedCanEditValues(can: current, voiceNote: currentVoiceNote),
                 draftValues: draftValues
             )
             guard case .ready(let merge) = evaluation else {
@@ -2115,6 +2137,13 @@ struct CanFormView: View {
                     in: modelContext
                 )
             }
+            if patch.fields.contains(.voiceNote), let resolvedVoiceNote = patch.values.voiceNote {
+                try CanVoiceNoteStore.replace(
+                    for: current.syncID,
+                    with: resolvedVoiceNote,
+                    in: modelContext
+                )
+            }
             try modelContext.saveWithRollback()
             if previousPhotoRevision != current.photoRevision {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
@@ -2191,6 +2220,13 @@ struct CanFormView: View {
                 with: photoGallery,
                 in: modelContext
             )
+            if let voiceNote = values.voiceNote {
+                try CanVoiceNoteStore.replace(
+                    for: newCan.syncID,
+                    with: voiceNote,
+                    in: modelContext
+                )
+            }
             try modelContext.saveWithRollback()
         } catch {
             modelContext.rollback()
@@ -2224,8 +2260,33 @@ struct CanFormView: View {
         stagedPackagingVariant = nil
         originalPackagingVariantID = selectedPackagingVariantID
         originalPhotoGallery = CanPhotoGalleryPolicy.normalised(photoGallery)
+        originalVoiceNote = voiceNote
         dismissAfterTextInputSettles {
             onSave?(toast)
+        }
+    }
+
+    private func loadVoiceNoteIfNeeded() {
+        guard !didLoadVoiceNote else { return }
+        didLoadVoiceNote = true
+        guard let can else { return }
+        do {
+            let persisted = try CanVoiceNoteStore.value(for: can.syncID, in: modelContext)
+            voiceNote = persisted
+            originalVoiceNote = persisted
+            // Preserve the original Can field snapshot captured by init while adding the V9
+            // attachment value before any person-driven form edit can occur.
+            if let session = editSession {
+                var base = session.baseValues
+                base.voiceNote = persisted
+                editSession = SippedCanEditSession(
+                    syncID: session.syncID,
+                    baseRevision: session.baseRevision,
+                    baseValues: base
+                )
+            }
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 
@@ -2280,6 +2341,7 @@ struct CanFormView: View {
                 ? storedRating(emotionalAttachmentRating)
                 : base?.emotionalAttachmentRating,
             photo: SippedCanEditPhoto(revision: photoPreviewRevision, data: photoData),
+            voiceNote: showsConsumedFields ? voiceNote : base?.voiceNote,
             dateAdded: dateAdded,
             dateBought: showsBoughtFields ? dateBought : base?.dateBought,
             dateDrank:
@@ -2467,6 +2529,7 @@ struct CanFormView: View {
                     for: current.syncID,
                     in: modelContext
                 )
+                try CanVoiceNoteStore.removeRows(for: current.syncID, in: modelContext)
                 modelContext.delete(current)
             }
             try modelContext.saveWithRollback()

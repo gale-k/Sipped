@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/backup-v18.schema.json",
+  "title": "Sipped backup v18 collection.json",
+  "type": "object",
+  "required": ["version", "exportDate", "cans", "tagNutrition", "backupScope", "packagingVariants"],
+  "properties": {
+    "version": {"const": 18},
+    "exportDate": {"type": "string", "format": "date-time"},
+    "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
+    "tagNutrition": {"type": "array"},
+    "backupScope": {"$ref": "backup-v16.schema.json#/$defs/scope"},
+    "packagingVariants": {"$ref": "backup-v16.schema.json#/$defs/packagingPayload"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "voiceNote": {
+      "type": "object",
+      "required": ["revision", "mutationRevision", "durationMilliseconds", "isRemoved"],
+      "properties": {
+        "revision": {"$ref": "#/$defs/uuid"},
+        "mutationRevision": {"type": "integer", "minimum": 0},
+        "durationMilliseconds": {"type": "integer", "minimum": 0, "maximum": 300000},
+        "isRemoved": {"type": "boolean"},
+        "filename": {"type": "string", "pattern": "^audio/voice-[^/]+-[0-9a-f]{64}\\.m4a$"},
+        "base64": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "can": {
+      "allOf": [
+        {"$ref": "backup-v17.schema.json#/$defs/can"},
+        {
+          "type": "object",
+          "properties": {
+            "voiceNote": {"$ref": "#/$defs/voiceNote"}
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "version": 18,
+  "exportDate": "2026-08-24T12:00:00Z",
+  "backupScope": {
+    "formatVersion": 1,
+    "kind": "complete-app"
+  },
+  "tagNutrition": [],
+  "cans": [
+    {
+      "syncID": "22800000-0000-4000-8000-000000000001",
+      "createdAt": "2026-08-24T10:00:00Z",
+      "updatedAt": "2026-08-24T11:00:00Z",
+      "revision": 3,
+      "photoRevision": "22800000-0000-4000-8000-000000000011",
+      "id": "22800000-0000-4000-8000-000000000002",
+      "brandIDRaw": "red-bull",
+      "name": "Example voice note tombstone",
+      "status": "Drank",
+      "dateAdded": "2026-08-24T10:00:00Z",
+      "photos": [],
+      "voiceNote": {
+        "revision": "22800000-0000-4000-8000-000000000021",
+        "mutationRevision": 2,
+        "durationMilliseconds": 0,
+        "isRemoved": true
+      }
+    }
+  ],
+  "packagingVariants": {
+    "families": [],
+    "variants": [],
+    "links": []
+  }
+}

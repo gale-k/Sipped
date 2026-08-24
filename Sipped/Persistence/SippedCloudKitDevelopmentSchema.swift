@@ -45,10 +45,10 @@ nonisolated enum SippedCloudKitDevelopmentSchema {
 
   @MainActor
   private static func initialize() throws {
-    let configuration = SippedStoreConfiguration.v8ProductionCloudConfiguration()
+    let configuration = SippedStoreConfiguration.v9ProductionCloudConfiguration()
     guard
       let managedObjectModel = NSManagedObjectModel.makeManagedObjectModel(
-        for: SippedStoreConfiguration.v8Schema
+        for: SippedStoreConfiguration.v9Schema
       )
     else {
       throw SippedCloudKitDevelopmentSchemaError.managedObjectModelUnavailable
