@@ -78,6 +78,147 @@ nonisolated enum TasteDNATraitKind: String, Hashable, Sendable {
   }
 }
 
+// Taste DNA and Taste Evolution consume this one stable trait projection. Keeping identity,
+// inherited-value exclusions and bucket boundaries here prevents the two features from describing
+// the same saved record with subtly different semantics.
+nonisolated struct TasteDNATraitValue: Hashable, Sendable {
+  let id: String
+  let kind: TasteDNATraitKind
+  let label: String
+  let ownerBrandName: String?
+  let source: TasteDNAValueSource?
+}
+
+nonisolated enum TasteDNATraitProjector {
+  static func values(
+    for record: TasteDNARecord,
+    scope: BrandScope,
+    brandNames: [BrandID: String]
+  ) -> [TasteDNATraitValue] {
+    var values: [TasteDNATraitValue] = []
+    appendTags(record.flavourTags, kind: .flavour, scope: scope, brandNames: brandNames, to: &values)
+    appendTags(record.editionTags, kind: .edition, scope: scope, brandNames: brandNames, to: &values)
+    appendTags(record.specialTags, kind: .special, scope: scope, brandNames: brandNames, to: &values)
+
+    if scope.brandID == nil {
+      values.append(TasteDNATraitValue(
+        id: "brand:\(record.brandID.rawValue)",
+        kind: .brand,
+        label: brandNames[record.brandID] ?? String(localized: "Unknown brand"),
+        ownerBrandName: nil,
+        source: nil
+      ))
+    }
+    if let size = record.sizeMillilitres, record.sizeSource != .brandDefault {
+      values.append(value(id: "size:\(size)", kind: .size, label: String(localized: "\(size) ml"), source: record.sizeSource))
+    }
+    if let temperature = record.temperature {
+      values.append(value(id: "temperature:\(temperature.rawValue)", kind: .temperature, label: temperatureLabel(temperature), source: .explicit))
+    }
+    if let price = record.price, record.priceSource != .brandDefault {
+      values.append(bucketValue(priceBucket(price), kind: .price, source: record.priceSource))
+    }
+    if let caffeine = record.caffeineMilligrams, record.caffeineSource != .brandDefault {
+      values.append(bucketValue(caffeineBucket(caffeine), kind: .caffeine, source: record.caffeineSource))
+    }
+    if let sugar = record.sugarGrams, record.sugarSource != .brandDefault {
+      values.append(bucketValue(sugarBucket(sugar), kind: .sugar, source: record.sugarSource))
+    }
+    if let taurine = record.taurineMilligrams, record.taurineSource != .brandDefault {
+      values.append(bucketValue(taurineBucket(taurine), kind: .taurine, source: record.taurineSource))
+    }
+
+    // One record contributes at most once to a repeated context value while visible spelling stays
+    // verbatim. Sorting makes the projection deterministic even when Set iteration changes.
+    for mood in Set(record.moodNames).filter({ !$0.isEmpty }).sorted() {
+      values.append(value(id: "mood:\(mood)", kind: .mood, label: mood))
+    }
+    for occasion in Set(record.occasionNames).filter({ !$0.isEmpty }).sorted() {
+      values.append(value(id: "occasion:\(occasion)", kind: .occasion, label: occasion))
+    }
+    return values.sorted { $0.id < $1.id }
+  }
+
+  private static func appendTags(
+    _ tags: [TasteDNATagValue],
+    kind: TasteDNATraitKind,
+    scope: BrandScope,
+    brandNames: [BrandID: String],
+    to values: inout [TasteDNATraitValue]
+  ) {
+    for tag in Dictionary(grouping: tags, by: \.syncID).values.compactMap(\.first) {
+      values.append(TasteDNATraitValue(
+        id: "\(kind.rawValue):\(tag.brandID?.rawValue ?? "global"):\(tag.syncID.uuidString.lowercased())",
+        kind: kind,
+        label: tag.name,
+        ownerBrandName: scope.brandID == nil
+          ? tag.brandID.map { brandNames[$0] ?? String(localized: "Unknown brand") }
+          : nil,
+        source: nil
+      ))
+    }
+  }
+
+  private static func value(
+    id: String,
+    kind: TasteDNATraitKind,
+    label: String,
+    source: TasteDNAValueSource? = nil
+  ) -> TasteDNATraitValue {
+    TasteDNATraitValue(id: id, kind: kind, label: label, ownerBrandName: nil, source: source)
+  }
+
+  private static func bucketValue(
+    _ bucket: (id: String, label: String),
+    kind: TasteDNATraitKind,
+    source: TasteDNAValueSource?
+  ) -> TasteDNATraitValue {
+    value(id: "\(kind.rawValue):\(bucket.id)", kind: kind, label: bucket.label, source: source)
+  }
+
+  private static func temperatureLabel(_ temperature: DrinkTemperature) -> String {
+    switch temperature {
+    case .cold: String(localized: "Cold")
+    case .roomTemperature: String(localized: "Room Temp")
+    case .iced: String(localized: "Iced")
+    }
+  }
+
+  private static func priceBucket(_ value: Double) -> (String, String) {
+    switch value {
+    case ..<1.5: ("under-1.50", String(localized: "Under £1.50"))
+    case ..<2.5: ("1.50-2.49", String(localized: "£1.50–£2.49"))
+    default: ("2.50-plus", String(localized: "£2.50 or more"))
+    }
+  }
+
+  private static func caffeineBucket(_ value: Int) -> (String, String) {
+    switch value {
+    case ..<100: ("under-100", String(localized: "Under 100 mg caffeine"))
+    case ..<200: ("100-199", String(localized: "100–199 mg caffeine"))
+    default: ("200-plus", String(localized: "200 mg caffeine or more"))
+    }
+  }
+
+  private static func sugarBucket(_ value: Int) -> (String, String) {
+    switch value {
+    case 0: ("zero", String(localized: "0 g sugar"))
+    case 1..<20: ("1-19", String(localized: "1–19 g sugar"))
+    case 20..<40: ("20-39", String(localized: "20–39 g sugar"))
+    default: ("40-plus", String(localized: "40 g sugar or more"))
+    }
+  }
+
+  private static func taurineBucket(_ value: Int) -> (String, String) {
+    switch value {
+    case 0: ("zero", String(localized: "0 mg taurine"))
+    case 1..<1_000: ("1-999", String(localized: "1–999 mg taurine"))
+    case 1_000..<2_000: ("1000-1999", String(localized: "1,000–1,999 mg taurine"))
+    default: ("2000-plus", String(localized: "2,000 mg taurine or more"))
+    }
+  }
+}
+
 nonisolated enum TasteDNASectionKind: String, CaseIterable, Hashable, Sendable {
   case flavours
   case brands
@@ -208,48 +349,20 @@ nonisolated enum TasteDNACalculator {
 
     var candidates: [String: Candidate] = [:]
     for record in records {
-      addTags(record.flavourTags, kind: .flavour, record: record, labelsBrandOwners: scope.brandID == nil, brandNames: brandNames, to: &candidates)
-      addTags(record.editionTags, kind: .edition, record: record, labelsBrandOwners: scope.brandID == nil, brandNames: brandNames, to: &candidates)
-      addTags(record.specialTags, kind: .special, record: record, labelsBrandOwners: scope.brandID == nil, brandNames: brandNames, to: &candidates)
-
-      if scope.brandID == nil {
+      for trait in TasteDNATraitProjector.values(
+        for: record,
+        scope: scope,
+        brandNames: brandNames
+      ) {
         add(
-          id: "brand:\(record.brandID.rawValue)",
-          kind: .brand,
-          label: brandNames[record.brandID] ?? String(localized: "Unknown brand"),
+          id: trait.id,
+          kind: trait.kind,
+          label: trait.label,
+          ownerBrandName: trait.ownerBrandName,
           record: record,
+          source: trait.source,
           to: &candidates
         )
-      }
-
-      // Serving and nutrition tendencies only use values saved on the drink or its edition.
-      // Brand defaults are captured for provenance but cannot manufacture a personal preference.
-      if let size = record.sizeMillilitres, record.sizeSource != .brandDefault {
-        add(id: "size:\(size)", kind: .size, label: String(localized: "\(size) ml"), record: record, source: record.sizeSource, to: &candidates)
-      }
-      if let temperature = record.temperature {
-        add(id: "temperature:\(temperature.rawValue)", kind: .temperature, label: temperatureLabel(temperature), record: record, source: .explicit, to: &candidates)
-      }
-      if let price = record.price, record.priceSource != .brandDefault {
-        addBucket(priceBucket(price), kind: .price, record: record, source: record.priceSource, to: &candidates)
-      }
-      if let caffeine = record.caffeineMilligrams, record.caffeineSource != .brandDefault {
-        addBucket(caffeineBucket(caffeine), kind: .caffeine, record: record, source: record.caffeineSource, to: &candidates)
-      }
-      if let sugar = record.sugarGrams, record.sugarSource != .brandDefault {
-        addBucket(sugarBucket(sugar), kind: .sugar, record: record, source: record.sugarSource, to: &candidates)
-      }
-      if let taurine = record.taurineMilligrams, record.taurineSource != .brandDefault {
-        addBucket(taurineBucket(taurine), kind: .taurine, record: record, source: record.taurineSource, to: &candidates)
-      }
-
-      // A Set removes duplicate multi-value context entries within one log without changing the
-      // user's spelling, punctuation or capitalisation in the visible label.
-      for mood in Set(record.moodNames) where !mood.isEmpty {
-        add(id: "mood:\(mood)", kind: .mood, label: mood, record: record, to: &candidates)
-      }
-      for occasion in Set(record.occasionNames) where !occasion.isEmpty {
-        add(id: "occasion:\(occasion)", kind: .occasion, label: occasion, record: record, to: &candidates)
       }
     }
 
@@ -290,40 +403,6 @@ nonisolated enum TasteDNACalculator {
   }
 
   private static let ratingTolerance = 0.000_1
-
-  private static func addTags(
-    _ tags: [TasteDNATagValue],
-    kind: TasteDNATraitKind,
-    record: TasteDNARecord,
-    labelsBrandOwners: Bool,
-    brandNames: [BrandID: String],
-    to candidates: inout [String: Candidate]
-  ) {
-    // Stable tag identity prevents equal names from different brands being merged in combined Stats.
-    for tag in Dictionary(grouping: tags, by: \.syncID).values.compactMap(\.first) {
-      let owner = labelsBrandOwners
-        ? tag.brandID.map { brandNames[$0] ?? String(localized: "Unknown brand") }
-        : nil
-      add(
-        id: "\(kind.rawValue):\(tag.brandID?.rawValue ?? "global"):\(tag.syncID.uuidString.lowercased())",
-        kind: kind,
-        label: tag.name,
-        ownerBrandName: owner,
-        record: record,
-        to: &candidates
-      )
-    }
-  }
-
-  private static func addBucket(
-    _ bucket: (id: String, label: String),
-    kind: TasteDNATraitKind,
-    record: TasteDNARecord,
-    source: TasteDNAValueSource?,
-    to candidates: inout [String: Candidate]
-  ) {
-    add(id: "\(kind.rawValue):\(bucket.id)", kind: kind, label: bucket.label, record: record, source: source, to: &candidates)
-  }
 
   private static func add(
     id: String,
@@ -369,46 +448,4 @@ nonisolated enum TasteDNACalculator {
     return lhs.id < rhs.id
   }
 
-  private static func temperatureLabel(_ temperature: DrinkTemperature) -> String {
-    // Raw values remain stable persistence identifiers; visible labels are independently localised.
-    switch temperature {
-    case .cold: String(localized: "Cold")
-    case .roomTemperature: String(localized: "Room Temp")
-    case .iced: String(localized: "Iced")
-    }
-  }
-
-  private static func priceBucket(_ value: Double) -> (String, String) {
-    switch value {
-    case ..<1.5: ("under-1.50", String(localized: "Under £1.50"))
-    case ..<2.5: ("1.50-2.49", String(localized: "£1.50–£2.49"))
-    default: ("2.50-plus", String(localized: "£2.50 or more"))
-    }
-  }
-
-  private static func caffeineBucket(_ value: Int) -> (String, String) {
-    switch value {
-    case ..<100: ("under-100", String(localized: "Under 100 mg caffeine"))
-    case ..<200: ("100-199", String(localized: "100–199 mg caffeine"))
-    default: ("200-plus", String(localized: "200 mg caffeine or more"))
-    }
-  }
-
-  private static func sugarBucket(_ value: Int) -> (String, String) {
-    switch value {
-    case 0: ("zero", String(localized: "0 g sugar"))
-    case 1..<20: ("1-19", String(localized: "1–19 g sugar"))
-    case 20..<40: ("20-39", String(localized: "20–39 g sugar"))
-    default: ("40-plus", String(localized: "40 g sugar or more"))
-    }
-  }
-
-  private static func taurineBucket(_ value: Int) -> (String, String) {
-    switch value {
-    case 0: ("zero", String(localized: "0 mg taurine"))
-    case 1..<1_000: ("1-999", String(localized: "1–999 mg taurine"))
-    case 1_000..<2_000: ("1000-1999", String(localized: "1,000–1,999 mg taurine"))
-    default: ("2000-plus", String(localized: "2,000 mg taurine or more"))
-    }
-  }
 }
