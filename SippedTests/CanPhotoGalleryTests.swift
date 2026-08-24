@@ -219,6 +219,65 @@ final class CanPhotoGalleryTests: XCTestCase {
     )
   }
 
+  func testBackgroundRestoreRejectsPhotoAttachmentChangedAfterPreview() async throws {
+    let container = try SippedStoreConfiguration.makeV9TestContainer()
+    let context = container.mainContext
+    let existing = Can(name: "Before", brandIDRaw: BrandID.redBull.rawValue)
+    context.insert(existing)
+    try CanPhotoGalleryStore.replaceGallery(
+      for: existing,
+      with: [CanPhotoDraft(data: Data("original-photo".utf8), isPrimary: true)],
+      in: context
+    )
+    try context.save()
+    let attachments = try context.fetch(FetchDescriptor<CanPhotoAttachment>())
+
+    let incoming = Can(
+      syncID: existing.syncID,
+      name: "Incoming",
+      backupID: existing.backupID,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+      revision: existing.revision,
+      brandIDRaw: existing.brandIDRaw,
+      photoRevision: existing.photoRevision,
+    )
+    let snapshot = CollectionExporter.makeSnapshot(
+      from: [incoming],
+      tags: [],
+      photoAttachments: attachments
+    )
+    let archiveURL = try writeArchive(snapshot: snapshot, version: 18)
+    defer { try? FileManager.default.removeItem(at: archiveURL) }
+    let analysis = try BackupRestorer.analyze(
+      at: archiveURL,
+      existingCans: [existing],
+      existingPhotoAttachments: attachments
+    )
+    let plan = try analysis.makeCommitPlan(
+      replacingIDs: Set(analysis.duplicates.map(\.id)),
+      replacingExpeditionPackIDs: [],
+      mode: .merge
+    )
+
+    // Simulate a delayed external asset update after the preview. The private restore context must
+    // include attachment rows in its durable fingerprint and reject the now-stale replacement.
+    let externalContext = ModelContext(container)
+    let changedPhoto = try XCTUnwrap(
+      externalContext.fetch(FetchDescriptor<CanPhotoAttachment>()).first
+    )
+    changedPhoto.photoData = Data("changed-after-preview".utf8)
+    changedPhoto.recordMutation()
+    try externalContext.save()
+
+    do {
+      _ = try await BackupRestorer.commitInBackground(plan, container: container)
+      XCTFail("A stale photo attachment must invalidate the background restore plan.")
+    } catch BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis {
+      // Reopening the archive rebuilds the preview against the latest external attachment bytes.
+    }
+  }
+
   private func writeArchive(
     snapshot: CollectionExporter.Snapshot,
     version: Int

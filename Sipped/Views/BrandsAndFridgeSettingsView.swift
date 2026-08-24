@@ -941,6 +941,7 @@ private struct BrandManagementView: View {
       // variant as well so brand deletion leaves no derived image data behind.
       ThumbnailCache.invalidate(for: can.persistentModelID)
       try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
+      try CanVoiceNoteStore.removeRows(for: can.syncID, in: modelContext)
       modelContext.delete(can)
     }
     for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == brandID {

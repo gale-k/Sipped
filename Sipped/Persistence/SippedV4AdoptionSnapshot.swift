@@ -8,6 +8,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
   let portable: SippedV4PortablePreferencesSnapshot
   let packaging: SippedV5PackagingAdoptionSnapshot?
   let photos: SippedV8PhotoAdoptionSnapshot?
+  let voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?
   let verification: SippedV4VerificationSnapshot
 
   @MainActor
@@ -16,11 +17,13 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
     let portable = try SippedV4PortablePreferencesSnapshot.capture(from: container)
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
     let photos = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
+    let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: container)
     let verification = try SippedV4VerificationSnapshot.expected(
       content: content,
       portable: portable,
       packaging: packaging,
-      photoAttachments: photos
+      photoAttachments: photos,
+      voiceNotes: voiceNotes
     )
     try SippedV4VerificationSnapshot.capture(from: container).verify(
       matches: verification
@@ -30,6 +33,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       portable: portable,
       packaging: packaging,
       photos: photos,
+      voiceNotes: voiceNotes,
       verification: verification
     )
   }
@@ -51,6 +55,10 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       in: destination,
       incomingCanIDs: Set(content.cans.map(\.syncID))
     )
+    _ = try voiceNotes?.preflight(
+      in: destination,
+      incomingCanIDs: Set(content.cans.map(\.syncID))
+    )
     _ = try SippedV3ToV4Copy.copy(
       content,
       to: destination,
@@ -63,6 +71,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
     )
     try packaging?.copy(to: destination)
     try photos?.copy(to: destination)
+    try voiceNotes?.copy(to: destination)
     try SippedV4VerificationSnapshot.capture(from: destination).verify(
       matches: verification
     )

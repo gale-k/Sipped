@@ -30,13 +30,16 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   let packagingHash: String?
   let photoAttachmentCount: Int?
   let photoAttachmentHash: String?
+  let voiceNoteCount: Int?
+  let voiceNoteHash: String?
   let combinedHash: String
 
   static func expected(
     content: SippedV3ToV4Snapshot,
     portable: SippedV4PortablePreferencesSnapshot,
     packaging: SippedV5PackagingAdoptionSnapshot? = nil,
-    photoAttachments: SippedV8PhotoAdoptionSnapshot? = nil
+    photoAttachments: SippedV8PhotoAdoptionSnapshot? = nil,
+    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot? = nil
   ) throws -> Self {
     let normalisedContent = normalised(content)
     let portableRecords = try expectedPortableRecords(from: portable)
@@ -44,7 +47,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       content: normalisedContent,
       portableRecords: portableRecords,
       packaging: packaging,
-      photoAttachments: photoAttachments
+      photoAttachments: photoAttachments,
+      voiceNotes: voiceNotes
     )
   }
 
@@ -61,11 +65,13 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let portableRecords = try actualPortableRecords(from: context)
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
     let photoAttachments = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
+    let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: container)
     return try make(
       content: content,
       portableRecords: portableRecords,
       packaging: packaging,
-      photoAttachments: photoAttachments
+      photoAttachments: photoAttachments,
+      voiceNotes: voiceNotes
     )
   }
 
@@ -90,7 +96,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     content: SippedV3ToV4Snapshot,
     portableRecords: [PortableRecord],
     packaging: SippedV5PackagingAdoptionSnapshot?,
-    photoAttachments: SippedV8PhotoAdoptionSnapshot?
+    photoAttachments: SippedV8PhotoAdoptionSnapshot?,
+    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?
   ) throws -> Self {
     try validateStableIdentities(in: content, portableRecords: portableRecords)
     try validateRelationships(in: content)
@@ -161,7 +168,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       packagingCombinedHash = v4CombinedHash
     }
     let photoAttachmentHash = try photoAttachments.map(canonicalHash)
-    let combinedHash = if let photoAttachments, let photoAttachmentHash {
+    let photoCombinedHash = if let photoAttachments, let photoAttachmentHash {
       try canonicalHash(V8CombinedMaterial(
         priorCombinedHash: packagingCombinedHash,
         photoAttachmentCount: photoAttachments.rows.count,
@@ -169,6 +176,16 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       ))
     } else {
       packagingCombinedHash
+    }
+    let voiceNoteHash = try voiceNotes.map(canonicalHash)
+    let combinedHash = if let voiceNotes, let voiceNoteHash {
+      try canonicalHash(V9CombinedMaterial(
+        priorCombinedHash: photoCombinedHash,
+        voiceNoteCount: voiceNotes.rows.count,
+        voiceNoteHash: voiceNoteHash
+      ))
+    } else {
+      photoCombinedHash
     }
     return Self(
       counts: counts,
@@ -181,6 +198,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       packagingHash: packagingHash,
       photoAttachmentCount: photoAttachments?.rows.count,
       photoAttachmentHash: photoAttachmentHash,
+      voiceNoteCount: voiceNotes?.rows.count,
+      voiceNoteHash: voiceNoteHash,
       combinedHash: combinedHash
     )
   }
@@ -854,6 +873,12 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let priorCombinedHash: String
     let photoAttachmentCount: Int
     let photoAttachmentHash: String
+  }
+
+  private struct V9CombinedMaterial: Codable {
+    let priorCombinedHash: String
+    let voiceNoteCount: Int
+    let voiceNoteHash: String
   }
 }
 

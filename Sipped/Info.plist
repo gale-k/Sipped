@@ -13,6 +13,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Permission is requested only after Record Voice Note is explicitly activated. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a private voice note that stays attached to your drink log.</string>
 	<!-- SwiftUI drag/drop advertises this app-owned payload so the system can validate transfers. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

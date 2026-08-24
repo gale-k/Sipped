@@ -63,6 +63,7 @@ struct CanDetailView: View {
     @Query private var packagingFamilies: [DrinkFamily]
     @Query private var packagingVariants: [PackagingVariant]
     @Query private var packagingLinks: [PackagingVariantLink]
+    @Query private var voiceNoteAttachments: [CanVoiceNoteAttachment]
     @Namespace private var photoViewerNamespace
     @StateObject private var detailCache = CanDetailCache()
     // Observation keeps phase publications scoped to the one-point timing overlay instead of
@@ -105,6 +106,12 @@ struct CanDetailView: View {
         self._navigationPath = navigationPath
         self.heroNamespace = heroNamespace
         self.readinessScheduler = readinessScheduler
+        let canSyncID = can.syncID
+        _voiceNoteAttachments = Query(
+            filter: #Predicate<CanVoiceNoteAttachment> { note in
+                note.ownerCanSyncID == canSyncID
+            }
+        )
     }
 
     private var detailHeaderLayout: DrinkDetailHeaderLayout {
@@ -407,6 +414,13 @@ struct CanDetailView: View {
 
                 if !detail.trimmedNotes.isEmpty {
                     notesCard
+                }
+
+                if let voiceNote, voiceNote.playableData != nil {
+                    VoiceNotePlaybackCard(value: voiceNote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .sippedCardStyle(stroke: SippedThemeColor.surfaceStroke)
                 }
 
                 similarDrinksSection
@@ -798,6 +812,26 @@ struct CanDetailView: View {
         } catch {
             // The established primary remains usable if an attachment fetch is temporarily blocked.
             photoGallery = []
+        }
+    }
+
+    private var voiceNote: CanVoiceNoteValue? {
+        // Query observation publishes delayed CloudKit asset hydration without loading voice rows
+        // for any other drink. Mutation metadata deterministically chooses the newest duplicate.
+        voiceNoteAttachments.max { lhs, rhs in
+            if lhs.mutationRevision != rhs.mutationRevision {
+                return lhs.mutationRevision < rhs.mutationRevision
+            }
+            if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+            return lhs.revision.uuidString < rhs.revision.uuidString
+        }.map {
+            CanVoiceNoteValue(
+                revision: $0.revision,
+                mutationRevision: $0.mutationRevision,
+                data: $0.audioData.map { Data($0) },
+                durationMilliseconds: $0.durationMilliseconds,
+                isRemoved: $0.isRemoved
+            )
         }
     }
 

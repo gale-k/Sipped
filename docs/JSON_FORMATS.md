@@ -8,7 +8,7 @@ and must not be edited or distributed as restore or exchange files.
 
 | Format | Current version | Direction | Canonical contract |
 | --- | ---: | --- | --- |
-| App backup ZIP (`collection.json`) | 17 (v13–v16 restore compatibility) | Restore and export | [iCloud-aware backup and restore](ICLOUD_SYNC_BACKUP_RESTORE.md), [backup contract](MULTI_BRAND_BACKUPS.md), [v17 schema](schemas/backup-v17.schema.json) |
+| App backup ZIP (`collection.json`) | 18 (v13–v17 restore compatibility) | Restore and export | [iCloud-aware backup and restore](ICLOUD_SYNC_BACKUP_RESTORE.md), [backup contract](MULTI_BRAND_BACKUPS.md), [v18 schema](schemas/backup-v18.schema.json) |
 | Expedition pack | 2 (v1 compatibility) | Import | [Expedition pack format](EXPEDITION_PACK_FORMAT.md), [schema](schemas/expedition-v2.schema.json) |
 | Catalogue pack | 1 | Decode/validate | [Catalogue pack format](CATALOGUE_PACK_FORMAT.md), [schema](schemas/catalogue-v1.schema.json) |
 
@@ -22,8 +22,8 @@ through those same production paths.
 Brand preferences, fridge layout, tracking activity, context-tag presets, daily appearance state,
 achievement history, the V1 safety manifest/recovery document, and the V1→V2 migration ledger are
 documented in [Local JSON documents](LOCAL_JSON_DOCUMENTS.md). Only the portable subset explicitly
-embedded in backup v17 is part of a public backup contract. The checked-in v13 and v16 schemas
-cover legacy boundaries; v17 adds the current ordered-photo contract.
+embedded in backup v18 is part of a public backup contract. The checked-in v13, v16 and v17 schemas
+cover legacy boundaries; v18 adds the current private voice-note contract.
 
 ## Encoding rules shared by Sipped formats
 
@@ -44,10 +44,11 @@ cover legacy boundaries; v17 adds the current ordered-photo contract.
 ## Compatibility policy
 
 Readers reject unsupported envelope versions rather than guessing. Backup restore accepts only an
-explicitly scoped v13, v14, v15, v16 or v17 ZIP containing `collection.json`; v13 is merge-only, v14 adds
+explicitly scoped v13 through v18 ZIP containing `collection.json`; v13 is merge-only, v14 adds
 stable V4 sync identity and reviewed scope replacement, and v15 separates an expedition's local
 owner from the canonical source encoded in its global drink keys. V16 adds stable drink-family,
-packaging-variant and per-Can assignment records. Raw JSON, scope-less archives and
+packaging-variant and per-Can assignment records, v17 adds ordered galleries, and v18 adds private
+voice-note assets with tombstone metadata. Raw JSON, scope-less archives and
 versions 1–12 are unsupported. Expedition v2 still reads legacy v1 only when its Monster identity
 can be proven, and catalogue v1 has no older version. Changing an existing meaning requires a
 version increment; adding an optional key may be compatible because unknown keys are ignored, but

@@ -73,6 +73,10 @@ struct SippedAdditionalLocalDataReviewView: View {
               value: review.photoAttachmentCount
             )
             BackupRestorePreviewMetric(
+              label: "Voice notes",
+              value: review.voiceNoteCount
+            )
+            BackupRestorePreviewMetric(
               label: "Portable preferences",
               value: review.portablePreferenceCount
             )

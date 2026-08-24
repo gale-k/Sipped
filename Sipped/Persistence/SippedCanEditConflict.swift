@@ -16,6 +16,7 @@ nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, 
   case chaosRating
   case emotionalAttachmentRating
   case photo
+  case voiceNote
   case dateAdded
   case dateBought
   case dateDrank
@@ -48,6 +49,7 @@ nonisolated enum SippedCanEditField: String, CaseIterable, Equatable, Hashable, 
     case .chaosRating: "Chaos rating"
     case .emotionalAttachmentRating: "Emotional attachment"
     case .photo: "Photo"
+    case .voiceNote: "Voice note"
     case .dateAdded: "Date added"
     case .dateBought: "Date bought"
     case .dateDrank: "Date drank"
@@ -102,6 +104,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
   var chaosRating: Double?
   var emotionalAttachmentRating: Double?
   var photo: SippedCanEditPhoto
+  var voiceNote: CanVoiceNoteValue?
   var dateAdded: Date
   var dateBought: Date?
   var dateDrank: Date?
@@ -121,6 +124,10 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
 
   @MainActor
   init(can: Can) {
+    self.init(can: can, voiceNote: nil)
+  }
+
+  init(can: Can, voiceNote: CanVoiceNoteValue?) {
     name = can.name
     aliases = can.aliases
     manuallyStoredBarcodes = can.manuallyStoredBarcodes
@@ -134,6 +141,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     chaosRating = can.chaosRating
     emotionalAttachmentRating = can.emotionalAttachmentRating
     photo = SippedCanEditPhoto(revision: can.photoRevision, data: can.photoData)
+    self.voiceNote = voiceNote
     dateAdded = can.dateAdded
     dateBought = can.dateBought
     dateDrank = can.dateDrank
@@ -168,6 +176,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     chaosRating: Double?,
     emotionalAttachmentRating: Double?,
     photo: SippedCanEditPhoto,
+    voiceNote: CanVoiceNoteValue? = nil,
     dateAdded: Date,
     dateBought: Date?,
     dateDrank: Date?,
@@ -198,6 +207,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     self.chaosRating = chaosRating
     self.emotionalAttachmentRating = emotionalAttachmentRating
     self.photo = photo
+    self.voiceNote = voiceNote
     self.dateAdded = dateAdded
     self.dateBought = dateBought
     self.dateDrank = dateDrank
@@ -232,6 +242,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     case .emotionalAttachmentRating:
       Self.optionalNumberDescription(emotionalAttachmentRating)
     case .photo: photo.data == nil ? "No photo" : "Photo selected"
+    case .voiceNote: voiceNote?.playableData == nil ? "No voice note" : "Voice note recorded"
     case .dateAdded: Self.dateDescription(dateAdded)
     case .dateBought: Self.optionalDateDescription(dateBought)
     case .dateDrank: Self.optionalDateDescription(dateDrank)
@@ -278,6 +289,7 @@ nonisolated struct SippedCanEditValues: Equatable, Sendable {
     case .emotionalAttachmentRating:
       emotionalAttachmentRating != other.emotionalAttachmentRating
     case .photo: photo != other.photo
+    case .voiceNote: voiceNote != other.voiceNote
     case .dateAdded: dateAdded != other.dateAdded
     case .dateBought: dateBought != other.dateBought
     case .dateDrank: dateDrank != other.dateDrank
@@ -398,6 +410,9 @@ nonisolated struct SippedCanEditPatch: Equatable, Sendable {
         // Photo data and its revision token form one logical field and must move atomically.
         can.photoData = values.photo.data
         can.photoRevision = values.photo.revision
+      case .voiceNote:
+        // The V9 attachment is committed by CanFormView in the same ModelContext transaction.
+        break
       case .dateAdded:
         can.dateAdded = values.dateAdded
       case .dateBought:
@@ -467,9 +482,13 @@ nonisolated struct SippedCanEditSession: Equatable, Sendable {
 
   @MainActor
   init(can: Can) {
+    self.init(can: can, voiceNote: nil)
+  }
+
+  init(can: Can, voiceNote: CanVoiceNoteValue?) {
     syncID = can.syncID
     baseRevision = can.revision
-    baseValues = SippedCanEditValues(can: can)
+    baseValues = SippedCanEditValues(can: can, voiceNote: voiceNote)
   }
 
   init(syncID: UUID, baseRevision: Int64, baseValues: SippedCanEditValues) {
@@ -564,6 +583,13 @@ nonisolated struct SippedCanEditSession: Equatable, Sendable {
         draftValues.photo,
         currentValues.photo,
         .photo,
+        &conflicts
+      ),
+      voiceNote: merge(
+        baseValues.voiceNote,
+        draftValues.voiceNote,
+        currentValues.voiceNote,
+        .voiceNote,
         &conflicts
       ),
       dateAdded: merge(

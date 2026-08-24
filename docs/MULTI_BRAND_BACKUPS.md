@@ -1,19 +1,21 @@
 # Multi-brand backups
 
-Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–16 remain
-readable with their original identity rules. New exports use version 17. V16 introduced the
-packaging-variant graph; v17 adds ordered photo attachments.
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–17 remain
+readable with their original identity rules. New exports use version 18. V16 introduced the
+packaging-variant graph, v17 adds ordered photo attachments, and v18 adds private voice notes.
 The exact v13 legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
-The current structure is [backup-v17.schema.json](schemas/backup-v17.schema.json); the v16
+The current structure is [backup-v18.schema.json](schemas/backup-v18.schema.json); the v17 photo
+boundary remains documented by [backup-v17.schema.json](schemas/backup-v17.schema.json), and the v16
 packaging boundary remains documented by [backup-v16.schema.json](schemas/backup-v16.schema.json) and its
 [production-restorer example](examples/backup-v16-with-packaging-variants.json).
 
 ## ZIP container
 
 Every current backup is a ZIP containing exactly one root `collection.json` plus zero or more photo
-attachments under `images/`. Entries use the ZIP stored (uncompressed) method, UTF-8 paths, CRC-32,
+attachments under `images/` and voice-note attachments under `audio/`. Entries use the ZIP stored
+(uncompressed) method, UTF-8 paths, CRC-32,
 and deterministic lexical ordering. Sipped rejects malformed paths, duplicate paths, unsupported
 compression/encryption, invalid sizes or checksums, more than 10,000 entries, any entry over 64 MiB,
 or an archive over 512 MiB before model mutation.
@@ -24,6 +26,9 @@ identical immutable entries. `photoFilename` must name an existing safe `images/
 `photoBase64` fields inside a v13 document remain readable; exporters prefer attachments. See the
 [image JSON](examples/backup-v13-with-image.json) and matching
 [Base64 fixture](examples/backup-v13-image-attachment.base64).
+
+V18 active voice notes use `audio/voice-<Can UUID>-<SHA-256>.m4a`. The JSON stores duration,
+revision, mutation revision and removal state. A tombstone has no filename or audio bytes.
 
 ## Export scopes
 
@@ -43,7 +48,7 @@ device-local and excluded.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `version` | integer | yes | `17` for new backups; `13`–`16` remain readable. |
+| `version` | integer | yes | `18` for new backups; `13`–`17` remain readable. |
 | `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
@@ -72,6 +77,7 @@ Every restorable record requires a durable UUID `id`, non-empty `brandIDRaw`, `n
 | Overrides | nullable number `customPrice`; nullable integers `customCaffeineMilligrams`, `customTaurineMilligrams`, `customSugarGrams`, `customSizeMilliliters` |
 | Consumption | nullable `temperature`: `Cold`, `Room Temp`, `Iced`; nullable `size`: `250ml`, `500ml`, `Mega Can` |
 | Photos | v17 ordered `photos` array with sync/revision/order/primary/timestamps and safe filename; v13–v16 nullable `photoFilename` or Base64 `photoBase64` |
+| Voice note | v18 optional `voiceNote` with revision, mutation revision, duration, tombstone state and safe M4A filename |
 
 Tag definitions contain required `name` and `kind` (`flavour`, `edition`, or
 `special`), optional nutrition/completion integers, and optional `brandIDRaw`. Identity is stable

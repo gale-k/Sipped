@@ -138,6 +138,9 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
     // V17 stores the complete ordered gallery. Older readable versions decode nil and continue
     // through photoFilename/photoBase64 as one primary image.
     var photos: [CanPhotoAttachmentExport]?
+    // V18 stores the private audio attachment as a ZIP member plus its stable mutation metadata.
+    // Older readable versions decode nil and leave any existing voice note untouched on merge.
+    var voiceNote: CanVoiceNoteExport?
 
     enum CodingKeys: String, CodingKey {
         case syncID, createdAt, updatedAt, revision, photoRevision
@@ -145,7 +148,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes, story, hasStory, hasTexture
-        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64, photos
+        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64, photos, voiceNote
     }
 
     init(syncID: UUID? = nil, createdAt: Date? = nil, updatedAt: Date? = nil,
@@ -158,7 +161,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, story: String,
          hasStory: Bool = true, hasTexture: Bool = false, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
-        contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?, photos: [CanPhotoAttachmentExport]? = nil) {
+        contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?, photos: [CanPhotoAttachmentExport]? = nil, voiceNote: CanVoiceNoteExport? = nil) {
         self.syncID = syncID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -204,6 +207,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         self.photoFilename = photoFilename
         self.photoBase64 = photoBase64
         self.photos = photos
+        self.voiceNote = voiceNote
     }
 
     init(from decoder: Decoder) throws {
@@ -255,6 +259,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         photoFilename = try c.decodeIfPresent(String.self, forKey: .photoFilename)
         photoBase64 = try c.decodeIfPresent(String.self, forKey: .photoBase64)
         photos = try c.decodeIfPresent([CanPhotoAttachmentExport].self, forKey: .photos)
+        voiceNote = try c.decodeIfPresent(CanVoiceNoteExport.self, forKey: .voiceNote)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -304,6 +309,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         try c.encodeIfPresent(photoFilename, forKey: .photoFilename)
         try c.encodeIfPresent(photoBase64, forKey: .photoBase64)
         try c.encodeIfPresent(photos, forKey: .photos)
+        try c.encodeIfPresent(voiceNote, forKey: .voiceNote)
     }
 }
 
@@ -319,13 +325,23 @@ nonisolated struct CanPhotoAttachmentExport: Codable, Equatable, Sendable {
     var base64: String?
 }
 
+nonisolated struct CanVoiceNoteExport: Codable, Equatable, Sendable {
+    var revision: UUID
+    var mutationRevision: Int64
+    var durationMilliseconds: Int64
+    var isRemoved: Bool
+    var filename: String?
+    var base64: String?
+}
+
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 17
+    nonisolated static let currentVersion = 18
     // V13 remains the merge-only legacy contract, while v14 carries the first complete V4
-    // mutation clocks. V15 changes Expedition identity semantics; V16 adds packaging variants.
-    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, 16, currentVersion]
+    // mutation clocks. V15 changes Expedition identity semantics, V16 adds packaging variants,
+    // V17 adds ordered galleries, and V18 adds private voice-note assets and tombstones.
+    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, 16, 17, currentVersion]
 
     nonisolated struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -382,6 +398,7 @@ enum CollectionExporter {
         var size: String?
         var photoData: Data?
         var photos: [PhotoSnapshot] = []
+        var voiceNote: VoiceNoteSnapshot? = nil
     }
 
     nonisolated struct PhotoSnapshot: Sendable, Equatable {
@@ -393,6 +410,14 @@ enum CollectionExporter {
         var updatedAt: Date
         var mutationRevision: Int64
         var data: Data
+    }
+
+    nonisolated struct VoiceNoteSnapshot: Sendable, Equatable {
+        var revision: UUID
+        var mutationRevision: Int64
+        var durationMilliseconds: Int64
+        var isRemoved: Bool
+        var data: Data?
     }
 
     nonisolated static func makeZipData(
@@ -423,6 +448,7 @@ enum CollectionExporter {
         cancellationCheck: () throws -> Void
     ) throws -> Data {
         var imageEntries: [String: Data] = [:]
+        var audioEntries: [String: Data] = [:]
         var exportCans: [CanExport] = []
         exportCans.reserveCapacity(snapshot.cans.count)
         for (index, can) in snapshot.cans.enumerated() {
@@ -472,6 +498,35 @@ enum CollectionExporter {
                         base64: nil
                     )
                 }
+            }
+            if version >= 18, let voiceNote = can.voiceNote {
+                let filename: String?
+                if let data = voiceNote.data, !voiceNote.isRemoved {
+                    let validated = try CanVoiceNotePolicy.validated(
+                        data: data,
+                        duration: TimeInterval(voiceNote.durationMilliseconds) / 1_000
+                    )
+                    let audioHash = SHA256.hash(data: validated.0)
+                        .map { String(format: "%02x", $0) }.joined()
+                    let path = "audio/voice-\(can.syncID.uuidString.lowercased())-\(audioHash).m4a"
+                    if let existing = audioEntries[path], existing != validated.0 {
+                        throw StoredZipArchive.ZipError.invalidArchive
+                    }
+                    audioEntries[path] = validated.0
+                    filename = path
+                } else {
+                    filename = nil
+                }
+                export.voiceNote = CanVoiceNoteExport(
+                    revision: voiceNote.revision,
+                    mutationRevision: voiceNote.mutationRevision,
+                    durationMilliseconds: voiceNote.isRemoved ? 0 : voiceNote.durationMilliseconds,
+                    isRemoved: voiceNote.isRemoved,
+                    filename: filename,
+                    base64: nil
+                )
+            } else {
+                export.voiceNote = nil
             }
             if version < 14 {
                 export.syncID = nil
@@ -527,6 +582,9 @@ enum CollectionExporter {
         // Stable path ordering makes independently generated archives straightforward to diff.
         entries.append(contentsOf: imageEntries.keys.sorted().compactMap { name in
             imageEntries[name].map { (name, $0) }
+        })
+        entries.append(contentsOf: audioEntries.keys.sorted().compactMap { name in
+            audioEntries[name].map { (name, $0) }
         })
         try cancellationCheck()
         return try StoredZipArchive.makeData(
@@ -592,6 +650,7 @@ enum CollectionExporter {
         from cans: [Can],
         tags: [Tag],
         photoAttachments: [CanPhotoAttachment] = [],
+        voiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -627,9 +686,14 @@ enum CollectionExporter {
 
         // Snapshot SwiftData models on the main actor before export work moves to a background task.
         let photosByOwner = Dictionary(grouping: photoAttachments, by: \.ownerCanSyncID)
+        let voiceNotesByOwner = Dictionary(grouping: voiceNoteAttachments, by: \.ownerCanSyncID)
         return Snapshot(
             cans: projected.cans
-                .map { canSnapshot(for: $0, photos: photosByOwner[$0.syncID] ?? []) }
+                .map { canSnapshot(
+                    for: $0,
+                    photos: photosByOwner[$0.syncID] ?? [],
+                    voiceNote: voiceNotesByOwner[$0.syncID]?.max(by: voiceNoteModelPrecedes)
+                ) }
                 .sorted(by: canSnapshotPrecedes),
             // Tags are first-class collection data, including unused tags and their edition settings.
             tagNutrition: tagExports(from: projected.tags),
@@ -657,6 +721,7 @@ enum CollectionExporter {
         from cans: [Can],
         tags: [Tag],
         photoAttachments: [CanPhotoAttachment] = [],
+        voiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -692,10 +757,15 @@ enum CollectionExporter {
 
         let boundedBatchSize = max(1, batchSize)
         let photosByOwner = Dictionary(grouping: photoAttachments, by: \.ownerCanSyncID)
+        let voiceNotesByOwner = Dictionary(grouping: voiceNoteAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [CanSnapshot] = []
         canSnapshots.reserveCapacity(projected.cans.count)
         for (index, can) in projected.cans.enumerated() {
-            canSnapshots.append(canSnapshot(for: can, photos: photosByOwner[can.syncID] ?? []))
+            canSnapshots.append(canSnapshot(
+                for: can,
+                photos: photosByOwner[can.syncID] ?? [],
+                voiceNote: voiceNotesByOwner[can.syncID]?.max(by: voiceNoteModelPrecedes)
+            ))
             if (index + 1).isMultiple(of: boundedBatchSize) {
                 // SwiftData values are copied only on their owning actor; yielding between bounded
                 // groups lets navigation and progress rendering continue during a large checkpoint.
@@ -1005,7 +1075,11 @@ enum CollectionExporter {
         can.displayDateBought
     }
 
-    static func canSnapshot(for can: Can, photos: [CanPhotoAttachment] = []) -> CanSnapshot {
+    static func canSnapshot(
+        for can: Can,
+        photos: [CanPhotoAttachment] = [],
+        voiceNote: CanVoiceNoteAttachment? = nil
+    ) -> CanSnapshot {
         CanSnapshot(
             syncID: can.syncID,
             createdAt: can.createdAt,
@@ -1066,8 +1140,28 @@ enum CollectionExporter {
                     mutationRevision: $0.mutationRevision,
                     data: Data($0.photoData)
                 )
+            },
+            voiceNote: voiceNote.map {
+                VoiceNoteSnapshot(
+                    revision: $0.revision,
+                    mutationRevision: $0.mutationRevision,
+                    durationMilliseconds: $0.durationMilliseconds,
+                    isRemoved: $0.isRemoved,
+                    data: $0.audioData.map { Data($0) }
+                )
             }
         )
+    }
+
+    nonisolated private static func voiceNoteModelPrecedes(
+        _ lhs: CanVoiceNoteAttachment,
+        _ rhs: CanVoiceNoteAttachment
+    ) -> Bool {
+        if lhs.mutationRevision != rhs.mutationRevision {
+            return lhs.mutationRevision < rhs.mutationRevision
+        }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.revision.uuidString < rhs.revision.uuidString
     }
 
     nonisolated static func storeFingerprintCanSnapshot(for can: Can) -> CanSnapshot {
@@ -1199,7 +1293,17 @@ enum CollectionExporter {
             size: can.size,
             photoFilename: photoFilename,
             photoBase64: includeInlinePhoto ? can.photoData?.base64EncodedString() : nil,
-            photos: nil
+            photos: nil,
+            voiceNote: can.voiceNote.map {
+                CanVoiceNoteExport(
+                    revision: $0.revision,
+                    mutationRevision: $0.mutationRevision,
+                    durationMilliseconds: $0.durationMilliseconds,
+                    isRemoved: $0.isRemoved,
+                    filename: nil,
+                    base64: includeInlinePhoto ? $0.data?.base64EncodedString() : nil
+                )
+            }
         )
     }
 
@@ -1330,6 +1434,12 @@ nonisolated struct BackupRestoreFingerprintPhoto: Equatable, Sendable {
     let value: PreparedCanPhotoAttachment
 }
 
+nonisolated struct BackupRestoreFingerprintVoiceNote: Equatable, Sendable {
+    let persistentID: PersistentIdentifier
+    let ownerCanSyncID: UUID
+    let value: CanVoiceNoteValue
+}
+
 nonisolated struct BackupRestoreFingerprintPack: Equatable, Sendable {
     let persistentID: PersistentIdentifier
     let value: ExpeditionPackBackup
@@ -1362,6 +1472,7 @@ nonisolated struct BackupRestoreFingerprintVariantLink: Equatable, Sendable {
 nonisolated struct BackupRestoreStoreFingerprint: Sendable {
     let cans: [BackupRestoreFingerprintCan]
     let photos: [BackupRestoreFingerprintPhoto]
+    let voiceNotes: [BackupRestoreFingerprintVoiceNote]
     let tags: [BackupRestoreFingerprintTag]
     let expeditionPacks: [BackupRestoreFingerprintPack]
     let expeditionAssociations: [BackupRestoreFingerprintAssociation]
@@ -1425,6 +1536,7 @@ nonisolated struct PreparedBackupRestoreAnalysis: Sendable {
     let exactExpeditionPackIDs: Set<UUID>
     let packagingConflicts: [PackagingRestoreConflict]
     let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
+    let voiceNotesByCanID: [UUID: CanVoiceNoteValue]
 }
 
 nonisolated struct BackupRestoreCommitReplacement: Sendable {
@@ -1445,6 +1557,7 @@ nonisolated struct BackupRestoreCommitPlan: Sendable {
     let sourceFingerprint: BackupRestoreStoreFingerprint?
     let replacingPackagingConflictIDs: Set<String>
     let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
+    let voiceNotesByCanID: [UUID: CanVoiceNoteValue]
 }
 
 nonisolated struct BackupRestoreAnalysisProgress: Equatable, Sendable {
@@ -1482,6 +1595,7 @@ struct BackupRestoreAnalysis: Identifiable {
     let validationSession: BackupRestoreAnalysisSession?
     let sourceFingerprint: BackupRestoreStoreFingerprint?
     let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
+    let voiceNotesByCanID: [UUID: CanVoiceNoteValue]
 
     var exactExpeditionPackCount: Int { exactExpeditionPackIDs.count }
 
@@ -1496,7 +1610,8 @@ struct BackupRestoreAnalysis: Identifiable {
         packagingConflicts: [PackagingRestoreConflict] = [],
         validationSession: BackupRestoreAnalysisSession? = nil,
         sourceFingerprint: BackupRestoreStoreFingerprint? = nil,
-        photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]] = [:]
+        photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]] = [:],
+        voiceNotesByCanID: [UUID: CanVoiceNoteValue] = [:]
     ) {
         self.export = export
         self.scope = scope
@@ -1509,6 +1624,7 @@ struct BackupRestoreAnalysis: Identifiable {
         self.validationSession = validationSession
         self.sourceFingerprint = sourceFingerprint
         self.photoGalleriesByCanID = photoGalleriesByCanID
+        self.voiceNotesByCanID = voiceNotesByCanID
     }
 
     var includedBrandIDs: [BrandID] {
@@ -1553,6 +1669,7 @@ struct BackupRestoreAnalysis: Identifiable {
     func validateCurrentStoreResponsively(
         cans: [Can],
         photoAttachments: [CanPhotoAttachment] = [],
+        voiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         expeditionPacks: [ExpeditionPack],
         expeditionAssociations: [GlobalDrinkAssociation],
         tags: [Tag] = [],
@@ -1563,6 +1680,7 @@ struct BackupRestoreAnalysis: Identifiable {
         try await validationSession?.validateResponsively(
             currentCans: cans,
             currentPhotoAttachments: photoAttachments,
+            currentVoiceNoteAttachments: voiceNoteAttachments,
             currentExpeditionPacks: expeditionPacks,
             currentExpeditionAssociations: expeditionAssociations,
             currentTags: tags,
@@ -1632,7 +1750,8 @@ struct BackupRestoreAnalysis: Identifiable {
             replacingPackagingConflictIDs: mode == .replace
                 ? Set(packagingConflicts.map(\.id))
                 : replacingPackagingConflictIDs,
-            photoGalleriesByCanID: photoGalleriesByCanID
+            photoGalleriesByCanID: photoGalleriesByCanID,
+            voiceNotesByCanID: voiceNotesByCanID
         )
     }
 }
@@ -1649,6 +1768,7 @@ struct BackupRestoreAnalysisSession {
     init(
         existingCans: [Can],
         existingPhotoAttachments: [CanPhotoAttachment] = [],
+        existingVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
         existingTags: [Tag] = [],
@@ -1657,6 +1777,7 @@ struct BackupRestoreAnalysisSession {
         existingPackagingVariantLinks: [PackagingVariantLink] = []
     ) {
         let photosByOwner = Dictionary(grouping: existingPhotoAttachments, by: \.ownerCanSyncID)
+        let voiceNotesByOwner = Dictionary(grouping: existingVoiceNoteAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [BackupRestoreExistingCanSnapshot] = []
         var canPersistentIDs: [UUID: PersistentIdentifier] = [:]
         var canFingerprints: [BackupRestoreFingerprintCan] = []
@@ -1668,7 +1789,8 @@ struct BackupRestoreAnalysisSession {
                 token: token,
                 value: CollectionExporter.canSnapshot(
                     for: can,
-                    photos: photosByOwner[can.syncID] ?? []
+                    photos: photosByOwner[can.syncID] ?? [],
+                    voiceNote: voiceNotesByOwner[can.syncID]?.max(by: Self.voiceNoteModelPrecedes)
                 )
             ))
             canPersistentIDs[token] = can.persistentModelID
@@ -1710,6 +1832,7 @@ struct BackupRestoreAnalysisSession {
         storeFingerprint = BackupRestoreStoreFingerprint(
             cans: canFingerprints,
             photos: existingPhotoAttachments.map(Self.fingerprint(for:)),
+            voiceNotes: existingVoiceNoteAttachments.map(Self.fingerprint(for:)),
             tags: existingTags.map(Self.fingerprint(for:)),
             expeditionPacks: zip(existingExpeditionPacks, expeditionBackup.packs).map {
                 Self.fingerprint(for: $0.0, backup: $0.1)
@@ -1729,6 +1852,7 @@ struct BackupRestoreAnalysisSession {
     static func capture(
         existingCans: [Can],
         existingPhotoAttachments: [CanPhotoAttachment] = [],
+        existingVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
         existingTags: [Tag] = [],
@@ -1740,6 +1864,7 @@ struct BackupRestoreAnalysisSession {
         // Yield between small MainActor batches. SwiftData remains isolated correctly, while a
         // large local collection cannot monopolise an animation frame just to make snapshots.
         let photosByOwner = Dictionary(grouping: existingPhotoAttachments, by: \.ownerCanSyncID)
+        let voiceNotesByOwner = Dictionary(grouping: existingVoiceNoteAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [BackupRestoreExistingCanSnapshot] = []
         var canPersistentIDs: [UUID: PersistentIdentifier] = [:]
         var canFingerprints: [BackupRestoreFingerprintCan] = []
@@ -1755,7 +1880,8 @@ struct BackupRestoreAnalysisSession {
                 token: token,
                 value: CollectionExporter.canSnapshot(
                     for: can,
-                    photos: photosByOwner[can.syncID] ?? []
+                    photos: photosByOwner[can.syncID] ?? [],
+                    voiceNote: voiceNotesByOwner[can.syncID]?.max(by: voiceNoteModelPrecedes)
                 )
             ))
             canPersistentIDs[token] = can.persistentModelID
@@ -1809,6 +1935,7 @@ struct BackupRestoreAnalysisSession {
             storeFingerprint: BackupRestoreStoreFingerprint(
                 cans: canFingerprints,
                 photos: existingPhotoAttachments.map(fingerprint(for:)),
+                voiceNotes: existingVoiceNoteAttachments.map(fingerprint(for:)),
                 tags: tagFingerprints,
                 expeditionPacks: zip(
                     existingExpeditionPacks,
@@ -1845,6 +1972,7 @@ struct BackupRestoreAnalysisSession {
         _ prepared: PreparedBackupRestoreAnalysis,
         currentCans: [Can],
         currentPhotoAttachments: [CanPhotoAttachment] = [],
+        currentVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1855,6 +1983,7 @@ struct BackupRestoreAnalysisSession {
         try validate(
             currentCans: currentCans,
             currentPhotoAttachments: currentPhotoAttachments,
+            currentVoiceNoteAttachments: currentVoiceNoteAttachments,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
             currentTags: currentTags,
@@ -1873,6 +2002,7 @@ struct BackupRestoreAnalysisSession {
         _ prepared: PreparedBackupRestoreAnalysis,
         currentCans: [Can],
         currentPhotoAttachments: [CanPhotoAttachment] = [],
+        currentVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1883,6 +2013,7 @@ struct BackupRestoreAnalysisSession {
         try await validateResponsively(
             currentCans: currentCans,
             currentPhotoAttachments: currentPhotoAttachments,
+            currentVoiceNoteAttachments: currentVoiceNoteAttachments,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
             currentTags: currentTags,
@@ -1900,6 +2031,7 @@ struct BackupRestoreAnalysisSession {
     func validate(
         currentCans: [Can],
         currentPhotoAttachments: [CanPhotoAttachment] = [],
+        currentVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1914,6 +2046,7 @@ struct BackupRestoreAnalysisSession {
         try validateFingerprint(
             currentCans: currentCans,
             currentPhotoAttachments: currentPhotoAttachments,
+            currentVoiceNoteAttachments: currentVoiceNoteAttachments,
             currentTags: currentTags,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
@@ -1927,6 +2060,7 @@ struct BackupRestoreAnalysisSession {
     func validateResponsively(
         currentCans: [Can],
         currentPhotoAttachments: [CanPhotoAttachment] = [],
+        currentVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1939,6 +2073,9 @@ struct BackupRestoreAnalysisSession {
             ($0.persistentModelID, $0)
         })
         let currentPhotosByID = Dictionary(uniqueKeysWithValues: currentPhotoAttachments.map {
+            ($0.persistentModelID, $0)
+        })
+        let currentVoiceNotesByID = Dictionary(uniqueKeysWithValues: currentVoiceNoteAttachments.map {
             ($0.persistentModelID, $0)
         })
         let currentTagsByID = Dictionary(uniqueKeysWithValues: currentTags.map {
@@ -1961,6 +2098,7 @@ struct BackupRestoreAnalysisSession {
         )
         guard currentCans.count == storeFingerprint.cans.count,
               currentPhotoAttachments.count == storeFingerprint.photos.count,
+              currentVoiceNoteAttachments.count == storeFingerprint.voiceNotes.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
@@ -1985,6 +2123,12 @@ struct BackupRestoreAnalysisSession {
         }
         for expected in storeFingerprint.photos {
             guard let current = currentPhotosByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.voiceNotes {
+            guard let current = currentVoiceNotesByID[expected.persistentID],
                   Self.fingerprint(for: current) == expected else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
@@ -2052,6 +2196,7 @@ struct BackupRestoreAnalysisSession {
     private func validateFingerprint(
         currentCans: [Can],
         currentPhotoAttachments: [CanPhotoAttachment],
+        currentVoiceNoteAttachments: [CanVoiceNoteAttachment],
         currentTags: [Tag],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
@@ -2065,6 +2210,9 @@ struct BackupRestoreAnalysisSession {
         )
         let currentPhotosByID = Dictionary(uniqueKeysWithValues:
             currentPhotoAttachments.map { ($0.persistentModelID, $0) }
+        )
+        let currentVoiceNotesByID = Dictionary(uniqueKeysWithValues:
+            currentVoiceNoteAttachments.map { ($0.persistentModelID, $0) }
         )
         let currentTagsByID = Dictionary(uniqueKeysWithValues:
             currentTags.map { ($0.persistentModelID, $0) }
@@ -2086,6 +2234,7 @@ struct BackupRestoreAnalysisSession {
         )
         guard currentCans.count == storeFingerprint.cans.count,
               currentPhotoAttachments.count == storeFingerprint.photos.count,
+              currentVoiceNoteAttachments.count == storeFingerprint.voiceNotes.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
@@ -2104,6 +2253,12 @@ struct BackupRestoreAnalysisSession {
         }
         for expected in storeFingerprint.photos {
             guard let current = currentPhotosByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.voiceNotes {
+            guard let current = currentVoiceNotesByID[expected.persistentID],
                   Self.fingerprint(for: current) == expected else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
@@ -2204,7 +2359,8 @@ struct BackupRestoreAnalysisSession {
             packagingConflicts: prepared.packagingConflicts,
             validationSession: self,
             sourceFingerprint: storeFingerprint,
-            photoGalleriesByCanID: prepared.photoGalleriesByCanID
+            photoGalleriesByCanID: prepared.photoGalleriesByCanID,
+            voiceNotesByCanID: prepared.voiceNotesByCanID
         )
     }
 
@@ -2252,6 +2408,33 @@ struct BackupRestoreAnalysisSession {
                 data: Data(photo.photoData)
             )
         )
+    }
+
+    nonisolated fileprivate static func fingerprint(
+        for note: CanVoiceNoteAttachment
+    ) -> BackupRestoreFingerprintVoiceNote {
+        BackupRestoreFingerprintVoiceNote(
+            persistentID: note.persistentModelID,
+            ownerCanSyncID: note.ownerCanSyncID,
+            value: CanVoiceNoteValue(
+                revision: note.revision,
+                mutationRevision: note.mutationRevision,
+                data: note.audioData.map { Data($0) },
+                durationMilliseconds: note.durationMilliseconds,
+                isRemoved: note.isRemoved
+            )
+        )
+    }
+
+    nonisolated private static func voiceNoteModelPrecedes(
+        _ lhs: CanVoiceNoteAttachment,
+        _ rhs: CanVoiceNoteAttachment
+    ) -> Bool {
+        if lhs.mutationRevision != rhs.mutationRevision {
+            return lhs.mutationRevision < rhs.mutationRevision
+        }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.revision.uuidString < rhs.revision.uuidString
     }
 
     nonisolated fileprivate static func fingerprint(
@@ -2502,6 +2685,7 @@ nonisolated enum BackupRestorer {
         at url: URL,
         existingCans: [Can],
         existingPhotoAttachments: [CanPhotoAttachment] = [],
+        existingVoiceNoteAttachments: [CanVoiceNoteAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack] = [],
         existingExpeditionAssociations: [GlobalDrinkAssociation] = [],
         existingTags: [Tag] = [],
@@ -2512,6 +2696,7 @@ nonisolated enum BackupRestorer {
         let session = BackupRestoreAnalysisSession(
             existingCans: existingCans,
             existingPhotoAttachments: existingPhotoAttachments,
+            existingVoiceNoteAttachments: existingVoiceNoteAttachments,
             existingExpeditionPacks: existingExpeditionPacks,
             existingExpeditionAssociations: existingExpeditionAssociations,
             existingTags: existingTags,
@@ -2524,6 +2709,7 @@ nonisolated enum BackupRestorer {
             prepared,
             currentCans: existingCans,
             currentPhotoAttachments: existingPhotoAttachments,
+            currentVoiceNoteAttachments: existingVoiceNoteAttachments,
             currentExpeditionPacks: existingExpeditionPacks,
             currentExpeditionAssociations: existingExpeditionAssociations,
             currentTags: existingTags,
@@ -2551,7 +2737,7 @@ nonisolated enum BackupRestorer {
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, v15, v16, or v17 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13 through v18 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
@@ -2643,6 +2829,7 @@ nonisolated enum BackupRestorer {
 
         var validatedPhotoData: [Data?] = []
         var photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]] = [:]
+        var voiceNotesByCanID: [UUID: CanVoiceNoteValue] = [:]
         var newCans: [PreparedBackupRestoreCan] = []
         var duplicates: [PreparedBackupRestoreConflict] = []
         var exactDuplicateCount = 0
@@ -2673,6 +2860,22 @@ nonisolated enum BackupRestorer {
                     )]
                     : decodedGallery
                 photoGalleriesByCanID[identity] = gallery
+                if export.version >= 18,
+                   let voiceNote = try referencedVoiceNote(for: canExport, entries: parsed.entries) {
+                    voiceNotesByCanID[identity] = voiceNote
+                    // Canonical in-memory form removes archive paths so duplicate comparison is
+                    // based on metadata and bytes, independent of where the ZIP stored the asset.
+                    export.cans[index].voiceNote = CanVoiceNoteExport(
+                        revision: voiceNote.revision,
+                        mutationRevision: voiceNote.mutationRevision,
+                        durationMilliseconds: voiceNote.durationMilliseconds,
+                        isRemoved: voiceNote.isRemoved,
+                        filename: nil,
+                        base64: voiceNote.data?.base64EncodedString()
+                    )
+                } else if export.version < 18 {
+                    export.cans[index].voiceNote = nil
+                }
             }
         }
 
@@ -2819,7 +3022,8 @@ nonisolated enum BackupRestorer {
             expeditionPackConflicts: expeditionAnalysis.conflicts,
             exactExpeditionPackIDs: expeditionAnalysis.exactIDs,
             packagingConflicts: packagingConflicts,
-            photoGalleriesByCanID: photoGalleriesByCanID
+            photoGalleriesByCanID: photoGalleriesByCanID,
+            voiceNotesByCanID: voiceNotesByCanID
         )
     }
 
@@ -3098,6 +3302,13 @@ nonisolated enum BackupRestorer {
             if let identity, let gallery = analysis.photoGalleriesByCanID[identity] {
                 try applyPreparedPhotoGallery(gallery, ownerCanSyncID: restoredCan.syncID, context: context)
             }
+            if analysis.export.version >= 18 {
+                try applyPreparedVoiceNote(
+                    analysis.voiceNotesByCanID[identity ?? restoredCan.syncID],
+                    ownerCanSyncID: restoredCan.syncID,
+                    context: context
+                )
+            }
             count += 1
         }
 
@@ -3115,6 +3326,13 @@ nonisolated enum BackupRestorer {
             if let identity, let gallery = analysis.photoGalleriesByCanID[identity] {
                 try applyPreparedPhotoGallery(
                     gallery,
+                    ownerCanSyncID: item.existing.syncID,
+                    context: context
+                )
+            }
+            if analysis.export.version >= 18 {
+                try applyPreparedVoiceNote(
+                    identity.flatMap { analysis.voiceNotesByCanID[$0] },
                     ownerCanSyncID: item.existing.syncID,
                     context: context
                 )
@@ -3268,6 +3486,7 @@ nonisolated enum BackupRestorer {
             // first keeps progress at zero until their exact scope and count are known.
             for can in deletions.cans {
                 try applyPreparedPhotoGallery([], ownerCanSyncID: can.syncID, context: context)
+                try deleteVoiceNoteRows(for: can.syncID, context: context)
                 context.delete(can)
                 reportMutation()
             }
@@ -3307,6 +3526,13 @@ nonisolated enum BackupRestorer {
                         context: context
                     )
                 }
+                if plan.export.version >= 18 {
+                    try applyPreparedVoiceNote(
+                        identity.flatMap { plan.voiceNotesByCanID[$0] },
+                        ownerCanSyncID: restoredCan.syncID,
+                        context: context
+                    )
+                }
                 restoredCount += 1
                 reportMutation()
             }
@@ -3325,6 +3551,13 @@ nonisolated enum BackupRestorer {
                 if let identity, let gallery = plan.photoGalleriesByCanID[identity] {
                     try applyPreparedPhotoGallery(
                         gallery,
+                        ownerCanSyncID: existing.syncID,
+                        context: context
+                    )
+                }
+                if plan.export.version >= 18 {
+                    try applyPreparedVoiceNote(
+                        identity.flatMap { plan.voiceNotesByCanID[$0] },
                         ownerCanSyncID: existing.syncID,
                         context: context
                     )
@@ -3371,12 +3604,12 @@ nonisolated enum BackupRestorer {
     ) throws {
         guard CollectionExporter.readableVersions.contains(plan.export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(plan.export.version) cannot be restored. Sipped restores versions 13 through 17 ZIP backups."
+                "Version \(plan.export.version) cannot be restored. Sipped restores versions 13 through 18 ZIP backups."
             )
         }
         guard let archivedScope = plan.export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, v15, v16, or v17 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13 through v18 ZIP backups can be restored."
             )
         }
         do {
@@ -3444,12 +3677,18 @@ nonisolated enum BackupRestorer {
             ? try context.fetch(FetchDescriptor<PackagingVariant>()) : []
         let existingVariantLinks = supportsPackaging
             ? try context.fetch(FetchDescriptor<PackagingVariantLink>()) : []
+        let existingPhotos = contextSupportsPhotoGallery(context)
+            ? try context.fetch(FetchDescriptor<CanPhotoAttachment>()) : []
+        let existingVoiceNotes = contextSupportsVoiceNotes(context)
+            ? try context.fetch(FetchDescriptor<CanVoiceNoteAttachment>()) : []
         guard existingCans.count == expected.cans.count,
+              existingPhotos.count == expected.photos.count,
               existingTags.count == expected.tags.count,
               existingPacks.count == expected.expeditionPacks.count,
               existingAssociations.count == expected.expeditionAssociations.count,
               existingFamilies.count == expected.drinkFamilies.count,
               existingVariants.count == expected.packagingVariants.count,
+              existingVoiceNotes.count == expected.voiceNotes.count,
               existingVariantLinks.count == expected.packagingVariantLinks.count else {
             throw BackupRestoreError.dataChangedDuringAnalysis
         }
@@ -3470,6 +3709,24 @@ nonisolated enum BackupRestorer {
         for fingerprint in expected.tags {
             guard let tag = tagsByID[fingerprint.persistentID],
                   BackupRestoreAnalysisSession.fingerprint(for: tag) == fingerprint else {
+                throw BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        let photosByID = Dictionary(uniqueKeysWithValues: existingPhotos.map {
+            ($0.persistentModelID, $0)
+        })
+        for fingerprint in expected.photos {
+            guard let photo = photosByID[fingerprint.persistentID],
+                  BackupRestoreAnalysisSession.fingerprint(for: photo) == fingerprint else {
+                throw BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        let voiceNotesByID = Dictionary(uniqueKeysWithValues: existingVoiceNotes.map {
+            ($0.persistentModelID, $0)
+        })
+        for fingerprint in expected.voiceNotes {
+            guard let note = voiceNotesByID[fingerprint.persistentID],
+                  BackupRestoreAnalysisSession.fingerprint(for: note) == fingerprint else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
         }
@@ -3954,6 +4211,10 @@ nonisolated enum BackupRestorer {
         context.container.schema.entitiesByName["PhotoAttachment"] != nil
     }
 
+    nonisolated private static func contextSupportsVoiceNotes(_ context: ModelContext) -> Bool {
+        context.container.schema.entitiesByName["VoiceNoteAttachment"] != nil
+    }
+
     nonisolated private static func applyPreparedPhotoGallery(
         _ gallery: [PreparedCanPhotoAttachment],
         ownerCanSyncID: UUID,
@@ -3983,6 +4244,112 @@ nonisolated enum BackupRestorer {
                 mutationRevision: photo.mutationRevision
             ))
         }
+    }
+
+    nonisolated private static func applyPreparedVoiceNote(
+        _ value: CanVoiceNoteValue?,
+        ownerCanSyncID: UUID,
+        context: ModelContext
+    ) throws {
+        guard contextSupportsVoiceNotes(context) else { return }
+        let descriptor = FetchDescriptor<CanVoiceNoteAttachment>(
+            predicate: #Predicate<CanVoiceNoteAttachment> { note in
+                note.ownerCanSyncID == ownerCanSyncID
+            }
+        )
+        let rows = try context.fetch(descriptor)
+        let latest = rows.max(by: voiceNoteModelPrecedes)
+        let identity = CanVoiceNotePolicy.stableIdentity(canSyncID: ownerCanSyncID)
+        let stable = rows.first(where: { $0.syncID == identity })
+        let resolved: CanVoiceNoteValue
+        if let value {
+            let latestValue = latest.map {
+                CanVoiceNoteValue(
+                    revision: $0.revision,
+                    mutationRevision: $0.mutationRevision,
+                    data: $0.audioData.map { Data($0) },
+                    durationMilliseconds: $0.durationMilliseconds,
+                    isRemoved: $0.isRemoved
+                )
+            }
+            if let latest, latestValue != value,
+               value.mutationRevision <= latest.mutationRevision {
+                // Explicit restore replacement is a new local mutation. Rebasing prevents an
+                // older delayed CloudKit asset with the previous clock from winning afterwards.
+                resolved = CanVoiceNoteValue(
+                    revision: UUID(),
+                    mutationRevision: latest.mutationRevision + 1,
+                    data: value.data,
+                    durationMilliseconds: value.durationMilliseconds,
+                    isRemoved: value.isRemoved
+                )
+            } else {
+                resolved = value
+            }
+        } else if let latest {
+            if latest.isRemoved {
+                resolved = CanVoiceNoteValue(
+                    revision: latest.revision,
+                    mutationRevision: latest.mutationRevision,
+                    data: nil,
+                    durationMilliseconds: 0,
+                    isRemoved: true
+                )
+            } else {
+                // A v18 replacement with no audio is an explicit deletion. Persisting a tombstone
+                // prevents a delayed CloudKit asset from resurrecting the removed recording.
+                resolved = CanVoiceNoteValue(
+                    revision: UUID(),
+                    mutationRevision: latest.mutationRevision + 1,
+                    data: nil,
+                    durationMilliseconds: 0,
+                    isRemoved: true
+                )
+            }
+        } else {
+            return
+        }
+        let target = stable ?? CanVoiceNoteAttachment(
+            syncID: identity,
+            ownerCanSyncID: ownerCanSyncID,
+            audioData: resolved.data,
+            durationMilliseconds: resolved.durationMilliseconds,
+            revision: resolved.revision,
+            mutationRevision: resolved.mutationRevision,
+            isRemoved: resolved.isRemoved
+        )
+        for duplicate in rows where duplicate !== target { context.delete(duplicate) }
+        if target.modelContext == nil { context.insert(target) }
+        target.audioData = resolved.isRemoved ? nil : resolved.data
+        target.durationMilliseconds = resolved.isRemoved ? 0 : resolved.durationMilliseconds
+        target.revision = resolved.revision
+        target.mutationRevision = resolved.mutationRevision
+        target.isRemoved = resolved.isRemoved
+        target.updatedAt = .now
+    }
+
+    nonisolated private static func deleteVoiceNoteRows(
+        for ownerCanSyncID: UUID,
+        context: ModelContext
+    ) throws {
+        guard contextSupportsVoiceNotes(context) else { return }
+        let descriptor = FetchDescriptor<CanVoiceNoteAttachment>(
+            predicate: #Predicate<CanVoiceNoteAttachment> { note in
+                note.ownerCanSyncID == ownerCanSyncID
+            }
+        )
+        for row in try context.fetch(descriptor) { context.delete(row) }
+    }
+
+    nonisolated private static func voiceNoteModelPrecedes(
+        _ lhs: CanVoiceNoteAttachment,
+        _ rhs: CanVoiceNoteAttachment
+    ) -> Bool {
+        if lhs.mutationRevision != rhs.mutationRevision {
+            return lhs.mutationRevision < rhs.mutationRevision
+        }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        return lhs.revision.uuidString < rhs.revision.uuidString
     }
 
     nonisolated private static func buildBackgroundCan(
@@ -4206,6 +4573,7 @@ nonisolated enum BackupRestorer {
         for can in try context.fetch(FetchDescriptor<Can>())
         where isInScope(brandIDRaw: can.brandIDRaw) && !incomingCanIDs.contains(can.syncID) {
             try applyPreparedPhotoGallery([], ownerCanSyncID: can.syncID, context: context)
+            try deleteVoiceNoteRows(for: can.syncID, context: context)
             context.delete(can)
         }
         for tag in try context.fetch(FetchDescriptor<Tag>())
@@ -4236,7 +4604,7 @@ nonisolated enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13, v14, v15, v16, or v17 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13 through v18 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -4281,7 +4649,7 @@ nonisolated enum BackupRestorer {
 
         guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped restores versions 13 through 17 ZIP backups."
+                "Version \(export.version) cannot be restored. Sipped restores versions 13 through 18 ZIP backups."
             )
         }
         return (export, entries)
@@ -5185,6 +5553,34 @@ nonisolated enum BackupRestorer {
                 throw BackupRestoreError.invalidFormat("A can photo contains invalid mutation metadata.")
             }
         }
+        if backupVersion < 18, export.voiceNote != nil {
+            throw BackupRestoreError.invalidFormat(
+                "A version \(backupVersion) backup cannot contain a voice note."
+            )
+        }
+        if let voiceNote = export.voiceNote {
+            guard voiceNote.mutationRevision >= 0 else {
+                throw BackupRestoreError.invalidFormat(
+                    "A voice note contains invalid mutation metadata."
+                )
+            }
+            if voiceNote.isRemoved {
+                guard voiceNote.durationMilliseconds == 0 else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A removed voice note contains a duration."
+                    )
+                }
+            } else {
+                guard voiceNote.durationMilliseconds > 0,
+                      voiceNote.durationMilliseconds <= Int64(
+                        (CanVoiceNotePolicy.maximumDuration * 1_000).rounded()
+                      ) else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A voice note has an invalid duration."
+                    )
+                }
+            }
+        }
     }
 
     private static func validate(
@@ -5291,6 +5687,57 @@ nonisolated enum BackupRestorer {
                 data: data
             )
         }
+    }
+
+    private static func referencedVoiceNote(
+        for export: CanExport,
+        entries: [String: Data]
+    ) throws -> CanVoiceNoteValue? {
+        guard let note = export.voiceNote else { return nil }
+        let data: Data?
+        if let filename = note.filename {
+            guard filename.hasPrefix("audio/"),
+                  filename.hasSuffix(".m4a"),
+                  !filename.contains(".."),
+                  !filename.hasPrefix("/"),
+                  let stored = entries[filename] else {
+                throw BackupRestoreError.invalidFormat(
+                    "A voice note references a missing or unsafe ZIP attachment."
+                )
+            }
+            data = stored
+        } else if let base64 = note.base64, let inline = Data(base64Encoded: base64) {
+            data = inline
+        } else {
+            data = nil
+        }
+
+        if note.isRemoved {
+            guard data == nil, note.durationMilliseconds == 0 else {
+                throw BackupRestoreError.invalidFormat(
+                    "A removed voice note still contains audio or a duration."
+                )
+            }
+        } else {
+            guard let data else {
+                throw BackupRestoreError.invalidFormat("A voice note has no readable audio data.")
+            }
+            do {
+                _ = try CanVoiceNotePolicy.validated(
+                    data: data,
+                    duration: TimeInterval(note.durationMilliseconds) / 1_000
+                )
+            } catch {
+                throw BackupRestoreError.invalidFormat(error.localizedDescription)
+            }
+        }
+        return CanVoiceNoteValue(
+            revision: note.revision,
+            mutationRevision: note.mutationRevision,
+            data: note.isRemoved ? nil : data,
+            durationMilliseconds: note.isRemoved ? 0 : note.durationMilliseconds,
+            isRemoved: note.isRemoved
+        )
     }
 
     private static func tagKey(_ name: String) -> String {
