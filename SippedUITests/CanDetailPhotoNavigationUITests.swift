@@ -126,6 +126,33 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         )) { _ in }
     }
 
+    func testRatingRemainsVisibleWhenOpenDetailReturnsFromStats() {
+        let ratedCanID = "61000000-0000-4000-8000-000000000001"
+        let app = launchPhotoFixture(routeCanID: ratedCanID)
+        let detail = app.descendants(matching: .any)[
+            "drink-detail.\(fixtureBrandID).\(ratedCanID)"
+        ]
+        let rating = app.descendants(matching: .any)["can-detail.main-rating"]
+        let decoration = app.staticTexts["can-detail.decorative-complete"]
+
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+        XCTAssertTrue(rating.waitForExistence(timeout: 5))
+        XCTAssertEqual(rating.value as? String, "4.5 out of 5 stars")
+
+        // Repeated round trips cover the same retained route instead of proving only a fresh push.
+        // Each Fridge reconstruction must install a new frame probe and finish its star entrance.
+        for _ in 0..<3 {
+            app.tabBars.buttons["Stats"].tap()
+            XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 8))
+
+            app.tabBars.buttons["Fridge"].tap()
+            XCTAssertTrue(detail.waitForExistence(timeout: 8))
+            XCTAssertTrue(rating.waitForExistence(timeout: 5))
+            XCTAssertEqual(rating.value as? String, "4.5 out of 5 stars")
+            XCTAssertTrue(decoration.waitForExistence(timeout: 5))
+        }
+    }
+
     func testRealisticUpperBoundRepeatedPhotoNavigationUsesMemoryCache() throws {
         // These are the third and fourth date-sorted tried records in Aurora. Keeping them above
         // the fold lets the test exercise the real Collection push while retaining a thumbnail and
