@@ -461,7 +461,11 @@ struct CanFormView: View {
                         photoSection
                     }
 
-                    formCard(title: "Details", systemImage: "square.and.pencil") {
+                    // The Details card contains the largest cluster of conditional controls. Keep
+                    // its concrete SwiftUI type out of the parent form metadata graph; on a real
+                    // iPhone, resolving that graph while presenting either Add Drink or Edit Can
+                    // can overflow Swift's runtime metadata decoder before the first frame.
+                    AnyView(formCard(title: "Details", systemImage: "square.and.pencil") {
                         VStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 8) {
@@ -571,7 +575,7 @@ struct CanFormView: View {
                                 }
                             }
                         }
-                    }
+                    })
 
                     if isEditing {
                         // Packaging is secondary record metadata. Keeping it out of new-can forms
