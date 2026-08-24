@@ -78,6 +78,10 @@ struct CanDetailView: View {
     @State private var catalogueState = CanDetailCatalogueState()
     @State private var renderedFrameRoute: CanDetailRouteIdentity?
     @State private var preparedRouteIdentity: CanDetailRouteIdentity?
+    // A route can disappear with Fridge and later return with the same durable identity. Rotating
+    // this token recreates the rendered-frame probe so restored detail content cannot reuse a
+    // probe that already fired before the intervening tab switch.
+    @State private var presentationID = UUID()
     @State private var localCacheInvalidationRevision = 0
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
     @State private var preparedDeletion: PreparedCanDeletion?
@@ -502,6 +506,7 @@ struct CanDetailView: View {
                 CanDetailTransitionPerformanceOverlay(
                     readiness: presentationReadiness,
                     routeIdentity: routeIdentity,
+                    presentationID: presentationID,
                     onFirstFrame: { presentedRoute in
                         // The display-link callback is the single gate for cache, catalogue,
                         // prefetch, and decoration tasks. A late A callback cannot unlock B.
@@ -1333,6 +1338,9 @@ struct CanDetailView: View {
     private func preparePresentation(for routeIdentity: CanDetailRouteIdentity) {
         guard preparedRouteIdentity != routeIdentity else { return }
         preparedRouteIdentity = routeIdentity
+        // The presentation token changes independently from the route because the same open drink
+        // is reconstructed when its Fridge tab returns from Stats or Settings.
+        presentationID = UUID()
         renderedFrameRoute = nil
         hasPlayedHeroEntrance = false
         catalogueState.begin(
@@ -1786,6 +1794,13 @@ private struct PoppingStarRatingDisplay: View {
             }
         }
         .sippedThemeResponsive()
+        // Treat the glyph row as one semantic rating so VoiceOver does not announce five unrelated
+        // SF Symbols. Hiding the zero-scale entrance state also makes visible readiness explicit.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Main Rating")
+        .accessibilityValue("\(rating.formatted()) out of \(maxRating) stars")
+        .accessibilityIdentifier("can-detail.main-rating")
+        .accessibilityHidden(!isActive)
     }
 
     private func starAnimation(for star: Int) -> Animation {

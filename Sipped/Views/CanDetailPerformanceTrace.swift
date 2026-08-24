@@ -594,6 +594,7 @@ enum CanDetailPerformanceTrace {
 struct CanDetailTransitionPerformanceOverlay: View {
     let readiness: CanDetailPresentationReadiness
     let routeIdentity: CanDetailRouteIdentity
+    let presentationID: UUID
     let onFirstFrame: @MainActor @Sendable (CanDetailRouteIdentity) -> Void
 
     var body: some View {
@@ -602,7 +603,9 @@ struct CanDetailTransitionPerformanceOverlay: View {
                 readiness.markCoreMetadataVisible(for: routeIdentity)
                 onFirstFrame(routeIdentity)
             }
-            .id("can-detail-frame-\(routeIdentity.rawValue)")
+            // The route may be unchanged after a tab round trip, while this presentation token is
+            // guaranteed to rotate. SwiftUI therefore installs a new one-shot frame observer.
+            .id("can-detail-frame-\(routeIdentity.rawValue)-\(presentationID.uuidString)")
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
 
