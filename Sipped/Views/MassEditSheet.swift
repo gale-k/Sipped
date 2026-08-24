@@ -425,6 +425,7 @@ struct MassEditSheet: View {
             try ExpeditionStore.invalidateAssociations(targeting: selectedCans, context: modelContext)
             for can in selectedCans {
                 ThumbnailCache.invalidate(for: can.persistentModelID)
+                try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
                 modelContext.delete(can)
             }
             try modelContext.saveWithRollback()

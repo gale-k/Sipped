@@ -1,12 +1,19 @@
 import SwiftUI
 
-struct CanPhotoViewerPresentation: Identifiable {
+struct CanPhotoViewerItem: Identifiable {
+    let id: UUID
     let request: DrinkDetailPhotoRequest
     let previewImage: PlatformImage
+}
 
-    // The request key includes can identity, photo revision, and viewer quality, so presentation
-    // identity changes whenever the underlying photo genuinely changes.
-    var id: String { request.cacheKey }
+struct CanPhotoViewerPresentation: Identifiable {
+    let items: [CanPhotoViewerItem]
+    let initialID: UUID
+
+    // The primary request key matches the detail header's transition source identity.
+    var id: String {
+        items.first(where: { $0.id == initialID })?.request.cacheKey ?? "empty"
+    }
 }
 
 nonisolated enum CanPhotoViewerGeometry {
@@ -58,6 +65,16 @@ nonisolated enum CanPhotoViewerGeometry {
     }
 }
 
+// The gallery deliberately decodes at most the selected page plus one neighbour on either side.
+// Keeping this calculation pure makes the memory bound directly regression-testable.
+nonisolated enum CanPhotoViewerGalleryPlanner {
+    static func adjacentIndices(selectedIndex: Int, count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        let selected = min(max(selectedIndex, 0), count - 1)
+        return Array(max(0, selected - 1)...min(count - 1, selected + 1))
+    }
+}
+
 struct CanPhotoViewer: View {
     let presentation: CanPhotoViewerPresentation
     let transitionNamespace: Namespace.ID
@@ -69,6 +86,7 @@ struct CanPhotoViewer: View {
     @StateObject private var photoLoader = DrinkDetailPhotoLoader()
     @State private var settledScale: CGFloat = CanPhotoViewerGeometry.minimumScale
     @State private var settledOffset: CGSize = .zero
+    @State private var selectedID: UUID
     @GestureState private var gestureScale: CGFloat = 1
     @GestureState private var gestureTranslation: CGSize = .zero
 
@@ -82,63 +100,38 @@ struct CanPhotoViewer: View {
         self.transitionNamespace = transitionNamespace
         self.onDismissRequested = onDismissRequested
         self.onImagePhaseChange = onImagePhaseChange
+        _selectedID = State(initialValue: presentation.initialID)
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let image = photoLoader.displayedPhoto(for: presentation.request)?.image
-                ?? presentation.previewImage
-            let effectiveScale = CanPhotoViewerGeometry.clampedScale(settledScale * gestureScale)
-            let proposedOffset = CGSize(
-                width: settledOffset.width + (effectiveScale > 1 ? gestureTranslation.width : 0),
-                height: settledOffset.height + (effectiveScale > 1 ? gestureTranslation.height : 0)
-            )
-            let effectiveOffset = CanPhotoViewerGeometry.clampedOffset(
-                proposedOffset,
-                imageSize: image.size,
-                viewportSize: proxy.size,
-                scale: effectiveScale
-            )
-
             ZStack {
-                platformImageView(image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(effectiveScale)
-                    .offset(effectiveOffset)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(magnifyGesture(imageSize: image.size, viewportSize: proxy.size))
-                    .simultaneousGesture(dragGesture(imageSize: image.size, viewportSize: proxy.size))
-                    .onTapGesture(count: 2) {
-                        toggleDoubleTapZoom(imageSize: image.size, viewportSize: proxy.size)
+                TabView(selection: $selectedID) {
+                    ForEach(presentation.items) { item in
+                        photoPage(item, viewportSize: proxy.size)
+                            .tag(item.id)
                     }
-                    .accessibilityLabel(presentation.request.accessibilityLabel)
-                    .accessibilityHint("Pinch or double-tap to zoom. Drag to move around when zoomed.")
-                    .accessibilityValue("Zoom \(Int((effectiveScale * 100).rounded())) percent")
-                    .accessibilityIdentifier("can-photo-viewer.image")
-                    .accessibilityZoomAction { action in
-                        adjustAccessibleZoom(
-                            direction: action.direction,
-                            imageSize: image.size,
-                            viewportSize: proxy.size
-                        )
-                    }
+                }
+                #if os(iOS)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                #endif
             }
             .clipped()
             .overlay(alignment: .topTrailing) {
                 closeButton
                     .padding(16)
             }
-            .onChange(of: proxy.size) { _, newSize in
-                // Window rotation and resizing can reduce the available pan range. Re-clamping the
-                // settled offset keeps the photo centred or within its new bounds.
-                settledOffset = CanPhotoViewerGeometry.clampedOffset(
-                    settledOffset,
-                    imageSize: image.size,
-                    viewportSize: newSize,
-                    scale: settledScale
-                )
+            .overlay(alignment: .top) {
+                if presentation.items.count > 1 {
+                    Text(positionDescription)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .padding(16)
+                        .accessibilityIdentifier("can-photo-viewer.position")
+                }
             }
         }
         .photoViewerBackdrop()
@@ -146,16 +139,22 @@ struct CanPhotoViewer: View {
         // presentation's interactive dismissal prevents that gesture from closing the viewer;
         // Close and Escape remain the deliberate dismissal controls.
         .interactiveDismissDisabled()
-        .task(id: presentation.request.cacheKey) {
-            // The same request-keyed loader used by the detail header upgrades the immediate preview
-            // to the viewer variant without introducing another decode or cache implementation.
-            await photoLoader.load(presentation.request)
+        .task(id: selectedID) {
+            // Load only the selected image and one neighbour on each side to bound decoded memory.
+            for item in adjacentItems {
+                guard !Task.isCancelled else { return }
+                await photoLoader.load(item.request)
+            }
         }
-        .onChange(of: photoLoader.resolvedPhase(for: presentation.request), initial: true) {
+        .onChange(of: selectedPhase, initial: true) {
             _, newPhase in
             // The fitted preview remains immediately visible; this callback measures only when the
             // separate 4096-pixel viewer request has actually become ready or unavailable.
             onImagePhaseChange?(newPhase)
+        }
+        .onChange(of: selectedID) { _, _ in
+            settledScale = CanPhotoViewerGeometry.minimumScale
+            settledOffset = .zero
         }
         .overlay(alignment: .topLeading) {
             // The fitted preview is immediately useful; the separate image callback above records
@@ -173,6 +172,74 @@ struct CanPhotoViewer: View {
             sourceID: presentation.id,
             namespace: transitionNamespace
         )
+    }
+
+    private var selectedItem: CanPhotoViewerItem {
+        presentation.items.first(where: { $0.id == selectedID }) ?? presentation.items[0]
+    }
+
+    private var selectedPhase: DrinkDetailPhotoPhase {
+        photoLoader.resolvedPhase(for: selectedItem.request)
+    }
+
+    private var selectedIndex: Int {
+        presentation.items.firstIndex(where: { $0.id == selectedID }) ?? 0
+    }
+
+    private var positionDescription: String {
+        "Photo \(selectedIndex + 1) of \(presentation.items.count)"
+    }
+
+    private var adjacentItems: [CanPhotoViewerItem] {
+        CanPhotoViewerGalleryPlanner.adjacentIndices(
+            selectedIndex: selectedIndex,
+            count: presentation.items.count
+        ).map { presentation.items[$0] }
+    }
+
+    @ViewBuilder
+    private func photoPage(_ item: CanPhotoViewerItem, viewportSize: CGSize) -> some View {
+        let image = photoLoader.displayedPhoto(for: item.request)?.image ?? item.previewImage
+        let effectiveScale = CanPhotoViewerGeometry.clampedScale(settledScale * gestureScale)
+        let proposedOffset = CGSize(
+            width: settledOffset.width + (effectiveScale > 1 ? gestureTranslation.width : 0),
+            height: settledOffset.height + (effectiveScale > 1 ? gestureTranslation.height : 0)
+        )
+        let effectiveOffset = CanPhotoViewerGeometry.clampedOffset(
+            proposedOffset,
+            imageSize: image.size,
+            viewportSize: viewportSize,
+            scale: effectiveScale
+        )
+
+        platformImageView(image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scaleEffect(effectiveScale)
+            .offset(effectiveOffset)
+            .contentShape(Rectangle())
+            .simultaneousGesture(magnifyGesture(imageSize: image.size, viewportSize: viewportSize))
+            // At the fitted scale the pager owns horizontal drags. Enabling image panning only
+            // after zoom prevents its drag recogniser from swallowing the gallery swipe gesture.
+            .simultaneousGesture(
+                dragGesture(imageSize: image.size, viewportSize: viewportSize),
+                isEnabled: settledScale > CanPhotoViewerGeometry.minimumScale
+            )
+            .onTapGesture(count: 2) {
+                toggleDoubleTapZoom(imageSize: image.size, viewportSize: viewportSize)
+            }
+            .accessibilityLabel(item.request.accessibilityLabel)
+            .accessibilityHint("Swipe left or right for photos. Pinch or double-tap to zoom.")
+            .accessibilityValue("\(positionDescription), zoom \(Int((effectiveScale * 100).rounded())) percent")
+            .accessibilityIdentifier("can-photo-viewer.image")
+            .accessibilityZoomAction { action in
+                adjustAccessibleZoom(
+                    direction: action.direction,
+                    imageSize: image.size,
+                    viewportSize: viewportSize
+                )
+            }
     }
 
     private var closeButton: some View {

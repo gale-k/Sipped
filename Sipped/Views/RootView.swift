@@ -103,6 +103,9 @@ struct RootView: View {
         .task {
             retireUntouchedLegacyBuiltInBrandsIfNeeded()
             migrateLegacyBrandDisplaySettingsIfNeeded()
+            // V8 adopts the legacy primary bytes after the lightweight schema migration. The
+            // operation is idempotent and deterministic across independently upgrading devices.
+            _ = try? CanPhotoGalleryStore.adoptLegacyPhotos(in: modelContext)
             await restoreStartupIfNeeded()
         }
         .task {
@@ -118,6 +121,9 @@ struct RootView: View {
             // ModelContext save during reconciliation. Invalidate the Settings value index from the
             // controller's explicit completion signal so same-row edits and photo hydration appear.
             settingsTaxonomyIndex.invalidateAfterExternalStoreCommit()
+            // A legacy Can may arrive from an older app after launch; seed its attachment once the
+            // managed import has committed so the gallery stays complete across mixed versions.
+            _ = try? CanPhotoGalleryStore.adoptLegacyPhotos(in: modelContext)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

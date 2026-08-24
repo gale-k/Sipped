@@ -1,15 +1,15 @@
 # iCloud-aware backup, import and restore
 
-Sipped backup version 16 is a manual, point-in-time ZIP snapshot of **data currently available on
+Sipped backup version 17 is a manual, point-in-time ZIP snapshot of **data currently available on
 this device**. It is available whether iCloud Sync is off, being set up, active, paused or
 unavailable. CloudKit synchronisation is not a backup and Sipped does not delay an export until
 CloudKit appears idle.
 
-The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14 and v15 backups
-remain readable, and normal v16 backups do not modify, replace or prune the preserved V3 store or
+The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14–v16 backups
+remain readable, and normal v17 backups do not modify, replace or prune the preserved V3 store or
 that safety archive.
 
-## What version 16 includes
+## What version 17 includes
 
 - Every can's immutable V4 `syncID`, legacy `backupID`, creation/update times, revision and photo
   revision. `backupID` is never the sole cross-device identity.
@@ -23,8 +23,8 @@ that safety archive.
 - Stable drink-family, packaging-variant and per-Can assignment records, including editable
   metadata, archive state, ordering, timestamps and revisions. Selected-brand exports contain only
   the referenced same-brand graph; preferences-only exports contain an empty graph.
-- Photos currently hydrated on this device as ZIP attachments. Thumbnails and other regenerable
-  caches are excluded.
+- Up to eight ordered photo attachments per Can with stable identity, primary selection and
+  mutation metadata. Versions 13–16 single photos restore as one byte-identical primary.
 - Portable brand preferences, fridge layout and the allow-listed portable app-preference records,
   including their deterministic IDs.
 
@@ -39,7 +39,7 @@ uploads and deletions can propagate to other devices.
 
 ### Merge
 
-Merge is the default. V16 matches cans by immutable `syncID`, keeps local-only records and adds
+Merge is the default. V17 matches cans by immutable `syncID`, keeps local-only records and adds
 records absent from this device. Changed matching records remain explicit preview conflicts and are
 skipped or replaced according to the person's choice. Re-importing the same archive is idempotent.
 V14 remains readable through its original stable-ID path. V13 remains readable through its legacy,
@@ -51,7 +51,8 @@ stable identity. Changed values appear as explicit **Skip** or **Replace** confl
 no packaging graph, so newly restored physical records remain unassigned; a legacy scope
 replacement also clears assignments in that replaced scope rather than inventing metadata.
 
-V16 structural validation runs before model mutation. Duplicate stable IDs, more than one live link
+V17 structural validation runs before model mutation. Duplicate stable IDs, malformed photo order
+or primary state, unsafe or missing photo attachments, more than one live packaging link
 for a Can, missing definitions or physical records, unresolved/deleted links, catalogue identity
 mismatches and cross-brand/cross-family ownership all fail closed.
 
@@ -59,7 +60,7 @@ mismatches and cross-brand/cross-family ownership all fail closed.
 
 Replace is available for v14 and newer backups and requires a second destructive confirmation.
 Before any preference or SwiftData mutation, Sipped writes and read-back verifies a complete local
-v16 recovery ZIP under Application Support. If checkpoint creation fails, the restore stops without
+v17 recovery ZIP under Application Support. If checkpoint creation fails, the restore stops without
 changing data.
 
 Replace reuses incoming sync IDs and deletes local records in the selected archive scope that are
@@ -84,7 +85,7 @@ Exports and imports are offline operations and never require CloudKit account ac
 assets or relationships can remain absent while CloudKit hydration is delayed; the export wording
 therefore never claims to represent the globally complete private database. Importing on two local
 test containers verifies stable-ID reuse, duplicate prevention and scoped deletion without using a
-production CloudKit environment. A v16 export does fail before writing if the locally available
+production CloudKit environment. A v17 export does fail before writing if the locally available
 packaging graph is structurally incomplete, because emitting an unrestorable recovery archive
 would be less safe than asking the person to retry after hydration.
 

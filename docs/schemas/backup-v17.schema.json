@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/backup-v17.schema.json",
+  "title": "Sipped backup v17 collection.json",
+  "type": "object",
+  "required": ["version", "exportDate", "cans", "tagNutrition", "backupScope", "packagingVariants"],
+  "properties": {
+    "version": {"const": 17},
+    "exportDate": {"type": "string", "format": "date-time"},
+    "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
+    "tagNutrition": {"type": "array"},
+    "backupScope": {"$ref": "backup-v16.schema.json#/$defs/scope"},
+    "packagingVariants": {"$ref": "backup-v16.schema.json#/$defs/packagingPayload"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "date": {"type": "string", "format": "date-time"},
+    "photo": {
+      "type": "object",
+      "required": [
+        "syncID", "revision", "order", "isPrimary", "createdAt", "updatedAt",
+        "mutationRevision", "filename"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "revision": {"$ref": "#/$defs/uuid"},
+        "order": {"type": "integer", "minimum": 0, "maximum": 7},
+        "isPrimary": {"type": "boolean"},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "mutationRevision": {"type": "integer", "minimum": 0},
+        "filename": {"type": "string", "pattern": "^images/photo-[^/]+\\.bin$"},
+        "base64": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "can": {
+      "type": "object",
+      "required": [
+        "syncID", "createdAt", "updatedAt", "revision", "photoRevision",
+        "id", "brandIDRaw", "name", "status", "dateAdded", "photos"
+      ],
+      "properties": {
+        "syncID": {"$ref": "#/$defs/uuid"},
+        "createdAt": {"$ref": "#/$defs/date"},
+        "updatedAt": {"$ref": "#/$defs/date"},
+        "revision": {"type": "integer", "minimum": 0},
+        "photoRevision": {"$ref": "#/$defs/uuid"},
+        "id": {"$ref": "#/$defs/uuid"},
+        "brandIDRaw": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "status": {"enum": ["Drank", "Bought", "Wishlist"]},
+        "dateAdded": {"$ref": "#/$defs/date"},
+        "photos": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/photo"}
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

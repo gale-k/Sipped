@@ -153,6 +153,32 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         }
     }
 
+    func testPhotoGallerySwipesInOrderAndReturnsToDetail() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001"
+        )
+        let photoButton = app.buttons["Photo of Alpha Portrait"]
+        XCTAssertTrue(photoButton.waitForExistence(timeout: 8))
+        photoButton.tap()
+
+        let viewerImage = app.images["can-photo-viewer.image"].firstMatch
+        let position = app.staticTexts["can-photo-viewer.position"]
+        XCTAssertTrue(viewerImage.waitForExistence(timeout: 5))
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertEqual(position.label, "Photo 1 of 3")
+
+        viewerImage.swipeLeft()
+        waitForLabel("Photo 2 of 3", on: position)
+        app.images["can-photo-viewer.image"].firstMatch.swipeLeft()
+        waitForLabel("Photo 3 of 3", on: position)
+        app.images["can-photo-viewer.image"].firstMatch.swipeRight()
+        waitForLabel("Photo 2 of 3", on: position)
+
+        app.buttons["can-photo-viewer.close"].tap()
+        XCTAssertTrue(photoButton.waitForExistence(timeout: 5))
+        XCTAssertFalse(position.exists)
+    }
+
     func testRealisticUpperBoundRepeatedPhotoNavigationUsesMemoryCache() throws {
         // These are the third and fourth date-sorted tried records in Aurora. Keeping them above
         // the fold lets the test exercise the real Collection push while retaining a thumbnail and

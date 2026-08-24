@@ -135,6 +135,9 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
     var size: String?
     var photoFilename: String?
     var photoBase64: String?
+    // V17 stores the complete ordered gallery. Older readable versions decode nil and continue
+    // through photoFilename/photoBase64 as one primary image.
+    var photos: [CanPhotoAttachmentExport]?
 
     enum CodingKeys: String, CodingKey {
         case syncID, createdAt, updatedAt, revision, photoRevision
@@ -142,7 +145,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         case name, flavourTags, editionTags, specialTags, status, buyAgain, rating
         case tasteRating, canDesignRating, chaosRating, emotionalAttachmentRating
         case notes, story, hasStory, hasTexture
-        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64
+        case dateAdded, dateBought, dateDrank, customPrice, customCaffeineMilligrams, customTaurineMilligrams, customSugarGrams, customSizeMilliliters, isFavourite, shelfNames, contextTags, occasionTag, moodTag, occasionTags, moodTags, temperature, size, photoFilename, photoBase64, photos
     }
 
     init(syncID: UUID? = nil, createdAt: Date? = nil, updatedAt: Date? = nil,
@@ -155,7 +158,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
          chaosRating: Double?, emotionalAttachmentRating: Double?, notes: String, story: String,
          hasStory: Bool = true, hasTexture: Bool = false, dateAdded: Date,
          dateBought: Date?, dateDrank: Date?, customPrice: Double?, customCaffeineMilligrams: Int?, customTaurineMilligrams: Int?, customSugarGrams: Int?, customSizeMilliliters: Int?, isFavourite: Bool, shelfNames: [String],
-        contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?) {
+        contextTags: [String], occasionTag: String?, moodTag: String?, occasionTags: [String] = [], moodTags: [String] = [], temperature: String?, size: String?, photoFilename: String?, photoBase64: String?, photos: [CanPhotoAttachmentExport]? = nil) {
         self.syncID = syncID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -200,6 +203,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         self.size = size
         self.photoFilename = photoFilename
         self.photoBase64 = photoBase64
+        self.photos = photos
     }
 
     init(from decoder: Decoder) throws {
@@ -250,6 +254,7 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         size = try c.decodeIfPresent(String.self, forKey: .size)
         photoFilename = try c.decodeIfPresent(String.self, forKey: .photoFilename)
         photoBase64 = try c.decodeIfPresent(String.self, forKey: .photoBase64)
+        photos = try c.decodeIfPresent([CanPhotoAttachmentExport].self, forKey: .photos)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -298,16 +303,29 @@ nonisolated struct CanExport: Codable, Equatable, Sendable {
         try c.encodeIfPresent(size, forKey: .size)
         try c.encodeIfPresent(photoFilename, forKey: .photoFilename)
         try c.encodeIfPresent(photoBase64, forKey: .photoBase64)
+        try c.encodeIfPresent(photos, forKey: .photos)
     }
+}
+
+nonisolated struct CanPhotoAttachmentExport: Codable, Equatable, Sendable {
+    var syncID: UUID
+    var revision: UUID
+    var order: Int
+    var isPrimary: Bool
+    var createdAt: Date
+    var updatedAt: Date
+    var mutationRevision: Int64
+    var filename: String?
+    var base64: String?
 }
 
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 16
+    nonisolated static let currentVersion = 17
     // V13 remains the merge-only legacy contract, while v14 carries the first complete V4
     // mutation clocks. V15 changes Expedition identity semantics; V16 adds packaging variants.
-    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, currentVersion]
+    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, 16, currentVersion]
 
     nonisolated struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -363,6 +381,18 @@ enum CollectionExporter {
         var temperature: String?
         var size: String?
         var photoData: Data?
+        var photos: [PhotoSnapshot] = []
+    }
+
+    nonisolated struct PhotoSnapshot: Sendable, Equatable {
+        var syncID: UUID
+        var revision: UUID
+        var order: Int
+        var isPrimary: Bool
+        var createdAt: Date
+        var updatedAt: Date
+        var mutationRevision: Int64
+        var data: Data
     }
 
     nonisolated static func makeZipData(
@@ -398,7 +428,7 @@ enum CollectionExporter {
         for (index, can) in snapshot.cans.enumerated() {
             if index.isMultiple(of: 32) { try cancellationCheck() }
             let photoFilename: String?
-            if let photoData = can.photoData {
+            if version < 17, let photoData = can.photoData {
                 // Legacy stores can contain more than one record with the same backup ID. Include
                 // the content hash so those records receive distinct, deterministic ZIP paths
                 // without rewriting the user's preserved identity. Identical photos safely share
@@ -418,6 +448,31 @@ enum CollectionExporter {
             }
 
             var export = canExport(for: can, photoFilename: photoFilename)
+            if version >= 17 {
+                let gallery = can.photos.isEmpty
+                    ? legacyPhotoSnapshots(for: can)
+                    : can.photos.sorted(by: photoSnapshotPrecedes)
+                export.photos = try gallery.map { photo in
+                    let photoHash = SHA256.hash(data: photo.data)
+                        .map { String(format: "%02x", $0) }.joined()
+                    let filename = "images/photo-\(photo.syncID.uuidString.lowercased())-\(photoHash).bin"
+                    if let existing = imageEntries[filename], existing != photo.data {
+                        throw StoredZipArchive.ZipError.invalidArchive
+                    }
+                    imageEntries[filename] = photo.data
+                    return CanPhotoAttachmentExport(
+                        syncID: photo.syncID,
+                        revision: photo.revision,
+                        order: photo.order,
+                        isPrimary: photo.isPrimary,
+                        createdAt: photo.createdAt,
+                        updatedAt: photo.updatedAt,
+                        mutationRevision: photo.mutationRevision,
+                        filename: filename,
+                        base64: nil
+                    )
+                }
+            }
             if version < 14 {
                 export.syncID = nil
                 export.createdAt = nil
@@ -432,7 +487,7 @@ enum CollectionExporter {
         if version >= 16 {
             guard let payload = snapshot.packagingVariants else {
                 throw PackagingVariantBackupValidator.ValidationError.invalid(
-                    "A version 16 backup requires a packaging-variant payload."
+                    "A version 16 or newer backup requires a packaging-variant payload."
                 )
             }
             // Refuse to write an archive from a partially hydrated or malformed graph. Failing
@@ -536,6 +591,7 @@ enum CollectionExporter {
     static func makeSnapshot(
         from cans: [Can],
         tags: [Tag],
+        photoAttachments: [CanPhotoAttachment] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -570,9 +626,10 @@ enum CollectionExporter {
         let projectedHistory: AchievementNotificationHistoryDocument? = nil
 
         // Snapshot SwiftData models on the main actor before export work moves to a background task.
+        let photosByOwner = Dictionary(grouping: photoAttachments, by: \.ownerCanSyncID)
         return Snapshot(
             cans: projected.cans
-                .map { canSnapshot(for: $0) }
+                .map { canSnapshot(for: $0, photos: photosByOwner[$0.syncID] ?? []) }
                 .sorted(by: canSnapshotPrecedes),
             // Tags are first-class collection data, including unused tags and their edition settings.
             tagNutrition: tagExports(from: projected.tags),
@@ -599,6 +656,7 @@ enum CollectionExporter {
     static func makeSnapshotResponsively(
         from cans: [Can],
         tags: [Tag],
+        photoAttachments: [CanPhotoAttachment] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -633,10 +691,11 @@ enum CollectionExporter {
         _ = achievementNotificationHistory
 
         let boundedBatchSize = max(1, batchSize)
+        let photosByOwner = Dictionary(grouping: photoAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [CanSnapshot] = []
         canSnapshots.reserveCapacity(projected.cans.count)
         for (index, can) in projected.cans.enumerated() {
-            canSnapshots.append(canSnapshot(for: can))
+            canSnapshots.append(canSnapshot(for: can, photos: photosByOwner[can.syncID] ?? []))
             if (index + 1).isMultiple(of: boundedBatchSize) {
                 // SwiftData values are copied only on their owning actor; yielding between bounded
                 // groups lets navigation and progress rendering continue during a large checkpoint.
@@ -946,7 +1005,7 @@ enum CollectionExporter {
         can.displayDateBought
     }
 
-    static func canSnapshot(for can: Can) -> CanSnapshot {
+    static func canSnapshot(for can: Can, photos: [CanPhotoAttachment] = []) -> CanSnapshot {
         CanSnapshot(
             syncID: can.syncID,
             createdAt: can.createdAt,
@@ -992,7 +1051,22 @@ enum CollectionExporter {
             moodTags: can.displayMoodTags,
             temperature: can.temperature?.rawValue,
             size: can.displaySize.rawValue,
-            photoData: can.photoData.map { Data($0) }
+            photoData: can.photoData.map { Data($0) },
+            photos: photos.sorted {
+                if $0.order != $1.order { return $0.order < $1.order }
+                return $0.syncID.uuidString < $1.syncID.uuidString
+            }.map {
+                PhotoSnapshot(
+                    syncID: $0.syncID,
+                    revision: $0.revision,
+                    order: $0.order,
+                    isPrimary: $0.isPrimary,
+                    createdAt: $0.createdAt,
+                    updatedAt: $0.updatedAt,
+                    mutationRevision: $0.mutationRevision,
+                    data: Data($0.photoData)
+                )
+            }
         )
     }
 
@@ -1044,7 +1118,8 @@ enum CollectionExporter {
             moodTags: can.moodTags ?? can.moodTagRaw.map { [$0] } ?? [],
             temperature: can.temperatureRaw,
             size: can.sizeRaw,
-            photoData: can.photoData.map { Data($0) }
+            photoData: can.photoData.map { Data($0) },
+            photos: []
         )
     }
 
@@ -1123,8 +1198,31 @@ enum CollectionExporter {
             temperature: can.temperature,
             size: can.size,
             photoFilename: photoFilename,
-            photoBase64: includeInlinePhoto ? can.photoData?.base64EncodedString() : nil
+            photoBase64: includeInlinePhoto ? can.photoData?.base64EncodedString() : nil,
+            photos: nil
         )
+    }
+
+    nonisolated private static func photoSnapshotPrecedes(
+        _ lhs: PhotoSnapshot,
+        _ rhs: PhotoSnapshot
+    ) -> Bool {
+        if lhs.order != rhs.order { return lhs.order < rhs.order }
+        return lhs.syncID.uuidString < rhs.syncID.uuidString
+    }
+
+    nonisolated private static func legacyPhotoSnapshots(for can: CanSnapshot) -> [PhotoSnapshot] {
+        guard let data = can.photoData else { return [] }
+        return [PhotoSnapshot(
+            syncID: CanPhotoGalleryStore.legacyIdentity(canSyncID: can.syncID),
+            revision: can.photoRevision,
+            order: 0,
+            isPrimary: true,
+            createdAt: can.createdAt,
+            updatedAt: can.updatedAt,
+            mutationRevision: can.revision,
+            data: data
+        )]
     }
 
     private static func tagExports(from tags: [Tag]) -> [TagNutritionExport] {
@@ -1226,6 +1324,12 @@ nonisolated struct BackupRestoreFingerprintTag: Equatable, Sendable {
     let value: TagNutritionExport
 }
 
+nonisolated struct BackupRestoreFingerprintPhoto: Equatable, Sendable {
+    let persistentID: PersistentIdentifier
+    let ownerCanSyncID: UUID
+    let value: PreparedCanPhotoAttachment
+}
+
 nonisolated struct BackupRestoreFingerprintPack: Equatable, Sendable {
     let persistentID: PersistentIdentifier
     let value: ExpeditionPackBackup
@@ -1257,6 +1361,7 @@ nonisolated struct BackupRestoreFingerprintVariantLink: Equatable, Sendable {
 // unused-tag edits and cross-context changes that duplicate matching alone does not inspect.
 nonisolated struct BackupRestoreStoreFingerprint: Sendable {
     let cans: [BackupRestoreFingerprintCan]
+    let photos: [BackupRestoreFingerprintPhoto]
     let tags: [BackupRestoreFingerprintTag]
     let expeditionPacks: [BackupRestoreFingerprintPack]
     let expeditionAssociations: [BackupRestoreFingerprintAssociation]
@@ -1268,6 +1373,17 @@ nonisolated struct BackupRestoreStoreFingerprint: Sendable {
 nonisolated struct PreparedBackupRestoreCan: Sendable {
     let incoming: CanExport
     let photoData: Data?
+}
+
+nonisolated struct PreparedCanPhotoAttachment: Equatable, Sendable {
+    let syncID: UUID
+    let revision: UUID
+    let order: Int
+    let isPrimary: Bool
+    let createdAt: Date
+    let updatedAt: Date
+    let mutationRevision: Int64
+    let data: Data
 }
 
 nonisolated struct PreparedBackupRestoreConflict: Sendable {
@@ -1308,6 +1424,7 @@ nonisolated struct PreparedBackupRestoreAnalysis: Sendable {
     let expeditionPackConflicts: [PreparedExpeditionPackRestoreConflict]
     let exactExpeditionPackIDs: Set<UUID>
     let packagingConflicts: [PackagingRestoreConflict]
+    let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
 }
 
 nonisolated struct BackupRestoreCommitReplacement: Sendable {
@@ -1327,6 +1444,7 @@ nonisolated struct BackupRestoreCommitPlan: Sendable {
     let mode: BackupRestoreMode
     let sourceFingerprint: BackupRestoreStoreFingerprint?
     let replacingPackagingConflictIDs: Set<String>
+    let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
 }
 
 nonisolated struct BackupRestoreAnalysisProgress: Equatable, Sendable {
@@ -1363,6 +1481,7 @@ struct BackupRestoreAnalysis: Identifiable {
     // invalidated before commit. Tests and legacy in-process callers may omit it explicitly.
     let validationSession: BackupRestoreAnalysisSession?
     let sourceFingerprint: BackupRestoreStoreFingerprint?
+    let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
 
     var exactExpeditionPackCount: Int { exactExpeditionPackIDs.count }
 
@@ -1376,7 +1495,8 @@ struct BackupRestoreAnalysis: Identifiable {
         exactExpeditionPackIDs: Set<UUID> = [],
         packagingConflicts: [PackagingRestoreConflict] = [],
         validationSession: BackupRestoreAnalysisSession? = nil,
-        sourceFingerprint: BackupRestoreStoreFingerprint? = nil
+        sourceFingerprint: BackupRestoreStoreFingerprint? = nil,
+        photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]] = [:]
     ) {
         self.export = export
         self.scope = scope
@@ -1388,6 +1508,7 @@ struct BackupRestoreAnalysis: Identifiable {
         self.packagingConflicts = packagingConflicts
         self.validationSession = validationSession
         self.sourceFingerprint = sourceFingerprint
+        self.photoGalleriesByCanID = photoGalleriesByCanID
     }
 
     var includedBrandIDs: [BrandID] {
@@ -1431,6 +1552,7 @@ struct BackupRestoreAnalysis: Identifiable {
 
     func validateCurrentStoreResponsively(
         cans: [Can],
+        photoAttachments: [CanPhotoAttachment] = [],
         expeditionPacks: [ExpeditionPack],
         expeditionAssociations: [GlobalDrinkAssociation],
         tags: [Tag] = [],
@@ -1440,6 +1562,7 @@ struct BackupRestoreAnalysis: Identifiable {
     ) async throws {
         try await validationSession?.validateResponsively(
             currentCans: cans,
+            currentPhotoAttachments: photoAttachments,
             currentExpeditionPacks: expeditionPacks,
             currentExpeditionAssociations: expeditionAssociations,
             currentTags: tags,
@@ -1508,7 +1631,8 @@ struct BackupRestoreAnalysis: Identifiable {
             sourceFingerprint: sourceFingerprint,
             replacingPackagingConflictIDs: mode == .replace
                 ? Set(packagingConflicts.map(\.id))
-                : replacingPackagingConflictIDs
+                : replacingPackagingConflictIDs,
+            photoGalleriesByCanID: photoGalleriesByCanID
         )
     }
 }
@@ -1524,6 +1648,7 @@ struct BackupRestoreAnalysisSession {
 
     init(
         existingCans: [Can],
+        existingPhotoAttachments: [CanPhotoAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
         existingTags: [Tag] = [],
@@ -1531,6 +1656,7 @@ struct BackupRestoreAnalysisSession {
         existingPackagingVariants: [PackagingVariant] = [],
         existingPackagingVariantLinks: [PackagingVariantLink] = []
     ) {
+        let photosByOwner = Dictionary(grouping: existingPhotoAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [BackupRestoreExistingCanSnapshot] = []
         var canPersistentIDs: [UUID: PersistentIdentifier] = [:]
         var canFingerprints: [BackupRestoreFingerprintCan] = []
@@ -1540,7 +1666,10 @@ struct BackupRestoreAnalysisSession {
             let token = UUID()
             canSnapshots.append(BackupRestoreExistingCanSnapshot(
                 token: token,
-                value: CollectionExporter.canSnapshot(for: can)
+                value: CollectionExporter.canSnapshot(
+                    for: can,
+                    photos: photosByOwner[can.syncID] ?? []
+                )
             ))
             canPersistentIDs[token] = can.persistentModelID
             canFingerprints.append(Self.fingerprint(for: can))
@@ -1580,6 +1709,7 @@ struct BackupRestoreAnalysisSession {
         expeditionPackPersistentIDsByToken = packPersistentIDs
         storeFingerprint = BackupRestoreStoreFingerprint(
             cans: canFingerprints,
+            photos: existingPhotoAttachments.map(Self.fingerprint(for:)),
             tags: existingTags.map(Self.fingerprint(for:)),
             expeditionPacks: zip(existingExpeditionPacks, expeditionBackup.packs).map {
                 Self.fingerprint(for: $0.0, backup: $0.1)
@@ -1598,6 +1728,7 @@ struct BackupRestoreAnalysisSession {
 
     static func capture(
         existingCans: [Can],
+        existingPhotoAttachments: [CanPhotoAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack],
         existingExpeditionAssociations: [GlobalDrinkAssociation],
         existingTags: [Tag] = [],
@@ -1608,6 +1739,7 @@ struct BackupRestoreAnalysisSession {
     ) async throws -> BackupRestoreAnalysisSession {
         // Yield between small MainActor batches. SwiftData remains isolated correctly, while a
         // large local collection cannot monopolise an animation frame just to make snapshots.
+        let photosByOwner = Dictionary(grouping: existingPhotoAttachments, by: \.ownerCanSyncID)
         var canSnapshots: [BackupRestoreExistingCanSnapshot] = []
         var canPersistentIDs: [UUID: PersistentIdentifier] = [:]
         var canFingerprints: [BackupRestoreFingerprintCan] = []
@@ -1621,7 +1753,10 @@ struct BackupRestoreAnalysisSession {
             let token = UUID()
             canSnapshots.append(BackupRestoreExistingCanSnapshot(
                 token: token,
-                value: CollectionExporter.canSnapshot(for: can)
+                value: CollectionExporter.canSnapshot(
+                    for: can,
+                    photos: photosByOwner[can.syncID] ?? []
+                )
             ))
             canPersistentIDs[token] = can.persistentModelID
             canFingerprints.append(fingerprint(for: can))
@@ -1673,6 +1808,7 @@ struct BackupRestoreAnalysisSession {
             expeditionPackPersistentIDsByToken: packPersistentIDs,
             storeFingerprint: BackupRestoreStoreFingerprint(
                 cans: canFingerprints,
+                photos: existingPhotoAttachments.map(fingerprint(for:)),
                 tags: tagFingerprints,
                 expeditionPacks: zip(
                     existingExpeditionPacks,
@@ -1708,6 +1844,7 @@ struct BackupRestoreAnalysisSession {
     func materialize(
         _ prepared: PreparedBackupRestoreAnalysis,
         currentCans: [Can],
+        currentPhotoAttachments: [CanPhotoAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1717,6 +1854,7 @@ struct BackupRestoreAnalysisSession {
     ) throws -> BackupRestoreAnalysis {
         try validate(
             currentCans: currentCans,
+            currentPhotoAttachments: currentPhotoAttachments,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
             currentTags: currentTags,
@@ -1734,6 +1872,7 @@ struct BackupRestoreAnalysisSession {
     func materializeResponsively(
         _ prepared: PreparedBackupRestoreAnalysis,
         currentCans: [Can],
+        currentPhotoAttachments: [CanPhotoAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1743,6 +1882,7 @@ struct BackupRestoreAnalysisSession {
     ) async throws -> BackupRestoreAnalysis {
         try await validateResponsively(
             currentCans: currentCans,
+            currentPhotoAttachments: currentPhotoAttachments,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
             currentTags: currentTags,
@@ -1759,6 +1899,7 @@ struct BackupRestoreAnalysisSession {
 
     func validate(
         currentCans: [Can],
+        currentPhotoAttachments: [CanPhotoAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1772,6 +1913,7 @@ struct BackupRestoreAnalysisSession {
         )
         try validateFingerprint(
             currentCans: currentCans,
+            currentPhotoAttachments: currentPhotoAttachments,
             currentTags: currentTags,
             currentExpeditionPacks: currentExpeditionPacks,
             currentExpeditionAssociations: currentExpeditionAssociations,
@@ -1784,6 +1926,7 @@ struct BackupRestoreAnalysisSession {
 
     func validateResponsively(
         currentCans: [Can],
+        currentPhotoAttachments: [CanPhotoAttachment] = [],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
         currentTags: [Tag] = [],
@@ -1793,6 +1936,9 @@ struct BackupRestoreAnalysisSession {
         batchSize: Int = 32
     ) async throws {
         let currentCansByID = Dictionary(uniqueKeysWithValues: currentCans.map {
+            ($0.persistentModelID, $0)
+        })
+        let currentPhotosByID = Dictionary(uniqueKeysWithValues: currentPhotoAttachments.map {
             ($0.persistentModelID, $0)
         })
         let currentTagsByID = Dictionary(uniqueKeysWithValues: currentTags.map {
@@ -1814,6 +1960,7 @@ struct BackupRestoreAnalysisSession {
             currentPackagingVariantLinks.map { ($0.persistentModelID, $0) }
         )
         guard currentCans.count == storeFingerprint.cans.count,
+              currentPhotoAttachments.count == storeFingerprint.photos.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
@@ -1834,6 +1981,12 @@ struct BackupRestoreAnalysisSession {
             if (index + 1).isMultiple(of: boundedBatchSize) {
                 try Task.checkCancellation()
                 await Task.yield()
+            }
+        }
+        for expected in storeFingerprint.photos {
+            guard let current = currentPhotosByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
         }
         for (index, expected) in storeFingerprint.tags.enumerated() {
@@ -1898,6 +2051,7 @@ struct BackupRestoreAnalysisSession {
 
     private func validateFingerprint(
         currentCans: [Can],
+        currentPhotoAttachments: [CanPhotoAttachment],
         currentTags: [Tag],
         currentExpeditionPacks: [ExpeditionPack],
         currentExpeditionAssociations: [GlobalDrinkAssociation],
@@ -1908,6 +2062,9 @@ struct BackupRestoreAnalysisSession {
     ) throws {
         let currentCansByID = Dictionary(uniqueKeysWithValues:
             currentCans.map { ($0.persistentModelID, $0) }
+        )
+        let currentPhotosByID = Dictionary(uniqueKeysWithValues:
+            currentPhotoAttachments.map { ($0.persistentModelID, $0) }
         )
         let currentTagsByID = Dictionary(uniqueKeysWithValues:
             currentTags.map { ($0.persistentModelID, $0) }
@@ -1928,6 +2085,7 @@ struct BackupRestoreAnalysisSession {
             currentPackagingVariantLinks.map { ($0.persistentModelID, $0) }
         )
         guard currentCans.count == storeFingerprint.cans.count,
+              currentPhotoAttachments.count == storeFingerprint.photos.count,
               currentTags.count == storeFingerprint.tags.count,
               currentExpeditionPacks.count == storeFingerprint.expeditionPacks.count,
               currentExpeditionAssociations.count
@@ -1940,6 +2098,12 @@ struct BackupRestoreAnalysisSession {
         }
         for expected in storeFingerprint.cans {
             guard let current = currentCansByID[expected.persistentID],
+                  Self.fingerprint(for: current) == expected else {
+                throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
+            }
+        }
+        for expected in storeFingerprint.photos {
+            guard let current = currentPhotosByID[expected.persistentID],
                   Self.fingerprint(for: current) == expected else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
@@ -2039,7 +2203,8 @@ struct BackupRestoreAnalysisSession {
             exactExpeditionPackIDs: prepared.exactExpeditionPackIDs,
             packagingConflicts: prepared.packagingConflicts,
             validationSession: self,
-            sourceFingerprint: storeFingerprint
+            sourceFingerprint: storeFingerprint,
+            photoGalleriesByCanID: prepared.photoGalleriesByCanID
         )
     }
 
@@ -2067,6 +2232,25 @@ struct BackupRestoreAnalysisSession {
         BackupRestoreFingerprintTag(
             persistentID: tag.persistentModelID,
             value: CollectionExporter.storeFingerprintTagSnapshot(for: tag)
+        )
+    }
+
+    nonisolated fileprivate static func fingerprint(
+        for photo: CanPhotoAttachment
+    ) -> BackupRestoreFingerprintPhoto {
+        BackupRestoreFingerprintPhoto(
+            persistentID: photo.persistentModelID,
+            ownerCanSyncID: photo.ownerCanSyncID,
+            value: PreparedCanPhotoAttachment(
+                syncID: photo.syncID,
+                revision: photo.revision,
+                order: photo.order,
+                isPrimary: photo.isPrimary,
+                createdAt: photo.createdAt,
+                updatedAt: photo.updatedAt,
+                mutationRevision: photo.mutationRevision,
+                data: Data(photo.photoData)
+            )
         )
     }
 
@@ -2317,6 +2501,7 @@ nonisolated enum BackupRestorer {
     static func analyze(
         at url: URL,
         existingCans: [Can],
+        existingPhotoAttachments: [CanPhotoAttachment] = [],
         existingExpeditionPacks: [ExpeditionPack] = [],
         existingExpeditionAssociations: [GlobalDrinkAssociation] = [],
         existingTags: [Tag] = [],
@@ -2326,6 +2511,7 @@ nonisolated enum BackupRestorer {
     ) throws -> BackupRestoreAnalysis {
         let session = BackupRestoreAnalysisSession(
             existingCans: existingCans,
+            existingPhotoAttachments: existingPhotoAttachments,
             existingExpeditionPacks: existingExpeditionPacks,
             existingExpeditionAssociations: existingExpeditionAssociations,
             existingTags: existingTags,
@@ -2337,6 +2523,7 @@ nonisolated enum BackupRestorer {
         return try session.materialize(
             prepared,
             currentCans: existingCans,
+            currentPhotoAttachments: existingPhotoAttachments,
             currentExpeditionPacks: existingExpeditionPacks,
             currentExpeditionAssociations: existingExpeditionAssociations,
             currentTags: existingTags,
@@ -2364,7 +2551,7 @@ nonisolated enum BackupRestorer {
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, v15, or v16 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13, v14, v15, v16, or v17 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
@@ -2455,6 +2642,7 @@ nonisolated enum BackupRestorer {
         }
 
         var validatedPhotoData: [Data?] = []
+        var photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]] = [:]
         var newCans: [PreparedBackupRestoreCan] = []
         var duplicates: [PreparedBackupRestoreConflict] = []
         var exactDuplicateCount = 0
@@ -2462,7 +2650,30 @@ nonisolated enum BackupRestorer {
         validatedPhotoData.reserveCapacity(export.cans.count)
         for (index, canExport) in export.cans.enumerated() {
             if index.isMultiple(of: 32) { try Task.checkCancellation() }
-            validatedPhotoData.append(try referencedPhotoData(for: canExport, entries: parsed.entries))
+            let decodedGallery = try referencedPhotoGallery(for: canExport, entries: parsed.entries)
+            let primaryData: Data?
+            if let galleryPrimary = decodedGallery.first(where: \.isPrimary)?.data {
+                primaryData = galleryPrimary
+            } else {
+                primaryData = try referencedPhotoData(for: canExport, entries: parsed.entries)
+            }
+            validatedPhotoData.append(primaryData)
+            if let identity = canExport.syncID ?? canExport.id {
+                // Older archives become a one-photo gallery without altering their primary bytes.
+                let gallery = decodedGallery.isEmpty && primaryData != nil
+                    ? [PreparedCanPhotoAttachment(
+                        syncID: CanPhotoGalleryStore.legacyIdentity(canSyncID: identity),
+                        revision: canExport.photoRevision ?? UUID(),
+                        order: 0,
+                        isPrimary: true,
+                        createdAt: canExport.createdAt ?? canExport.dateAdded,
+                        updatedAt: canExport.updatedAt ?? canExport.dateAdded,
+                        mutationRevision: canExport.revision ?? 0,
+                        data: primaryData!
+                    )]
+                    : decodedGallery
+                photoGalleriesByCanID[identity] = gallery
+            }
         }
 
         // Existing stores can contain preserved duplicate IDs. Restore matches exact records
@@ -2517,7 +2728,12 @@ nonisolated enum BackupRestorer {
                     !matchedExistingTokens.contains($0.token)
                 }
                 if let exact = unmatched.first(where: {
-                    isExactDuplicate(existing: $0.value, incoming: canExport, photoData: photoData)
+                    isExactDuplicate(
+                        existing: $0.value,
+                        incoming: canExport,
+                        photoData: photoData,
+                        photoGallery: photoGalleriesByCanID[id] ?? []
+                    )
                 }) {
                     // Match malformed duplicate IDs one-to-one by complete record and image
                     // content. This recognises a freshly exported archive without guessing which
@@ -2543,7 +2759,12 @@ nonisolated enum BackupRestorer {
                 existing = nil
             }
             if let existing {
-                if isExactDuplicate(existing: existing.value, incoming: canExport, photoData: photoData) {
+                if isExactDuplicate(
+                    existing: existing.value,
+                    incoming: canExport,
+                    photoData: photoData,
+                    photoGallery: photoGalleriesByCanID[id] ?? []
+                ) {
                     exactDuplicateCount += 1
                 } else {
                     duplicates.append(PreparedBackupRestoreConflict(
@@ -2597,7 +2818,8 @@ nonisolated enum BackupRestorer {
             exactDuplicateCount: exactDuplicateCount,
             expeditionPackConflicts: expeditionAnalysis.conflicts,
             exactExpeditionPackIDs: expeditionAnalysis.exactIDs,
-            packagingConflicts: packagingConflicts
+            packagingConflicts: packagingConflicts,
+            photoGalleriesByCanID: photoGalleriesByCanID
         )
     }
 
@@ -2866,11 +3088,16 @@ nonisolated enum BackupRestorer {
 
         var count = 0
         for (canExport, photoData) in analysis.newCans {
-            context.insert(try buildCan(
+            let restoredCan = try buildCan(
                 canExport,
                 photoData: photoData,
                 tagResolver: tagState.findOrCreate
-            ))
+            )
+            context.insert(restoredCan)
+            let identity = canExport.syncID ?? canExport.id
+            if let identity, let gallery = analysis.photoGalleriesByCanID[identity] {
+                try applyPreparedPhotoGallery(gallery, ownerCanSyncID: restoredCan.syncID, context: context)
+            }
             count += 1
         }
 
@@ -2884,6 +3111,14 @@ nonisolated enum BackupRestorer {
                 to: item.existing,
                 tagResolver: tagState.findOrCreate
             )
+            let identity = item.incoming.syncID ?? item.incoming.id
+            if let identity, let gallery = analysis.photoGalleriesByCanID[identity] {
+                try applyPreparedPhotoGallery(
+                    gallery,
+                    ownerCanSyncID: item.existing.syncID,
+                    context: context
+                )
+            }
             count += 1
         }
 
@@ -3032,6 +3267,7 @@ nonisolated enum BackupRestorer {
             // Replacement deletions are part of the displayed total. Computing the candidates
             // first keeps progress at zero until their exact scope and count are known.
             for can in deletions.cans {
+                try applyPreparedPhotoGallery([], ownerCanSyncID: can.syncID, context: context)
                 context.delete(can)
                 reportMutation()
             }
@@ -3057,11 +3293,20 @@ nonisolated enum BackupRestorer {
                 reportMutation()
             }
             for incoming in plan.newCans {
-                context.insert(try buildBackgroundCan(
+                let restoredCan = try buildBackgroundCan(
                     incoming.incoming,
                     photoData: incoming.photoData,
                     tagState: tagState
-                ))
+                )
+                context.insert(restoredCan)
+                let identity = incoming.incoming.syncID ?? incoming.incoming.id
+                if let identity, let gallery = plan.photoGalleriesByCanID[identity] {
+                    try applyPreparedPhotoGallery(
+                        gallery,
+                        ownerCanSyncID: restoredCan.syncID,
+                        context: context
+                    )
+                }
                 restoredCount += 1
                 reportMutation()
             }
@@ -3076,6 +3321,14 @@ nonisolated enum BackupRestorer {
                     tagState: tagState,
                     invalidatesThumbnail: true
                 )
+                let identity = replacement.incoming.syncID ?? replacement.incoming.id
+                if let identity, let gallery = plan.photoGalleriesByCanID[identity] {
+                    try applyPreparedPhotoGallery(
+                        gallery,
+                        ownerCanSyncID: existing.syncID,
+                        context: context
+                    )
+                }
                 restoredCount += 1
                 reportMutation()
             }
@@ -3118,12 +3371,12 @@ nonisolated enum BackupRestorer {
     ) throws {
         guard CollectionExporter.readableVersions.contains(plan.export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(plan.export.version) cannot be restored. Sipped restores version 13, 14, 15, and 16 ZIP backups."
+                "Version \(plan.export.version) cannot be restored. Sipped restores versions 13 through 17 ZIP backups."
             )
         }
         guard let archivedScope = plan.export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13, v14, v15, or v16 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13, v14, v15, v16, or v17 ZIP backups can be restored."
             )
         }
         do {
@@ -3697,6 +3950,41 @@ nonisolated enum BackupRestorer {
             && entities["PackagingVariantLink"] != nil
     }
 
+    nonisolated private static func contextSupportsPhotoGallery(_ context: ModelContext) -> Bool {
+        context.container.schema.entitiesByName["PhotoAttachment"] != nil
+    }
+
+    nonisolated private static func applyPreparedPhotoGallery(
+        _ gallery: [PreparedCanPhotoAttachment],
+        ownerCanSyncID: UUID,
+        context: ModelContext
+    ) throws {
+        // Historical V4-V7 test and recovery contexts deliberately lack the V8 entity. Their Can
+        // primary cache still restores exactly; V8 destinations additionally restore every row.
+        guard contextSupportsPhotoGallery(context) else { return }
+        let descriptor = FetchDescriptor<CanPhotoAttachment>(
+            predicate: #Predicate<CanPhotoAttachment> { photo in
+                photo.ownerCanSyncID == ownerCanSyncID
+            }
+        )
+        for existing in try context.fetch(descriptor) {
+            context.delete(existing)
+        }
+        for photo in gallery.sorted(by: { $0.order < $1.order }) {
+            context.insert(CanPhotoAttachment(
+                syncID: photo.syncID,
+                ownerCanSyncID: ownerCanSyncID,
+                photoData: photo.data,
+                revision: photo.revision,
+                order: photo.order,
+                isPrimary: photo.isPrimary,
+                createdAt: photo.createdAt,
+                updatedAt: photo.updatedAt,
+                mutationRevision: photo.mutationRevision
+            ))
+        }
+    }
+
     nonisolated private static func buildBackgroundCan(
         _ export: CanExport,
         photoData: Data?,
@@ -3917,6 +4205,7 @@ nonisolated enum BackupRestorer {
         // must first create a verified local recovery checkpoint and obtain destructive consent.
         for can in try context.fetch(FetchDescriptor<Can>())
         where isInScope(brandIDRaw: can.brandIDRaw) && !incomingCanIDs.contains(can.syncID) {
+            try applyPreparedPhotoGallery([], ownerCanSyncID: can.syncID, context: context)
             context.delete(can)
         }
         for tag in try context.fetch(FetchDescriptor<Tag>())
@@ -3947,7 +4236,7 @@ nonisolated enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13, v14, v15, or v16 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13, v14, v15, v16, or v17 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -3992,7 +4281,7 @@ nonisolated enum BackupRestorer {
 
         guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped restores version 13, 14, 15, and 16 ZIP backups."
+                "Version \(export.version) cannot be restored. Sipped restores versions 13 through 17 ZIP backups."
             )
         }
         return (export, entries)
@@ -4056,13 +4345,17 @@ nonisolated enum BackupRestorer {
     private static func isExactDuplicate(
         existing: CollectionExporter.CanSnapshot,
         incoming: CanExport,
-        photoData: Data?
+        photoData: Data?,
+        photoGallery: [PreparedCanPhotoAttachment]
     ) -> Bool {
         let existingExport = CollectionExporter.canExport(
             for: existing,
             includeInlinePhoto: true
         )
         var comparableExisting = existingExport
+        // Presence of the v17 field selects gallery-aware equality; older versions continue to
+        // compare only their established primary-photo contract.
+        comparableExisting.photos = incoming.photos == nil ? nil : []
         if incoming.syncID == nil {
             // A v13 archive predates V4 mutation metadata. Ignore only those absent successor
             // fields so a legacy archive exported from the same values remains an exact match.
@@ -4072,8 +4365,38 @@ nonisolated enum BackupRestorer {
             comparableExisting.revision = nil
             comparableExisting.photoRevision = nil
         }
-        return canonicalised(comparableExisting, photoData: existing.photoData)
-            == canonicalised(incoming, photoData: photoData)
+        var existingGallery = existing.photos.map {
+            PreparedCanPhotoAttachment(
+                syncID: $0.syncID,
+                revision: $0.revision,
+                order: $0.order,
+                isPrimary: $0.isPrimary,
+                createdAt: $0.createdAt,
+                updatedAt: $0.updatedAt,
+                mutationRevision: $0.mutationRevision,
+                data: $0.data
+            )
+        }
+        if existingGallery.isEmpty, let legacyPhotoData = existing.photoData {
+            // Callers that have not yet queried V8 attachments still provide the established
+            // mirrored primary cache. Reconstruct its deterministic migration row so re-importing
+            // a freshly written v17 backup remains an exact no-op during the upgrade boundary.
+            existingGallery = [PreparedCanPhotoAttachment(
+                syncID: CanPhotoGalleryStore.legacyIdentity(canSyncID: existing.syncID),
+                revision: existing.photoRevision,
+                order: 0,
+                isPrimary: true,
+                createdAt: existing.createdAt,
+                updatedAt: existing.updatedAt,
+                mutationRevision: existing.revision,
+                data: legacyPhotoData
+            )]
+        }
+        return canonicalised(
+            comparableExisting,
+            photoData: existing.photoData,
+            photoGallery: existingGallery
+        ) == canonicalised(incoming, photoData: photoData, photoGallery: photoGallery)
     }
 
     private static func analyseExpeditionPacks(
@@ -4138,7 +4461,11 @@ nonisolated enum BackupRestorer {
         return lhs.itemID < rhs.itemID
     }
 
-    private static func canonicalised(_ source: CanExport, photoData: Data?) -> CanExport {
+    private static func canonicalised(
+        _ source: CanExport,
+        photoData: Data?,
+        photoGallery: [PreparedCanPhotoAttachment] = []
+    ) -> CanExport {
         var value = source
         // Relationship order is an implementation detail, while every user-visible value and
         // image byte remains part of equality. Nil/empty metadata is deliberately kept distinct.
@@ -4153,6 +4480,21 @@ nonisolated enum BackupRestorer {
         value.manuallyStoredBarcodes?.sort()
         value.photoFilename = nil
         value.photoBase64 = photoData?.base64EncodedString()
+        if source.photos != nil {
+            value.photos = photoGallery.sorted { $0.order < $1.order }.map {
+                CanPhotoAttachmentExport(
+                    syncID: $0.syncID,
+                    revision: $0.revision,
+                    order: $0.order,
+                    isPrimary: $0.isPrimary,
+                    createdAt: archivePrecision($0.createdAt),
+                    updatedAt: archivePrecision($0.updatedAt),
+                    mutationRevision: $0.mutationRevision,
+                    filename: nil,
+                    base64: $0.data.base64EncodedString()
+                )
+            }
+        }
         // V1-V13 ISO-8601 dates are stored at whole-second precision. Normalising the live value
         // prevents a record exported by this device from appearing changed solely due to a lost
         // subsecond component when the same archive is read back.
@@ -4818,6 +5160,31 @@ nonisolated enum BackupRestorer {
                 )
             }
         }
+        if backupVersion >= 17 {
+            guard let photos = export.photos else {
+                throw BackupRestoreError.invalidFormat(
+                    "A version 17 can is missing its photo-gallery payload."
+                )
+            }
+            guard photos.count <= CanPhotoGalleryPolicy.maximumPhotoCount else {
+                throw BackupRestoreError.invalidFormat("A can contains more than 8 photos.")
+            }
+            guard Set(photos.map(\.syncID)).count == photos.count else {
+                throw BackupRestoreError.invalidFormat("A can contains duplicate photo identities.")
+            }
+            guard photos.map(\.order).sorted() == Array(photos.indices) else {
+                throw BackupRestoreError.invalidFormat("A can photo gallery has invalid ordering.")
+            }
+            let primaryCount = photos.count(where: \.isPrimary)
+            guard primaryCount == (photos.isEmpty ? 0 : 1) else {
+                throw BackupRestoreError.invalidFormat(
+                    "A non-empty can photo gallery must contain exactly one primary photo."
+                )
+            }
+            guard photos.allSatisfy({ $0.mutationRevision >= 0 && $0.updatedAt >= $0.createdAt }) else {
+                throw BackupRestoreError.invalidFormat("A can photo contains invalid mutation metadata.")
+            }
+        }
     }
 
     private static func validate(
@@ -4889,6 +5256,41 @@ nonisolated enum BackupRestorer {
             return data
         }
         return nil
+    }
+
+    private static func referencedPhotoGallery(
+        for export: CanExport,
+        entries: [String: Data]
+    ) throws -> [PreparedCanPhotoAttachment] {
+        guard let photos = export.photos else { return [] }
+        return try photos.sorted { $0.order < $1.order }.map { photo in
+            let data: Data
+            if let filename = photo.filename {
+                guard filename.hasPrefix("images/"),
+                      !filename.contains(".."),
+                      !filename.hasPrefix("/"),
+                      let stored = entries[filename] else {
+                    throw BackupRestoreError.invalidFormat(
+                        "A can photo references a missing or unsafe ZIP attachment."
+                    )
+                }
+                data = stored
+            } else if let base64 = photo.base64, let inline = Data(base64Encoded: base64) {
+                data = inline
+            } else {
+                throw BackupRestoreError.invalidFormat("A can photo has no readable image data.")
+            }
+            return PreparedCanPhotoAttachment(
+                syncID: photo.syncID,
+                revision: photo.revision,
+                order: photo.order,
+                isPrimary: photo.isPrimary,
+                createdAt: photo.createdAt,
+                updatedAt: photo.updatedAt,
+                mutationRevision: photo.mutationRevision,
+                data: data
+            )
+        }
     }
 
     private static func tagKey(_ name: String) -> String {

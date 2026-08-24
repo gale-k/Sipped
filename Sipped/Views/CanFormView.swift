@@ -91,7 +91,11 @@ struct CanFormView: View {
     // This in-memory revision changes only when the staged photo changes. It lets the preview
     // decode once instead of rebuilding a full-resolution image whenever another form field moves.
     @State private var photoPreviewRevision = UUID()
-    @State private var selectedItem: PhotosPickerItem? = nil
+    // The form stages the complete gallery as values; SwiftData changes only after Save succeeds.
+    @State private var photoGallery: [CanPhotoDraft]
+    @State private var originalPhotoGallery: [CanPhotoDraft]
+    @State private var selectedItems: [PhotosPickerItem] = []
+    @State private var didLoadPersistedPhotoGallery = false
     @State private var flavourTags: [Tag] = []
     @State private var editionTags: [Tag] = []
     @State private var specialTags: [Tag] = []
@@ -106,6 +110,7 @@ struct CanFormView: View {
     @State private var showingDeleteCanConfirmation = false
     @State private var isPreparingExternalDeletion = false
     @State private var showingRemovePhotoConfirmation = false
+    @State private var pendingPhotoRemovalID: UUID?
     @State private var advancedMetadataExpanded = false
     @State private var stagedTags: [Tag] = []
     @State private var stagedTagsHaveBeenInserted = false
@@ -374,6 +379,16 @@ struct CanFormView: View {
         _emotionalAttachmentRating = State(initialValue: can?.emotionalAttachmentRating ?? 0)
         _photoData = State(initialValue: can?.photoData)
         _photoPreviewRevision = State(initialValue: can?.photoRevision ?? UUID())
+        let initialGallery = can?.photoData.map {
+            [CanPhotoDraft(
+                id: CanPhotoGalleryStore.legacyIdentity(canSyncID: can?.syncID ?? UUID()),
+                revision: can?.photoRevision ?? UUID(),
+                data: Data($0),
+                isPrimary: true
+            )]
+        } ?? []
+        _photoGallery = State(initialValue: initialGallery)
+        _originalPhotoGallery = State(initialValue: initialGallery)
         let expectedFlavourBrand = BrandTrackingPolicy.tagBrandIDRaw(
             kind: .flavour,
             context: resolvedTrackingContext
@@ -458,7 +473,9 @@ struct CanFormView: View {
                     }
 
                     formCard(title: "Photo", systemImage: "photo.on.rectangle.angled") {
-                        photoSection
+                        // Type erasure keeps the large form body's generic graph bounded as the
+                        // gallery supplies its own dynamic ForEach and picker branches.
+                        AnyView(photoSection)
                     }
 
                     // The Details card contains the largest cluster of conditional controls. Keep
@@ -729,9 +746,6 @@ struct CanFormView: View {
                 // Choosing a preset is an explicit switch away from a free-form millilitre override.
                 customSizeText = ""
             }
-            .onChange(of: selectedItem) { _, newValue in
-                startPhotoLoad(for: newValue)
-            }
             .onChange(of: selectedPackagingVariantID) { _, newValue in
                 // A staged definition is form-owned. Selecting another existing variant or Not
                 // specified discards it before it ever reaches SwiftData.
@@ -761,24 +775,6 @@ struct CanFormView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This permanently removes the can from your collection.")
-            }
-            .confirmationDialog(
-                "Remove this photo?",
-                isPresented: $showingRemovePhotoConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button("Remove Photo", role: .destructive) {
-                    focusedField = nil
-                    photoLoadTask?.cancel()
-                    photoLoadTask = nil
-                    activePhotoLoadID = nil
-                    photoData = nil
-                    photoPreviewRevision = UUID()
-                    selectedItem = nil
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This removes the photo from this can.")
             }
             .alert("Could not save can", isPresented: Binding(
                 get: { saveError != nil },
@@ -1514,33 +1510,97 @@ struct CanFormView: View {
         .accessibilityIdentifier("can-form.advanced-metadata.search"))
     }
 
-    @ViewBuilder
     private var photoSection: some View {
-        if let photoData {
-            CanFormPhotoPreview(
-                photoData: photoData,
-                revision: photoPreviewRevision
-            )
-            .frame(maxWidth: .infinity)
-            // Reserve the established preview height while decoding so the form does not collapse
-            // and jump open when the off-main image becomes available.
-            .frame(height: 150)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(Array(photoGallery.enumerated()), id: \.element.id) { index, photo in
+            VStack(alignment: .leading, spacing: 10) {
+                CanFormPhotoPreview(photoData: photo.data, revision: photo.revision)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityLabel("Photo \(index + 1) of \(photoGallery.count)")
 
-        PhotosPicker(selection: $selectedItem, matching: .images, photoLibrary: .shared()) {
-            Label(photoData == nil ? "Choose Photo" : "Change Photo", systemImage: "photo.on.rectangle.angled")
+                HStack {
+                    if photo.isPrimary {
+                        Label("Primary", systemImage: "star.fill")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityIdentifier("can-form.photo-primary-\(index)")
+                    } else {
+                        Button("Make Primary") { makePrimaryPhoto(id: photo.id) }
+                            .font(.caption.weight(.semibold))
+                    }
+                    Spacer()
+                    PhotosPicker(
+                        selection: replacementSelection(for: photo.id),
+                        matching: .images,
+                        photoLibrary: .shared()
+                    ) {
+                        Label("Replace Photo", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .labelStyle(.iconOnly)
+                    Button { movePhoto(id: photo.id, offset: -1) } label: {
+                        Label("Move Earlier", systemImage: "arrow.up")
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(index == 0)
+                    Button { movePhoto(id: photo.id, offset: 1) } label: {
+                        Label("Move Later", systemImage: "arrow.down")
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(index == photoGallery.count - 1)
+                    Button(role: .destructive) {
+                        pendingPhotoRemovalID = photo.id
+                        showingRemovePhotoConfirmation = true
+                    } label: {
+                        Label("Remove Photo", systemImage: "trash")
+                    }
+                    .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+            }
+            .accessibilityElement(children: .contain)
+          }
+
+          PhotosPicker(
+            selection: $selectedItems,
+            maxSelectionCount: max(1, CanPhotoGalleryPolicy.maximumPhotoCount - photoGallery.count),
+            matching: .images,
+            photoLibrary: .shared()
+        ) {
+            Label(photoGallery.isEmpty ? "Choose Photos" : "Add Photos", systemImage: "photo.on.rectangle.angled")
         }
         .sippedSecondaryAction()
+        .disabled(photoGallery.count >= CanPhotoGalleryPolicy.maximumPhotoCount)
 
-        if photoData != nil {
-            Button(role: .destructive) {
-                SippedHaptics.notification(.warning)
-                showingRemovePhotoConfirmation = true
-            } label: {
-                Label("Remove Photo", systemImage: "trash")
+          Text("\(photoGallery.count) of \(CanPhotoGalleryPolicy.maximumPhotoCount) photos")
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+              .accessibilityIdentifier("can-form.photo-count")
+        }
+        .onAppear(perform: loadPersistedPhotoGalleryIfNeeded)
+        .onChange(of: selectedItems) { _, newValue in
+            startPhotoLoad(for: newValue)
+        }
+        .confirmationDialog(
+            "Remove this photo?",
+            isPresented: $showingRemovePhotoConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Remove Photo", role: .destructive) {
+                focusedField = nil
+                photoLoadTask?.cancel()
+                photoLoadTask = nil
+                activePhotoLoadID = nil
+                if let pendingPhotoRemovalID {
+                    photoGallery.removeAll { $0.id == pendingPhotoRemovalID }
+                    normaliseStagedPhotoGallery()
+                }
+                self.pendingPhotoRemovalID = nil
+                selectedItems = []
             }
-            .sippedDestructiveAction()
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the selected photo from this can.")
         }
     }
 
@@ -1793,9 +1853,9 @@ struct CanFormView: View {
         dismissAfterTextInputSettles()
     }
 
-    private func startPhotoLoad(for item: PhotosPickerItem?) {
+    private func startPhotoLoad(for items: [PhotosPickerItem]) {
         photoLoadTask?.cancel()
-        guard let item else {
+        guard !items.isEmpty else {
             photoLoadTask = nil
             activePhotoLoadID = nil
             return
@@ -1804,24 +1864,75 @@ struct CanFormView: View {
         let loadID = UUID()
         activePhotoLoadID = loadID
         photoLoadTask = Task {
-            await loadSelectedImage(item, loadID: loadID)
+            await loadSelectedImages(items, loadID: loadID)
         }
     }
 
-    private func loadSelectedImage(_ item: PhotosPickerItem, loadID: UUID) async {
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                throw SippedPhotoAssetError.unreadableImage
+    private func replacementSelection(for photoID: UUID) -> Binding<PhotosPickerItem?> {
+        Binding(
+            get: { nil },
+            set: { item in
+                guard let item else { return }
+                startPhotoReplacement(item, photoID: photoID)
             }
-            let preparedData = try await SippedPhotoAssetPolicy.prepareForStorage(data)
+        )
+    }
+
+    private func startPhotoReplacement(_ item: PhotosPickerItem, photoID: UUID) {
+        photoLoadTask?.cancel()
+        let loadID = UUID()
+        activePhotoLoadID = loadID
+        photoLoadTask = Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    throw SippedPhotoAssetError.unreadableImage
+                }
+                let preparedData = try await SippedPhotoAssetPolicy.prepareForStorage(data)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard activePhotoLoadID == loadID,
+                          let index = photoGallery.firstIndex(where: { $0.id == photoID }) else {
+                        return
+                    }
+                    // Replacement retains attachment identity and primary/order state while a new
+                    // content revision lets CloudKit and caches attribute the byte mutation.
+                    photoGallery[index].data = preparedData
+                    photoGallery[index].revision = UUID()
+                    normaliseStagedPhotoGallery()
+                    photoLoadTask = nil
+                    activePhotoLoadID = nil
+                }
+            } catch is CancellationError {
+                // A newer picker operation owns the form and will publish its own result.
+            } catch {
+                await MainActor.run {
+                    guard activePhotoLoadID == loadID else { return }
+                    saveError = error.localizedDescription
+                    photoLoadTask = nil
+                    activePhotoLoadID = nil
+                }
+            }
+        }
+    }
+
+    private func loadSelectedImages(_ items: [PhotosPickerItem], loadID: UUID) async {
+        do {
+            var preparedPhotos: [CanPhotoDraft] = []
+            for item in items {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    throw SippedPhotoAssetError.unreadableImage
+                }
+                let preparedData = try await SippedPhotoAssetPolicy.prepareForStorage(data)
+                preparedPhotos.append(CanPhotoDraft(data: preparedData))
+            }
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // Only the newest picker request may update the form; an older, slower photo
                 // must not reappear after the user replaces or removes it.
                 guard activePhotoLoadID == loadID else { return }
-                photoData = preparedData
-                photoPreviewRevision = UUID()
-                selectedItem = nil
+                photoGallery.append(contentsOf: preparedPhotos)
+                normaliseStagedPhotoGallery()
+                selectedItems = []
                 photoLoadTask = nil
                 activePhotoLoadID = nil
             }
@@ -1833,11 +1944,48 @@ struct CanFormView: View {
                 // A failed decode, normalisation or size check never clears the photo already
                 // staged in the editor. The user can dismiss this explanation and choose again.
                 saveError = error.localizedDescription
-                selectedItem = nil
+                selectedItems = []
                 photoLoadTask = nil
                 activePhotoLoadID = nil
             }
         }
+    }
+
+    private func loadPersistedPhotoGalleryIfNeeded() {
+        guard !didLoadPersistedPhotoGallery else { return }
+        didLoadPersistedPhotoGallery = true
+        guard let can else { return }
+        do {
+            let persisted = try CanPhotoGalleryStore.photos(for: can.syncID, in: modelContext)
+            guard !persisted.isEmpty else { return }
+            photoGallery = persisted
+            originalPhotoGallery = persisted
+            normaliseStagedPhotoGallery()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func normaliseStagedPhotoGallery() {
+        photoGallery = CanPhotoGalleryPolicy.normalised(photoGallery)
+        let primary = CanPhotoGalleryPolicy.primary(in: photoGallery)
+        photoData = primary?.data
+        photoPreviewRevision = primary?.revision ?? UUID()
+    }
+
+    private func makePrimaryPhoto(id: UUID) {
+        for index in photoGallery.indices {
+            photoGallery[index].isPrimary = photoGallery[index].id == id
+        }
+        normaliseStagedPhotoGallery()
+    }
+
+    private func movePhoto(id: UUID, offset: Int) {
+        guard let source = photoGallery.firstIndex(where: { $0.id == id }) else { return }
+        let destination = source + offset
+        guard photoGallery.indices.contains(destination) else { return }
+        photoGallery.swapAt(source, destination)
+        normaliseStagedPhotoGallery()
     }
 
     private func save() {
@@ -1910,7 +2058,24 @@ struct CanFormView: View {
                 currentValues: merge.remoteValues
             )
             let packagingSelectionChanged = hasPackagingSelectionChange
-            guard !patch.isEmpty || packagingSelectionChanged else {
+            let photoGalleryChanged = CanPhotoGalleryPolicy.normalised(photoGallery)
+                != CanPhotoGalleryPolicy.normalised(originalPhotoGallery)
+            let currentPhotoGallery = try CanPhotoGalleryStore.photos(
+                for: current.syncID,
+                in: modelContext
+            )
+            let galleryMerge = CanPhotoGalleryMerge.evaluate(
+                base: originalPhotoGallery,
+                draft: photoGallery,
+                current: currentPhotoGallery
+            )
+            if photoGalleryChanged, !galleryMerge.conflictingChanges.isEmpty {
+                saveError = "This photo gallery changed on another device. "
+                    + galleryMerge.conflictingChanges.joined(separator: ". ")
+                    + ". Reopen the editor to review the latest gallery."
+                return
+            }
+            guard !patch.isEmpty || packagingSelectionChanged || photoGalleryChanged else {
                 // An equal concurrent value or a form saved without edits needs no new revision.
                 // Avoiding even equal assignments keeps SwiftData's persistent history precise.
                 completeSuccessfulSave(for: current, recordsEdit: true)
@@ -1942,6 +2107,14 @@ struct CanFormView: View {
                 )
             }
             try applyPackagingSelection(to: current)
+            if photoGalleryChanged {
+                // Attachment inserts, deletes, order and primary changes commit with the Can edit.
+                try CanPhotoGalleryStore.replaceGallery(
+                    for: current,
+                    with: galleryMerge.photos,
+                    in: modelContext
+                )
+            }
             try modelContext.saveWithRollback()
             if previousPhotoRevision != current.photoRevision {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
@@ -2013,6 +2186,11 @@ struct CanFormView: View {
         modelContext.insert(newCan)
         do {
             try applyPackagingSelection(to: newCan)
+            try CanPhotoGalleryStore.replaceGallery(
+                for: newCan,
+                with: photoGallery,
+                in: modelContext
+            )
             try modelContext.saveWithRollback()
         } catch {
             modelContext.rollback()
@@ -2045,6 +2223,7 @@ struct CanFormView: View {
         stagedTagsHaveBeenInserted = false
         stagedPackagingVariant = nil
         originalPackagingVariantID = selectedPackagingVariantID
+        originalPhotoGallery = CanPhotoGalleryPolicy.normalised(photoGallery)
         dismissAfterTextInputSettles {
             onSave?(toast)
         }
@@ -2284,6 +2463,10 @@ struct CanFormView: View {
                 // The inactive assignment remains as a CloudKit tombstone while the physical can
                 // deletion continues to use its established independent identity path.
                 PackagingVariantStore.unassign(can: current, links: packagingLinks)
+                try CanPhotoGalleryStore.removeGallery(
+                    for: current.syncID,
+                    in: modelContext
+                )
                 modelContext.delete(current)
             }
             try modelContext.saveWithRollback()

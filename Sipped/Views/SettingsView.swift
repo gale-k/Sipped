@@ -137,6 +137,7 @@ struct SettingsView: View {
     @Query private var drinkFamilies: [DrinkFamily]
     @Query private var packagingVariants: [PackagingVariant]
     @Query private var packagingVariantLinks: [PackagingVariantLink]
+    @Query private var photoAttachments: [CanPhotoAttachment]
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
@@ -2052,6 +2053,7 @@ struct SettingsView: View {
             }
 
             for can in cansToDelete {
+                try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
                 modelContext.delete(can)
             }
             for tag in tagsToDelete {
@@ -2101,6 +2103,7 @@ struct SettingsView: View {
         let snapshot = CollectionExporter.makeSnapshot(
             from: cans,
             tags: tags,
+            photoAttachments: photoAttachments,
             expeditionPacks: expeditionPacks,
             expeditionAssociations: expeditionAssociations,
             drinkFamilies: drinkFamilies,
@@ -2177,6 +2180,7 @@ struct SettingsView: View {
             do {
                 let session = try await BackupRestoreAnalysisSession.capture(
                     existingCans: cans,
+                    existingPhotoAttachments: photoAttachments,
                     existingExpeditionPacks: expeditionPacks,
                     existingExpeditionAssociations: expeditionAssociations,
                     existingTags: tags,
@@ -2218,6 +2222,7 @@ struct SettingsView: View {
                 let analysis = try await session.materializeResponsively(
                     prepared,
                     currentCans: cans,
+                    currentPhotoAttachments: photoAttachments,
                     currentExpeditionPacks: expeditionPacks,
                     currentExpeditionAssociations: expeditionAssociations,
                     currentTags: tags,
@@ -2349,6 +2354,7 @@ struct SettingsView: View {
             try Task.checkCancellation()
             try await analysis.validateCurrentStoreResponsively(
                 cans: cans,
+                photoAttachments: photoAttachments,
                 expeditionPacks: expeditionPacks,
                 expeditionAssociations: expeditionAssociations,
                 tags: tags,
@@ -2366,6 +2372,7 @@ struct SettingsView: View {
                 let snapshot = try await CollectionExporter.makeSnapshotResponsively(
                     from: cans,
                     tags: tags,
+                    photoAttachments: photoAttachments,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
                     drinkFamilies: drinkFamilies,
@@ -2382,6 +2389,7 @@ struct SettingsView: View {
                 // point for this preview's exact source state.
                 try await analysis.validateCurrentStoreResponsively(
                     cans: cans,
+                    photoAttachments: photoAttachments,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
                     tags: tags,
@@ -2404,6 +2412,7 @@ struct SettingsView: View {
                 // the checkpoint assumptions. The catch path removes this unused checkpoint.
                 try await analysis.validateCurrentStoreResponsively(
                     cans: cans,
+                    photoAttachments: photoAttachments,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
                     tags: tags,

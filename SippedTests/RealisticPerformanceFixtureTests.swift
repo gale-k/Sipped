@@ -316,7 +316,7 @@ final class RealisticPerformanceFixtureTests: XCTestCase {
         let target = ModelContext(targetContainer)
 
         // Counts cover every persisted graph boundary in the fixture. Legacy field parity remains
-        // covered by the v13-v16 test above, while this case proves current-format scale.
+        // covered by the v13-v17 test above, while this case proves current-format scale.
         XCTAssertEqual(try target.fetchCount(FetchDescriptor<Can>()), specification.canCount)
         XCTAssertEqual(try target.fetchCount(FetchDescriptor<Tag>()), specification.tagCount)
         XCTAssertEqual(

@@ -1,0 +1,50 @@
+{
+  "version": 17,
+  "exportDate": "2026-08-24T12:00:00Z",
+  "backupScope": {
+    "formatVersion": 1,
+    "kind": "complete-app"
+  },
+  "tagNutrition": [],
+  "cans": [
+    {
+      "syncID": "22900000-0000-4000-8000-000000000001",
+      "createdAt": "2026-08-24T10:00:00Z",
+      "updatedAt": "2026-08-24T11:00:00Z",
+      "revision": 2,
+      "photoRevision": "22900000-0000-4000-8000-000000000011",
+      "id": "22900000-0000-4000-8000-000000000002",
+      "brandIDRaw": "red-bull",
+      "name": "Example gallery",
+      "status": "Drank",
+      "dateAdded": "2026-08-24T10:00:00Z",
+      "photos": [
+        {
+          "syncID": "22900000-0000-4000-8000-000000000011",
+          "revision": "22900000-0000-4000-8000-000000000021",
+          "order": 0,
+          "isPrimary": true,
+          "createdAt": "2026-08-24T10:00:00Z",
+          "updatedAt": "2026-08-24T10:00:00Z",
+          "mutationRevision": 0,
+          "filename": "images/photo-22900000-0000-4000-8000-000000000011-primary.bin"
+        },
+        {
+          "syncID": "22900000-0000-4000-8000-000000000012",
+          "revision": "22900000-0000-4000-8000-000000000022",
+          "order": 1,
+          "isPrimary": false,
+          "createdAt": "2026-08-24T11:00:00Z",
+          "updatedAt": "2026-08-24T11:00:00Z",
+          "mutationRevision": 0,
+          "filename": "images/photo-22900000-0000-4000-8000-000000000012-detail.bin"
+        }
+      ]
+    }
+  ],
+  "packagingVariants": {
+    "families": [],
+    "variants": [],
+    "links": []
+  }
+}
