@@ -7,336 +7,6 @@
     " " : {
 
     },
-    "%@ average from %lld ratings" : {
-
-    },
-    "%@ from %lld" : {
-
-    },
-    "%@ stars, %lld ratings" : {
-
-    },
-    "%lld ml" : {
-
-    },
-    "0 g sugar" : {
-
-    },
-    "0 mg taurine" : {
-
-    },
-    "1,000–1,999 mg taurine" : {
-
-    },
-    "100–199 mg caffeine" : {
-
-    },
-    "1–19 g sugar" : {
-
-    },
-    "1–999 mg taurine" : {
-
-    },
-    "2,000 mg taurine or more" : {
-
-    },
-    "200 mg caffeine or more" : {
-
-    },
-    "20–39 g sugar" : {
-
-    },
-    "40 g sugar or more" : {
-
-    },
-    "Build your rating profile" : {
-
-    },
-    "Brands" : {
-
-    },
-    "Can Design" : {
-
-    },
-    "Chaos" : {
-
-    },
-    "Cold" : {
-
-    },
-    "Context" : {
-
-    },
-    "Explore your rating patterns" : {
-
-    },
-    "Emotional Attachment" : {
-
-    },
-    "Favourite: %lld of %lld (%@)" : {
-
-    },
-    "Flavours" : {
-
-    },
-    "Included only finished drinks with a Main Rating. This signal needs at least 3 examples and a 0.25-star difference." : {
-
-    },
-    "Iced" : {
-
-    },
-    "Keep rating your drinks" : {
-
-    },
-    "No strong associations yet" : {
-
-    },
-    "Opens a private profile calculated from your main ratings." : {
-
-    },
-    "Private and on device" : {
-
-    },
-    "Private, on-device associations from %lld rated drinks." : {
-
-    },
-    "Rate %lld more finished drinks to reveal associations." : {
-
-    },
-    "Rate 1 more finished drink to reveal associations." : {
-
-    },
-    "Rated %@ stars above the scoped average" : {
-
-    },
-    "Rated %@ stars below the scoped average" : {
-
-    },
-    "Rated higher with" : {
-
-    },
-    "Rated lower with" : {
-
-    },
-    "Rating dimensions" : {
-
-    },
-    "Room Temp" : {
-
-    },
-    "Scoped baseline: %@ stars. This group differs by %@ stars." : {
-
-    },
-    "Serving preferences" : {
-
-    },
-    "Strongest signals" : {
-
-    },
-    "Taste DNA" : {
-
-    },
-    "Taste" : {
-
-    },
-    "Taste DNA needs 10 finished drinks with a Main Rating. Rate %lld more, including drinks already in your history, to get started." : {
-
-    },
-    "These are associations in your saved history, not causes or predictions." : {
-
-    },
-    "This profile is calculated from your saved ratings. It is not uploaded, synced, backed up or compared with anyone else." : {
-
-    },
-    "Under 100 mg caffeine" : {
-
-    },
-    "Under £1.50" : {
-
-    },
-    "Unknown brand" : {
-
-    },
-    "Values used: %@" : {
-
-    },
-    "Why am I seeing this?" : {
-
-    },
-    "Would buy again: %lld of %lld answered (%@)" : {
-
-    },
-    "Your rating history" : {
-
-    },
-    "Your eligible ratings are currently too similar. Signals appear only with at least 3 examples and a 0.25-star difference from your scoped average." : {
-
-    },
-    "average rating" : {
-
-    },
-    "eligible ratings" : {
-
-    },
-    "resolved from its edition" : {
-
-    },
-    "resolved from the brand default" : {
-
-    },
-    "saved on the drink" : {
-
-    },
-    "£1.50–£2.49" : {
-
-    },
-    "£2.50 or more" : {
-
-    },
-    "Another prompt" : {
-
-    },
-    "Another rating prompt" : {
-
-    },
-    "Chaos Level" : {
-
-    },
-    "Choose which rating the optional question should consider." : {
-
-    },
-    "Do the colours, type and layout work well together?" : {
-
-    },
-    "Does its intensity feel deliberate or simply busy?" : {
-
-    },
-    "Does your rating still feel right after the aftertaste?" : {
-
-    },
-    "Emotional Attachment" : {
-
-    },
-    "Help me rate this" : {
-
-    },
-    "Hide rating help" : {
-
-    },
-    "Hides the optional rating question." : {
-
-    },
-    "How balanced do the flavours feel?" : {
-
-    },
-    "How clearly does the artwork express the drink's identity?" : {
-
-    },
-    "How does the aftertaste affect your view?" : {
-
-    },
-    "How far does it depart from what you expected?" : {
-
-    },
-    "How memorable does this drink feel to you?" : {
-
-    },
-    "How surprising or unpredictable does this drink feel?" : {
-
-    },
-    "How well does the whole experience come together?" : {
-
-    },
-    "How distinctive does the can look beside similar drinks?" : {
-
-    },
-    "Main Rating" : {
-
-    },
-    "Prompt for" : {
-
-    },
-    "Rating prompt category" : {
-
-    },
-    "Rating prompt for %@: %@" : {
-
-    },
-    "Shows one optional question without changing your ratings." : {
-
-    },
-    "Shows the next question without changing your rating." : {
-
-    },
-    "Taste" : {
-
-    },
-    "The flavour balance is not working for you." : {
-
-    },
-    "The flavours work especially well for you." : {
-
-    },
-    "The overall experience feels especially strong to you." : {
-
-    },
-    "The overall experience feels mixed to you." : {
-
-    },
-    "The overall experience is not working for you." : {
-
-    },
-    "The visual design is not working for you." : {
-
-    },
-    "The visual design stands out positively for you." : {
-
-    },
-    "This feels calm and familiar to you." : {
-
-    },
-    "This feels highly unpredictable to you." : {
-
-    },
-    "This feels moderately surprising to you." : {
-
-    },
-    "This holds a strong personal connection for you." : {
-
-    },
-    "This holds little personal connection for you." : {
-
-    },
-    "This holds some personal connection for you." : {
-
-    },
-    "What is your overall first impression?" : {
-
-    },
-    "What matters most to you when considering %@?" : {
-
-    },
-    "What personal feeling does this drink bring back?" : {
-
-    },
-    "What stands out in the first sip?" : {
-
-    },
-    "What would move your %@ rating up or down?" : {
-
-    },
-    "Which part of %@ most shapes your response?" : {
-
-    },
-    "Would you feel a connection to it beyond the flavour?" : {
-
-    },
-    "Your response to the flavours feels mixed." : {
-
-    },
-    "Your response to the visual design feels mixed." : {
-
-    },
     " · %lld tracked · %@" : {
       "localizations" : {
         "en" : {
@@ -377,6 +47,9 @@
         }
       }
     },
+    "%@ average from %lld ratings" : {
+
+    },
     "%@ can design" : {
 
     },
@@ -384,6 +57,9 @@
 
     },
     "%@ filter" : {
+
+    },
+    "%@ from %lld" : {
 
     },
     "%@ out of %lld stars" : {
@@ -397,6 +73,9 @@
       }
     },
     "%@ Silly Scorecard" : {
+
+    },
+    "%@ stars, %lld ratings" : {
 
     },
     "%@ The existing file has not been overwritten." : {
@@ -759,7 +438,43 @@
     "£" : {
 
     },
+    "£1.50–£2.49" : {
+
+    },
+    "£2.50 or more" : {
+
+    },
+    "0 g sugar" : {
+
+    },
+    "0 mg taurine" : {
+
+    },
     "0.00" : {
+
+    },
+    "1–19 g sugar" : {
+
+    },
+    "1–999 mg taurine" : {
+
+    },
+    "1,000–1,999 mg taurine" : {
+
+    },
+    "2,000 mg taurine or more" : {
+
+    },
+    "20–39 g sugar" : {
+
+    },
+    "40 g sugar or more" : {
+
+    },
+    "100–199 mg caffeine" : {
+
+    },
+    "200 mg caffeine or more" : {
 
     },
     "A–Z" : {
@@ -910,6 +625,12 @@
     "Already Drank" : {
 
     },
+    "Another prompt" : {
+
+    },
+    "Another rating prompt" : {
+
+    },
     "Any" : {
 
     },
@@ -966,6 +687,9 @@
         }
       }
     },
+    "average rating" : {
+
+    },
     "Average Rating" : {
 
     },
@@ -992,6 +716,9 @@
 
     },
     "Barcode matches %lld Monsters — choose one" : {
+
+    },
+    "Based on %@" : {
 
     },
     "Based on this device's latest completed iCloud import or upload; it does not confirm that every device is up to date." : {
@@ -1042,6 +769,9 @@
     "Brands" : {
 
     },
+    "Build your rating profile" : {
+
+    },
     "Buy again" : {
 
     },
@@ -1068,6 +798,9 @@
       }
     },
     "Can detail header style" : {
+
+    },
+    "Can has a story" : {
 
     },
     "Can name" : {
@@ -1121,7 +854,16 @@
     "Changes the Sipped app icon on this device." : {
 
     },
+    "Chaos" : {
+
+    },
+    "Chaos Level" : {
+
+    },
     "Checking collection…" : {
+
+    },
+    "Checking your matching history…" : {
 
     },
     "Checks whether Sipped can access the current iCloud account without forcing synchronisation." : {
@@ -1166,10 +908,16 @@
     "Choose whether this can has a textured finish. The brand setting controls whether this option is available." : {
 
     },
+    "Choose whether this individual can has a printed story. Turning it off preserves any saved story text." : {
+
+    },
     "Choose which achievement unlocks can appear as system notifications. Achievements will still be tracked and shown inside Sipped when notifications are disabled." : {
 
     },
     "Choose which energy drink brands you track and which ones appear in your fridge. Hiding or disabling a brand will not delete its collection data." : {
+
+    },
+    "Choose which rating the optional question should consider." : {
 
     },
     "Choosing for you..." : {
@@ -1194,6 +942,9 @@
 
     },
     "Cloud style" : {
+
+    },
+    "Cold" : {
 
     },
     "Collapsed" : {
@@ -1226,6 +977,16 @@
     "Compare each drink's main rating with its average silly score." : {
 
     },
+    "Compared with %lld of your rated drinks. Your personal mean is %@. This estimate changes when your ratings or explicit drink details change." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Compared with %1$lld of your rated drinks. Your personal mean is %2$@. This estimate changes when your ratings or explicit drink details change."
+          }
+        }
+      }
+    },
     "Confirm Link" : {
 
     },
@@ -1233,6 +994,9 @@
 
     },
     "Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand." : {
+
+    },
+    "Context" : {
 
     },
     "Context insight type" : {
@@ -1461,6 +1225,15 @@
     "Discard Draft" : {
 
     },
+    "Do the colours, type and layout work well together?" : {
+
+    },
+    "Does its intensity feel deliberate or simply busy?" : {
+
+    },
+    "Does your rating still feel right after the aftertaste?" : {
+
+    },
     "Done" : {
 
     },
@@ -1525,7 +1298,13 @@
     "Edition default %lldmg" : {
 
     },
+    "eligible ratings" : {
+
+    },
     "Emoji (optional)" : {
+
+    },
+    "Emotional Attachment" : {
 
     },
     "Enable a brand before adding an expedition pack." : {
@@ -1573,6 +1352,9 @@
     "Explicitly link same-brand records to create a UUID-backed drink family. Sipped will not infer one from names, barcodes or photos." : {
 
     },
+    "Explore your rating patterns" : {
+
+    },
     "Export Again" : {
 
     },
@@ -1583,6 +1365,9 @@
 
     },
     "Favourite Colour" : {
+
+    },
+    "Favourite: %lld of %lld (%@)" : {
 
     },
     "Filter & Sort" : {
@@ -1621,6 +1406,9 @@
     "Flavour tag source" : {
 
     },
+    "Flavours" : {
+
+    },
     "Fridge" : {
 
     },
@@ -1639,10 +1427,19 @@
     "Has can texture" : {
 
     },
+    "Help me rate this" : {
+
+    },
     "Hide" : {
 
     },
     "Hide from Fridge" : {
+
+    },
+    "Hide rating help" : {
+
+    },
+    "Hides the optional rating question." : {
 
     },
     "Hiding a brand from the fridge does not disable it." : {
@@ -1655,6 +1452,33 @@
 
     },
     "Home Base" : {
+
+    },
+    "How balanced do the flavours feel?" : {
+
+    },
+    "How clearly does the artwork express the drink's identity?" : {
+
+    },
+    "How distinctive does the can look beside similar drinks?" : {
+
+    },
+    "How does the aftertaste affect your view?" : {
+
+    },
+    "How far does it depart from what you expected?" : {
+
+    },
+    "How memorable does this drink feel to you?" : {
+
+    },
+    "How surprising or unpredictable does this drink feel?" : {
+
+    },
+    "How well does the whole experience come together?" : {
+
+    },
+    "Iced" : {
 
     },
     "iCloud synchronises your current private collection; it is not a point-in-time backup. Manual ZIP Backup & Restore remains available on this page, regardless of sync state." : {
@@ -1696,6 +1520,9 @@
     "Included brands" : {
 
     },
+    "Included only finished drinks with a Main Rating. This signal needs at least 3 examples and a 0.25-star difference." : {
+
+    },
     "Info" : {
 
     },
@@ -1709,6 +1536,9 @@
 
     },
     "Keep On This Device" : {
+
+    },
+    "Keep rating your drinks" : {
 
     },
     "Keeps its saved catalogue identity" : {
@@ -1728,6 +1558,16 @@
     },
     "Lifetime charts hidden. Scoped statistics use %@." : {
 
+    },
+    "Likely range %@–%@ • %@ confidence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Likely range %1$@–%2$@ • %3$@ confidence"
+          }
+        }
+      }
     },
     "Link as packaging variants" : {
 
@@ -1794,6 +1634,9 @@
       }
     },
     "Main" : {
+
+    },
+    "Main Rating" : {
 
     },
     "Main rating compared with average silly score" : {
@@ -2010,6 +1853,9 @@
     "No stats yet" : {
 
     },
+    "No strong associations yet" : {
+
+    },
     "No tags" : {
 
     },
@@ -2029,6 +1875,15 @@
 
     },
     "Not enough %@ history yet, so this pick uses your normal random settings." : {
+
+    },
+    "Not enough explicit drink details" : {
+
+    },
+    "Not enough matching history" : {
+
+    },
+    "Not enough rated history" : {
 
     },
     "Not enough rated logs yet." : {
@@ -2102,6 +1957,9 @@
 
     },
     "Open factual source" : {
+
+    },
+    "Opens a private profile calculated from your main ratings." : {
 
     },
     "Opens achievement notification preferences and tools." : {
@@ -2186,6 +2044,9 @@
 
     },
     "Original 2024 design" : {
+
+    },
+    "out of 5" : {
 
     },
     "Overview" : {
@@ -2284,6 +2145,18 @@
     "Possible Picks" : {
 
     },
+    "Predict rating" : {
+
+    },
+    "Predicted for you" : {
+
+    },
+    "Predicted for you unavailable. %@" : {
+
+    },
+    "Predicted rating %@ out of 5, not your rating" : {
+
+    },
     "Preferred theme" : {
 
     },
@@ -2331,6 +2204,18 @@
     "Privacy" : {
 
     },
+    "Private and on device" : {
+
+    },
+    "Private on-device model • %@" : {
+
+    },
+    "Private, on-device associations from %lld rated drinks." : {
+
+    },
+    "Prompt for" : {
+
+    },
     "Random" : {
 
     },
@@ -2340,7 +2225,34 @@
     "Random will choose from your filtered matches." : {
 
     },
+    "Rate %lld more finished drinks to reveal associations." : {
+
+    },
+    "Rate 1 more finished drink to reveal associations." : {
+
+    },
+    "Rated %@ stars above the scoped average" : {
+
+    },
+    "Rated %@ stars below the scoped average" : {
+
+    },
+    "Rated higher with" : {
+
+    },
+    "Rated lower with" : {
+
+    },
     "Rating" : {
+
+    },
+    "Rating dimensions" : {
+
+    },
+    "Rating prompt category" : {
+
+    },
+    "Rating prompt for %@: %@" : {
 
     },
     "Rating vs Silly Avg" : {
@@ -2444,6 +2356,12 @@
       "comment" : "Button that restores the optional wishlist UI preference to its default enabled state",
       "extractionState" : "manual"
     },
+    "resolved from its edition" : {
+
+    },
+    "resolved from the brand default" : {
+
+    },
     "Restore" : {
 
     },
@@ -2498,6 +2416,9 @@
     "Review Match" : {
 
     },
+    "Room Temp" : {
+
+    },
     "Route recovery" : {
 
     },
@@ -2531,7 +2452,16 @@
     "Saved for this can only." : {
 
     },
+    "Saved for this can only. Existing story text is preserved when off." : {
+
+    },
+    "saved on the drink" : {
+
+    },
     "Saved user data exists" : {
+
+    },
+    "Scoped baseline: %@ stars. This group differs by %@ stars." : {
 
     },
     "Score" : {
@@ -2589,6 +2519,9 @@
 
     },
     "Separate local data found" : {
+
+    },
+    "Serving preferences" : {
 
     },
     "Set %@" : {
@@ -2680,10 +2613,16 @@
     "Shows every packaging variant and its exact physical records." : {
 
     },
+    "Shows one optional question without changing your ratings." : {
+
+    },
     "Shows or hides stories for every drink in this brand." : {
 
     },
     "Shows the enabled brand without changing or creating collection data." : {
+
+    },
+    "Shows the next question without changing your rating." : {
 
     },
     "Shuffle Today’s Appearance" : {
@@ -2726,6 +2665,9 @@
 
     },
     "Sipped needs a brand before it can log a new can." : {
+
+    },
+    "Sipped only estimates a rating when your own explicit, matching history is strong enough." : {
 
     },
     "Sipped restored the private iCloud copy first. These preserved local records remain held back until you choose whether to add them." : {
@@ -2794,6 +2736,9 @@
     "Stops showing this expedition on the Collection tab." : {
 
     },
+    "Strongest signals" : {
+
+    },
     "Suggested Name Match" : {
 
     },
@@ -2818,6 +2763,15 @@
     "Tap to add" : {
 
     },
+    "Taste" : {
+
+    },
+    "Taste DNA" : {
+
+    },
+    "Taste DNA needs 10 finished drinks with a Main Rating. Rate %lld more, including drinks already in your history, to get started." : {
+
+    },
     "Temperature" : {
 
     },
@@ -2827,7 +2781,22 @@
     "The family's underlying name, aliases, overall and taste ratings, and flavour tags will be applied to newly linked records." : {
 
     },
+    "The flavour balance is not working for you." : {
+
+    },
+    "The flavours work especially well for you." : {
+
+    },
     "The linked catalogue entry is unavailable. Your personal tracking data remains unchanged." : {
+
+    },
+    "The overall experience feels especially strong to you." : {
+
+    },
+    "The overall experience feels mixed to you." : {
+
+    },
+    "The overall experience is not working for you." : {
 
     },
     "The saved design “%@” is unavailable in this version. Classic is shown safely until you choose another design." : {
@@ -2848,10 +2817,19 @@
     "The underlying name, aliases, overall and taste ratings, and flavour tags will be shared from this record." : {
 
     },
+    "The visual design is not working for you." : {
+
+    },
+    "The visual design stands out positively for you." : {
+
+    },
     "Theme behaviour" : {
 
     },
     "Themes, colours, icons and visual preferences" : {
+
+    },
+    "These are associations in your saved history, not causes or predictions." : {
 
     },
     "This bundled definition contains factual catalogue data only. Personal status, ratings, notes and history are stored only when you create a tracking record." : {
@@ -2872,13 +2850,34 @@
     "This changes which preserved store Sipped opens. It does not delete or reset any iCloud records." : {
 
     },
+    "This feels calm and familiar to you." : {
+
+    },
+    "This feels highly unpredictable to you." : {
+
+    },
+    "This feels moderately surprising to you." : {
+
+    },
     "This final save cannot be cancelled safely." : {
+
+    },
+    "This holds a strong personal connection for you." : {
+
+    },
+    "This holds little personal connection for you." : {
+
+    },
+    "This holds some personal connection for you." : {
 
     },
     "This permanently removes the can from your collection." : {
 
     },
     "This preset is used by %@. Historical drinks will keep their saved value." : {
+
+    },
+    "This profile is calculated from your saved ratings. It is not uploaded, synced, backed up or compared with anyone else." : {
 
     },
     "This record cannot open until its duplicate identity is repaired." : {
@@ -2956,6 +2955,12 @@
     "Unavailable for this brand (%@)" : {
 
     },
+    "Under £1.50" : {
+
+    },
+    "Under 100 mg caffeine" : {
+
+    },
     "Underlying drink" : {
 
     },
@@ -2963,6 +2968,9 @@
 
     },
     "Unique automatic and manual matches will appear here." : {
+
+    },
+    "Unknown brand" : {
 
     },
     "Unlocked" : {
@@ -3016,6 +3024,9 @@
     "Use this device for the first iCloud copy?" : {
 
     },
+    "Values used: %@" : {
+
+    },
     "View %@" : {
 
     },
@@ -3028,7 +3039,37 @@
     "What is this for?" : {
 
     },
+    "What is your overall first impression?" : {
+
+    },
+    "What matters most to you when considering %@?" : {
+
+    },
+    "What personal feeling does this drink bring back?" : {
+
+    },
+    "What stands out in the first sip?" : {
+
+    },
+    "What would move your %@ rating up or down?" : {
+
+    },
     "When Sipped opens" : {
+
+    },
+    "Which part of %@ most shapes your response?" : {
+
+    },
+    "Why am I seeing this?" : {
+
+    },
+    "Why this prediction" : {
+
+    },
+    "Would buy again: %lld of %lld answered (%@)" : {
+
+    },
+    "Would you feel a connection to it beyond the flavour?" : {
 
     },
     "Write the can's story here…" : {
@@ -3052,58 +3093,31 @@
     "Your collection is ready; charts and insights are being calculated." : {
 
     },
+    "Your eligible ratings are currently too similar. Signals appear only with at least 3 examples and a 0.25-star difference from your scoped average." : {
+
+    },
     "Your fridge" : {
 
     },
     "Your fridge is empty" : {
 
     },
+    "Your matching history is not reliable enough yet" : {
+
+    },
+    "Your rating history" : {
+
+    },
+    "Your response to the flavours feels mixed." : {
+
+    },
+    "Your response to the visual design feels mixed." : {
+
+    },
     "Z–A" : {
 
     },
     "Zoom %lld percent" : {
-
-    },
-    "Based on %@" : {
-
-    },
-    "Checking your matching history…" : {
-
-    },
-    "Not enough explicit drink details" : {
-
-    },
-    "Not enough matching history" : {
-
-    },
-    "Not enough rated history" : {
-
-    },
-    "Predict rating" : {
-
-    },
-    "Predicted for you" : {
-
-    },
-    "Private on-device model • %@" : {
-
-    },
-    "Sipped only estimates a rating when your own explicit, matching history is strong enough." : {
-
-    },
-    "Why this prediction" : {
-
-    },
-    "Your matching history is not reliable enough yet" : {
-
-    },
-    "Can has a story" : {
-
-    },
-    "Choose whether this individual can has a printed story. Turning it off preserves any saved story text." : {
-
-    },
-    "Saved for this can only. Existing story text is preserved when off." : {
 
     }
   },
