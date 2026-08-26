@@ -231,7 +231,12 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.buttons["Stop Recording"].tap()
         // Simulator microphone input can be silent or unavailable, so playback is covered by the
         // deterministic AAC fixture above while this journey focuses on recording-session lifetime.
+        #if targetEnvironment(simulator)
         XCTAssertFalse(app.buttons["Stop Recording"].exists)
+        #else
+        // A physical-device run has a real microphone and must produce a playable staged note.
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        #endif
         app.buttons["Cancel"].tap()
     }
 

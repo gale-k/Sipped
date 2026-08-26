@@ -9,6 +9,8 @@ The editor stages new audio in memory. Saving the drink commits the Can mutation
 deactivation and failed validation remove temporary files and leave the committed recording
 unchanged. Playback supports pause, resume, restart and scrubbing in both the editor and Drink
 Detail. Recording is never transcribed, uploaded to a third party or continued in the background.
+When recording stops, Sipped captures the duration before closing the `AVAudioRecorder`; this keeps
+physical-device recordings valid even though `currentTime` is no longer reliable after `stop()`.
 
 ## Sync and deletion
 

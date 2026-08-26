@@ -55,6 +55,29 @@ final class CanVoiceNoteTests: XCTestCase {
     XCTAssertNotNil(controller.message)
   }
 
+  func testResolvedRecordingDurationPreservesPreStopTimeWhenRecorderResets() {
+    // AVAudioRecorder.currentTime is not valid after stop(), so the pre-stop elapsed value must
+    // remain available when the final callback reports a zero currentTime.
+    XCTAssertEqual(
+      VoiceNoteSessionController.resolvedRecordingDuration(
+        recorderCurrentTime: 0,
+        elapsed: 5.02,
+        capturedDuration: 5.01
+      ),
+      5.02,
+      accuracy: 0.001
+    )
+    XCTAssertEqual(
+      VoiceNoteSessionController.resolvedRecordingDuration(
+        recorderCurrentTime: 4.98,
+        elapsed: 4.75,
+        capturedDuration: nil
+      ),
+      4.98,
+      accuracy: 0.001
+    )
+  }
+
   #if os(iOS)
   func testAudioNotificationFilteringIgnoresRecordingSetupAndEndedInterruptions() {
     let categoryChange = Notification(
