@@ -100,11 +100,18 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
 
   func stopRecording(interruptionMessage: String? = nil) {
     guard recordingState == .recording else { return }
+    // AVAudioRecorder.currentTime is only valid while recording. Capture it before stop() closes
+    // the file, and keep the timer value as a fallback for a recorder that reports zero at the
+    // final callback on a physical device.
+    let duration = Self.resolvedRecordingDuration(
+      recorderCurrentTime: recorder?.currentTime ?? 0,
+      elapsed: elapsed
+    )
     // AVAudioRecorder normally calls its delegate from stop(). Detaching first keeps the manual
     // path from finalising the same temporary file a second time in that callback.
     recorder?.delegate = nil
     recorder?.stop()
-    finishRecording(interruptionMessage: interruptionMessage)
+    finishRecording(interruptionMessage: interruptionMessage, capturedDuration: duration)
   }
 
   func play(_ value: CanVoiceNoteValue) {
@@ -185,7 +192,12 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder,
                                                     successfully flag: Bool) {
     Task { @MainActor in
-      if flag { finishRecording(interruptionMessage: nil) }
+      if flag {
+        finishRecording(
+          interruptionMessage: nil,
+          capturedDuration: elapsed
+        )
+      }
       else {
         message = "Recording stopped before a playable voice note could be made."
         discardTemporaryRecording()
@@ -197,10 +209,17 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
     Task { @MainActor in stopPlayback() }
   }
 
-  private func finishRecording(interruptionMessage: String?) {
+  private func finishRecording(
+    interruptionMessage: String?,
+    capturedDuration: TimeInterval? = nil
+  ) {
     timerTask?.cancel()
     timerTask = nil
-    let duration = recorder?.currentTime ?? elapsed
+    let duration = Self.resolvedRecordingDuration(
+      recorderCurrentTime: 0,
+      elapsed: elapsed,
+      capturedDuration: capturedDuration
+    )
     recorder = nil
     deactivateRecordingSession()
     guard let url = recordingURL else { return }
@@ -251,6 +270,16 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
         self.playbackTime = player.currentTime
       }
     }
+  }
+
+  nonisolated static func resolvedRecordingDuration(
+    recorderCurrentTime: TimeInterval,
+    elapsed: TimeInterval,
+    capturedDuration: TimeInterval? = nil
+  ) -> TimeInterval {
+    // The largest observed value is the safest duration because currentTime can reset after
+    // stop(), while the timer can lag the final audio frame by at most one tick.
+    max(recorderCurrentTime, max(elapsed, capturedDuration ?? 0))
   }
 
   private func temporaryURL(prefix: String) throws -> URL {
