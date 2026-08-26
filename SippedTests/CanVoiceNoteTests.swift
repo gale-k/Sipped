@@ -1,6 +1,10 @@
 import SwiftData
 import XCTest
 
+#if os(iOS)
+import AVFoundation
+#endif
+
 @testable import Sipped
 
 @MainActor
@@ -50,6 +54,46 @@ final class CanVoiceNoteTests: XCTestCase {
     XCTAssertFalse(stagedRecording)
     XCTAssertNotNil(controller.message)
   }
+
+  #if os(iOS)
+  func testAudioNotificationFilteringIgnoresRecordingSetupAndEndedInterruptions() {
+    let categoryChange = Notification(
+      name: AVAudioSession.routeChangeNotification,
+      userInfo: [
+        AVAudioSessionRouteChangeReasonKey:
+          NSNumber(value: AVAudioSession.RouteChangeReason.categoryChange.rawValue),
+      ]
+    )
+    let lostInput = Notification(
+      name: AVAudioSession.routeChangeNotification,
+      userInfo: [
+        AVAudioSessionRouteChangeReasonKey:
+          NSNumber(value: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue),
+      ]
+    )
+    let interruptionEnded = Notification(
+      name: AVAudioSession.interruptionNotification,
+      userInfo: [
+        AVAudioSessionInterruptionTypeKey:
+          NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue),
+      ]
+    )
+    let interruptionBegan = Notification(
+      name: AVAudioSession.interruptionNotification,
+      userInfo: [
+        AVAudioSessionInterruptionTypeKey:
+          NSNumber(value: AVAudioSession.InterruptionType.began.rawValue),
+      ]
+    )
+
+    // Session setup changes its own category before recording. That expected notification and an
+    // already-ended interruption must not immediately stop the recorder the user just started.
+    XCTAssertFalse(VoiceNoteSessionController.routeChangeRequiresStoppingRecording(categoryChange))
+    XCTAssertTrue(VoiceNoteSessionController.routeChangeRequiresStoppingRecording(lostInput))
+    XCTAssertFalse(VoiceNoteSessionController.interruptionRequiresStoppingRecording(interruptionEnded))
+    XCTAssertTrue(VoiceNoteSessionController.interruptionRequiresStoppingRecording(interruptionBegan))
+  }
+  #endif
 
   func testV8ToV9MigrationPreservesExistingCollectionAndPhotoRows() throws {
     let directory = FileManager.default.temporaryDirectory

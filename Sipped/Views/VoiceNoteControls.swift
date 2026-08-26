@@ -309,13 +309,36 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
 
   #if os(iOS)
   @objc private func audioInterrupted(_ notification: Notification) {
-    guard recordingState == .recording else { return }
+    guard recordingState == .recording,
+          Self.interruptionRequiresStoppingRecording(notification) else { return }
     stopRecording(interruptionMessage: "Recording stopped because the audio session was interrupted. Review the captured portion before saving.")
   }
 
   @objc private func audioRouteChanged(_ notification: Notification) {
-    guard recordingState == .recording else { return }
+    guard recordingState == .recording,
+          Self.routeChangeRequiresStoppingRecording(notification) else { return }
     stopRecording(interruptionMessage: "Recording stopped because the microphone route changed. Review the captured portion before saving.")
+  }
+
+  nonisolated static func interruptionRequiresStoppingRecording(
+    _ notification: Notification
+  ) -> Bool {
+    let rawValue = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?
+      .uintValue
+    // An ended notification reports that audio is available again; only the beginning of an
+    // interruption means an active recording must be finalised.
+    return rawValue == AVAudioSession.InterruptionType.began.rawValue
+  }
+
+  nonisolated static func routeChangeRequiresStoppingRecording(
+    _ notification: Notification
+  ) -> Bool {
+    guard let rawValue = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?
+      .uintValue,
+          let reason = AVAudioSession.RouteChangeReason(rawValue: rawValue) else { return false }
+    // Starting Sipped's own play-and-record session emits category/override route changes. Keep
+    // recording through those normal transitions and stop only when the input actually vanishes.
+    return reason == .oldDeviceUnavailable || reason == .noSuitableRouteForCategory
   }
   #endif
 }
