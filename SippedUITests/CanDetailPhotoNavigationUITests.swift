@@ -206,6 +206,35 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.sliders["Voice note playback position"].adjust(toNormalizedSliderPosition: 0.5)
     }
 
+    func testPrivateVoiceNoteKeepsRecordingAfterAudioSessionSetup() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000002"
+        )
+        // Bravo is the consumed fixture without a pre-existing voice note, so the journey starts
+        // from the same empty-state recording action a person uses for a new note.
+        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 8))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.navigationBars["Edit Can"].waitForExistence(timeout: 5))
+
+        let record = app.buttons["can-form.voice-note.record"]
+        scrollToElement(record, in: app)
+        record.tap()
+
+        let recordingState = app.staticTexts["can-form.voice-note.recording-state"]
+        XCTAssertTrue(recordingState.waitForExistence(timeout: 5))
+        // Activating play-and-record changes the audio category and posts a route notification.
+        // Remaining in this state proves Sipped no longer mistakes its own setup for input loss.
+        sleep(2)
+        XCTAssertTrue(recordingState.exists)
+        XCTAssertTrue(recordingState.label.hasPrefix("Recording ·"))
+
+        app.buttons["Stop Recording"].tap()
+        // Simulator microphone input can be silent or unavailable, so playback is covered by the
+        // deterministic AAC fixture above while this journey focuses on recording-session lifetime.
+        XCTAssertFalse(app.buttons["Stop Recording"].exists)
+        app.buttons["Cancel"].tap()
+    }
+
     func testRealisticUpperBoundRepeatedPhotoNavigationUsesMemoryCache() throws {
         // These are the third and fourth date-sorted tried records in Aurora. Keeping them above
         // the fold lets the test exercise the real Collection push while retaining a thumbnail and
