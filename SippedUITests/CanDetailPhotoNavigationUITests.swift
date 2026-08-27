@@ -509,7 +509,10 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(viewerImage.waitForExistence(timeout: 5))
         XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
         XCTAssertFalse(app.otherElements["sipped.main-tabs"].isHittable)
-        XCTAssertEqual(viewerImage.value as? String, "Zoom 100 percent")
+        // The image value now includes its visible gallery position and uses a lowercase zoom
+        // phrase, so normalize it while keeping the meaningful fitted-scale contract intact.
+        let fittedZoomValue = (viewerImage.value as? String)?.lowercased() ?? ""
+        XCTAssertTrue(fittedZoomValue.contains("zoom 100 percent"))
         keepScreenshot(named: "Issue 133 - Full-screen fitted portrait", from: app)
 
         viewerImage.doubleTap()
@@ -835,8 +838,10 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
     }
 
     private func waitForValue(_ value: String, on element: XCUIElement) {
+        // Photo images prefix the zoom state with their gallery position, so a case-insensitive
+        // containment check keeps this helper aligned with the richer VoiceOver value.
         let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", value),
+            predicate: NSPredicate(format: "value CONTAINS[c] %@", value),
             object: element
         )
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 3), .completed)

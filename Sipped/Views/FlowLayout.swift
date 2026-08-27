@@ -33,10 +33,24 @@ struct FlowLayout: Layout {
     // Using the same row arrangement for measuring and placing keeps wrapped tag stacks
     // from reporting a shorter height than they actually occupy once the real width is known.
     private func arrangeRows(for proposal: ProposedViewSize, subviews: Subviews) -> FlowLayoutArrangement {
-        let measuredSubviews = subviews.map { subview in
-            FlowLayoutElement(subview: subview, size: subview.sizeThatFits(.unspecified))
-        }
         let maxWidth = proposal.width ?? .infinity
+        let measuredSubviews = subviews.map { subview in
+            let idealSize = subview.sizeThatFits(.unspecified)
+            guard maxWidth.isFinite, idealSize.width > maxWidth else {
+                return FlowLayoutElement(subview: subview, size: idealSize)
+            }
+
+            // A large Dynamic Type chip can be wider than the row that contains it. Re-measuring
+            // that child with the available width lets its text wrap internally instead of
+            // allowing the custom layout to report an overflowing intrinsic width.
+            let constrainedSize = subview.sizeThatFits(
+                ProposedViewSize(width: maxWidth, height: nil)
+            )
+            return FlowLayoutElement(
+                subview: subview,
+                size: CGSize(width: maxWidth, height: constrainedSize.height)
+            )
+        }
 
         guard maxWidth.isFinite else {
             let width = measuredSubviews.reduce(CGFloat.zero) { partialResult, element in
