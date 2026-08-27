@@ -34,6 +34,11 @@ struct BrandScopeSwitcher: View {
 
   var body: some View {
     let activeName = displayName(for: scope)
+    // A user-created brand can be much longer than the navigation bar's principal-item space.
+    // Keep that full name in the accessibility value while showing a stable compact label in the
+    // toolbar; built-in aggregate scopes retain their descriptive labels.
+    let usesCompactVisualLabel = scope.brandID != nil
+      && activeName.count > BrandToolbarLayout.intrinsicNameLimit
     #if os(macOS)
     // AppKit's native popup button supplies AXPress and menu actions that SwiftUI's toolbar-hosted
     // menu Picker omits on macOS 26. The iOS Menu below remains entirely unchanged.
@@ -67,10 +72,13 @@ struct BrandScopeSwitcher: View {
         }
       }
     } label: {
-      scopeLabel(activeName)
+      scopeLabel(usesCompactVisualLabel ? "Brand" : activeName)
     }
     .accessibilityIdentifier("brand-scope.switcher")
-    .accessibilityLabel("Active brand: \(displayName(for: scope))")
+    .accessibilityLabel(
+      usesCompactVisualLabel ? "Active brand" : "Active brand: \(activeName)"
+    )
+    .accessibilityValue(usesCompactVisualLabel ? activeName : "")
     .accessibilityHint("Opens the brand menu.")
     #endif
   }

@@ -185,22 +185,10 @@ struct BrandAndFridgeSettingsView: View {
       ) {
         SippedSettingsContentCard {
           VStack(alignment: .leading, spacing: 14) {
-            Picker("Fridge Style", selection: selectedFridgeOption) {
-              ForEach(FridgeSettingsOption.allCases) { option in
-                Text(option.title).tag(option)
-              }
-            }
-            // The four full names do not fit reliably into compact horizontal segments. The inline
-            // picker retains a full target for every option inside the shared Settings card.
-            .pickerStyle(.inline)
-            .labelsHidden()
-            .onChange(of: selectedFridgeOption.wrappedValue) {
-              SippedHaptics.selection()
-            }
-            // Home has always forced its semantic list at accessibility text sizes. Disabling the
-            // effective List selection preserves that behaviour without offering an inapplicable mode.
-            .disabled(dynamicTypeSize.isAccessibilitySize)
-            .accessibilityIdentifier("brand-fridge.style.picker")
+            FridgeStyleOptionList(
+              selection: selectedFridgeOption,
+              isDisabled: dynamicTypeSize.isAccessibilitySize
+            )
 
             Text(selectedFridgeOptionExplanation)
               .font(.caption)
@@ -246,6 +234,65 @@ struct BrandAndFridgeSettingsView: View {
       Button("OK", role: .cancel) { startupSaveErrorMessage = nil }
     } message: {
       Text(startupSaveErrorMessage ?? "Please try again.")
+    }
+  }
+}
+
+// A dedicated option list keeps all four presentation names visible and individually tappable on
+// iPhone. The system inline Picker became a wheel on the current runtime, hiding the choices and
+// making the accessibility-size fallback look like a broken control.
+private struct FridgeStyleOptionList: View {
+  @Binding var selection: FridgeSettingsOption
+  let isDisabled: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(FridgeSettingsOption.allCases) { option in
+        Button {
+          selection = option
+          SippedHaptics.selection()
+        } label: {
+          HStack(spacing: 12) {
+            Image(systemName: selection == option ? "checkmark.circle.fill" : "circle")
+              .foregroundStyle(
+                selection == option
+                  ? SippedThemeColor.accentText
+                  : SippedThemeColor.secondaryText
+              )
+
+            Text(option.title)
+              .font(.body.weight(.semibold))
+              .foregroundStyle(SippedThemeColor.primaryText)
+              .multilineTextAlignment(.leading)
+              .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+          }
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .background(
+          selection == option
+            ? SippedThemeColor.accent.opacity(0.14)
+            : SippedThemeColor.elevatedCard.opacity(0.55),
+          in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+          RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(
+              selection == option
+                ? SippedThemeColor.accent.opacity(0.45)
+                : SippedThemeColor.surfaceStroke,
+              lineWidth: 1
+            )
+        )
+        .disabled(isDisabled)
+        .accessibilityLabel(option.title)
+        .accessibilityValue(selection == option ? "Selected" : "")
+        .accessibilityIdentifier("brand-fridge.style.picker")
+      }
     }
   }
 }

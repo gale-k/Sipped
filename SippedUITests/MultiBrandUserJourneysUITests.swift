@@ -1499,7 +1499,7 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         fixtureApp.buttons["settings.brand-fridge.open"].tap()
         XCTAssertTrue(fixtureApp.navigationBars["Brand & Fridge"].waitForExistence(timeout: 5))
         let legacyLayoutEditor = fixtureApp.buttons["brand-fridge.organisation.edit"]
-        XCTAssertEqual(legacyLayoutEditor.label, "Customise Legacy Layout")
+        XCTAssertTrue(legacyLayoutEditor.label.hasPrefix("Customise Legacy Layout"))
         legacyLayoutEditor.tap()
         XCTAssertTrue(fixtureApp.navigationBars["Legacy Layout"].waitForExistence(timeout: 5))
         let move = fixtureApp.buttons["fridge.move.\(summitBrandID).left"]
@@ -1541,9 +1541,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.buttons["List"].exists)
         XCTAssertFalse(app.segmentedControls["brand-fridge.presentation.picker"].exists)
         XCTAssertTrue(app.buttons["brand-fridge.organisation.edit"].exists)
-        XCTAssertEqual(
-            app.buttons["brand-fridge.organisation.edit"].label,
-            "Customise Legacy Layout"
+        XCTAssertTrue(
+            app.buttons["brand-fridge.organisation.edit"].label
+                .hasPrefix("Customise Legacy Layout")
         )
         XCTAssertFalse(app.buttons["settings.brands-fridge.manage"].exists)
         XCTAssertFalse(app.buttons["settings.fridge.edit"].exists)
@@ -1667,12 +1667,25 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Complete app backup"].exists)
         XCTAssertTrue(app.buttons["Restore"].exists)
         app.buttons["Cancel"].tap()
+        // Backup and restore now lives behind the dedicated Data Management destination; follow
+        // that production route before checking that dismissal returns to the real restore action.
+        let dataManagementDestination = app.buttons["settings.data-management.open"]
+        scrollToElement(dataManagementDestination, in: app)
+        dataManagementDestination.tap()
+        XCTAssertTrue(app.navigationBars["Data Management"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["backup.restore.open-picker"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Import Collection"].exists)
+        app.navigationBars["Data Management"].buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
 
         // Appearance now owns a dedicated Settings destination, so the journey verifies both the
         // top-level discovery card and the preserved production theme controls behind it.
         let appearanceDestination = app.buttons["settings.appearance.open"]
+        // Returning from Data Management preserves the settings scroll offset, which leaves this
+        // earlier destination above the viewport; restore the top of the list before locating it.
+        for _ in 0..<8 where !appearanceDestination.isHittable {
+            app.swipeDown()
+        }
         scrollToElement(appearanceDestination, in: app)
         appearanceDestination.tap()
         XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
@@ -1817,6 +1830,15 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(emptyAction.waitForExistence(timeout: 8))
         XCTAssertTrue(emptyAction.isHittable)
         XCTAssertEqual(emptyAction.label, "Add drink")
+        let collectionScopeSwitcher = app.buttons["brand-scope.switcher"]
+        XCTAssertTrue(collectionScopeSwitcher.exists)
+        // A compact toolbar label avoids clipping, while the full custom name remains available
+        // as the control's accessibility value for VoiceOver users.
+        XCTAssertEqual(collectionScopeSwitcher.label, "Active brand")
+        XCTAssertEqual(collectionScopeSwitcher.value as? String, longBrandName)
+        // Let the pushed collection finish its navigation transition before capturing the empty
+        // state; otherwise the screenshot can retain the source fridge marquee over the destination.
+        Thread.sleep(forTimeInterval: 0.5)
         keepScreenshot(named: "Issue 126 - Empty collection CTA at Accessibility XXXL", from: app)
     }
 
@@ -1897,14 +1919,18 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(styleOptionPositions, styleOptionPositions.sorted())
         app.buttons["Stylised Brands"].tap()
         XCTAssertTrue(
-            app.buttons["Customise Stylised Brands Layout"].waitForExistence(timeout: 5)
+            buttonStarting(with: "Customise Stylised Brands Layout", in: app)
+                .waitForExistence(timeout: 5)
         )
         // The explanation changes height with the selection, so reacquire List after SwiftUI has
         // settled instead of tapping a row coordinate captured before that layout update.
         let settledListStyleOption = app.buttons["List"]
         scrollToElement(settledListStyleOption, in: app)
         settledListStyleOption.tap()
-        XCTAssertTrue(app.buttons["Customise List Order"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            buttonStarting(with: "Customise List Order", in: app)
+                .waitForExistence(timeout: 5)
+        )
         let listLayoutEditor = app.buttons["brand-fridge.organisation.edit"]
         scrollToElement(listLayoutEditor, in: app)
         listLayoutEditor.tap()
@@ -1938,7 +1964,8 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(persistedStyleOptions.count, 4)
         stylisedBrandsOption.tap()
         XCTAssertTrue(
-            app.buttons["Customise Stylised Brands Layout"].waitForExistence(timeout: 5)
+            buttonStarting(with: "Customise Stylised Brands Layout", in: app)
+                .waitForExistence(timeout: 5)
         )
 
         openTab("Fridge", in: app)
@@ -1957,7 +1984,10 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         scrollToElement(miniFridgeOption, in: app)
         XCTAssertEqual(preservedStyleOptions.count, 4)
         miniFridgeOption.tap()
-        XCTAssertTrue(app.buttons["Customise Mini Fridge Layout"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            buttonStarting(with: "Customise Mini Fridge Layout", in: app)
+                .waitForExistence(timeout: 5)
+        )
 
         openTab("Fridge", in: app)
         XCTAssertTrue(
@@ -2053,6 +2083,12 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(element.waitForExistence(timeout: 5))
         XCTAssertTrue(element.isHittable)
+    }
+
+    private func buttonStarting(with title: String, in app: XCUIApplication) -> XCUIElement {
+        // Settings action buttons expose their subtitle in the combined accessibility label, so
+        // prefix matching keeps the test anchored to the visible action title and its real target.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
     private func waitForWindow(in app: XCUIApplication, toUseLandscapeLayout: Bool) {
