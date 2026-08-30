@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 enum AppearanceSettingsSymbols {
     // Keeping the audited symbol in one testable location prevents an unsupported variant from
@@ -681,10 +682,22 @@ extension SettingsView {
     }
 
     func applyDraftTheme() {
-        SippedHaptics.notification(.success)
-        withAnimation(.easeInOut(duration: 0.28)) {
-            // Committing the draft writes to AppStorage, which lets the root view rebuild the full app palette.
-            selectedTheme.wrappedValue = previewTheme
+        let theme = previewTheme
+        do {
+            // Persist the CloudKit-backed source before changing AppStorage. Managed iCloud imports
+            // can then re-project this same choice instead of restoring the previous theme.
+            try PortableAppPreferenceStore.setText(
+                theme.rawValue,
+                forKey: SippedAppTheme.storageKey,
+                in: modelContext.container
+            )
+            withAnimation(.easeInOut(duration: 0.28)) {
+                // AppStorage remains the live UI projection and rebuilds the full app palette.
+                selectedTheme.wrappedValue = theme
+            }
+            SippedHaptics.notification(.success)
+        } catch {
+            appearanceErrorMessage = error.localizedDescription
         }
     }
 

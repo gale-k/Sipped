@@ -116,7 +116,9 @@ private final class BackupRestoreStoreChangeMonitor: @unchecked Sendable {
 }
 
 struct SettingsView: View {
-    @Environment(\.modelContext) private var modelContext
+    // Appearance lives in a companion file and uses this context's container to save portable
+    // preferences without sharing the screen's pending SwiftData transaction.
+    @Environment(\.modelContext) var modelContext
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) var colorSchemeContrast
@@ -180,6 +182,9 @@ struct SettingsView: View {
     // backup UUID; the persisted route itself remains durable and value-only.
     @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
+    // Theme persistence failures stay on the Appearance page so the user is never told an
+    // uncommitted preview was applied successfully.
+    @State var appearanceErrorMessage: String?
     @State private var dangerZoneExpanded: Bool = false
     @State private var achievementNotificationsExpanded: Bool = true
     @State private var notificationDebugExpanded: Bool = false
@@ -750,6 +755,19 @@ struct SettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
+            }
+            .alert(
+                "Couldn’t Apply Theme",
+                isPresented: Binding(
+                    get: { appearanceErrorMessage != nil },
+                    set: { if !$0 { appearanceErrorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    appearanceErrorMessage = nil
+                }
+            } message: {
+                Text(appearanceErrorMessage ?? "Sipped could not save this theme.")
             }
         case .brandManagement:
             // The stable route opens the canonical combined destination. Its Manage Brands row

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SwiftData
 
 // Stable UUIDs are derived from an app-owned namespace and an opaque logical key. This makes
 // independent migrations on two devices converge on one identity without relying on backupID or
@@ -330,6 +331,61 @@ enum PortableAppPreferences {
     _ = try decoded.validated()
     // Preserve the exact validated bytes so unknown optional fields are not normalised by capture.
     try appendBinary(ContextTagCatalogueStore.storageKey, from: defaults, to: &records)
+  }
+}
+
+// Settings that sync through iCloud have two projections: UserDefaults drives the live UI while
+// PortableAppPreference is the CloudKit-backed source reapplied after managed imports. Every manual
+// edit must update the record first so an older imported projection cannot undo the visible choice.
+@MainActor
+enum PortableAppPreferenceStore {
+  static func setText(
+    _ value: String,
+    forKey keyRaw: String,
+    in container: ModelContainer,
+    at date: Date = .now
+  ) throws {
+    guard PortableAppPreferenceKey.scalarKeys.contains(keyRaw) else {
+      throw PortablePreferenceError.invalidValue
+    }
+    let seed = try PortableAppPreferenceSeed(keyRaw: keyRaw, value: .text(value))
+    let context = ModelContext(container)
+    context.autosaveEnabled = false
+    let records = try context.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
+    )
+    let identityMatches = records.filter { $0.syncID == seed.syncID }
+    guard identityMatches.count <= 1 else {
+      throw PortablePreferenceError.duplicateKey
+    }
+    // A matching logical key with a different deterministic identity indicates corrupt or only
+    // partially reconciled data; refusing the edit avoids manufacturing a second cloud record.
+    guard !records.contains(where: { $0.keyRaw == keyRaw && $0.syncID != seed.syncID }) else {
+      throw PortablePreferenceError.identityMismatch
+    }
+
+    if let record = identityMatches.first {
+      guard record.keyRaw.isEmpty || record.keyRaw == keyRaw else {
+        throw PortablePreferenceError.identityMismatch
+      }
+      guard record.keyRaw != keyRaw || record.valueData != seed.valueData else { return }
+      record.keyRaw = keyRaw
+      try record.setValue(.text(value), at: date)
+    } else {
+      // New local-only installations may not have captured this optional key yet. Inserting its
+      // deterministic record makes the first explicit choice portable without duplicating it.
+      context.insert(
+        SippedSchemaV4.PortableAppPreference(
+          syncID: seed.syncID,
+          createdAt: date,
+          updatedAt: date,
+          revision: 0,
+          keyRaw: keyRaw,
+          valueData: seed.valueData
+        )
+      )
+    }
+    try context.saveWithRollback()
   }
 }
 

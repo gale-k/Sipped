@@ -275,6 +275,52 @@ final class PortablePreferencesTests: XCTestCase {
     )
   }
 
+  func testManualThemeEditUpdatesPortableRecordBeforeARefreshReappliesIt() throws {
+    let (defaults, suiteName) = isolatedDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let originalDate = Date(timeIntervalSince1970: 1_800_200_000)
+    let editDate = Date(timeIntervalSince1970: 1_800_200_500)
+    defaults.set(SippedAppTheme.retroCooler.rawValue, forKey: SippedAppTheme.storageKey)
+    let sourcePreferences = BrandPreferencesDocument.legacySeedDocument()
+    let sourceLayout = FridgeLayoutDocument.defaultDocument(preferences: sourcePreferences)
+    let initial = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: sourcePreferences,
+      layout: sourceLayout,
+      defaults: defaults,
+      migrationDate: originalDate
+    )
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    _ = try SippedV4PortablePreferencesCopy.copy(initial, to: container)
+
+    // The manual edit advances the same deterministic cloud record that a later import hydrates.
+    try PortableAppPreferenceStore.setText(
+      SippedAppTheme.ocean.rawValue,
+      forKey: SippedAppTheme.storageKey,
+      in: container,
+      at: editDate
+    )
+    let snapshot = try SippedV4PortablePreferencesSnapshot.capture(from: container)
+    let theme = try XCTUnwrap(
+      snapshot.appPreferences.first { $0.keyRaw == SippedAppTheme.storageKey }
+    )
+    XCTAssertEqual(try PortablePreferenceValueDocument.decode(theme.valueData).textValue, "ocean")
+    XCTAssertEqual(theme.revision, 1)
+    XCTAssertEqual(theme.createdAt, originalDate)
+    XCTAssertEqual(theme.updatedAt, editDate)
+
+    let preferences = BrandPreferencesController(document: .legacySeedDocument())
+    let layout = FridgeLayoutController(
+      document: .defaultDocument(preferences: preferences.document)
+    )
+    try SippedV4PortablePreferencesHydrator.apply(
+      snapshot,
+      brandPreferencesController: preferences,
+      fridgeLayoutController: layout,
+      defaults: defaults
+    )
+    XCTAssertEqual(defaults.string(forKey: SippedAppTheme.storageKey), "ocean")
+  }
+
   func testV4PortableCaptureRejectsInvalidHydratedLayout() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext
