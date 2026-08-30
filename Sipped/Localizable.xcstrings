@@ -27,6 +27,16 @@
         }
       }
     },
+    "%@ · %@ stars" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ stars"
+          }
+        }
+      }
+    },
     "%@ • %lld drinks" : {
       "localizations" : {
         "en" : {
@@ -43,6 +53,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ • updated %2$@"
+          }
+        }
+      }
+    },
+    "%@ average · n = %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ average · n = %2$lld"
           }
         }
       }
@@ -72,6 +92,9 @@
         }
       }
     },
+    "%@ ratings" : {
+
+    },
     "%@ Silly Scorecard" : {
 
     },
@@ -83,6 +106,16 @@
     },
     "%@ theme preview" : {
 
+    },
+    "%@ to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ to %2$@."
+          }
+        }
+      }
     },
     "%@, %@" : {
       "localizations" : {
@@ -124,12 +157,32 @@
         }
       }
     },
+    "%@, %lld ratings, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$lld ratings, %3$@"
+          }
+        }
+      }
+    },
     "%@, Taste %@, Chaos %@, Buy Again %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@, Taste %2$@, Chaos %3$@, Buy Again %4$@"
+          }
+        }
+      }
+    },
+    "%@, zoom %lld percent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, zoom %2$lld percent"
           }
         }
       }
@@ -146,6 +199,16 @@
     },
     "%lld" : {
 
+    },
+    "%lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld · %2$@"
+          }
+        }
+      }
     },
     "%lld / %lld" : {
       "localizations" : {
@@ -251,6 +314,9 @@
         }
       }
     },
+    "%lld finished drinks are unrated. This is context, not a prompt to rate them." : {
+
+    },
     "%lld log%@" : {
       "localizations" : {
         "en" : {
@@ -290,6 +356,9 @@
     "%lld ml" : {
 
     },
+    "%lld more finished ratings are needed for the full summary." : {
+
+    },
     "%lld new flavours" : {
 
     },
@@ -299,6 +368,26 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld of %lld finished drinks have a Main Rating (%@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld finished drinks have a Main Rating (%3$@."
+          }
+        }
+      }
+    },
+    "%lld of %lld photos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld photos"
           }
         }
       }
@@ -322,6 +411,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld rated drink%2$@"
+          }
+        }
+      }
+    },
+    "%lld rated drinks across %lld calendar months." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld rated drinks across %2$lld calendar months."
           }
         }
       }
@@ -453,6 +552,9 @@
     "0.00" : {
 
     },
+    "1 year" : {
+
+    },
     "1–19 g sugar" : {
 
     },
@@ -463,6 +565,12 @@
 
     },
     "2,000 mg taurine or more" : {
+
+    },
+    "3 years" : {
+
+    },
+    "5 years" : {
 
     },
     "20–39 g sugar" : {
@@ -489,10 +597,23 @@
     "Achievements" : {
 
     },
+    "Across %lld brands represented at least twice in both cohorts, the equal-brand difference is %@. This helps separate score movement from a changing brand mix." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Across %1$lld brands represented at least twice in both cohorts, the equal-brand difference is %2$@. This helps separate score movement from a changing brand mix."
+          }
+        }
+      }
+    },
     "Actions" : {
 
     },
     "Active" : {
+
+    },
+    "Active brand" : {
 
     },
     "Active brand: %@" : {
@@ -561,6 +682,9 @@
     "Add notes…" : {
 
     },
+    "Add Photos" : {
+
+    },
     "Add some cans to see your collection breakdown." : {
 
     },
@@ -608,6 +732,9 @@
 
     },
     "All brands together" : {
+
+    },
+    "All history" : {
 
     },
     "All tags (AND)" : {
@@ -676,6 +803,16 @@
     },
     "Archived" : {
 
+    },
+    "At or below 3 stars: %@; at or below 4: %@; at or below 5: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "At or below 3 stars: %1$@; at or below 4: %2$@; at or below 5: %3$@."
+          }
+        }
+      }
     },
     "Auto-detected from collection (%lld can%@)" : {
       "localizations" : {
@@ -769,6 +906,12 @@
     "Brands" : {
 
     },
+    "Build a longer timeline" : {
+
+    },
+    "Build your calibration view" : {
+
+    },
     "Build your rating profile" : {
 
     },
@@ -778,10 +921,25 @@
     "Buy Again" : {
 
     },
+    "Buy Again and Favourite stay separate from Main Rating. A difference can be interesting without making either value wrong." : {
+
+    },
+    "Buy Again: No" : {
+
+    },
+    "Buy Again: Unsure" : {
+
+    },
+    "Buy Again: Yes" : {
+
+    },
     "Buy Again?" : {
 
     },
     "Calculating statistics…" : {
+
+    },
+    "Calibration is calculated on this device from your saved Main Ratings. The derived summary is not stored, separately synced or backed up, compared with other people, or used to rewrite a rating." : {
 
     },
     "Can Design" : {
@@ -842,9 +1000,6 @@
     "Change Linked Drink" : {
 
     },
-    "Change Photo" : {
-
-    },
     "Changed records with the same stable ID" : {
 
     },
@@ -896,7 +1051,7 @@
     "Choose or clear the country or region you consider home." : {
 
     },
-    "Choose Photo" : {
+    "Choose Photos" : {
 
     },
     "Choose the colour used to highlight favourite cans in your collection." : {
@@ -1050,6 +1205,9 @@
     "Could not save variant" : {
 
     },
+    "Couldn’t Apply Theme" : {
+
+    },
     "Couldn’t Move Brand Data" : {
 
     },
@@ -1131,7 +1289,13 @@
     "Date Drank applies to Drank cans only." : {
 
     },
+    "Date range" : {
+
+    },
     "Date unknown" : {
+
+    },
+    "Dated rating history" : {
 
     },
     "Deactivate" : {
@@ -1268,6 +1432,39 @@
     "Duplicate Action" : {
 
     },
+    "Earlier %@ (n = %lld); recent %@ (n = %lld). Composition, not rating." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Earlier %1$@ (n = %2$lld); recent %3$@ (n = %4$lld). Composition, not rating."
+          }
+        }
+      }
+    },
+    "Earlier %@ (n = %lld); recent %@ (n = %lld). Rating, not frequency." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Earlier %1$@ (n = %2$lld); recent %3$@ (n = %4$lld). Rating, not frequency."
+          }
+        }
+      }
+    },
+    "Earlier versus recent" : {
+
+    },
+    "Earlier: %@ average · n = %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Earlier: %1$@ average · n = %2$lld"
+          }
+        }
+      }
+    },
     "Edit" : {
 
     },
@@ -1352,6 +1549,9 @@
     "Explicitly link same-brand records to create a UUID-backed drink family. Sipped will not infer one from names, barcodes or photos." : {
 
     },
+    "Explore what changed" : {
+
+    },
     "Explore your rating patterns" : {
 
     },
@@ -1424,6 +1624,16 @@
     "Global Drink Links" : {
 
     },
+    "Half-star values: %lld of %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Half-star values: %1$lld of %2$lld."
+          }
+        }
+      }
+    },
     "Has can texture" : {
 
     },
@@ -1446,6 +1656,9 @@
 
     },
     "Hiding a brand never disables it or deletes its drinks." : {
+
+    },
+    "higher recently" : {
 
     },
     "Highest rated drink in the collection" : {
@@ -1476,6 +1689,12 @@
 
     },
     "How well does the whole experience come together?" : {
+
+    },
+    "How you use the scale" : {
+
+    },
+    "How your scale has shifted" : {
 
     },
     "Iced" : {
@@ -1623,6 +1842,12 @@
     "Log an occasion on a consumed drink to unlock context-aware picks." : {
 
     },
+    "logged less recently" : {
+
+    },
+    "logged more recently" : {
+
+    },
     "Longest streak %lld days · %@ · %lld logs missing nutrition or price" : {
       "localizations" : {
         "en" : {
@@ -1632,6 +1857,9 @@
           }
         }
       }
+    },
+    "lower recently" : {
+
     },
     "Main" : {
 
@@ -1643,6 +1871,9 @@
 
     },
     "Make Active" : {
+
+    },
+    "Make Primary" : {
 
     },
     "Manage" : {
@@ -1687,6 +1918,39 @@
     "Matching backup IDs remain separate records. Adoption uses immutable sync IDs instead." : {
 
     },
+    "Mean %@ · median %@ · n = %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mean %1$@ · median %2$@ · n = %3$lld"
+          }
+        }
+      }
+    },
+    "Mean %@ from %lld ratings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mean %1$@ from %2$lld ratings"
+          }
+        }
+      }
+    },
+    "Mean %@; median %@; %lld rated and %lld logged." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mean %1$@; median %2$@; %3$lld rated and %4$lld logged."
+          }
+        }
+      }
+    },
+    "Mean rating" : {
+
+    },
     "Merge" : {
 
     },
@@ -1696,7 +1960,13 @@
     "Minimum rating" : {
 
     },
+    "Mode: %@. Multiple values are shown when tied." : {
+
+    },
     "Monster fact" : {
+
+    },
+    "monthly" : {
 
     },
     "Monthly Breakdown" : {
@@ -1707,6 +1977,32 @@
     },
     "Monthly Report" : {
 
+    },
+    "More dated history needed" : {
+
+    },
+    "More rating history needed" : {
+
+    },
+    "Most logged: %@; Favourite %@; Buy Again Yes %@ from %lld answers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Most logged: %1$@; Favourite %2$@; Buy Again Yes %3$@ from %4$lld answers."
+          }
+        }
+      }
+    },
+    "Most of your ratings fall between %@ and %@ stars (the middle 50%%, n = %lld)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Most of your ratings fall between %1$@ and %2$@ stars (the middle 50%%, n = %3$lld)."
+          }
+        }
+      }
     },
     "Move %@" : {
 
@@ -1730,7 +2026,13 @@
     "Move earlier" : {
 
     },
+    "Move Earlier" : {
+
+    },
     "Move later" : {
+
+    },
+    "Move Later" : {
 
     },
     "Move left" : {
@@ -1752,6 +2054,9 @@
 
     },
     "Near completion" : {
+
+    },
+    "Needs 20 dated ratings spanning 6 calendar months; current count is %lld." : {
 
     },
     "New %@" : {
@@ -1796,6 +2101,9 @@
     "No context tags have been created yet. Add context tags in Settings." : {
 
     },
+    "No contributing records" : {
+
+    },
     "No drink family yet" : {
 
     },
@@ -1833,6 +2141,9 @@
 
     },
     "No packaging variants" : {
+
+    },
+    "No period-to-period change meets the documented thresholds in this range. That is an unavailable highlight, not evidence that nothing changed." : {
 
     },
     "No photo" : {
@@ -1892,6 +2203,9 @@
     "Not favourite" : {
 
     },
+    "Not Favourite" : {
+
+    },
     "Not rated" : {
 
     },
@@ -1937,6 +2251,9 @@
     "One verified barcode per line" : {
 
     },
+    "Only periods with at least 5 ratings are plotted. Empty and sparse periods remain listed below and are never drawn as zero-valued evidence." : {
+
+    },
     "Open" : {
 
     },
@@ -1957,6 +2274,9 @@
 
     },
     "Open factual source" : {
+
+    },
+    "Opens a private description of how you use the main rating scale." : {
 
     },
     "Opens a private profile calculated from your main ratings." : {
@@ -1992,6 +2312,9 @@
     "Opens playful ratings, awards, and comparison charts." : {
 
     },
+    "Opens private date-based changes in saved ratings and logged traits." : {
+
+    },
     "Opens reusable can designs for this brand." : {
 
     },
@@ -2002,6 +2325,12 @@
 
     },
     "Opens the drinks logged on this date." : {
+
+    },
+    "Opens the exact contributing records" : {
+
+    },
+    "Opens the exact earlier and recent records." : {
 
     },
     "Opens the full-screen photo viewer." : {
@@ -2046,7 +2375,20 @@
     "Original 2024 design" : {
 
     },
+    "Other precision: %lld of %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other precision: %1$lld of %2$lld."
+          }
+        }
+      }
+    },
     "out of 5" : {
+
+    },
+    "Overall Main Rating" : {
 
     },
     "Overview" : {
@@ -2106,17 +2448,36 @@
     "Paste Raw JSON" : {
 
     },
+    "Pause" : {
+
+    },
     "Per-device app icon selection and system notification permission are never restored." : {
 
     },
     "Period" : {
 
     },
+    "Period details" : {
+
+    },
     "Period, for example Summer 2024" : {
+
+    },
+    "Periods use the current calendar and time zone. Changing time zone later can move a drink across a local-day or period boundary; the saved finished date is not changed." : {
 
     },
     "Permission will be requested when you enable either option." : {
 
+    },
+    "Photo %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Photo %1$lld of %2$lld"
+          }
+        }
+      }
     },
     "Photo available" : {
 
@@ -2136,10 +2497,10 @@
     "Pick two drinks to compare rating, dates, tags, size, and price." : {
 
     },
-    "Pinch or double-tap to zoom. Drag to move around when zoomed." : {
+    "Pins this expedition and shows its progress on the Collection tab." : {
 
     },
-    "Pins this expedition and shows its progress on the Collection tab." : {
+    "Play" : {
 
     },
     "Possible Picks" : {
@@ -2198,10 +2559,16 @@
         }
       }
     },
+    "Primary" : {
+
+    },
     "Priority %lld" : {
 
     },
     "Privacy" : {
+
+    },
+    "Private and descriptive" : {
 
     },
     "Private and on device" : {
@@ -2213,7 +2580,26 @@
     "Private, on-device associations from %lld rated drinks." : {
 
     },
+    "Private, on-device calibration from %lld rated drinks." : {
+
+    },
+    "Private, on-device periods from %lld dated ratings." : {
+
+    },
     "Prompt for" : {
+
+    },
+    "Q%lld %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Q%1$lld %2$lld"
+          }
+        }
+      }
+    },
+    "quarterly" : {
 
     },
     "Random" : {
@@ -2224,6 +2610,16 @@
     },
     "Random will choose from your filtered matches." : {
 
+    },
+    "Range: %@–%@. IQR: %@; standard deviation: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Range: %1$@–%2$@. IQR: %3$@; standard deviation: %4$@."
+          }
+        }
+      }
     },
     "Rate %lld more finished drinks to reveal associations." : {
 
@@ -2237,6 +2633,9 @@
     "Rated %@ stars below the scoped average" : {
 
     },
+    "Rated coverage" : {
+
+    },
     "Rated higher with" : {
 
     },
@@ -2246,7 +2645,19 @@
     "Rating" : {
 
     },
+    "Rating Calibration" : {
+
+    },
+    "Rating changes describe how the same trait was rated. Composition changes describe how often it appeared. Neither claims that an underlying preference caused the difference." : {
+
+    },
     "Rating dimensions" : {
+
+    },
+    "Rating distribution" : {
+
+    },
+    "Rating distribution — %@." : {
 
     },
     "Rating prompt category" : {
@@ -2255,13 +2666,44 @@
     "Rating prompt for %@: %@" : {
 
     },
+    "Rating timeline" : {
+
+    },
+    "Rating versus intent" : {
+
+    },
     "Rating vs Silly Avg" : {
 
     },
     "Ready to stock" : {
 
     },
+    "Recent ratings averaged %@ stars higher." : {
+
+    },
+    "Recent ratings averaged %@ stars lower." : {
+
+    },
+    "Recent: %@ average · n = %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recent: %1$@ average · n = %2$lld"
+          }
+        }
+      }
+    },
     "Recommended for %@" : {
+
+    },
+    "Record Voice Note" : {
+
+    },
+    "Recording · %@" : {
+
+    },
+    "Recordings are private, stay attached to this drink, and can be up to five minutes." : {
 
     },
     "Recreate as New Can" : {
@@ -2274,6 +2716,9 @@
 
     },
     "Release year" : {
+
+    },
+    "Remove" : {
 
     },
     "Remove Association" : {
@@ -2319,6 +2764,9 @@
     "Replace keeps the selected pack's active state. Keep Both creates another local copy." : {
 
     },
+    "Replace Photo" : {
+
+    },
     "Replace removes records in this backup’s scope that are absent from the ZIP. A verified local recovery ZIP is created first." : {
 
     },
@@ -2360,6 +2808,9 @@
 
     },
     "resolved from the brand default" : {
+
+    },
+    "Restart" : {
 
     },
     "Restore" : {
@@ -2733,6 +3184,9 @@
     "Status" : {
 
     },
+    "Stop Recording" : {
+
+    },
     "Stops showing this expedition on the Collection tab." : {
 
     },
@@ -2740,6 +3194,9 @@
 
     },
     "Suggested Name Match" : {
+
+    },
+    "Swipe left or right for photos. Pinch or double-tap to zoom." : {
 
     },
     "Swipe up or down to change the rating by half a star." : {
@@ -2772,10 +3229,32 @@
     "Taste DNA needs 10 finished drinks with a Main Rating. Rate %lld more, including drinks already in your history, to get started." : {
 
     },
+    "Taste Evolution" : {
+
+    },
+    "Taste Evolution needs 20 finished drinks with a Main Rating spanning 6 calendar months in this range. It currently has %lld across %lld months; existing values do not need to be changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Taste Evolution needs 20 finished drinks with a Main Rating spanning 6 calendar months in this range. It currently has %1$lld across %2$lld months; existing values do not need to be changed."
+          }
+        }
+      }
+    },
     "Temperature" : {
 
     },
+    "The adaptive timeline uses %@ periods for this range." : {
+
+    },
     "The brand colour for %@ and selected second colour update every design immediately." : {
+
+    },
+    "The cohort averages are within the fixed 0.5-star shift threshold." : {
+
+    },
+    "The cohorts contain %lld dated ratings each, so logging frequency does not determine their size. A shift requires at least 0.5 stars." : {
 
     },
     "The family's underlying name, aliases, overall and taste ratings, and flavour tags will be applied to newly linked records." : {
@@ -2787,7 +3266,19 @@
     "The flavours work especially well for you." : {
 
     },
+    "The full calibration view needs 10 finished drinks with a Main Rating. %lld more are needed; existing ratings are never changed or judged." : {
+
+    },
     "The linked catalogue entry is unavailable. Your personal tracking data remains unchanged." : {
+
+    },
+    "The middle 50% spans 0.5 stars or less, so this distribution is concentrated." : {
+
+    },
+    "The middle 50% spans at least 1.5 stars, so this distribution is broad." : {
+
+    },
+    "The middle 50% spans between the documented concentrated and broad thresholds." : {
 
     },
     "The overall experience feels especially strong to you." : {
@@ -2830,6 +3321,15 @@
 
     },
     "These are associations in your saved history, not causes or predictions." : {
+
+    },
+    "These are the same equal-count cohorts and 0.5-star threshold used by Rating Calibration, so logging frequency cannot make one side larger." : {
+
+    },
+    "These counts describe saved values; they do not recommend using more or fewer points on the scale." : {
+
+    },
+    "These period summaries are calculated on device from saved history. They are not stored as a second history, separately synced or backed up, compared with other people, or used to change a rating." : {
 
     },
     "This bundled definition contains factual catalogue data only. Personal status, ratings, notes and history are stored only when you create a tracking record." : {
@@ -2889,7 +3389,7 @@
     "This removes every drink and tag, including photos, ratings, dates, notes, shelves, contexts, and custom values. Export a ZIP backup first unless you are absolutely sure." : {
 
     },
-    "This removes the photo from this can." : {
+    "This removes the selected photo from this can." : {
 
     },
     "This removes the tag from %@ using it." : {
@@ -2949,7 +3449,29 @@
     "Type" : {
 
     },
+    "unavailable" : {
+
+    },
     "Unavailable" : {
+
+    },
+    "Unavailable — %lld rated and %lld logged; 5 ratings required." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unavailable — %1$lld rated and %2$lld logged; 5 ratings required."
+          }
+        }
+      }
+    },
+    "Unavailable — n = %lld; 5 required" : {
+
+    },
+    "Unavailable — this comparison needs at least 5 early and 5 recent rated drinks with a finished date." : {
+
+    },
+    "Unavailable — this range needs at least 5 early and 5 recent dated ratings." : {
 
     },
     "Unavailable for this brand (%@)" : {
@@ -2962,6 +3484,9 @@
 
     },
     "Underlying drink" : {
+
+    },
+    "Understand your rating scale" : {
 
     },
     "Unfavourite" : {
@@ -3036,6 +3561,21 @@
     "Visible brands will return to their logical brand order. Hidden brands and saved data stay unchanged." : {
 
     },
+    "Visible history" : {
+
+    },
+    "Voice Note" : {
+
+    },
+    "Voice note · %@" : {
+
+    },
+    "Voice note playback position" : {
+
+    },
+    "What changed?" : {
+
+    },
     "What is this for?" : {
 
     },
@@ -3060,6 +3600,16 @@
     "Which part of %@ most shapes your response?" : {
 
     },
+    "Whole-star values: %lld of %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Whole-star values: %1$lld of %2$lld."
+          }
+        }
+      }
+    },
     "Why am I seeing this?" : {
 
     },
@@ -3078,6 +3628,9 @@
     "Year in Review" : {
 
     },
+    "yearly" : {
+
+    },
     "You can recreate the draft as a completely new can with a new sync identity, or discard it." : {
 
     },
@@ -3093,6 +3646,9 @@
     "Your collection is ready; charts and insights are being calculated." : {
 
     },
+    "Your early and recent cohort averages are within 0.5 stars (n = %lld each)." : {
+
+    },
     "Your eligible ratings are currently too similar. Signals appear only with at least 3 examples and a 0.25-star difference from your scoped average." : {
 
     },
@@ -3105,8 +3661,28 @@
     "Your matching history is not reliable enough yet" : {
 
     },
+    "Your median is %@; your mean is %@ across %lld ratings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your median is %1$@; your mean is %2$@ across %3$lld ratings."
+          }
+        }
+      }
+    },
     "Your rating history" : {
 
+    },
+    "Your recent cohort averages %@ versus the early cohort (n = %lld each)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your recent cohort averages %1$@ versus the early cohort (n = %2$lld each)."
+          }
+        }
+      }
     },
     "Your response to the flavours feels mixed." : {
 
@@ -3114,10 +3690,10 @@
     "Your response to the visual design feels mixed." : {
 
     },
-    "Z–A" : {
+    "Your typical rating" : {
 
     },
-    "Zoom %lld percent" : {
+    "Z–A" : {
 
     }
   },
