@@ -51,10 +51,9 @@ nonisolated struct BrandThemeRecommendations: Hashable, Sendable {
     self.recommendedThemeID = recommendedThemeID
   }
 
-  // Compatibility accessors keep older settings and onboarding code source-compatible while
-  // persisted documents continue storing their existing raw strings.
+  // This compatibility accessor keeps older settings code source-compatible while persisted
+  // documents continue storing their existing raw strings.
   var availableThemeRawIDs: [String] { availableThemeIDs.map(\.rawValue) }
-  var recommendedThemeRawID: String { recommendedThemeID.rawValue }
 }
 
 // Fallback visuals contain only neutral Sipped-owned tokens. Logos and official artwork are never
