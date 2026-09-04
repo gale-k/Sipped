@@ -45,6 +45,33 @@ final class CanDetailInfoLayoutUITests: XCTestCase {
         keepScreenshot(named: "Issue 224 - Responsive Info pills - Large Type", from: app)
     }
 
+    func testSimilarDrinkTagRowsUseWholePillSummariesInsideViewport() {
+        let app = launchFixture()
+        let heading = app.staticTexts["Similar Drinks"]
+
+        scrollToElement(heading, in: app)
+
+        let scroll = app.scrollViews["drink-detail.similar-scroll"]
+        let flavourRows = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier ENDSWITH %@", ".tag-row.flavour")
+        )
+        let firstFlavourRow = flavourRows.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 15))
+        XCTAssertTrue(firstFlavourRow.waitForExistence(timeout: 15))
+
+        // The fixture gives every similar drink long edition, special and flavour names. The
+        // selected whole-pill summary must remain inside the ScrollView without a clipped row.
+        XCTAssertGreaterThanOrEqual(firstFlavourRow.frame.minY, scroll.frame.minY - 1)
+        XCTAssertLessThanOrEqual(firstFlavourRow.frame.maxY, scroll.frame.maxY + 1)
+
+        let cards = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "drink-detail.similar.")
+        )
+        XCTAssertGreaterThanOrEqual(cards.count, 2)
+        XCTAssertEqual(cards.element(boundBy: 0).frame.minY, cards.element(boundBy: 1).frame.minY, accuracy: 1)
+        keepScreenshot(named: "Issue 256 - Similar Drinks whole-pill summaries", from: app)
+    }
+
     private func launchFixture(
         preferredContentSizeCategory: String? = nil
     ) -> XCUIApplication {

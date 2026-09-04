@@ -1355,7 +1355,9 @@ struct CanDetailView: View {
                     .foregroundStyle(SippedThemeColor.accentText)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    // Natural card heights prevent tag rows from being clipped, while top alignment
+                    // keeps thumbnails and titles level when neighbouring cards have fewer tags.
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(similarDrinks) { similarCan in
                             Button {
                                 navigationPath.append(similarCan)
@@ -1373,6 +1375,7 @@ struct CanDetailView: View {
                     .padding(.horizontal, 1)
                     .padding(.bottom, 2)
                 }
+                .accessibilityIdentifier("drink-detail.similar-scroll")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -2015,7 +2018,9 @@ private struct SimilarDrinkCard: View {
             }
             .frame(width: cardWidth, alignment: .leading)
         }
-        .frame(width: cardWidth, height: 214, alignment: .topLeading)
+        // The card reports its complete intrinsic height so the ScrollView reserves room for every
+        // populated tag row instead of clipping content that extends beyond a fixed frame.
+        .frame(width: cardWidth, alignment: .topLeading)
     }
 
     private var statusBadge: some View {
@@ -2030,31 +2035,65 @@ private struct SimilarDrinkCard: View {
 
     @ViewBuilder
     private func tagRow(tags: [Tag]) -> some View {
-        if !tags.isEmpty {
-            let visibleTags = Array(tags.prefix(2))
-            let overflowCount = max(tags.count - visibleTags.count, 0)
-
-            HStack(spacing: 4) {
-                ForEach(visibleTags) { tag in
-                    tagChip(tag)
+        if let firstTag = tags.first {
+            Group {
+                if tags.count == 1 {
+                    // A single long name falls back to +1 rather than compressing into a partial label.
+                    ViewThatFits(in: .horizontal) {
+                        tagSummary(visibleTags: [firstTag], overflowCount: 0)
+                        overflowChip(count: 1, kind: firstTag.kind)
+                    }
+                } else {
+                    // Candidates are ordered from most informative to most compact. Fixed-width
+                    // pills make ViewThatFits reject a row instead of shortening a tag to "H…".
+                    ViewThatFits(in: .horizontal) {
+                        tagSummary(
+                            visibleTags: Array(tags.prefix(2)),
+                            overflowCount: max(tags.count - 2, 0)
+                        )
+                        tagSummary(
+                            visibleTags: [firstTag],
+                            overflowCount: tags.count - 1
+                        )
+                        overflowChip(count: tags.count, kind: firstTag.kind)
+                    }
                 }
-
-                if overflowCount > 0 {
-                    let overflowTint = visibleTags.first.map {
-                        AnyShapeStyle(SippedThemeColor($0.kind.tint))
-                    } ?? AnyShapeStyle(SippedThemeColor.secondaryText)
-                    Text("+\(overflowCount)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(overflowTint)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(overflowTint.opacity(0.14), in: Capsule())
-                }
-
-                Spacer(minLength: 0)
             }
-            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Identifying the semantic row lets UI coverage prove the bottom flavour pills stay
+            // inside the horizontal viewport without changing the labels VoiceOver reads.
+            .accessibilityIdentifier(
+                "drink-detail.similar.\(can.backupID.uuidString).tag-row.\(tags[0].kind.rawValue)"
+            )
         }
+    }
+
+    private func tagSummary(visibleTags: [Tag], overflowCount: Int) -> some View {
+        HStack(spacing: 4) {
+            ForEach(visibleTags) { tag in
+                tagChip(tag)
+            }
+
+            if overflowCount > 0, let kind = visibleTags.first?.kind {
+                overflowChip(count: overflowCount, kind: kind)
+            }
+        }
+        // The candidate reports the sum of whole pill widths so ViewThatFits can make an exact
+        // all-or-nothing choice instead of accepting a compressed tag.
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func overflowChip(count: Int, kind: TagKind) -> some View {
+        let tint = SippedThemeColor(kind.tint)
+
+        return Text("+\(count)")
+            .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.14), in: Capsule())
     }
 
     private func tagChip(_ tag: Tag) -> some View {
@@ -2062,6 +2101,7 @@ private struct SimilarDrinkCard: View {
         Text(tag.name)
             .font(.caption2.weight(.semibold))
             .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(SippedThemeColor.text(for: tag.kind.tint))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
