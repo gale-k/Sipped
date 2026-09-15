@@ -57,7 +57,9 @@ nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
       let archive = try CollectionExporter.makeCancellableZipData(snapshot: snapshot)
       try Task.checkCancellation()
       let hash = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-      let createdAt = now()
+      // The manifest's ISO-8601 contract stores whole seconds. Canonicalize before constructing
+      // either value so its exact read-back check does not reject a valid fractional Date.now.
+      let createdAt = Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
       let filename =
         "sipped-recovery-\(operationID.uuidString.lowercased())-\(hash.prefix(12)).zip"
       let publishedBackupURL = directoryURL.appendingPathComponent(filename)

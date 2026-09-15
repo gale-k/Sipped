@@ -149,6 +149,15 @@ nonisolated enum CanPhotoGalleryMerge {
       mergedByID[photo.id] = photo
     }
 
+    // Each editor can be within the limit while their independent additions exceed it together.
+    // Return the persisted gallery for review before normalisation can silently discard a photo.
+    guard mergedByID.count <= CanPhotoGalleryPolicy.maximumPhotoCount else {
+      return CanPhotoGalleryMergeResult(
+        photos: current,
+        conflictingChanges: ["The combined gallery exceeds the eight-photo limit"]
+      )
+    }
+
     let orderedIDs: [UUID]
     if localReordered && !remoteReordered {
       orderedIDs = draft.map(\.id) + current.map(\.id).filter { draftByID[$0] == nil }
