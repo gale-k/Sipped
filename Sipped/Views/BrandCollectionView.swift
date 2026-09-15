@@ -4,6 +4,8 @@ import SwiftUI
 // Every brand enters the same collection screen. Catalogue availability changes the entries shown
 // inside that screen, but never swaps the navigation, toolbar, spacing or empty-state hierarchy.
 struct BrandCollectionHostView: View {
+  @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
+  @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   let scope: BrandScope
   @Binding var navigationPath: [AppRoute]
   let activeScope: BrandScope
@@ -58,7 +60,13 @@ struct BrandCollectionHostView: View {
       allCans: allCans,
       expeditionPacks: expeditionPacks,
       expeditionAssociations: expeditionAssociations,
-      initialStatus: initialStatus
+      initialStatus: initialStatus,
+      initialPresentation: initialStatus == nil ? derivedRecords.initialPresentation(
+        scope: scope,
+        cans: allCans,
+        preferences: brandPreferencesController.document,
+        wishlistFeaturesEnabled: wishlistFeaturesEnabled
+      ) : nil
     )
   }
 }
@@ -86,6 +94,10 @@ private struct UnifiedBrandCollectionView: View {
   @Binding var navigationPath: [AppRoute]
   @State private var catalogueLoad = CollectionCatalogueLoad(packsByBrand: [:], statesByBrand: [:])
   @State private var isLoadingCatalogue = true
+  // Each live pipeline consumes its prepared initial value once, then resumes normal invalidation.
+  @State private var usesInitialCatalogue = false
+  @State private var usesInitialRecords = false
+  @State private var usesInitialResults = false
   @State private var searchText = ""
   @State private var debouncedSearchText = ""
   @State private var filter = BrandCollectionFilter()
@@ -160,7 +172,8 @@ private struct UnifiedBrandCollectionView: View {
     allCans: [Can],
     expeditionPacks: [ExpeditionPack],
     expeditionAssociations: [GlobalDrinkAssociation],
-    initialStatus: CanStatus? = nil
+    initialStatus: CanStatus? = nil,
+    initialPresentation: BrandCollectionInitialPresentation? = nil
   ) {
     _navigationPath = navigationPath
     self.scope = scope
@@ -175,6 +188,26 @@ private struct UnifiedBrandCollectionView: View {
     self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
     transitionID = CollectionPerformanceTrace.transitionID(for: scope)
+    if let prepared = initialPresentation {
+      // Seed real results synchronously. The normal tasks still refresh edits and filters, but
+      // navigation no longer needs to present an empty loader before publishing its first cards.
+      _usesInitialCatalogue = State(initialValue: true)
+      _usesInitialRecords = State(initialValue: true)
+      _usesInitialResults = State(initialValue: true)
+      _catalogueLoad = State(initialValue: prepared.catalogue)
+      _overlay = State(initialValue: prepared.results.overlay)
+      _visibleEntries = State(initialValue: prepared.results.visibleEntries)
+      _searchResponse = State(initialValue: prepared.results.searchResponse)
+      _recordSnapshots = State(initialValue: prepared.records)
+      _liveRecordIndex = State(initialValue: BrandCollectionLiveRecordIndex(cans: allCans))
+      _isLoadingCatalogue = State(initialValue: false)
+      _isCapturingRecords = State(initialValue: false)
+      _hasCompletedRecordCapture = State(initialValue: true)
+      _hasCompletedCatalogueLoad = State(initialValue: true)
+      _presentationReadiness = StateObject(
+        wrappedValue: CollectionPresentationReadiness(hasResults: true)
+      )
+    }
     // URL wishlist destinations enter the ordinary collection with the same user-editable filter
     // state as a manual selection; no separate or duplicated record surface is introduced.
     _filter = State(initialValue: BrandCollectionFilter(
@@ -272,43 +305,9 @@ private struct UnifiedBrandCollectionView: View {
     hasher.combine(derivedRecords.revision(for: scope, preferences: preferences))
     // Variant definitions and assignments are separate entities, so their mutation clocks must
     // explicitly invalidate the detached Can snapshots used by filtering and search.
-    for family in packagingFamilies.sorted(by: PackagingVariantStore.familyMutationPrecedes) {
-      hasher.combine(family.syncID)
-      hasher.combine(family.revision)
-      hasher.combine(family.updatedAt)
-      hasher.combine(family.familyIDRaw)
-      hasher.combine(family.brandIDRaw)
-      hasher.combine(family.catalogueDrinkIDRaw)
-      hasher.combine(family.displayName)
-      hasher.combine(family.isArchived)
-      hasher.combine(family.isTombstoned)
-    }
-    for variant in packagingVariants.sorted(by: PackagingVariantStore.variantMutationPrecedes) {
-      hasher.combine(variant.syncID)
-      hasher.combine(variant.revision)
-      hasher.combine(variant.updatedAt)
-      hasher.combine(variant.familyIDRaw)
-      hasher.combine(variant.brandIDRaw)
-      hasher.combine(variant.displayLabel)
-      hasher.combine(variant.releaseYear)
-      hasher.combine(variant.periodLabel)
-      hasher.combine(variant.market)
-      hasher.combine(variant.distinguishingNote)
-      hasher.combine(variant.logicalOrder)
-      hasher.combine(variant.isArchived)
-      hasher.combine(variant.isTombstoned)
-    }
-    for link in packagingLinks.sorted(by: PackagingVariantStore.linkMutationPrecedes) {
-      hasher.combine(link.syncID)
-      hasher.combine(link.revision)
-      hasher.combine(link.updatedAt)
-      hasher.combine(link.canSyncID)
-      hasher.combine(link.variantID)
-      hasher.combine(link.familyIDRaw)
-      hasher.combine(link.brandIDRaw)
-      hasher.combine(link.isLinked)
-      hasher.combine(link.requiresResolution)
-    }
+    hasher.combine(BrandCollectionPackagingProjection.revision(
+      families: packagingFamilies, variants: packagingVariants, links: packagingLinks
+    ))
     return hasher.finalize()
   }
 
@@ -493,6 +492,10 @@ private struct UnifiedBrandCollectionView: View {
       )
     }
     .task(id: loadIdentity) {
+      if usesInitialCatalogue {
+        usesInitialCatalogue = false
+        return
+      }
       hasCompletedCatalogueLoad = false
       isLoadingCatalogue = true
       await presentationReadiness.waitForMaterialFrame()
@@ -509,6 +512,10 @@ private struct UnifiedBrandCollectionView: View {
       hasCompletedCatalogueLoad = true
     }
     .task(id: recordCaptureIdentity) {
+      if usesInitialRecords {
+        usesInitialRecords = false
+        return
+      }
       hasCompletedRecordCapture = false
       isCapturingRecords = true
       await presentationReadiness.waitForMaterialFrame()
@@ -557,39 +564,12 @@ private struct UnifiedBrandCollectionView: View {
         cacheHit: capture.wasCacheHit
       )
       guard !Task.isCancelled else { return }
-      let linksByCanID: [UUID: PackagingVariantLink] = Dictionary(
-        grouping: packagingLinks.filter(\.isLinked),
-        by: \.canSyncID
-      ).compactMapValues { candidates -> PackagingVariantLink? in
-        guard let canSyncID = candidates.first?.canSyncID else { return nil }
-        return PackagingVariantStore.activeLink(canSyncID: canSyncID, links: candidates)
-      }
-      let variantsByID: [UUID: PackagingVariant] = Dictionary(
-        grouping: packagingVariants,
-        by: \.syncID
-      ).compactMapValues { candidates -> PackagingVariant? in
-        guard let variantID = candidates.first?.syncID else { return nil }
-        return PackagingVariantStore.canonicalVariant(id: variantID, variants: candidates)
-      }
-      let familiesByID: [String: DrinkFamily] = Dictionary(
-        grouping: packagingFamilies,
-        by: \.familyIDRaw
-      ).compactMapValues { candidates -> DrinkFamily? in
-        guard let familyIDRaw = candidates.first?.familyIDRaw else { return nil }
-        return PackagingVariantStore.canonicalFamily(
-          id: DrinkFamilyID(rawValue: familyIDRaw),
-          families: candidates
-        )
-      }
-      recordSnapshots = capture.records.map { record in
-        guard let syncID = record.syncID else { return record }
-        let link = linksByCanID[syncID]
-        return record.applyingPackaging(
-          link: link,
-          variant: link.flatMap { variantsByID[$0.variantID] },
-          family: link.flatMap { familiesByID[$0.familyIDRaw] }
-        )
-      }
+      recordSnapshots = BrandCollectionPackagingProjection.apply(
+        to: capture.records,
+        families: packagingFamilies,
+        variants: packagingVariants,
+        links: packagingLinks
+      )
       // The live index contains references only; expensive editable fields remain in value
       // snapshots, and visible cards resolve exact duplicate identities in O(1).
       liveRecordIndex = BrandCollectionLiveRecordIndex(cans: requestedCans)
@@ -598,6 +578,11 @@ private struct UnifiedBrandCollectionView: View {
       hasCompletedRecordCapture = true
     }
     .task(id: resultsIdentity) {
+      if usesInitialResults {
+        usesInitialResults = false
+        reportVisibleRecordOrder(visibleEntries.compactMap { trackedCan(for: $0)?.persistentModelID })
+        return
+      }
       guard hasCompletedRecordCapture, hasCompletedCatalogueLoad else { return }
       await refreshResults()
     }

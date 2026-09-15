@@ -31,6 +31,8 @@ struct RootView: View {
     @StateObject private var statsRouter = AppRouter(tab: .stats)
     @StateObject private var settingsRouter = AppRouter(tab: .settings)
     @StateObject private var navigationTransitionCoordinator = RootNavigationTransitionCoordinator()
+    // Reuse startup snapshots across every Fridge mount in this model-container lifetime.
+    @State private var collectionDerivedRecords = BrandCollectionDerivedRecords()
     // The analysis cache and its bounded field-observation chunks survive tab switches. Stats is
     // mounted lazily on its first visit and then retained, avoiding a repeated SwiftData query and
     // chart-graph rebuild while its tab remains isolated by the system TabView selection.
@@ -256,6 +258,13 @@ struct RootView: View {
         guard brandPreferencesController.loadErrorMessage == nil,
               fridgeLayoutController.loadErrorMessage == nil else { return }
         do {
+            let sourcePreferences = brandPreferencesController.document
+            // This cheap document-only check avoids touching every SwiftData entity after the
+            // historical rows have already been removed. Rows that were intentionally preserved
+            // still trigger the full evidence scan, keeping account changes and restored data safe.
+            guard [BrandID.monsterEnergy, .redBull].contains(where: {
+                sourcePreferences.preference(for: $0) != nil
+            }) else { return }
             let cans = try modelContext.fetch(FetchDescriptor<Can>())
             let tags = try modelContext.fetch(FetchDescriptor<Tag>())
             let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
@@ -276,7 +285,6 @@ struct RootView: View {
                     identity.brandIDRaw.map(BrandID.init(rawValue:))
                 }
             )
-            let sourcePreferences = brandPreferencesController.document
             let sourceLayout = fridgeLayoutController.document
             let migration = LegacyBuiltInBrandRetirement.migrate(
                 preferences: sourcePreferences,
@@ -284,7 +292,9 @@ struct RootView: View {
                 footprints: footprints,
                 notificationBrandIDs: notificationBrandIDs
             )
-            guard !migration.removedBrandIDs.isEmpty else { return }
+            guard !migration.removedBrandIDs.isEmpty else {
+                return
+            }
             try FridgeEditingCoordinator.commit(
                 preferencesDraft: migration.preferences,
                 layoutDraft: migration.layout,
@@ -555,6 +565,7 @@ struct RootView: View {
             if selectedTab == .home {
                 FridgeHomeView(
                     navigationPath: measuredHomePathBinding,
+                    collectionDerivedRecords: collectionDerivedRecords,
                     activeScope: homeRouter.scope,
                     selectScope: { selectScope($0, in: .home) },
                     manageBrands: openBrandManagement,
@@ -858,6 +869,24 @@ struct RootView: View {
         isRestoringStartup = true
         defer { isRestoringStartup = false }
         let preferences = brandPreferencesController.document
+        // Finish all enabled brands' first-screen data and images beneath the opaque launch cover.
+        // Restoration and ordinary brand selection then consume the same prepared destinations.
+        do {
+            try await collectionDerivedRecords.prepareForLaunch(
+                in: modelContext,
+                preferences: preferences,
+                wishlistFeaturesEnabled: wishlistFeaturesEnabled,
+                shelfEnabled: dailyAppearanceController.environmentValue.effectiveShelfEnabled(
+                    manual: SippedProcessDefaults.current.bool(forKey: CollectionShelfPreference.storageKey)
+                )
+            )
+        } catch is CancellationError {
+            // A removed root must not restore navigation after its structured preload was cancelled.
+            return
+        } catch {
+            // Preparation is an optimisation; the existing destination error handling remains the
+            // recovery path if a read fails, without making persisted user data unavailable.
+        }
         var catalogueDrinkKeys: Set<DrinkKey> = []
 
         // Bundled data is loaded only when the saved destination actually contains a catalogue-only

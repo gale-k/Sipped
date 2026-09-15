@@ -62,7 +62,7 @@ private final class BrandCollectionRecordObserver {
   }
 }
 
-// Fridge owns this store, so pushed Collection destinations can disappear without discarding their
+// Root owns this store, so pushed Collection destinations can disappear without discarding their
 // immutable snapshots or one-shot field observers. Captures are chunked to keep relationship
 // faulting out of any single complete display frame, and the observer dictionary is bounded by the
 // current SwiftData membership.
@@ -74,6 +74,98 @@ final class BrandCollectionDerivedRecords: ObservableObject {
 
   private var observers: [PersistentIdentifier: BrandCollectionRecordObserver] = [:]
   private var captureGeneration = UUID()
+  private var launchPresentations: [BrandScope: BrandCollectionInitialPresentation] = [:]
+  private var launchPreferences: [BrandPreference] = []
+  private var launchWishlistEnabled = true
+  private var launchRecordIDs: Set<PersistentIdentifier> = []
+  private var launchPackagingRevision = 0
+  private weak var launchContext: ModelContext?
+
+  func prepareForLaunch(
+    in context: ModelContext,
+    preferences: BrandPreferencesDocument,
+    wishlistFeaturesEnabled: Bool,
+    shelfEnabled: Bool
+  ) async throws {
+    launchPresentations.removeAll()
+    let cans = try context.fetch(FetchDescriptor<Can>())
+    let allIDs = Set(cans.map(\.persistentModelID))
+    guard let captured = await capture(cans: cans, allRecordIDs: allIDs, photoRecordIDs: nil) else {
+      throw CancellationError()
+    }
+    let families = try context.fetch(FetchDescriptor<DrinkFamily>())
+    let variants = try context.fetch(FetchDescriptor<PackagingVariant>())
+    let links = try context.fetch(FetchDescriptor<PackagingVariantLink>())
+    let records = BrandCollectionPackagingProjection.apply(
+      to: captured.records, families: families, variants: variants, links: links
+    )
+    launchContext = context
+    launchPreferences = preferences.brands
+    launchWishlistEnabled = wishlistFeaturesEnabled
+    launchRecordIDs = allIDs
+    launchPackagingRevision = BrandCollectionPackagingProjection.revision(
+      families: families, variants: variants, links: links
+    )
+    let liveIndex = BrandCollectionLiveRecordIndex(cans: cans)
+    let scopes = preferences.orderedBrands.filter(\.isEnabled).map { BrandScope.brand($0.id) }
+      + [.allEnabled]
+    let startingRevisions = brandRevisions
+    for scope in scopes {
+      try Task.checkCancellation()
+      let catalogue = await CatalogueRepository.shared.load(scope: scope, preferences: preferences)
+      let scopedRecords = records.filter { scope.includes(brandID: $0.brandID, preferences: preferences) }
+      let results = await BrandCollectionResultsRepository.shared.results(
+        scope: scope, preferences: preferences, records: scopedRecords,
+        cataloguePacks: catalogue.packsByBrand, catalogueErrorsByBrand: catalogue.errorsByBrand,
+        filter: BrandCollectionFilter(), searchText: "",
+        wishlistFeaturesEnabled: wishlistFeaturesEnabled
+      )
+      // Only the first screenful needs decoded photos before a tap. The rest keep the existing
+      // lazy cache path, so a 5,000-record library does not decode thousands of photos at launch.
+      for entry in results.visibleEntries.prefix(12) {
+        try Task.checkCancellation()
+        guard let can = liveIndex.record(for: entry), let data = can.photoData,
+              let key = ThumbnailCache.key(
+                for: can.persistentModelID, photoRevision: can.photoRevision, photoData: data,
+                variant: shelfEnabled ? "collection-shelf" : "grid"
+              ) else { continue }
+        _ = await ThumbnailCache.image(for: data, key: key, maxPixelSize: 360)
+      }
+      try Task.checkCancellation()
+      // Observation may run while image decoding is suspended. Never publish an old capture over
+      // an edit or import that has already invalidated its source records.
+      guard brandRevisions == startingRevisions else {
+        launchPresentations.removeAll()
+        return
+      }
+      launchPresentations[scope] = BrandCollectionInitialPresentation(
+        catalogue: catalogue, records: scopedRecords, results: results
+      )
+      await Task.yield()
+    }
+  }
+
+  func initialPresentation(
+    scope: BrandScope,
+    cans: [Can],
+    preferences: BrandPreferencesDocument,
+    wishlistFeaturesEnabled: Bool
+  ) -> BrandCollectionInitialPresentation? {
+    guard let prepared = launchPresentations[scope],
+          preferences.brands == launchPreferences,
+          wishlistFeaturesEnabled == launchWishlistEnabled,
+          Set(cans.map(\.persistentModelID)) == launchRecordIDs,
+          let context = launchContext,
+          let families = try? context.fetch(FetchDescriptor<DrinkFamily>()),
+          let variants = try? context.fetch(FetchDescriptor<PackagingVariant>()),
+          let links = try? context.fetch(FetchDescriptor<PackagingVariantLink>()),
+          BrandCollectionPackagingProjection.revision(
+            families: families, variants: variants, links: links
+          ) == launchPackagingRevision else { return nil }
+    // Navigation-only preferences intentionally do not invalidate the prepared results. Brand,
+    // membership, packaging and record edits do; the ordinary live pipeline handles those misses.
+    return prepared
+  }
 
   func revision(
     for scope: BrandScope,
@@ -155,10 +247,19 @@ final class BrandCollectionDerivedRecords: ObservableObject {
     previousBrandID: BrandID?,
     currentBrandID: BrandID?
   ) {
+    // A prepared first frame is never allowed to outlive an observed edit, including a photo change.
+    launchPresentations.removeAll()
     // A brand move invalidates both old and new components; an ordinary edit invalidates only its
     // current brand. UInt64 wrapping keeps this monotonic token safe for a process lifetime.
     for brandID in Set([previousBrandID, currentBrandID].compactMap { $0 }) {
       brandRevisions[brandID, default: 0] &+= 1
     }
   }
+}
+
+// Immutable destination state is held only for this model-container epoch; it is never persisted.
+nonisolated struct BrandCollectionInitialPresentation: Sendable {
+  let catalogue: CollectionCatalogueLoad
+  let records: [BrandCollectionRecordSnapshot]
+  let results: BrandCollectionComputedResults
 }

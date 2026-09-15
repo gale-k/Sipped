@@ -385,10 +385,18 @@ struct CachedDrinkThumbnail: View {
     @ViewBuilder var placeholder: () -> AnyView
 
     @State private var image: PlatformImage?
+    @State private var loadedKey: String?
+
+    // Resolve a warmed image synchronously for the very first body. State alone starts nil even
+    // on a cache hit, which otherwise flashes the placeholder until SwiftUI starts its task.
+    private var displayedImage: PlatformImage? {
+        if let cacheKey, let cached = ThumbnailCache.memoryImage(forKey: cacheKey) { return cached }
+        return loadedKey == cacheKey ? image : nil
+    }
 
     var body: some View {
         Group {
-            if let image {
+            if let image = displayedImage {
                 platformImage(image)
                     .resizable()
                     .scaledToFill()
@@ -401,6 +409,7 @@ struct CachedDrinkThumbnail: View {
         .task(id: cacheKey) {
             // Never leave the previous key's artwork on screen while a replacement is loading.
             image = nil
+            loadedKey = nil
             guard let photoData, let cacheKey else {
                 return
             }
@@ -410,6 +419,7 @@ struct CachedDrinkThumbnail: View {
             // `.task(id:)` cancels the previous load when a photo changes, but decoding may finish
             // after cancellation. Do not let that older task overwrite the current thumbnail.
             guard !Task.isCancelled else { return }
+            loadedKey = cacheKey
             image = generated
         }
     }
