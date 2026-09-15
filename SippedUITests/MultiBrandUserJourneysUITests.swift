@@ -1124,6 +1124,45 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 100 - Largest Dynamic Type toolbar", from: app)
     }
 
+    func testBrandMoveRefreshesPackagingRecordsWithoutRelaunch() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "packaging-variants"]
+        )
+        let firstCard = app.buttons["brand-collection.record.23300000-0000-4000-8000-000000000031"]
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 10))
+
+        // Warm the collection's main-context objects before the private transaction moves them.
+        // Returning through the normal UI must refresh ownership and packaging without a relaunch.
+        openTab("Settings", in: app)
+        app.buttons["settings.brand-fridge.open"].tap()
+        app.buttons["brand-fridge.manage"].tap()
+        let deleteSource = app.buttons["Delete Aurora Energy"]
+        scrollToElement(deleteSource, in: app)
+        deleteSource.tap()
+        let move = app.alerts.buttons["Move Data to Another Brand"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        move.tap()
+        let destination = app.buttons["Summit Charge"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        destination.tap()
+        XCTAssertTrue(app.navigationBars["Manage Brands"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.alerts["Couldn’t Move Brand Data"].exists)
+        XCTAssertFalse(deleteSource.exists)
+
+        // A move commits immediately; the separate staged-preference Save button stays disabled.
+        openTab("Fridge", in: app)
+        let movedBrand = app.descendants(matching: .any)["fridge.brand.\(summitBrandID)"]
+        XCTAssertTrue(movedBrand.waitForExistence(timeout: 8))
+        movedBrand.tap()
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 10))
+        XCTAssertTrue(firstCard.label.localizedCaseInsensitiveContains("2004 silver launch"))
+        let secondCard = app.buttons["brand-collection.record.23300000-0000-4000-8000-000000000032"]
+        XCTAssertTrue(secondCard.exists)
+        XCTAssertTrue(secondCard.label.localizedCaseInsensitiveContains("2012 black tab"))
+        keepScreenshot(named: "Audit brand move preserves packaging in destination", from: app)
+    }
+
     func testPackagingVariantCollectionDetailManagementAndUnlinkJourney() {
         let firstCanID = "23300000-0000-4000-8000-000000000021"
         let secondCanID = "23300000-0000-4000-8000-000000000022"

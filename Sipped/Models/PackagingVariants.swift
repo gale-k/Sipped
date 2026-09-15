@@ -1280,6 +1280,43 @@ enum PackagingVariantStore {
     )
   }
 
+  // Bulk edits add to the authoritative family profile, rather than replacing it with a Can
+  // projection that may be stale while iCloud is hydrating. The caller owns save and rollback.
+  static func appendFlavourTags(
+    _ tags: [Tag],
+    to can: Can,
+    context: ModelContext,
+    at date: Date = .now
+  ) throws {
+    let additions = tags.filter {
+      $0.kind == .flavour && ($0.brandIDRaw == nil || $0.brandIDRaw == can.brandIDRaw)
+    }
+    guard !additions.isEmpty else { return }
+    let links = try context.fetch(FetchDescriptor<PackagingVariantLink>())
+    guard let link = activeLink(for: can, links: links) else {
+      // Unlinked drinks keep their established additive behavior and individual ownership.
+      for tag in additions where !can.flavourTags.contains(where: { $0.syncID == tag.syncID }) {
+        can.flavourTags.append(tag)
+      }
+      return
+    }
+    let families = try context.fetch(FetchDescriptor<DrinkFamily>())
+    guard let family = canonicalFamily(id: link.familyID, families: families) else {
+      throw StoreError.missingFamily
+    }
+    guard family.brandIDRaw == can.brandIDRaw, link.brandIDRaw == can.brandIDRaw else {
+      throw StoreError.crossBrandOwnership
+    }
+    var values = try validatedSharedValues(of: family)
+      ?? DrinkFamilySharedValues(can: can, nameOverride: family.displayName)
+    values.flavourTagSyncIDs = Array(Set(values.flavourTagSyncIDs + additions.map(\.syncID)))
+      .sorted { $0.uuidString.lowercased() < $1.uuidString.lowercased() }
+    if family.sharedValues != values {
+      family.applySharedValues(values, at: date)
+    }
+    try applySharedProfileToLinkedCans(family, links: links, context: context, at: date)
+  }
+
   static func applySharedProfile(
     of family: DrinkFamily,
     to can: Can,
@@ -1440,14 +1477,15 @@ enum PackagingVariantStore {
     family.recordMutation(at: date)
   }
 
-  static func reconcile(in context: ModelContext, at date: Date = .now) throws {
+  @discardableResult
+  static func reconcile(in context: ModelContext, at date: Date = .now) throws -> Bool {
     // Adoption tests and preserved rollback stores can still mount the frozen V4 schema. They have
     // no packaging graph to reconcile, while every live V7 store contains all three entities.
     let entities = context.container.schema.entitiesByName
     guard entities["DrinkFamily"] != nil,
       entities["PackagingVariant"] != nil,
       entities["PackagingVariantLink"] != nil
-    else { return }
+    else { return false }
     let families = try context.fetch(FetchDescriptor<DrinkFamily>())
     let variants = try context.fetch(FetchDescriptor<PackagingVariant>())
     let links = try context.fetch(FetchDescriptor<PackagingVariantLink>())
@@ -1455,15 +1493,16 @@ enum PackagingVariantStore {
     var changed = false
 
     // Equal family IDs are duplicates regardless of their display names. The newest deterministic
-    // winner remains active; losing rows become tombstones without changing any stored family ID.
+    // winner remains active. Duplicate cleanup is not a user deletion: preserve the loser's
+    // mutation clock and every tie-break field (including isArchived), so cleanup cannot outrank
+    // the winner on this pass, the next pass, or when a delayed replica arrives. Explicit deletion
+    // still records a newer mutation through deleteVariant/deleteFamily and remains authoritative.
     // An exact top tie remains untouched because fetch order is not stable between CloudKit peers.
     for group in Dictionary(grouping: families.filter { !$0.familyIDRaw.isEmpty }, by: \.familyIDRaw).values
     where group.count > 1 {
       guard let winner = uniqueWinner(in: group) else { continue }
       for duplicate in group where duplicate !== winner && !duplicate.isTombstoned {
         duplicate.isTombstoned = true
-        duplicate.isArchived = true
-        duplicate.recordMutation(at: date)
         changed = true
       }
     }
@@ -1474,8 +1513,6 @@ enum PackagingVariantStore {
       guard let winner = uniqueWinner(in: group) else { continue }
       for duplicate in group where duplicate !== winner && !duplicate.isTombstoned {
         duplicate.isTombstoned = true
-        duplicate.isArchived = true
-        duplicate.recordMutation(at: date)
         changed = true
       }
     }
@@ -1593,6 +1630,7 @@ enum PackagingVariantStore {
     }
 
     if changed { try context.saveWithRollback() }
+    return changed
   }
 
   static func variantOrderPrecedes(
@@ -1651,9 +1689,11 @@ enum PackagingVariantStore {
       throw StoreError.sharedFlavourTagsUnavailable
     }
     let linkedIDs = Set(links.filter {
-      $0.isLinked && $0.familyIDRaw == family.familyIDRaw
+      $0.isLinked && $0.familyIDRaw == family.familyIDRaw && $0.brandIDRaw == family.brandIDRaw
     }.map(\.canSyncID))
-    for can in try context.fetch(FetchDescriptor<Can>()) where linkedIDs.contains(can.syncID) {
+    // A malformed or partially moved link cannot project another brand's scoped flavour tags.
+    for can in try context.fetch(FetchDescriptor<Can>())
+    where linkedIDs.contains(can.syncID) && can.brandIDRaw == family.brandIDRaw {
       _ = apply(values, to: can, tagsByID: tagsByID, at: date)
     }
   }

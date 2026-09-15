@@ -157,6 +157,16 @@ definition does not turn the Can into **Not specified**. Reconciliation then val
 Can/family/variant brand ownership, family membership, duplicate IDs and the one-live-link-per-Can
 rule. Cross-brand data remains unresolved and is never guessed into another family.
 
+Duplicate cleanup marks losing definitions as tombstones without advancing their mutation clock
+or changing tie-break fields. The chosen winner therefore remains authoritative on repeated passes;
+an explicit user deletion still records a newer mutation. Exact physical ties remain preserved.
+
+Bulk flavour-tag additions update the family's shared profile in the same save as the selected
+drinks. Linked siblings receive that additive profile, foreign-brand scoped tags are excluded,
+and a failure rolls back both shared and package-specific edits. Brand moves preserve the complete
+user-created packaging graph; see [User-created brands](USER_CREATED_BRANDS.md) for preflight,
+catalogue identity, deletion, and recovery rules.
+
 ## Backup v16
 
 Current ZIP exports write `collection.json` version 16. The `packagingVariants` payload contains

@@ -9,9 +9,13 @@ struct BrandDataFootprint: Equatable, Sendable {
   var expeditionPacks: Int = 0
   var expeditionItems: Int = 0
   var drinkAssociations: Int = 0
+  var drinkFamilies: Int = 0
+  var packagingVariants: Int = 0
+  var packagingAssignments: Int = 0
 
   nonisolated var hasPreservedData: Bool {
-    canRecords + scopedTags + expeditionPacks + expeditionItems + drinkAssociations > 0
+    canRecords + scopedTags + expeditionPacks + expeditionItems + drinkAssociations
+      + drinkFamilies + packagingVariants + packagingAssignments > 0
   }
 
   nonisolated var retainedDataDescription: String {
@@ -21,6 +25,9 @@ struct BrandDataFootprint: Equatable, Sendable {
       (expeditionPacks, "expedition pack"),
       (expeditionItems, "expedition item"),
       (drinkAssociations, "drink link"),
+      (drinkFamilies, "drink family"),
+      (packagingVariants, "packaging variant"),
+      (packagingAssignments, "packaging assignment"),
     ]
     let parts = values.compactMap { count, label in
       count == 0 ? nil : "\(count) \(label)\(count == 1 ? "" : "s")"
@@ -33,7 +40,10 @@ struct BrandDataFootprint: Equatable, Sendable {
     tags: [Tag],
     expeditionPacks: [ExpeditionPack],
     expeditionItems: [ExpeditionItem],
-    associations: [GlobalDrinkAssociation]
+    associations: [GlobalDrinkAssociation],
+    drinkFamilies: [DrinkFamily] = [],
+    packagingVariants: [PackagingVariant] = [],
+    packagingVariantLinks: [PackagingVariantLink] = []
   ) -> [BrandID: BrandDataFootprint] {
     var result: [BrandID: BrandDataFootprint] = [:]
 
@@ -54,6 +64,17 @@ struct BrandDataFootprint: Equatable, Sendable {
     for item in expeditionItems { update(item.brandIDRaw) { $0.expeditionItems += 1 } }
     for association in associations {
       update(association.brandIDRaw) { $0.drinkAssociations += 1 }
+    }
+    // Archived definitions remain user data even without a physical drink. Deletion tombstones
+    // retain synchronization intent but must not make an already deleted brand appear non-empty.
+    for family in drinkFamilies where !family.isTombstoned {
+      update(family.brandIDRaw) { $0.drinkFamilies += 1 }
+    }
+    for variant in packagingVariants where !variant.isTombstoned {
+      update(variant.brandIDRaw) { $0.packagingVariants += 1 }
+    }
+    for link in packagingVariantLinks where link.isLinked {
+      update(link.brandIDRaw) { $0.packagingAssignments += 1 }
     }
     return result
   }

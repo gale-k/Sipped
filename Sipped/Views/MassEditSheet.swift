@@ -14,6 +14,93 @@ nonisolated enum MassEditCanTexturePolicy {
     }
 }
 
+// SwiftData rollback can leave already-observed models showing failed edits. Stage the entire
+// sheet in a private context so neither package fields nor family projections leak on failure.
+@MainActor
+enum MassEditTagMutation {
+    enum MutationError: LocalizedError {
+        case unsavedChanges
+        case missingRecord
+        case missingTag
+
+        var errorDescription: String? {
+            switch self {
+            case .unsavedChanges: "Finish saving the current changes before editing these drinks."
+            case .missingRecord: "A selected drink is no longer available. Reopen the selection and try again."
+            case .missingTag: "A selected tag is no longer available. Select the tags again."
+            }
+        }
+    }
+
+    @discardableResult
+    static func save(
+        cans: [Can],
+        editionTags: [Tag],
+        specialTags: [Tag],
+        flavourTags: [Tag],
+        stagedTags: [Tag] = [],
+        context: ModelContext,
+        applyEdits: ([Can]) -> Void = { _ in },
+        willSave: () throws -> Void = {}
+    ) throws -> [Can] {
+        guard !context.hasChanges else { throw MutationError.unsavedChanges }
+        let transaction = ModelContext(context.container)
+        transaction.autosaveEnabled = false
+        let selectedIDs = Set(cans.map(\.syncID))
+        let editedCans = try transaction.fetch(FetchDescriptor<Can>())
+            .filter { selectedIDs.contains($0.syncID) }
+        guard editedCans.count == cans.count else { throw MutationError.missingRecord }
+        var tagsByID = Dictionary(
+            try transaction.fetch(FetchDescriptor<Tag>()).map { ($0.syncID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        do {
+            // Newly typed tags remain detached from the observed context even after a failed
+            // attempt. Clone their draft identity into this transaction and attach only its rows.
+            for tag in stagedTags where tagsByID[tag.syncID] == nil {
+                let inserted = Tag(syncID: tag.syncID, name: tag.name, kind: tag.kind, brandIDRaw: tag.brandIDRaw)
+                transaction.insert(inserted)
+                tagsByID[tag.syncID] = inserted
+            }
+            func resolved(_ tags: [Tag]) throws -> [Tag] {
+                try tags.map { tag in
+                    guard let stored = tagsByID[tag.syncID] else { throw MutationError.missingTag }
+                    return stored
+                }
+            }
+            let editions = try resolved(editionTags)
+            let specials = try resolved(specialTags)
+            let flavours = try resolved(flavourTags)
+            applyEdits(editedCans)
+            for can in editedCans {
+                append(editions, kind: .edition, brandIDRaw: can.brandIDRaw, to: &can.editionTags)
+                append(specials, kind: .special, brandIDRaw: can.brandIDRaw, to: &can.specialTags)
+                try PackagingVariantStore.appendFlavourTags(flavours, to: can, context: transaction)
+            }
+            try willSave()
+            try transaction.saveWithRollback()
+        } catch {
+            transaction.rollback()
+            throw error
+        }
+        // processPendingChanges alone does not refresh retained SwiftData models after another
+        // context saves. Refetch the affected types so existing detail/list objects see the commit.
+        // Refresh failure must not report an already-committed edit as an unsuccessful save.
+        _ = try? context.fetch(FetchDescriptor<Tag>())
+        _ = try? context.fetch(FetchDescriptor<DrinkFamily>())
+        _ = try? context.fetch(FetchDescriptor<Can>())
+        return editedCans
+    }
+
+    private static func append(_ tags: [Tag], kind: TagKind, brandIDRaw: String, to existing: inout [Tag]) {
+        // Combined-brand selection uses one picker, so only a tag's own brand (or global scope)
+        // may receive it. In particular, a first-selected brand's edition must not leak to others.
+        for tag in tags where tag.kind == kind && (tag.brandIDRaw == nil || tag.brandIDRaw == brandIDRaw) {
+            if !existing.contains(where: { $0.syncID == tag.syncID }) { existing.append(tag) }
+        }
+    }
+}
+
 struct MassEditSheet: View {
     let selectedCans: [Can]
     var onDelete: (() -> Void)?
@@ -320,15 +407,35 @@ struct MassEditSheet: View {
     }
 
     private func applyChanges() -> Bool {
-        // Tags created inside this sheet stay detached until Apply, so cancelling cannot autosave
-        // an orphan tag that was never attached to a drink.
-        if addTags {
-            for tag in stagedTags {
-                modelContext.insert(tag)
+        do {
+            let editedCans = try MassEditTagMutation.save(
+                cans: selectedCans,
+                editionTags: addTags ? selectedEditionTags : [],
+                specialTags: addTags ? selectedSpecialTags : [],
+                flavourTags: addTags ? selectedFlavourTags : [],
+                stagedTags: addTags ? stagedTags : [],
+                context: modelContext,
+                applyEdits: applyPackageChanges
+            )
+            for can in editedCans {
+                let event = TrackingActivityEvent(
+                    brandID: can.resolvedBrandID,
+                    backupID: can.backupID,
+                    kind: changeStatus ? .statusChanged : .edited,
+                    drinkNameSnapshot: can.name,
+                    statusRaw: can.status.rawValue
+                )
+                Task { try? await TrackingActivityStore.shared.record(event) }
             }
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
         }
+    }
 
-        for can in selectedCans {
+    private func applyPackageChanges(to cans: [Can]) {
+        for can in cans {
             let targetStatus = changeStatus ? newStatus : can.status
 
             if changeStatus {
@@ -356,11 +463,6 @@ struct MassEditSheet: View {
                     newValue: newCanTexture
                 )
             }
-            if addTags {
-                append(selectedEditionTags, to: &can.editionTags)
-                append(selectedSpecialTags, to: &can.specialTags)
-                append(selectedFlavourTags, to: &can.flavourTags)
-            }
             if changeDates {
                 if changeDateAdded {
                     can.dateAdded = newDateAdded
@@ -379,30 +481,6 @@ struct MassEditSheet: View {
             // Apply additive status defaults last; historical fields are preserved even when the
             // current shelf does not display them, making a bulk status edit reversible.
             can.transition(to: targetStatus)
-        }
-
-        do {
-            try modelContext.saveWithRollback()
-            for can in selectedCans {
-                let event = TrackingActivityEvent(
-                    brandID: can.resolvedBrandID,
-                    backupID: can.backupID,
-                    kind: changeStatus ? .statusChanged : .edited,
-                    drinkNameSnapshot: can.name,
-                    statusRaw: can.status.rawValue
-                )
-                Task { try? await TrackingActivityStore.shared.record(event) }
-            }
-            return true
-        } catch {
-            saveError = error.localizedDescription
-            return false
-        }
-    }
-
-    private func append(_ tags: [Tag], to existingTags: inout [Tag]) {
-        for tag in tags where !existingTags.contains(where: { $0.persistentModelID == tag.persistentModelID }) {
-            existingTags.append(tag)
         }
     }
 

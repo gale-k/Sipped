@@ -266,7 +266,10 @@ struct RootView: View {
                 tags: tags,
                 expeditionPacks: packs,
                 expeditionItems: items,
-                associations: associations
+                associations: associations,
+                drinkFamilies: try modelContext.fetch(FetchDescriptor<DrinkFamily>()),
+                packagingVariants: try modelContext.fetch(FetchDescriptor<PackagingVariant>()),
+                packagingVariantLinks: try modelContext.fetch(FetchDescriptor<PackagingVariantLink>())
             )
             let notificationBrandIDs = Set(
                 AchievementNotificationHistory().handledIdentities.compactMap { identity in

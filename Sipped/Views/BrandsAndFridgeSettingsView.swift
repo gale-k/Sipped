@@ -970,101 +970,48 @@ private struct BrandManagementView: View {
 
   private func deleteBrand(_ brandID: BrandID, deletesAssociatedData: Bool) {
     do {
-      if deletesAssociatedData { try deleteAssociatedData(for: brandID) }
-      var updated = draft
-      updated.removeBrand(brandID)
-      try controller.commit(updated, expectedSource: sourceDocument)
-      sourceDocument = controller.document
-      draft = controller.document
+      try applyBrandMutation(.delete(allowsDeletingData: deletesAssociatedData), sourceID: brandID)
       pendingDeleteBrandID = nil
     } catch {
       saveErrorMessage = error.localizedDescription
     }
   }
 
-  private func deleteAssociatedData(for brandID: BrandID) throws {
-    for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == brandID {
-      // Full-size bytes disappear with the SwiftData row; clear every device-local thumbnail
-      // variant as well so brand deletion leaves no derived image data behind.
-      ThumbnailCache.invalidate(for: can.persistentModelID)
-      try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
-      try CanVoiceNoteStore.removeRows(for: can.syncID, in: modelContext)
-      modelContext.delete(can)
-    }
-    for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == brandID {
-      modelContext.delete(tag)
-    }
-    for pack in try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
-      where pack.resolvedBrandID == brandID
-    {
-      modelContext.delete(pack)
-    }
-    for association in try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
-      where association.resolvedBrandID == brandID
-    {
-      modelContext.delete(association)
-    }
-    // Use the authoritative save boundary so a successful brand-data deletion refreshes widgets,
-    // while a failed transaction rolls back before either app UI or shared snapshot can advance.
-    try modelContext.saveWithRollback()
+  private func moveBrandData(from sourceID: BrandID, to destinationID: BrandID) throws {
+    try applyBrandMutation(.move(to: destinationID), sourceID: sourceID)
+    pendingMoveBrandID = nil
   }
 
-  private func moveBrandData(from sourceID: BrandID, to destinationID: BrandID) throws {
-    let packs = try modelContext.fetch(FetchDescriptor<ExpeditionPack>())
-    let associations = try modelContext.fetch(FetchDescriptor<GlobalDrinkAssociation>())
-    // Validate the complete source/owner ledger before touching any model so a conflicting
-    // Expedition assignment or link target cannot leave half of a brand move persisted.
-    try ExpeditionStore.validateBrandMove(
-      from: sourceID,
-      to: destinationID,
-      packs: packs,
-      associations: associations
-    )
-
-    let mutationDate = Date.now
-    for can in try modelContext.fetch(FetchDescriptor<Can>()) where can.resolvedBrandID == sourceID {
-      can.brandIDRaw = destinationID.rawValue
-      can.recordMutation(at: mutationDate)
+  private func applyBrandMutation(
+    _ operation: BrandDataMutationCoordinator.Operation,
+    sourceID: BrandID
+  ) throws {
+    guard !modelContext.hasChanges else {
+      throw BrandDataMutationCoordinator.MutationError.unsavedChanges
     }
-    for tag in try modelContext.fetch(FetchDescriptor<Tag>()) where tag.resolvedBrandID == sourceID {
-      tag.brandIDRaw = destinationID.rawValue
-      tag.recordMutation(at: mutationDate)
-    }
-    for pack in packs where pack.resolvedBrandID == sourceID {
-      pack.brandIDRaw = destinationID.rawValue
-      pack.recordMutation(at: mutationDate)
-      for item in pack.items {
-        item.brandIDRaw = destinationID.rawValue
-        item.recordMutation(at: mutationDate)
-      }
-    }
-
-    var retainedAssociationKeys: Set<String> = []
-    for association in associations where association.resolvedBrandID == destinationID {
-      // Preflight proves projected duplicates are semantically equivalent link claims. Prefer an
-      // existing destination row and remove only redundant copies before moving source-owned rows.
-      if !retainedAssociationKeys.insert(association.globalDrinkKey).inserted {
-        modelContext.delete(association)
-      }
-    }
-    for association in associations where association.resolvedBrandID == sourceID {
-      if !retainedAssociationKeys.insert(association.globalDrinkKey).inserted {
-        // Preflight proved the two rows have the same complete link state. Keep the
-        // first destination-owned or moved row and delete only the redundant association.
-        modelContext.delete(association)
-        continue
-      }
-      association.brandIDRaw = destinationID.rawValue
-      association.recordMutation(at: mutationDate)
-    }
-    try modelContext.saveWithRollback()
-
+    let sourceCanIDs = try modelContext.fetch(FetchDescriptor<Can>())
+      .filter { $0.resolvedBrandID == sourceID }.map(\.persistentModelID)
     var updated = draft
     updated.removeBrand(sourceID)
-    try controller.commit(updated, expectedSource: sourceDocument)
+    // The coordinator stages every owned entity together and restores preferences if persistence
+    // fails. The sheet only adopts its result after the authoritative save has completed.
+    try BrandDataMutationCoordinator.apply(
+      operation, sourceID: sourceID, preferencesDraft: updated,
+      expectedPreferences: sourceDocument, controller: controller,
+      container: modelContext.container
+    )
+    if case .delete = operation {
+      for canID in sourceCanIDs { ThumbnailCache.invalidate(for: canID) }
+    }
     sourceDocument = controller.document
     draft = controller.document
-    pendingMoveBrandID = nil
+    do {
+      try BrandDataMutationCoordinator.refreshObservedModels(in: modelContext)
+    } catch {
+      // Publication already succeeded. Keep the committed preference source and explain that only
+      // refreshing failed, so a retry cannot accidentally publish the pre-move settings again.
+      throw BrandDataMutationCoordinator.MutationError.refreshFailed
+    }
   }
 
   private var disableDialogTitle: String {
