@@ -866,6 +866,9 @@ struct CollectionView: View {
 
     @MainActor
     private func logSip(for can: Can) async {
+        // Duplicate actions for this record stop here after its synchronous status change. Another
+        // can may still save while the shared coordinator finishes the first record's visual flight.
+        guard can.status != .drank else { return }
         SippedHaptics.notification(.success)
 
         let snapshot = SipLoggingAnimationCoordinator.Snapshot(
@@ -878,16 +881,18 @@ struct CollectionView: View {
             ),
             fallbackSystemImage: can.status.systemImage
         )
+        can.transition(to: .drank, recordsDrankNow: true)
+        guard saveChanges() else { return }
+        recordTrackingActivity(for: can, kind: .statusChanged)
+        saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
+
+        // Keep the animation as feedback after the durable model update so the collection remains
+        // correct even if the user backgrounds the app during the flight.
         await sipLogAnimator.play(
             sourceID: can.persistentModelID,
             sourceFrame: cardGlobalFrames[can.persistentModelID],
             snapshot: snapshot
         )
-
-        can.transition(to: .drank, recordsDrankNow: true)
-        guard saveChanges() else { return }
-        recordTrackingActivity(for: can, kind: .statusChanged)
-        saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
     }
 
     private func toggleFavourite(_ can: Can) {

@@ -47,6 +47,10 @@ final class SipLoggingAnimationCoordinator: ObservableObject {
         sourceFrame: CGRect?,
         snapshot: Snapshot
     ) async {
+        // The coordinator is shared by the collection and detail surfaces. A concurrent valid log
+        // is already saved by its caller, but it skips a second flight instead of replacing the
+        // animation that is currently visible.
+        guard activeState == nil else { return }
         guard let sourceFrame else { return }
 
         let destinationFrame = landingFrame ?? defaultLandingFrame(for: sourceFrame)
