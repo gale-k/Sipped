@@ -1058,9 +1058,9 @@ enum ExpeditionStore {
             packBackups: packs.map { pack in
                 makePackBackup(
                     from: pack,
-                    items: pack.items
+                    // Sort captured values so comparisons never repeatedly fault SwiftData rows.
+                    items: pack.items.map(makeItemBackup)
                         .sorted { $0.originalOrder < $1.originalOrder }
-                        .map(makeItemBackup)
                 )
             },
             associationBackups: associations.map(makeAssociationBackup)
@@ -1078,9 +1078,13 @@ enum ExpeditionStore {
         packBackups.reserveCapacity(packs.count)
 
         for pack in packs {
+            let items = pack.items
             var itemBackups: [ExpeditionItemBackup] = []
-            itemBackups.reserveCapacity(pack.items.count)
-            for item in pack.items.sorted(by: { $0.originalOrder < $1.originalOrder }) {
+            itemBackups.reserveCapacity(items.count)
+            // Project before sorting: comparing live originalOrder properties repeatedly enters
+            // SwiftData/CoreData for cold relationship rows. Value sorting keeps the same stable
+            // ordering, including ties, while each model is read only in this yielding loop.
+            for item in items {
                 itemBackups.append(makeItemBackup(from: item))
                 completedModels += 1
                 if completedModels.isMultiple(of: boundedBatchSize) {
@@ -1090,7 +1094,10 @@ enum ExpeditionStore {
                     await Task.yield()
                 }
             }
-            packBackups.append(makePackBackup(from: pack, items: itemBackups))
+            packBackups.append(makePackBackup(
+                from: pack,
+                items: itemBackups.sorted { $0.originalOrder < $1.originalOrder }
+            ))
             completedModels += 1
             if completedModels.isMultiple(of: boundedBatchSize) {
                 try Task.checkCancellation()
@@ -1306,6 +1313,10 @@ enum ExpeditionStore {
         }
 
         let cans = try context.fetch(FetchDescriptor<Can>())
+        // Resolve each association against indexed identity groups instead of repeatedly reading
+        // every live model. Groups retain duplicate IDs so ambiguous targets stay unresolved.
+        let cansBySyncID = Dictionary(grouping: cans, by: \.syncID)
+        let cansByBackupID = Dictionary(grouping: cans, by: \.backupID)
         let existingAssociations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
         var byKey = Dictionary(uniqueKeysWithValues: existingAssociations.map { ($0.globalDrinkKey, $0) })
         for backup in payload.associations {
@@ -1313,13 +1324,11 @@ enum ExpeditionStore {
             // exactly one same-brand target, so legitimate duplicate backup IDs never collapse.
             let targetCandidates: [Can]
             if let targetCanSyncID = backup.targetCanSyncID {
-                targetCandidates = cans.filter { $0.syncID == targetCanSyncID }
+                targetCandidates = cansBySyncID[targetCanSyncID] ?? []
             } else {
                 targetCandidates = backup.targetDrinkBackupID.map { targetID in
-                    cans.filter {
-                        $0.backupID == targetID &&
-                            backup.brandIDRaw != nil &&
-                            $0.brandIDRaw == backup.brandIDRaw
+                    (cansByBackupID[targetID] ?? []).filter {
+                        backup.brandIDRaw != nil && $0.brandIDRaw == backup.brandIDRaw
                     }
                 } ?? []
             }
@@ -1332,7 +1341,7 @@ enum ExpeditionStore {
             let targetIsResolved = resolvedTarget != nil && !backup.requiresResolution
             if let existing = byKey[backup.globalDrinkKey] {
                 let existingTargetExists = existing.targetCanSyncID.map { targetID in
-                    cans.contains { $0.syncID == targetID }
+                    cansBySyncID[targetID] != nil
                 } ?? false
                 // A healthy local link wins a conflict; otherwise the restored record remains available for repair.
                 if !existingTargetExists || existing.targetDrinkBackupID == backup.targetDrinkBackupID {

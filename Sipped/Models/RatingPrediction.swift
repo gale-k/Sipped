@@ -118,6 +118,8 @@ nonisolated struct RatingPredictionIndex: Sendable {
   }
 
   private let records: [RatingPredictionRecord]
+  private let recordWeights: [Double]
+  private let maximumIdentityCount: Int
   private let generation: String
 
   init(records: [RatingPredictionRecord]) {
@@ -125,6 +127,10 @@ nonisolated struct RatingPredictionIndex: Sendable {
     self.records = records
       .filter { $0.rating > 0 && $0.rating <= 5 }
       .sorted { $0.id.uuidString < $1.id.uuidString }
+    // The same immutable records are scored in every validation fold. Project their weights once.
+    recordWeights = self.records.map { $0.features.reduce(0) { $0 + $1.weight } }
+    maximumIdentityCount = Dictionary(grouping: self.records, by: \.id)
+      .values.map(\.count).max() ?? 0
     generation = Self.fingerprint(records: self.records)
   }
 
@@ -137,14 +143,15 @@ nonisolated struct RatingPredictionIndex: Sendable {
       return .unavailable("Not enough explicit drink details")
     }
 
-    let neighbours = nearest(to: candidate, in: records)
+    var neighbourCache: [Set<RatingPredictionFeature>: [Neighbour]] = [:]
+    let neighbours = try nearest(to: candidate, cache: &neighbourCache)
     guard neighbours.count >= Self.minimumNeighbourCount else {
       return .unavailable("Not enough matching history")
     }
     try Task.checkCancellation()
 
     let baseline = records.map(\.rating).reduce(0, +) / Double(records.count)
-    guard validationBeatsBaseline() else {
+    guard try validationBeatsBaseline(neighbourCache: &neighbourCache) else {
       return .unavailable("Your matching history is not reliable enough yet")
     }
 
@@ -193,32 +200,87 @@ nonisolated struct RatingPredictionIndex: Sendable {
 
   private func nearest(
     to candidate: RatingPredictionCandidate,
-    in source: [RatingPredictionRecord]
-  ) -> [Neighbour] {
-    source.compactMap { record in
-      let shared = candidate.features.intersection(record.features)
-      // Brand alone is identity, not evidence of similar taste.
-      guard shared.contains(where: { !$0.isBrand }) else { return nil }
-      let union = candidate.features.union(record.features)
-      let numerator = shared.reduce(0) { $0 + $1.weight }
-      let denominator = union.reduce(0) { $0 + $1.weight }
-      let similarity = denominator == 0 ? 0 : numerator / denominator
-      guard similarity >= 0.25 else { return nil }
-      return Neighbour(record: record, similarity: similarity, shared: shared)
+    excludingID: UUID? = nil,
+    cache: inout [Set<RatingPredictionFeature>: [Neighbour]]
+  ) throws -> [Neighbour] {
+    // Validation often holds out different records with identical feature profiles. Keep enough
+    // extra neighbours to remove every row with the held-out UUID without rescoring the history.
+    // Heavily duplicated identities use the ordinary bounded scan instead of growing the pool.
+    guard maximumIdentityCount <= Self.maximumNeighbourCount else {
+      return try neighbourPool(
+        to: candidate,
+        excludingID: excludingID,
+        limit: Self.maximumNeighbourCount
+      )
     }
-    .sorted {
-      if $0.similarity != $1.similarity { return $0.similarity > $1.similarity }
-      if $0.record.rating != $1.record.rating { return $0.record.rating > $1.record.rating }
-      return $0.record.id.uuidString < $1.record.id.uuidString
+    let pool: [Neighbour]
+    if let cached = cache[candidate.features] {
+      pool = cached
+    } else {
+      pool = try neighbourPool(
+        to: candidate,
+        excludingID: nil,
+        limit: Self.maximumNeighbourCount + maximumIdentityCount
+      )
+      cache[candidate.features] = pool
     }
-    .prefix(Self.maximumNeighbourCount)
-    .map { $0 }
+    return Array(pool.lazy.filter { $0.record.id != excludingID }
+      .prefix(Self.maximumNeighbourCount))
   }
 
-  private func validationBeatsBaseline() -> Bool {
+  private func neighbourPool(
+    to candidate: RatingPredictionCandidate,
+    excludingID: UUID?,
+    limit: Int
+  ) throws -> [Neighbour] {
+    let candidateWeight = candidate.features.reduce(0) { $0 + $1.weight }
+    var neighbours: [Neighbour] = []
+    neighbours.reserveCapacity(limit)
+    for (index, record) in records.enumerated() {
+      if index.isMultiple(of: 256) { try Task.checkCancellation() }
+      guard record.id != excludingID else { continue }
+      var numerator = 0.0
+      var sharesTasteFeature = false
+      for feature in candidate.features where record.features.contains(feature) {
+        numerator += feature.weight
+        if !feature.isBrand { sharesTasteFeature = true }
+      }
+      // Brand alone is identity, not evidence of similar taste. Only retained neighbours need
+      // their shared-feature Set materialized for explanations.
+      guard sharesTasteFeature else { continue }
+      // Inclusion-exclusion gives the same weighted union without allocating another Set for
+      // every record in every validation fold. All feature weights are exact quarter units.
+      let denominator = candidateWeight + recordWeights[index] - numerator
+      let similarity = denominator == 0 ? 0 : numerator / denominator
+      guard similarity >= 0.25 else { continue }
+
+      // Keep only the requested bounded pool. The source already has stable UUID ordering (and
+      // leave-one-out filtering preserves it), so equal score/rating ties keep the earlier UUID.
+      let insertion = neighbours.firstIndex {
+        similarity > $0.similarity
+          || (similarity == $0.similarity && record.rating > $0.record.rating)
+      } ?? neighbours.count
+      guard insertion < limit else { continue }
+      neighbours.insert(
+        Neighbour(
+          record: record,
+          similarity: similarity,
+          shared: candidate.features.intersection(record.features)
+        ),
+        at: insertion
+      )
+      if neighbours.count > limit { neighbours.removeLast() }
+    }
+    return neighbours
+  }
+
+  private func validationBeatsBaseline(
+    neighbourCache: inout [Set<RatingPredictionFeature>: [Neighbour]]
+  ) throws -> Bool {
     var predictedErrors: [Double] = []
     var baselineErrors: [Double] = []
     for record in records.prefix(60) {
+      try Task.checkCancellation()
       let training = records.filter { $0.id != record.id }
       guard training.count >= Self.minimumHistoryCount - 1 else { continue }
       let candidate = RatingPredictionCandidate(
@@ -227,7 +289,11 @@ nonisolated struct RatingPredictionIndex: Sendable {
         displayName: record.displayName,
         features: record.features
       )
-      let neighbours = nearest(to: candidate, in: training)
+      let neighbours = try nearest(
+        to: candidate,
+        excludingID: record.id,
+        cache: &neighbourCache
+      )
       guard neighbours.count >= Self.minimumNeighbourCount else { continue }
       let total = neighbours.map(\.similarity).reduce(0, +)
       let predicted = neighbours.reduce(0) { $0 + $1.record.rating * $1.similarity } / total
