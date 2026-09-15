@@ -189,6 +189,31 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         try measureCollectionTransitions(fixture: "collection-performance-1000")
     }
 
+    func testFirstBrandVisitHasResultsBeforeItsFirstFrame() throws {
+        let app = collectionPerformanceApplication(fixture: "collection-performance-photo-heavy")
+        app.launchEnvironment["SIPPED_TEST_THEME_TRANSITIONS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 60))
+        // Exercise both a photo-heavy collection and a different, empty brand without warming
+        // either destination through an earlier visit. Both must begin with their real content.
+        for brandID in [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222"
+        ] {
+            let brand = app.descendants(matching: .any)["fridge.brand.\(brandID)"]
+            XCTAssertTrue(brand.waitForExistence(timeout: 10))
+            let sample = measureOneCollectionTransition(app: app, brandButton: brand)
+            print("SIPPED_PRELOADED_FIRST_VISIT \(brandID) \(try jsonString(sample))")
+            XCTAssertLessThanOrEqual(sample.tapToResultsMilliseconds, sample.tapToFirstFrameMilliseconds)
+            XCTAssertFalse(app.staticTexts["Loading collection…"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Prepared first visit \(brandID)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            leaveCollection(app: app, brandButton: brand)
+        }
+    }
+
     func testPhotoHeavyCollectionTransitionTiming() throws {
         try measureCollectionTransitions(fixture: "collection-performance-photo-heavy")
     }

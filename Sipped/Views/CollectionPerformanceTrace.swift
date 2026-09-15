@@ -9,6 +9,11 @@ import SwiftUI
 final class CollectionPresentationReadiness: ObservableObject {
   @Published private(set) var hasResults = false
 
+  // A launch-prepared destination has real results before its first rendered frame.
+  init(hasResults: Bool = false) {
+    self.hasResults = hasResults
+  }
+
   private var hasPresentedMaterialFrame = false
   private var materialFrameContinuations: [CheckedContinuation<Void, Never>] = []
 

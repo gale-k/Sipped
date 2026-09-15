@@ -2,6 +2,9 @@ import SwiftUI
 import SwiftData
 import Observation
 import Combine
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct LaunchLoadingView: View {
     // The app shell resolves this before the first SwiftUI frame so loading never begins with a
@@ -225,7 +228,9 @@ struct LaunchLoadingView: View {
             showRunning(container: container, overlayProgress: .complete)
             await waitForDisplayedProgress(toReach: 0.995, maximumFrames: 8)
             progressDisplay.fraction = 1
-            await waitForLoadingScreenToPaint()
+            // Let the final 120 ms layer interpolation finish before removing its cover. The
+            // semantic predictor may reach 100% before a delayed layout has finished animating.
+            try await Task.sleep(for: .milliseconds(120))
 
             // Remove the opaque layer without rebuilding RootView only after its destination is
             // ready, so the first uncovered frame already carries the final resolved theme.
@@ -272,6 +277,7 @@ struct LaunchLoadingView: View {
         // Reset the loading bar so the first visible frame always starts from the true beginning.
         progressPredictionTask?.cancel()
         progressDisplay.fraction = 0
+        progressDisplay.estimatedDuration = estimatedLaunchDuration
         interfaceDidRestoreStartup = false
         loadingStartedAt = Date()
         predictionPhaseStartedAt = loadingStartedAt
@@ -279,6 +285,10 @@ struct LaunchLoadingView: View {
     }
 
     private func showLoading(progress: LaunchProgress) {
+        // Several durable adoption states share one visible phase. Repeating that phase must not
+        // restart its prediction clock and make the percentage lag behind the animated bar.
+        if case .loading(let current) = launchState, current == progress { return }
+        updatePredictedProgress()
         launchOverlayState.progress = progress
         launchOverlayState.isReady = false
         launchOverlayState.readyElapsedMilliseconds = nil
@@ -287,6 +297,7 @@ struct LaunchLoadingView: View {
     }
 
     private func showRunning(container: ModelContainer, overlayProgress: LaunchProgress?) {
+        updatePredictedProgress()
         launchOverlayState.progress = overlayProgress
         launchOverlayState.isReady = false
         launchState = .running(container: container, overlayProgress: overlayProgress)
@@ -309,7 +320,8 @@ struct LaunchLoadingView: View {
     }
 
     private func startProgressPrediction() {
-        // The detached store task leaves MainActor free, allowing this lightweight updater to keep the UI moving.
+        // Update the semantic percentage when MainActor is available. On iOS the bar's layer
+        // independently interpolates through the same phase while store work occupies this actor.
         progressPredictionTask = Task { @MainActor in
             while !Task.isCancelled {
                 updatePredictedProgress()
@@ -402,6 +414,8 @@ private struct LaunchMountedRootView: View, Equatable {
             startupDidRestore: startupDidRestore
         )
             .modelContainer(container)
+            // A store reload must discard observers and prepared rows belonging to the old store.
+            .id(ObjectIdentifier(container))
     }
 }
 
@@ -410,6 +424,7 @@ private struct LaunchMountedRootView: View, Equatable {
 @Observable
 private final class LaunchProgressDisplay {
     var fraction: Double = 0
+    var estimatedDuration: Double = 2.5
 }
 
 @Observable
@@ -449,7 +464,8 @@ private struct LaunchProgressScreen: View {
             progress: progress,
             displayedFraction: display.fraction,
             fact: fact,
-            themeResolution: themeResolution
+            themeResolution: themeResolution,
+            estimatedDuration: display.estimatedDuration
         )
     }
 }
@@ -472,7 +488,7 @@ private enum LaunchPreparationError: LocalizedError {
     }
 }
 
-private enum LaunchProgress {
+private enum LaunchProgress: Equatable {
     // Each phase is a real startup checkpoint rather than a timer pretending to know more than it does.
     case starting
     case preparingSchema
@@ -571,6 +587,7 @@ private struct SippedLoadingScreen: View {
     let displayedFraction: Double
     let fact: MonsterEnergyFact
     let themeResolution: ThemeResolution
+    var estimatedDuration: Double = 2.5
 
     var body: some View {
         ZStack {
@@ -589,10 +606,25 @@ private struct SippedLoadingScreen: View {
                 }
 
                 VStack(spacing: 12) {
-                    // The progress view and percentage read from the same smoothed value so they never disagree.
+                    // The percentage and bar share the same phase prediction; the iOS layer keeps
+                    // interpolating between these semantic updates without rebuilding the app.
+                    #if canImport(UIKit)
+                    // Core Animation runs this interpolation in the render server even while a
+                    // synchronous SwiftData checkpoint briefly occupies the application's thread.
+                    LaunchProgressTrack(
+                        fraction: displayedFraction,
+                        target: progress.predictionCeiling,
+                        duration: progress.predictedDuration(totalLaunchEstimate: estimatedDuration),
+                        phase: progress.label,
+                        tint: UIColor(themeResolution.theme.accent)
+                    )
+                    .frame(height: 4)
+                    .accessibilityHidden(true)
+                    #else
                     ProgressView(value: displayedFraction, total: 1)
                         .sippedThemeTint()
                         .progressViewStyle(.linear)
+                    #endif
 
                     Text("\(Int(displayedFraction * 100))%")
                         .font(.caption.monospacedDigit().weight(.semibold))
@@ -625,6 +657,80 @@ private struct SippedLoadingScreen: View {
         }
     }
 }
+
+#if canImport(UIKit)
+// A dedicated layer avoids restarting a SwiftUI width animation on every 30 Hz percentage tick.
+// Each actual checkpoint retargets from the currently visible width and never moves backwards.
+private struct LaunchProgressTrack: UIViewRepresentable {
+    let fraction: Double
+    let target: Double
+    let duration: Double
+    let phase: String
+    let tint: UIColor
+
+    func makeUIView(context: Context) -> TrackView {
+        let view = TrackView()
+        view.startFraction = fraction
+        return view
+    }
+
+    func updateUIView(_ view: TrackView, context: Context) {
+        view.fill.backgroundColor = tint.cgColor
+        view.backgroundColor = tint.withAlphaComponent(0.18)
+        view.setProgress(target: target, duration: duration, phase: phase)
+    }
+
+    final class TrackView: UIView {
+        let fill = CALayer()
+        var startFraction = 0.0
+        private var phase: String?
+        private var target = 0.0
+        private var duration = 0.0
+        private var needsAnimation = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            layer.addSublayer(fill)
+            fill.anchorPoint = CGPoint(x: 0, y: 0.5)
+            clipsToBounds = true
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        func setProgress(target: Double, duration: Double, phase: String) {
+            guard self.phase != phase else { return }
+            self.phase = phase
+            self.target = target
+            self.duration = duration
+            needsAnimation = true
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 0 else { return }
+            layer.cornerRadius = bounds.height / 2
+            fill.cornerRadius = bounds.height / 2
+            guard needsAnimation else { return }
+            needsAnimation = false
+            let currentWidth = fill.presentation()?.bounds.width ?? bounds.width * startFraction
+            let finalWidth = max(currentWidth, bounds.width * target)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fill.position = CGPoint(x: 0, y: bounds.midY)
+            fill.bounds = CGRect(x: 0, y: 0, width: finalWidth, height: bounds.height)
+            CATransaction.commit()
+            let animation = CABasicAnimation(keyPath: "bounds.size.width")
+            animation.fromValue = currentWidth
+            animation.toValue = finalWidth
+            animation.duration = duration
+            animation.timingFunction = CAMediaTimingFunction(name: .linear)
+            fill.add(animation, forKey: "launch-progress")
+            startFraction = finalWidth / bounds.width
+        }
+    }
+}
+#endif
 
 private struct SippedLaunchFailureView: View {
     let message: String

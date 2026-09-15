@@ -1389,6 +1389,9 @@ struct CanDetailView: View {
 
     @MainActor
     private func logSip() async {
+        // Commit only once and before the animation's suspension points. The synchronous status
+        // change makes a queued second tap a no-op throughout the 620 ms visual flight.
+        guard can.status != .drank else { return }
         SippedHaptics.notification(.success)
 
         let snapshot = SipLoggingAnimationCoordinator.Snapshot(
@@ -1401,17 +1404,19 @@ struct CanDetailView: View {
             ),
             fallbackSystemImage: can.status.systemImage
         )
-        await sipLogAnimator.play(
-            sourceID: can.persistentModelID,
-            sourceFrame: heroGlobalFrame,
-            snapshot: snapshot
-        )
-
         can.transition(to: .drank, recordsDrankNow: true)
         guard saveChanges() else { return }
         recordTrackingActivity(kind: .statusChanged)
         saveToast = SaveToastPayload(message: "Sip logged", systemImage: "takeoutbag.and.cup.and.straw.fill")
         refreshSelectedDetailDisplay()
+
+        // Animation is deliberately last: persistence and the visible status update are not
+        // delayed by the lift/flight timing or by a missing source frame.
+        await sipLogAnimator.play(
+            sourceID: can.persistentModelID,
+            sourceFrame: heroGlobalFrame,
+            snapshot: snapshot
+        )
     }
 
     private func markBought() {

@@ -1617,13 +1617,21 @@ final class SippedCloudAdoptionController: ObservableObject {
     )
     let cloud = try configuration.makeCloudV4Container()
     let available: SippedHydratedCloudSnapshot
-    if (try? SippedV4AdoptionSnapshot.capture(from: cloud)) != nil {
+    if let completeSnapshot = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
       // A complete cached graph can contain logical duplicates imported while Sipped was not
       // running. Repair it before projecting portable values or presenting the collection.
-      _ = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
-      try PackagingVariantStore.reconcile(in: cloud.mainContext)
+      let reconciliation = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
+      let packagingChanged = try PackagingVariantStore.reconcile(in: cloud.mainContext)
+      let snapshot: SippedV4AdoptionSnapshot
+      if reconciliation.totalChanges == 0 && !packagingChanged {
+        // Both repair passes were no-ops, so the verified immutable capture remains current. This
+        // avoids repeating the complete graph fetch and consistency verification on every launch.
+        snapshot = completeSnapshot
+      } else {
+        snapshot = try SippedV4AdoptionSnapshot.capture(from: cloud)
+      }
       available = SippedHydratedCloudSnapshot(
-        snapshot: try SippedV4AdoptionSnapshot.capture(from: cloud),
+        snapshot: snapshot,
         successfulImportEndedAt: nil
       )
       // A complete cached replica needs no import evidence. Clear any checkpoint left by a process

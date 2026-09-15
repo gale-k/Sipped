@@ -21,9 +21,8 @@ struct FridgeHomeView: View {
   @State private var canLogRequest: NewDrinkPresentationRequest?
   @State private var showingMissingLogBrandAlert = false
   @State private var saveToast: SaveToastPayload?
-  // Collection destinations are pushed and destroyed independently, while this Fridge root stays
-  // mounted. Owning the cache here lets unchanged re-entry reuse record snapshots and observers.
-  @StateObject private var collectionDerivedRecords = BrandCollectionDerivedRecords()
+  // Root owns this container-scoped cache so launch can prepare it before restoring navigation.
+  @ObservedObject var collectionDerivedRecords: BrandCollectionDerivedRecords
 
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -1225,6 +1224,7 @@ private struct FridgeBrandMonogram: View {
   @Previewable @State var navigationPath: [AppRoute] = []
   FridgeHomeView(
     navigationPath: $navigationPath,
+    collectionDerivedRecords: BrandCollectionDerivedRecords(),
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },
     manageBrands: {},
@@ -1244,6 +1244,7 @@ private struct FridgeBrandMonogram: View {
   // to inspect that conditional metrics collapse without reserved gaps.
   FridgeHomeView(
     navigationPath: $navigationPath,
+    collectionDerivedRecords: BrandCollectionDerivedRecords(),
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },
     manageBrands: {},
