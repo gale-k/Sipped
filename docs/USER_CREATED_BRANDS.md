@@ -32,18 +32,30 @@ document grows.
 Deleting a brand always requires confirmation. If associated records exist, the user chooses one
 of three explicit outcomes:
 
-- move branded drinks, scoped tags, expedition packs/items, and drink associations to another
-  saved brand, then remove the old brand;
+- move branded drinks, scoped tags, expedition packs/items, drink associations, and user-created
+  packaging families/variants/assignments to another saved brand, then remove the old brand;
 - delete the brand and those associated records; or
 - cancel without changing anything.
 
 Disabling or hiding a brand never deletes data.
 
+Archived and unused packaging definitions count as saved data. A move retains shared taste values,
+shared stories, stable user-family and variant IDs, and the original photo/voice-note owners.
+Catalogue-backed families encode their brand in an immutable identity, so moving such a brand is
+rejected before any data or preferences change. Incomplete, conflicting, or unreconciled duplicate
+packaging graphs also require resolution before a move.
+
+Brand moves and deletions stage one private SwiftData transaction. Preference publication is
+preflighted and compensated if the data save fails. An empty-brand deletion rechecks the live data
+before committing so newly arrived records cannot be deleted without review. Deletion removes
+owned photos/audio and leaves packaging tombstones to preserve deletion intent during sync.
+
 ## Legacy migration
 
 Older preference documents can contain generated `monster-energy` and `red-bull` rows. Launch
 retirement compares each row and fridge placement with its exact historical seed, then checks
-drinks, scoped tags, expeditions, associations, achievement-notification history, and navigation.
+drinks, scoped tags, expeditions, associations, live packaging definitions/assignments,
+achievement-notification history, and navigation.
 Only an untouched row with no footprint is removed. Any data, preference change, non-default
 placement, or saved history preserves the stable ID and converts the row into the same editable,
 user-managed shape as a newly created brand. The migration is idempotent and uses the existing

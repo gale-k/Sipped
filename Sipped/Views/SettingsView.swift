@@ -2720,7 +2720,10 @@ struct SettingsView: View {
             tags: tags,
             expeditionPacks: expeditionPacks,
             expeditionItems: expeditionItems,
-            associations: expeditionAssociations
+            associations: expeditionAssociations,
+            drinkFamilies: drinkFamilies,
+            packagingVariants: packagingVariants,
+            packagingVariantLinks: packagingVariantLinks
         )
     }
 

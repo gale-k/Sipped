@@ -60,6 +60,30 @@ final class RatingPredictionTests: XCTestCase {
     XCTAssertEqual(first.contributors.map(\.id), first.contributors.map(\.id).sorted { $0.uuidString < $1.uuidString })
   }
 
+  func testBoundedNeighboursPreserveSimilarityRatingAndUUIDPriority() async throws {
+    // More than eight matches force eviction. Exact matches outrank higher-rated partial
+    // matches; equal similarities use rating, then UUID, regardless of input order.
+    let records = (0..<32).map { index in
+      let base = history()[index % 16]
+      var features = base.features
+      if index % 4 == 2 { features.insert(.caffeine("extra")) }
+      return RatingPredictionRecord(
+        id: UUID(uuidString: String(format: "50000000-0000-4000-8000-%012d", index))!,
+        brandID: base.brandID,
+        displayName: "Priority \(index)",
+        rating: index.isMultiple(of: 2) ? (index.isMultiple(of: 8) || index % 4 == 2 ? 5 : 4.5) : 1.5,
+        features: features
+      )
+    }
+    let first = try prediction(from: await RatingPredictionIndex(records: records.reversed())
+      .prediction(for: candidate()))
+    let second = try prediction(from: await RatingPredictionIndex(records: records)
+      .prediction(for: candidate()))
+    XCTAssertEqual(first, second)
+    XCTAssertEqual(first.contributors.map(\.id), [0, 8, 16, 24, 4].map { records[$0].id })
+    XCTAssertEqual(first.rating, 5)
+  }
+
   func testDisplayNamesDoNotAffectPredictionIdentityOrScore() async throws {
     let renamed = RatingPredictionCandidate(
       id: "candidate",
@@ -101,6 +125,32 @@ final class RatingPredictionTests: XCTestCase {
     XCTAssertEqual(outcome, .unavailable("Your matching history is not reliable enough yet"))
   }
 
+  func testCachedValidationExcludesEveryRowWithTheHeldOutIdentity() async throws {
+    // Each feature cluster has equally many high/low ratings. Holding out both copies must
+    // still reveal the weak model; retaining the held-out rows would leak their own ratings.
+    let outcome = try await RatingPredictionIndex(records: duplicatedNoisyHistory(copies: 2))
+      .prediction(for: candidate())
+    XCTAssertEqual(outcome, .unavailable("Your matching history is not reliable enough yet"))
+  }
+
+  func testHighlyDuplicatedIdentitiesRetainExactBoundedFallbackOutcome() async throws {
+    // Nine copies exceed the cache's extra-neighbour bound. This fixture's original full-scan
+    // result must survive the fallback, including duplicate contributors and stable ordering.
+    let records = duplicatedNoisyHistory(copies: 9)
+    let first = try prediction(from: await RatingPredictionIndex(records: records)
+      .prediction(for: candidate()))
+    let second = try prediction(from: await RatingPredictionIndex(records: records.reversed())
+      .prediction(for: candidate()))
+    XCTAssertEqual(first, second)
+    XCTAssertEqual(first.rating, 4.5)
+    XCTAssertEqual(first.lowerBound, 4)
+    XCTAssertEqual(first.upperBound, 5)
+    XCTAssertEqual(first.confidence, .high)
+    XCTAssertEqual(first.baselineRating, 3)
+    XCTAssertEqual(first.eligibleHistoryCount, 144)
+    XCTAssertEqual(first.contributors.map(\.id), Array(repeating: records[0].id, count: 5))
+  }
+
   func testCancelledPredictionDoesNotPublishAResult() async {
     let task = Task {
       try await RatingPredictionIndex(records: largeHistory(count: 5_000)).prediction(for: candidate())
@@ -138,6 +188,19 @@ final class RatingPredictionTests: XCTestCase {
           ? [.brand(brand.rawValue), .flavour(citrus), .edition(ultra), .size("medium")]
           : [.brand(brand.rawValue), .flavour(berry), .edition(original), .size("large")]
       )
+    }
+  }
+
+  private func duplicatedNoisyHistory(copies: Int) -> [RatingPredictionRecord] {
+    // Repeated records intentionally share IDs, as preserved historical duplicate rows can.
+    history().enumerated().flatMap { index, record in
+      Array(repeating: RatingPredictionRecord(
+        id: record.id,
+        brandID: record.brandID,
+        displayName: record.displayName,
+        rating: (index / 2).isMultiple(of: 2) ? 4.5 : 1.5,
+        features: record.features
+      ), count: copies)
     }
   }
 

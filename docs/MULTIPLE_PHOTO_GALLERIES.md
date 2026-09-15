@@ -31,6 +31,10 @@ attachment, order or primary selection carries that attachment's revision and mu
 the edit and backup comparison paths treat the complete ordered gallery as part of equality rather
 than collapsing it into the Can's backup identity.
 
+If independent additions would exceed eight photos after merging, Save reports a capacity conflict
+and keeps the current persisted gallery unchanged. It never truncates the merged result silently;
+the editor must be reopened to review the latest gallery before choosing which photos to retain.
+
 ## Backup v17
 
 Backup v17 adds `photos` to each Can. Every entry contains its sync and mutation metadata, order,

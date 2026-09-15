@@ -159,6 +159,9 @@ final class PackagingVariantTests: XCTestCase {
       [canID]
     )
     XCTAssertNil(family.sharedStory)
+    // A second pass should be a true no-op, allowing launch hydration to reuse its verified
+    // snapshot instead of fetching and validating the entire graph again.
+    XCTAssertFalse(try PackagingVariantStore.reconcile(in: v7.mainContext))
   }
 
   // A device which already opened V6 must retain the exact family profile and packaging graph
@@ -722,6 +725,148 @@ final class PackagingVariantTests: XCTestCase {
     XCTAssertEqual(links.filter(\.isLinked).count, 2)
   }
 
+  // The sheet's save boundary includes family authority, sibling projections, unlinked drinks,
+  // and package-specific changes. Test rollback first, then persistence through a real reopen.
+  func testBulkFlavourTagsSaveAtomicallyAndSurviveReconciliationAndReopen() throws {
+    enum InjectedFailure: Error { case save }
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-bulk-flavour-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storeURL = directory.appendingPathComponent("store.sqlite")
+    let firstID = UUID()
+    let siblingID = UUID()
+    let unlinkedID = UUID()
+    let otherBrandID = UUID()
+    let citrusID = UUID()
+    let berryID = UUID()
+    let familyID = DrinkFamilyID.user(UUID())
+
+    do {
+      let container = try SippedStoreConfiguration.makeV7LocalApplicationContainer(at: storeURL)
+      let context = container.mainContext
+      let citrus = Tag(syncID: citrusID, name: "Citrus", kind: .flavour, brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let berry = Tag(syncID: berryID, name: "Berry", kind: .flavour, brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let edition = Tag(name: "Launch", kind: .edition, brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let special = Tag(name: "Signed", kind: .special)
+      [citrus, berry, edition, special].forEach(context.insert)
+      let first = Can(syncID: firstID, name: "Shared", brandIDRaw: BrandID.monsterEnergy.rawValue, flavourTags: [citrus])
+      let sibling = Can(syncID: siblingID, name: "Shared", brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let unlinked = Can(syncID: unlinkedID, name: "Individual", brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let other = Can(syncID: otherBrandID, name: "Other brand", brandIDRaw: BrandID.redBull.rawValue)
+      [first, sibling, unlinked, other].forEach(context.insert)
+      let family = try PackagingVariantStore.createFamily(
+        id: familyID, brandID: .monsterEnergy, catalogueDrinkID: nil, displayName: first.name,
+        sharedValues: DrinkFamilySharedValues(can: first), context: context
+      )
+      for (index, can) in [first, sibling].enumerated() {
+        let variant = try PackagingVariantStore.createVariant(
+          family: family, values: values("Package \(index)"), logicalOrder: index, context: context
+        )
+        try PackagingVariantStore.assign(
+          can: can, to: variant, family: family,
+          links: context.fetch(FetchDescriptor<PackagingVariantLink>()), context: context
+        )
+      }
+      try context.save()
+      let originalRevision = family.revision
+      let staged = Tag(name: "New flavour", kind: .flavour, brandIDRaw: first.brandIDRaw)
+      XCTAssertThrowsError(try MassEditTagMutation.save(
+        cans: [first, unlinked, other], editionTags: [edition], specialTags: [special],
+        flavourTags: [berry, staged], stagedTags: [staged], context: context,
+        applyEdits: { $0.first { $0.syncID == firstID }?.customPrice = 9.5 },
+        willSave: { throw InjectedFailure.save }
+      ))
+      XCTAssertEqual(family.revision, originalRevision)
+      XCTAssertEqual(family.sharedValues?.flavourTagSyncIDs, [citrusID])
+      XCTAssertEqual(first.flavourTags.map(\.syncID), [citrusID])
+      XCTAssertEqual(sibling.flavourTags.map(\.syncID), [citrusID])
+      XCTAssertTrue(unlinked.flavourTags.isEmpty)
+      XCTAssertTrue(first.editionTags.isEmpty)
+      XCTAssertTrue(other.specialTags.isEmpty)
+      XCTAssertNil(first.customPrice)
+      XCTAssertFalse(context.hasChanges)
+      XCTAssertNil(staged.modelContext)
+      XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Tag>()), 4)
+
+      // A stale projection must not replace the family's existing tags, name, or scores.
+      first.flavourTags = []
+      first.name = "Stale projection"
+      try context.save()
+      try MassEditTagMutation.save(
+        cans: [first, sibling, unlinked, other], editionTags: [edition], specialTags: [special],
+        flavourTags: [berry, berry], context: context,
+        applyEdits: { $0.first { $0.syncID == firstID }?.customPrice = 3.25 }
+      )
+      XCTAssertEqual(Set(first.flavourTags.map(\.syncID)), [citrusID, berryID])
+      XCTAssertEqual(Set(sibling.flavourTags.map(\.syncID)), [citrusID, berryID])
+      XCTAssertEqual(unlinked.flavourTags.map(\.syncID), [berryID])
+      XCTAssertTrue(other.flavourTags.isEmpty)
+      XCTAssertTrue(other.editionTags.isEmpty)
+      XCTAssertEqual(other.specialTags.map(\.syncID), [special.syncID])
+      XCTAssertEqual(first.name, "Shared")
+      XCTAssertEqual(first.customPrice, 3.25)
+      XCTAssertFalse(try PackagingVariantStore.reconcile(in: context))
+    }
+
+    let reopened = try SippedStoreConfiguration.makeV7LocalApplicationContainer(at: storeURL)
+    let cans = try reopened.mainContext.fetch(FetchDescriptor<Can>())
+    let family = try XCTUnwrap(reopened.mainContext.fetch(FetchDescriptor<DrinkFamily>()).first)
+    XCTAssertEqual(Set(family.sharedValues?.flavourTagSyncIDs ?? []), [citrusID, berryID])
+    for id in [firstID, siblingID] {
+      let can = try XCTUnwrap(cans.first { $0.syncID == id })
+      XCTAssertEqual(Set(can.flavourTags.map(\.syncID)), [citrusID, berryID])
+    }
+    XCTAssertEqual(try XCTUnwrap(cans.first { $0.syncID == unlinkedID }).flavourTags.map(\.syncID), [berryID])
+    XCTAssertTrue(try XCTUnwrap(cans.first { $0.syncID == otherBrandID }).flavourTags.isEmpty)
+    XCTAssertFalse(try PackagingVariantStore.reconcile(in: reopened.mainContext))
+  }
+
+  // A partially hydrated family can fail before save. That error must also undo earlier records
+  // in the bulk selection, rather than leaving them available for a later autosave.
+  func testBulkFlavourTagsRollBackEarlierChangesWhenFamilyIsUnavailable() throws {
+    let container = try SippedStoreConfiguration.makeV7TestContainer()
+    let context = container.mainContext
+    let tag = Tag(name: "Citrus", kind: .flavour, brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let first = Can(name: "Unlinked", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let pending = Can(name: "Pending", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let link = PackagingVariantLink(
+      canSyncID: pending.syncID, variantID: UUID(), familyIDRaw: DrinkFamilyID.user(UUID()).rawValue,
+      brandIDRaw: pending.brandIDRaw, requiresResolution: true
+    )
+    context.insert(tag)
+    context.insert(first)
+    context.insert(pending)
+    context.insert(link)
+    try context.save()
+    XCTAssertThrowsError(try MassEditTagMutation.save(
+      cans: [first, pending], editionTags: [], specialTags: [], flavourTags: [tag], context: context,
+      applyEdits: { $0.first { $0.syncID == first.syncID }?.customPrice = 4 }
+    )) { error in
+      XCTAssertEqual(error as? PackagingVariantStore.StoreError, .missingFamily)
+    }
+    XCTAssertTrue(first.flavourTags.isEmpty)
+    XCTAssertTrue(pending.flavourTags.isEmpty)
+    XCTAssertNil(first.customPrice)
+    XCTAssertFalse(context.hasChanges)
+  }
+
+  // A separate unfinished editor's context must never be saved or discarded by bulk editing.
+  func testBulkFlavourTagsRejectUnrelatedPendingChanges() throws {
+    let container = try SippedStoreConfiguration.makeV7TestContainer()
+    let context = container.mainContext
+    let can = Can(name: "Original", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    context.insert(can)
+    try context.save()
+    can.notes = "Unfinished elsewhere"
+    XCTAssertThrowsError(try MassEditTagMutation.save(
+      cans: [can], editionTags: [], specialTags: [], flavourTags: [], context: context
+    ))
+    XCTAssertEqual(can.notes, "Unfinished elsewhere")
+    XCTAssertTrue(context.hasChanges)
+    XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Can>()).first?.notes, "")
+  }
+
   // Story sharing is an explicit family choice: enabling projects one canonical story, later
   // assignments inherit it, and disabling preserves every package's last copy without data loss.
   func testCanStoryCanBeSharedThenMadePackageSpecificAgain() throws {
@@ -924,6 +1069,99 @@ final class PackagingVariantTests: XCTestCase {
     XCTAssertFalse(link.isLinked)
     XCTAssertFalse(link.requiresResolution)
     XCTAssertNil(PackagingVariantStore.activeLink(for: can, links: [link]))
+  }
+
+  // Cleanup must preserve the chosen clock even when a loser is only one revision behind, or
+  // shares the revision and is ordered by timestamp or an archived-state tie-break instead.
+  func testDuplicateCleanupPreservesWinnersAcrossRepeatedPassesAndDelayedArrivals() throws {
+    let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+    for ordering in 0..<3 {
+      let container = try SippedStoreConfiguration.makeV7TestContainer()
+      let context = container.mainContext
+      let familyID = DrinkFamilyID.user(UUID())
+      let familySyncID = UUID()
+      let variantID = UUID()
+      let winnerRevision: Int64 = ordering == 0 ? 2 : 1
+      let winnerDate = ordering == 1 ? fixedDate.addingTimeInterval(1) : fixedDate
+      let winnerArchived = ordering == 2
+      let can = Can(name: "Duplicate family", brandIDRaw: BrandID.monsterEnergy.rawValue)
+      let olderFamily = DrinkFamily(
+        syncID: familySyncID, familyIDRaw: familyID.rawValue,
+        brandIDRaw: can.brandIDRaw, displayName: can.name, sharedProfileIsSet: true,
+        createdAt: fixedDate, updatedAt: fixedDate, revision: 1
+      )
+      let winnerFamily = DrinkFamily(
+        syncID: familySyncID, familyIDRaw: familyID.rawValue,
+        brandIDRaw: can.brandIDRaw, displayName: can.name, sharedProfileIsSet: true,
+        isArchived: winnerArchived, createdAt: fixedDate, updatedAt: winnerDate,
+        revision: winnerRevision
+      )
+      let olderVariant = PackagingVariant(
+        syncID: variantID, familyIDRaw: familyID.rawValue, brandIDRaw: can.brandIDRaw,
+        displayLabel: "Same package", createdAt: fixedDate, updatedAt: fixedDate, revision: 1
+      )
+      let winnerVariant = PackagingVariant(
+        syncID: variantID, familyIDRaw: familyID.rawValue, brandIDRaw: can.brandIDRaw,
+        displayLabel: "Same package", isArchived: winnerArchived,
+        createdAt: fixedDate, updatedAt: winnerDate, revision: winnerRevision
+      )
+      let link = PackagingVariantLink(
+        canSyncID: can.syncID, variantID: variantID, familyIDRaw: familyID.rawValue,
+        brandIDRaw: can.brandIDRaw, requiresResolution: false
+      )
+      context.insert(can)
+      [olderFamily, winnerFamily].forEach(context.insert)
+      [olderVariant, winnerVariant].forEach(context.insert)
+      context.insert(link)
+      try context.save()
+
+      XCTAssertTrue(try PackagingVariantStore.reconcile(in: context))
+      XCTAssertTrue(olderFamily.isTombstoned)
+      XCTAssertTrue(olderVariant.isTombstoned)
+      XCTAssertEqual(olderFamily.revision, 1)
+      XCTAssertEqual(olderVariant.revision, 1)
+      XCTAssertEqual(olderVariant.updatedAt, fixedDate)
+      XCTAssertFalse(olderVariant.isArchived)
+      XCTAssertFalse(winnerFamily.isTombstoned)
+      XCTAssertFalse(winnerVariant.isTombstoned)
+      XCTAssertTrue(link.isLinked)
+      XCTAssertFalse(try PackagingVariantStore.reconcile(in: context))
+
+      // An older physical replica may arrive after cleanup. It still loses, without turning
+      // its cleanup marker into a newer intentional deletion of the canonical package.
+      let delayedFamily = DrinkFamily(
+        syncID: familySyncID, familyIDRaw: familyID.rawValue,
+        brandIDRaw: can.brandIDRaw, displayName: can.name, sharedProfileIsSet: true,
+        createdAt: fixedDate, updatedAt: fixedDate, revision: 1
+      )
+      let delayedVariant = PackagingVariant(
+        syncID: variantID, familyIDRaw: familyID.rawValue, brandIDRaw: can.brandIDRaw,
+        displayLabel: "Same package", createdAt: fixedDate, updatedAt: fixedDate, revision: 1
+      )
+      context.insert(delayedFamily)
+      context.insert(delayedVariant)
+      try context.save()
+      XCTAssertTrue(try PackagingVariantStore.reconcile(in: context))
+      XCTAssertTrue(delayedFamily.isTombstoned)
+      XCTAssertTrue(delayedVariant.isTombstoned)
+      XCTAssertFalse(try PackagingVariantStore.reconcile(in: context))
+      XCTAssertEqual(
+        PackagingVariantStore.resolve(
+          can: can, families: [olderFamily, winnerFamily, delayedFamily],
+          variants: [olderVariant, winnerVariant, delayedVariant], links: [link]
+        ), .resolved(winnerVariant.presentation)
+      )
+
+      // A real deletion advances the clock, so it must still win over every stale live replica.
+      winnerVariant.isTombstoned = true
+      winnerVariant.isArchived = true
+      winnerVariant.recordMutation(at: fixedDate.addingTimeInterval(10))
+      try context.save()
+      XCTAssertTrue(try PackagingVariantStore.reconcile(in: context))
+      XCTAssertFalse(link.isLinked)
+      XCTAssertTrue(winnerVariant.isTombstoned)
+      XCTAssertFalse(try PackagingVariantStore.reconcile(in: context))
+    }
   }
 
   // Managed SwiftData does not expose a cross-device physical record identifier. Exact duplicate

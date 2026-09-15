@@ -1,4 +1,5 @@
 import Foundation
+import zlib
 
 // Minimal stored ZIP support keeps backup export and restore independent of third-party packages.
 enum StoredZipArchive {
@@ -238,16 +239,6 @@ enum StoredZipArchive {
 }
 
 private enum CRC32 {
-    nonisolated private static let table: [UInt32] = {
-        (0..<256).map { byte -> UInt32 in
-            var value = UInt32(byte)
-            for _ in 0..<8 {
-                value = value & 1 == 1 ? (value >> 1) ^ 0xedb88320 : value >> 1
-            }
-            return value
-        }
-    }()
-
     nonisolated static func checksum(_ data: Data) -> UInt32 {
         // Non-cancellable migration and verification callers retain the original compact API.
         checksum(data, cancellationCheck: {})
@@ -257,16 +248,20 @@ private enum CRC32 {
         _ data: Data,
         cancellationCheck: () throws -> Void
     ) rethrows -> UInt32 {
-        var crc: UInt32 = 0xffffffff
-        for (index, byte) in data.enumerated() {
-            if index.isMultiple(of: 64 * 1024) {
+        try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var crc: uLong = 0
+            // The platform ZIP CRC routine processes bytes in optimized native code. Chunking
+            // preserves the original 64 KiB cancellation frequency without a Swift loop per byte.
+            for chunkStart in stride(from: 0, to: bytes.count, by: 64 * 1024) {
                 try cancellationCheck()
+                let count = min(64 * 1024, bytes.count - chunkStart)
+                let start = bytes.baseAddress!.advanced(by: chunkStart)
+                    .assumingMemoryBound(to: Bytef.self)
+                crc = zlib.crc32(crc, start, uInt(count))
             }
-            // A table lookup does the same CRC32 math as the bit loop, but once per byte instead of eight branchy steps.
-            crc = (crc >> 8) ^ table[Int((crc ^ UInt32(byte)) & 0xff)]
+            try cancellationCheck()
+            return UInt32(crc)
         }
-        try cancellationCheck()
-        return crc ^ 0xffffffff
     }
 }
 

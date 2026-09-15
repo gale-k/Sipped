@@ -2,6 +2,32 @@ import XCTest
 @testable import Sipped
 
 final class BackupRestoreValidationTests: XCTestCase {
+    func testStoredZipUsesStandardCRCForKnownAndEmptyPayloads() throws {
+        // A published CRC-32 check vector verifies compatibility independently of our reader,
+        // which could otherwise agree with the writer on the same incorrect checksum.
+        let data = try StoredZipArchive.makeData(entries: [("vector", Data("123456789".utf8))])
+        XCTAssertEqual(Array(data[14..<18]), [0x26, 0x39, 0xf4, 0xcb])
+        XCTAssertEqual(try StoredZipArchive.readEntries(from: data)["vector"], Data("123456789".utf8))
+        let empty = try StoredZipArchive.makeData(entries: [("empty", Data())])
+        XCTAssertEqual(Array(empty[14..<18]), [0, 0, 0, 0])
+        XCTAssertEqual(try StoredZipArchive.readEntries(from: empty)["empty"], Data())
+    }
+
+    func testStoredZipChecksCancellationWithinLargeMember() throws {
+        // Multiple chunks within one member must remain cancellable, not just entry boundaries.
+        let bytes = Data(repeating: 0x5a, count: 3 * 64 * 1024 + 1)
+        let archive = try StoredZipArchive.makeData(entries: [("large", bytes)])
+        var checks = 0
+        XCTAssertThrowsError(try StoredZipArchive.readEntries(from: archive) {
+            checks += 1
+            if checks == 4 { throw CancellationError() }
+        }) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(checks, 4)
+        XCTAssertEqual(try StoredZipArchive.readEntries(from: archive)["large"], bytes)
+    }
+
     func testCurrentRestoreAcceptsUserManagedRedBullWithoutCatalogueIdentity() throws {
         var incoming = makeCanExport(brandID: .redBull)
         incoming.catalogueDrinkIDRaw = nil

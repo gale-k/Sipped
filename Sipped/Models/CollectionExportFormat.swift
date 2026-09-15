@@ -5136,6 +5136,10 @@ nonisolated enum BackupRestorer {
         cans: [CanExport]
     ) throws {
         guard let payload else { return }
+        // Build duplicate-preserving identity groups once. Every association previously scanned
+        // the complete archive, turning a large restore's ownership validation quadratic.
+        let cansBySyncID = Dictionary(grouping: cans, by: \.syncID)
+        let cansByBackupID = Dictionary(grouping: cans, by: \.id)
 
         // V15 keeps the local owner in brandIDRaw while the structured key carries portable source
         // provenance. These inverse maps enforce the durable one-to-one assignment without adding
@@ -5253,7 +5257,8 @@ nonisolated enum BackupRestorer {
                 try validateAssociationTargetOwner(
                     association,
                     ownerBrandIDRaw: ownerBrandIDRaw,
-                    cans: cans
+                    cansBySyncID: cansBySyncID,
+                    cansByBackupID: cansByBackupID
                 )
             } else {
                 try validateStructuredKeyBrand(
@@ -5403,14 +5408,15 @@ nonisolated enum BackupRestorer {
     private static func validateAssociationTargetOwner(
         _ association: ExpeditionAssociationBackup,
         ownerBrandIDRaw: String,
-        cans: [CanExport]
+        cansBySyncID: [UUID?: [CanExport]],
+        cansByBackupID: [UUID?: [CanExport]]
     ) throws {
         let targetCandidates: [CanExport]
         if let targetCanSyncID = association.targetCanSyncID {
             // V14+ sync identity is authoritative even if the legacy backup ID is duplicated.
-            targetCandidates = cans.filter { $0.syncID == targetCanSyncID }
+            targetCandidates = cansBySyncID[targetCanSyncID] ?? []
         } else if let targetDrinkBackupID = association.targetDrinkBackupID {
-            targetCandidates = cans.filter { $0.id == targetDrinkBackupID }
+            targetCandidates = cansByBackupID[targetDrinkBackupID] ?? []
         } else {
             targetCandidates = []
         }

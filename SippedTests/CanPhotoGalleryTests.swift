@@ -115,6 +115,37 @@ final class CanPhotoGalleryTests: XCTestCase {
     XCTAssertFalse(orderConflict.conflictingChanges.isEmpty)
   }
 
+  func testConcurrentAdditionsOverCapacityRequireReviewWithoutDroppingPhotos() {
+    let base = (0..<7).map { index in
+      CanPhotoDraft(data: Data([UInt8(index)]), isPrimary: index == 0)
+    }
+    let local = CanPhotoDraft(data: Data([7]))
+    let remote = CanPhotoDraft(data: Data([8]))
+    let current = base + [remote]
+    let result = CanPhotoGalleryMerge.evaluate(base: base, draft: base + [local], current: current)
+
+    // The form rejects a conflicting result before replacing attachments. Keep the remote value
+    // byte-for-byte and leave the caller's local draft available rather than silently truncating it.
+    XCTAssertFalse(result.conflictingChanges.isEmpty)
+    XCTAssertEqual(result.photos, current)
+  }
+
+  func testConcurrentRemovalFreesCapacityForIndependentAdditions() {
+    let base = (0..<7).map { index in
+      CanPhotoDraft(data: Data([UInt8(index)]), isPrimary: index == 0)
+    }
+    let local = CanPhotoDraft(data: Data([7]))
+    let remote = CanPhotoDraft(data: Data([8]))
+    let result = CanPhotoGalleryMerge.evaluate(
+      base: base, draft: Array(base.dropLast()) + [local], current: base + [remote]
+    )
+
+    XCTAssertTrue(result.conflictingChanges.isEmpty)
+    XCTAssertEqual(result.photos.count, 8)
+    XCTAssertEqual(Set(result.photos.map(\.id)), Set(base.dropLast().map(\.id) + [local.id, remote.id]))
+    XCTAssertEqual(result.photos.first(where: \.isPrimary)?.id, base[0].id)
+  }
+
   func testViewerPrefetchIsBoundedToSelectedAndAdjacentPhotos() {
     XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 0, count: 8), [0, 1])
     XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 4, count: 8), [3, 4, 5])

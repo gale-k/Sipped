@@ -69,6 +69,29 @@ final class BrandDataFootprintTests: XCTestCase {
     XCTAssertNil(index[BrandID(rawValue: "")])
   }
 
+  func testPackagingOnlyBrandIsPreservedWhileDeletionTombstonesAreExcluded() {
+    let family = DrinkFamily(
+      familyIDRaw: DrinkFamilyID.user(UUID()).rawValue, brandIDRaw: BrandID.redBull.rawValue,
+      displayName: "Saved family", isArchived: true
+    )
+    let variant = PackagingVariant(
+      familyIDRaw: family.familyIDRaw, brandIDRaw: family.brandIDRaw, displayLabel: "Archived", isArchived: true
+    )
+    // An unused definition still belongs to the collector, even with no Can or active assignment.
+    func footprint() -> BrandDataFootprint? {
+      BrandDataFootprint.makeIndex(
+        cans: [], tags: [], expeditionPacks: [], expeditionItems: [], associations: [],
+        drinkFamilies: [family], packagingVariants: [variant]
+      )[.redBull]
+    }
+    XCTAssertEqual(footprint()?.drinkFamilies, 1)
+    XCTAssertEqual(footprint()?.packagingVariants, 1)
+    XCTAssertEqual(footprint()?.hasPreservedData, true)
+    family.isTombstoned = true
+    variant.isTombstoned = true
+    XCTAssertNil(footprint())
+  }
+
   func testEmptyFootprintHasNeutralDescription() {
     let footprint = BrandDataFootprint(brandID: .redBull)
 

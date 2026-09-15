@@ -132,6 +132,44 @@ final class CloudKitAwareBackupTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: result.backupURL.path))
   }
 
+  func testRecoveryCheckpointRoundTripsWholeFractionalAndCurrentTimestamps() throws {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-checkpoint-dates-\(UUID())", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let snapshot = CollectionExporter.makeSnapshot(from: [], tags: [])
+    for timestamp in [1_700_000_000.0, 1_700_000_000.125, Date.now.timeIntervalSince1970] {
+      let service = SippedBackupRecoveryCheckpoint(
+        directoryURL: root, now: { Date(timeIntervalSince1970: timestamp) }
+      )
+      let checkpoint = try service.create(snapshot: snapshot)
+      // Use the real ZIP and published manifest so a whole-second test clock cannot mask the
+      // production preflight failure again. Publication itself verifies every manifest field.
+      XCTAssertEqual(checkpoint.createdAt.timeIntervalSince1970, timestamp.rounded(.down))
+      let archive = try Data(contentsOf: checkpoint.backupURL)
+      XCTAssertNotNil(try StoredZipArchive.readEntries(from: archive)["collection.json"])
+      service.discard(checkpoint)
+      XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+  }
+
+  func testCancelledRecoveryCheckpointLeavesNoPublishedFiles() async throws {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-checkpoint-cancel-\(UUID())", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let snapshot = CollectionExporter.makeSnapshot(from: [], tags: [])
+    let worker = Task.detached {
+      // Cancel inside the worker, before preflight, without relying on scheduler timing.
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try SippedBackupRecoveryCheckpoint(directoryURL: root).create(snapshot: snapshot)
+    }
+    do {
+      _ = try await worker.value
+      XCTFail("Cancelled preflight must not publish a checkpoint")
+    } catch is CancellationError {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+  }
+
   func testV14ExportsPortablePreferencesButOmitsDeviceLocalState() throws {
     let suiteName = "CloudKitAwareBackupTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

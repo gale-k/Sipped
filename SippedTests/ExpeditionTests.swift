@@ -868,6 +868,28 @@ final class ExpeditionPersistenceTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(restored.first { $0.packID == "legacy-monster" }).isActive)
         XCTAssertTrue(try XCTUnwrap(restored.first { $0.packID == "local-red-bull" }).isActive)
     }
+    func testResponsiveBackupPreservesItemOrderTiesAndMatchesSynchronousProjection() async throws {
+        let pack = makePack()
+        let orders = [2, 0, 1, 1]
+        pack.items = orders.enumerated().map { index, order in
+            let item = makePack().items[0]
+            item.itemID = "item-\(index)"
+            item.originalOrder = order
+            return item
+        }
+        // Sorting equal originalOrder values must preserve their relationship-array order.
+        // A one-item batch also exercises the same projection across suspension points.
+        let synchronous = ExpeditionStore.makeBackup(packs: [pack], associations: [])
+        let responsive = try await ExpeditionStore.makeBackupResponsively(
+            packs: [pack],
+            associations: [],
+            batchSize: 1
+        )
+        XCTAssertEqual(responsive, synchronous)
+        XCTAssertEqual(responsive.packs.first?.items.map(\.itemID), ["item-1", "item-2", "item-3", "item-0"])
+        XCTAssertEqual(responsive.packs.first?.items.map(\.originalOrder), [0, 1, 1, 2])
+    }
+
     func testBackupRestoreIsIdempotentAndDoesNotCreateDrinks() throws {
         let container = try makeContainer()
         let context = container.mainContext
@@ -957,6 +979,65 @@ final class ExpeditionPersistenceTests: XCTestCase {
         XCTAssertEqual(association.targetCanSyncID, wrongCan.syncID)
         XCTAssertNil(association.targetCan)
         XCTAssertTrue(association.requiresResolution)
+    }
+
+    func testRestoreKeepsDuplicateSyncTargetsUnresolvedAndLegacyTargetsBrandScoped() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let sharedSyncID = UUID()
+        let sharedBackupID = UUID()
+        let first = Can(
+            syncID: sharedSyncID,
+            name: "First target",
+            backupID: sharedBackupID,
+            brandIDRaw: BrandID.monsterEnergy.rawValue,
+            status: .bought
+        )
+        let second = Can(
+            syncID: sharedSyncID,
+            name: "Other brand target",
+            backupID: sharedBackupID,
+            brandIDRaw: BrandID.redBull.rawValue,
+            status: .bought
+        )
+        context.insert(first)
+        context.insert(second)
+        try context.save()
+        // V14+ must not pick an arbitrary duplicate sync ID. V13 deliberately narrows a legacy
+        // backup-ID group by brand before deciding whether exactly one target remains.
+        let payload = ExpeditionBackupPayload(
+            packs: [],
+            activePackInstanceID: nil,
+            associations: [
+                .init(
+                    globalDrinkKey: "monster-energy:ambiguous-sync",
+                    targetDrinkBackupID: sharedBackupID,
+                    lastKnownDrinkName: first.name,
+                    source: .manual,
+                    requiresResolution: false,
+                    updatedAt: .now,
+                    brandIDRaw: BrandID.monsterEnergy.rawValue,
+                    targetCanSyncID: sharedSyncID
+                ),
+                .init(
+                    globalDrinkKey: "monster-energy:legacy-scoped",
+                    targetDrinkBackupID: sharedBackupID,
+                    lastKnownDrinkName: first.name,
+                    source: .manual,
+                    requiresResolution: false,
+                    updatedAt: .now,
+                    brandIDRaw: BrandID.monsterEnergy.rawValue
+                )
+            ]
+        )
+        try ExpeditionStore.restore(payload, context: context)
+        let associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+        let ambiguous = try XCTUnwrap(associations.first { $0.globalDrinkKey.hasSuffix("ambiguous-sync") })
+        let legacy = try XCTUnwrap(associations.first { $0.globalDrinkKey.hasSuffix("legacy-scoped") })
+        XCTAssertTrue(ambiguous.requiresResolution)
+        XCTAssertNil(ambiguous.targetCan)
+        XCTAssertFalse(legacy.requiresResolution)
+        XCTAssertEqual(legacy.targetCan?.persistentModelID, first.persistentModelID)
     }
 
     func testRestoreWithoutIncomingActivePackPreservesExistingSelection() throws {
