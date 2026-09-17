@@ -31,6 +31,15 @@ The controller keeps the previous published and saved choice while an operation 
 updates both only after the platform adapter succeeds. Failures remain visible in Settings and do
 not create a false selected state. Concurrent taps are ignored until the active request finishes.
 
+## Clear and tinted artwork
+
+Every iOS icon set uses a shared dedicated grayscale image for its tinted slot, allowing iOS to
+render distinct Clear Light and Clear Dark backgrounds without the ordinary artwork's bright
+fridge panel. Default/dark colour images and Settings/macOS previews keep their existing artwork.
+Run `swift scripts/generate_alternate_icons.swift --mono-only` to refresh only the mono copies.
+See [Clear app icon artwork](CLEAR_APP_ICON_INVESTIGATION.md) for the source, authoring contract,
+local verification and remaining visual acceptance checks.
+
 ## Platform behaviour
 
 ### iOS and iPadOS

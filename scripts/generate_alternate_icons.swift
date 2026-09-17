@@ -167,6 +167,42 @@ private func writePNG(pixels: inout [UInt8], width: Int, height: Int, to url: UR
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let catalogue = root.appending(path: "Sipped/Assets.xcassets")
+
+// Mono artwork is shared across the colour wardrobe: iOS supplies the Clear/Tinted colour and
+// material. Keeping the can bright and the fridge frame subdued avoids baking a bright plate
+// into both Clear Light and Clear Dark. Normal Settings previews and macOS images stay separate.
+private func installMonoArtwork() throws {
+    let source = root.appending(path: "scripts/icon-source/AppIcon-Mono.png")
+    var mono = try loadPixels(from: source)
+    guard mono.width == 1024, mono.height == 1024 else {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+    for index in stride(from: 0, to: mono.pixels.count, by: 4) {
+        // Encode a strictly neutral, opaque grayscale image as Apple's tinted slot requires.
+        // The input's premultiplied channels composite any transparency over black, not white.
+        let red = Double(mono.pixels[index]) * 0.2126
+        let green = Double(mono.pixels[index + 1]) * 0.7152
+        let blue = Double(mono.pixels[index + 2]) * 0.0722
+        let luminance = UInt8((red + green + blue).rounded())
+        mono.pixels[index] = luminance
+        mono.pixels[index + 1] = luminance
+        mono.pixels[index + 2] = luminance
+        mono.pixels[index + 3] = 255
+    }
+    for suffix in [""] + palettes.map(\.assetSuffix) {
+        let directory = catalogue.appending(path: "AppIcon\(suffix).appiconset")
+        try writePNG(pixels: &mono.pixels, width: mono.width, height: mono.height,
+                     to: directory.appending(path: "AppIcon-Mono-1024.png"))
+    }
+}
+
+// A mono-only pass deliberately avoids rewriting the established default/dark palette assets
+// and preview copies while tuning Clear appearance. Full regeneration refreshes both pipelines.
+try installMonoArtwork()
+if CommandLine.arguments.contains("--mono-only") {
+    print("Generated mono artwork for all nine Sipped icons.")
+    exit(0)
+}
 let sourceURL = catalogue.appending(path: "AppIcon.appiconset/AppIcon-1024.png")
 let original = try loadPixels(from: sourceURL)
 
