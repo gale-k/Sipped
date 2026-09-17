@@ -536,6 +536,14 @@ private struct SippedThemeScopeHost<Content: View>: View {
     _ resolution: ThemeResolution,
     decision: SippedThemeTransitionDecision
   ) {
+    // Moving between global Fridge and all-brand Timeline can change only the route context.
+    // A settled, identical palette needs no visual reset: disabling animations here also reaches
+    // the sheet presentation in the same SwiftUI update and suppresses its UIKit transition.
+    if !presentedPalette.isAnimating,
+       presentedPalette.themeID == resolution.resolvedThemeID {
+      presentedResolution = resolution
+      return
+    }
     // Palette identity follows the latest requested endpoint even when the discrete environment
     // is intentionally held until completion. This preserves truthful Brand A -> Brand B markers
     // and generation-safe rapid retargeting from an in-flight intermediate colour.
