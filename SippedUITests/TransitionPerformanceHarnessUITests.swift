@@ -305,6 +305,41 @@ final class TransitionPerformanceHarnessUITests: XCTestCase {
         keepJSONAttachment(suite, named: "transition-performance-summary.json")
     }
 
+    func testTimelineSheetPresentationAndDismissalPublishPerformanceReports() throws {
+        let app = performanceApplication()
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 30))
+
+        let reportMarker = app.staticTexts["sipped.transition-performance.report"].firstMatch
+        let sequenceMarker = app.staticTexts["sipped.transition-performance.sequence"].firstMatch
+        XCTAssertTrue(reportMarker.waitForExistence(timeout: 5))
+        XCTAssertTrue(sequenceMarker.waitForExistence(timeout: 5))
+
+        var reports: [RunReport] = []
+        // Global Fridge and all-brand Timeline share colours but have different route contexts.
+        // Exercise both directions twice: metadata-only theme updates must leave UIKit's real
+        // sheet animation intact on the first visit and after the destination has been recreated.
+        for _ in 0..<2 {
+            reports.append(try perform(
+                "timeline_sheet_present", marker: reportMarker, sequenceMarker: sequenceMarker,
+                action: { app.buttons["Open timeline"].tap() }
+            ))
+            XCTAssertTrue(app.navigationBars["Drink Log"].waitForExistence(timeout: 5))
+            reports.append(try perform(
+                "timeline_sheet_dismiss", marker: reportMarker, sequenceMarker: sequenceMarker,
+                action: { app.buttons["Close"].tap() }
+            ))
+            XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 5))
+        }
+        for report in reports {
+            // A report must contain observed system motion, not a first-frame or timer fallback.
+            XCTAssertEqual(report.environment.motionBoundary, "system_transition_coordinator")
+            XCTAssertGreaterThan(report.frameAnalysis.materialMotionFrameCount, 0)
+            XCTAssertGreaterThan(try XCTUnwrap(report.phases.materialMotionEnd?.milliseconds), 0)
+        }
+        keepJSONAttachment(reports, named: "timeline-sheet-round-trips.json")
+    }
+
     func testWarmLaunchMetricsUseFiveExplicitIterations() throws {
         let fixture = "photo-navigation"
         let app = XCUIApplication()
