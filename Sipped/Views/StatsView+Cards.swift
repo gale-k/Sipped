@@ -3,34 +3,75 @@ import SwiftData
 import Charts
 
 extension StatsView {
-    // Main stats cards live here so the primary view file only describes screen flow.
-    var statsFilters: some View {
-        StatsCard(title: "Filters") {
-            VStack(spacing: 12) {
-                Picker("Status", selection: $selectedStatus) {
-                    Label("All", systemImage: "square.grid.2x2.fill").tag(CanStatus?.none)
-                    ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
-                        Label(status.rawValue, systemImage: status.systemImage).tag(CanStatus?.some(status))
-                    }
-                }
-                .pickerStyle(.segmented)
+    // Filters stay visible below the overview. The active selection is also repeated beside the
+    // headline total so returning from a detail view never makes a filtered number look global.
+    var statsFilterDescription: String {
+        ([selectedStatus?.rawValue ?? "All statuses"] + [
+            selectedEditionName == Self.allTagSelection ? nil : "Edition: \(selectedEditionName)",
+            selectedSpecialName == Self.allTagSelection ? nil : "Special: \(selectedSpecialName)",
+            selectedFlavourName == Self.allTagSelection ? nil : "Flavour: \(selectedFlavourName)"
+        ].compactMap { $0 }).joined(separator: " · ")
+    }
 
-                // Normal text sizes deliberately share one flexible row. Accessibility sizes still
-                // reflow vertically so the three complete menu labels remain readable and tappable.
-                statsTagFilterLayout {
-                    statsTagFilterControls
+    var hasStatsFilters: Bool {
+        selectedStatus != nil || selectedEditionName != Self.allTagSelection
+            || selectedSpecialName != Self.allTagSelection || selectedFlavourName != Self.allTagSelection
+    }
+
+    var statsFilters: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Filters")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                Spacer()
+                if hasStatsFilters {
+                    Button("Reset", action: resetStatsFilters)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("stats.filters.reset")
                 }
             }
+            if dynamicTypeSize.isAccessibilitySize {
+                // A menu preserves complete status names when a segmented control cannot fit them.
+                statsStatusPicker.pickerStyle(.menu)
+            } else {
+                statsStatusPicker.pickerStyle(.segmented)
+            }
+            statsTagFilterLayout { statsTagFilterControls }
         }
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("stats.filters")
     }
 
-    private var statsTagFilterLayout: AnyLayout {
-        if dynamicTypeSize.isAccessibilitySize {
-            return AnyLayout(VStackLayout(alignment: .center, spacing: 10))
+    private var statsStatusPicker: some View {
+        Picker("Status", selection: $selectedStatus) {
+            Label("All", systemImage: "square.grid.2x2.fill").tag(CanStatus?.none)
+            ForEach(WishlistFeatureVisibility.statuses(isEnabled: wishlistFeaturesEnabled)) { status in
+                Label(status.rawValue, systemImage: status.systemImage).tag(CanStatus?.some(status))
+            }
         }
-        return AnyLayout(HStackLayout(alignment: .center, spacing: 2))
+        .accessibilityIdentifier("stats.filter.status")
+    }
+
+    private func resetStatsFilters() {
+        // Reset only membership filters; preserve range, scope and independent chart selections.
+        selectedStatus = nil
+        selectedEditionName = Self.allTagSelection
+        selectedSpecialName = Self.allTagSelection
+        selectedFlavourName = Self.allTagSelection
+    }
+
+    private var statsTagFilterLayout: AnyLayout {
+        // Selected taxonomy values can contain a long brand-qualified name. Give them full-width
+        // wrapping rows instead of shrinking the distinguishing part into an equal-width third.
+        if dynamicTypeSize.isAccessibilitySize || selectedEditionName != Self.allTagSelection
+            || selectedSpecialName != Self.allTagSelection || selectedFlavourName != Self.allTagSelection {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        }
+        return AnyLayout(HStackLayout(alignment: .center, spacing: 6))
     }
 
     private func statsTagFilterMenu(
@@ -63,26 +104,24 @@ extension StatsView {
                 }
             }
         } label: {
-            // Equal-width centred labels keep the taxonomy row visually balanced. Retaining the
-            // compact caption size leaves each complete icon-and-word label room on one line.
-            HStack(spacing: 2) {
+            // Unselected menus share a compact row; selected values wrap in the full-width layout.
+            HStack(spacing: 6) {
+                // Let the symbol take its scaled intrinsic width; a fixed 14-point frame makes
+                // accessibility-sized symbols draw across the adjacent taxonomy label.
                 Image(systemName: systemImage)
-                    .frame(width: 14)
                     .accessibilityHidden(true)
                 Text(
                     selection.wrappedValue == Self.allTagSelection
                         ? title
-                        : selection.wrappedValue
+                        : "\(title): \(selection.wrappedValue)"
                 )
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .allowsTightening(true)
+                .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2.weight(.semibold))
                     .accessibilityHidden(true)
             }
             .font(.caption)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("\(title) filter")
@@ -134,67 +173,60 @@ extension StatsView {
 
     var summaryCard: some View {
         let total = filteredCans.count
-        let knownTotal = drankCount + boughtCount + (wishlistFeaturesEnabled ? wishlistCount : 0)
-        // The scope caption follows the same saved identity as the selector and comparison rows.
         let scopeName = BrandScopePresentation.displayName(
-            for: brandScope,
-            preferences: brandPreferencesController.document
+            for: brandScope, preferences: brandPreferencesController.document
         )
-
-        return VStack(spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(scopeName)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(SippedThemeColor.secondaryText)
+                .font(.headline)
+                .foregroundStyle(SippedThemeColor.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Statistics scope: \(scopeName)")
-
-            Text("Total cans")
-                .font(.caption.weight(.bold))
-                .textCase(.uppercase)
-                .foregroundStyle(SippedThemeColor.secondaryText)
-
-            Text("\(total)")
-                .font(.largeTitle.weight(.heavy).monospacedDigit())
-                .foregroundStyle(SippedThemeColor.accentText)
-
-            // This headline stays record-based so it remains meaningful for every brand scope.
-            if isShowingAllStats && knownTotal > 0 {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.seal.fill")
-                    Text("\(drankCount) drank of \(knownTotal) tracked")
-                }
-                .font(.callout.weight(.bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(SippedThemeColor.accent))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(total)")
+                    .font(.largeTitle.weight(.bold).monospacedDigit())
+                    .foregroundStyle(SippedThemeColor.accentText)
+                Text("Total cans")
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
             }
-
+            Text("All time · \(statsFilterDescription)")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             if selectedStatus == nil {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { collectionSummaryItems }
                     VStack(spacing: 10) { collectionSummaryItems }
                 }
-                .padding(.top, 4)
-            }
-
-            // Keep the strongest rating takeaways inside the collection summary so they read as part of the headline stats.
-            if topEditionRating != nil || topFlavourRating != nil {
-                // Like the filters, regular text keeps both highlights in one flexible row while
-                // accessibility text receives full-width cards in reading order.
-                topRatingLayout {
-                    topRatingItems
-                }
-                .padding(.top, 2)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
-        .background(SippedThemeColor.card)
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22)
-                .stroke(SippedThemeColor.surfaceStroke, lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
+        .accessibilityIdentifier("stats.summary")
+    }
+
+    var ratingHighlights: some View {
+        // Highlights remain independent lazy content instead of making the initial overview tall.
+        topRatingLayout { topRatingItems }
+    }
+
+    var filteredStatsEmptyState: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No matching cans")
+                .font(.headline)
+                .foregroundStyle(SippedThemeColor.primaryText)
+            Text("Try a different status or tag, or reset your filters to see the whole collection.")
+                .font(.subheadline)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            Button("Reset filters", action: resetStatsFilters)
+                .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
+        .accessibilityIdentifier("stats.filtered-empty")
     }
 
     private var topRatingLayout: AnyLayout {

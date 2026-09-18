@@ -6,7 +6,7 @@ extension StatsView {
   var tasteEvolutionEntryCard: some View {
     let analysis = currentStatsSnapshot?.tasteEvolution ?? .empty
     let profile = analysis.profile(for: .allHistory)
-    return StatsCard(title: String(localized: "Taste Evolution")) {
+    return VStack(alignment: .leading, spacing: 0) {
       NavigationLink {
         // All range profiles come from the same cached immutable Stats snapshot. The destination
         // rebinds live rows only after an explicit exact-record drill-down.
@@ -18,13 +18,16 @@ extension StatsView {
         )
       } label: {
         HStack(spacing: 12) {
-          Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
-            .font(.title2.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accentText)
-            .frame(width: 40, height: 40)
-            .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          // At accessibility sizes, decorative symbols yield their width to the full label.
+          if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+              .font(.title2.weight(.semibold))
+              .foregroundStyle(SippedThemeColor.accentText)
+              .frame(width: 40, height: 40)
+              .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          }
           VStack(alignment: .leading, spacing: 3) {
-            Text(profile.isEligible ? "Explore what changed" : "Build a longer timeline")
+            Text("Taste Evolution")
               .font(.subheadline.weight(.bold))
               .foregroundStyle(SippedThemeColor.primaryText)
             Text(tasteEvolutionEntryDescription(profile))
@@ -32,10 +35,14 @@ extension StatsView {
               .foregroundStyle(SippedThemeColor.secondaryText)
               .multilineTextAlignment(.leading)
           }
-          Spacer(minLength: 4)
-          Image(systemName: "chevron.right")
-            .font(.caption.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accentText)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          if !dynamicTypeSize.isAccessibilitySize {
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(SippedThemeColor.accentText)
+          }
         }
         .contentShape(Rectangle())
       }
@@ -43,6 +50,8 @@ extension StatsView {
       .accessibilityIdentifier("stats.taste-evolution")
       .accessibilityHint("Opens private date-based changes in saved ratings and logged traits.")
     }
+    .padding(SippedPrimaryContentLayout.cardPadding)
+    .sippedPrimaryCardStyle()
   }
 
   private func tasteEvolutionEntryDescription(_ profile: TasteEvolutionProfile) -> String {

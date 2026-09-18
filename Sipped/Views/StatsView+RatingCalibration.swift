@@ -4,7 +4,7 @@ import SwiftUI
 extension StatsView {
   var ratingCalibrationEntryCard: some View {
     let profile = currentStatsSnapshot?.ratingCalibration ?? .empty
-    return StatsCard(title: String(localized: "Rating Calibration")) {
+    return VStack(alignment: .leading, spacing: 0) {
       NavigationLink {
         // The child receives the cached immutable analysis plus scoped live rows only for exact
         // navigation. It never recalculates or observes broad SwiftData changes during layout.
@@ -18,13 +18,16 @@ extension StatsView {
         )
       } label: {
         HStack(spacing: 12) {
-          Image(systemName: "slider.horizontal.3")
-            .font(.title2.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accentText)
-            .frame(width: 40, height: 40)
-            .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          // At accessibility sizes, decorative symbols yield their width to the full label.
+          if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: "slider.horizontal.3")
+              .font(.title2.weight(.semibold))
+              .foregroundStyle(SippedThemeColor.accentText)
+              .frame(width: 40, height: 40)
+              .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          }
           VStack(alignment: .leading, spacing: 3) {
-            Text(profile.isEligible ? "Understand your rating scale" : "Build your calibration view")
+            Text("Rating Calibration")
               .font(.subheadline.weight(.bold))
               .foregroundStyle(SippedThemeColor.primaryText)
             Text(calibrationEntryDescription(profile))
@@ -32,10 +35,14 @@ extension StatsView {
               .foregroundStyle(SippedThemeColor.secondaryText)
               .multilineTextAlignment(.leading)
           }
-          Spacer(minLength: 4)
-          Image(systemName: "chevron.right")
-            .font(.caption.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accentText)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          if !dynamicTypeSize.isAccessibilitySize {
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(SippedThemeColor.accentText)
+          }
         }
         .contentShape(Rectangle())
       }
@@ -43,6 +50,8 @@ extension StatsView {
       .accessibilityIdentifier("stats.rating-calibration")
       .accessibilityHint("Opens a private description of how you use the main rating scale.")
     }
+    .padding(SippedPrimaryContentLayout.cardPadding)
+    .sippedPrimaryCardStyle()
   }
 
   private func calibrationEntryDescription(_ profile: RatingCalibrationProfile) -> String {

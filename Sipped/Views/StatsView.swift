@@ -405,6 +405,7 @@ struct StatsView: View, Equatable {
                             // Combined scopes still list enabled brands with zero records so a
                             // numeric zero remains distinct from an unavailable brand.
                             brandStatisticsOverviewCard
+                            brandStatisticsComparisonCard
                         }
                     }
                     .sippedPrimaryContentLayout(topPadding: 16, bottomPadding: 16)
@@ -451,24 +452,34 @@ struct StatsView: View, Equatable {
     }
 
     private var statsCardSections: [StatsCardSection] {
-        var sections: [StatsCardSection] = [.filters]
-        if showsBrandStatisticsOverview { sections.append(.brandOverview) }
+        // Keep every card as a stable lazy row; headings group the page without eagerly mounting
+        // charts in nested stacks or changing the analytical request/cache lifetime.
+        var sections: [StatsCardSection] = []
+        if showsLifetimeStatisticsCards { sections.append(.summary) }
+        else if showsBrandStatisticsOverview { sections.append(.brandOverview) }
+        sections.append(.filters)
+        if filteredCans.isEmpty && hasStatsFilters { sections.append(.filteredEmpty) }
+        if showsBrandStatisticsOverview {
+            if showsLifetimeStatisticsCards { sections.append(.brandOverview) }
+            sections.append(.brandComparison)
+        }
         if showsLifetimeStatisticsCards {
-            sections.append(.summary)
+            sections.append(.ratingsHeading)
+            if topEditionRating != nil || topFlavourRating != nil { sections.append(.ratingHighlights) }
             sections.append(.tasteDNA)
             sections.append(.ratingCalibration)
             sections.append(.tasteEvolution)
+            sections.append(.activityHeading)
             if selectedStatus == nil || selectedStatus == .drank {
                 sections.append(.drinkingCalendar)
             }
-            sections.append(contentsOf: [.contextInsights, .collectionBreakdown])
+            sections.append(contentsOf: [.contextInsights, .timelineChart, .collectionHeading, .collectionBreakdown])
             if selectedStatus == nil { sections.append(.statusChart) }
             if brandScope == .brand(.monsterEnergy) { sections.append(.editionCompletion) }
             sections.append(.flavourChart)
             if selectedStatus == nil || selectedStatus == .drank {
-                sections.append(contentsOf: [.flavourRatingChart, .ratingHistogram, .headToHead])
+                sections.append(contentsOf: [.comparisonHeading, .flavourRatingChart, .ratingHistogram, .headToHead])
             }
-            sections.append(.timelineChart)
         } else if showsBrandStatisticsOverview {
             sections.append(.boundedRangeExplanation)
         }
@@ -482,6 +493,13 @@ struct StatsView: View, Equatable {
         switch section {
         case .filters: AnyView(statsFilters)
         case .brandOverview: AnyView(brandStatisticsOverviewCard)
+        case .brandComparison: AnyView(brandStatisticsComparisonCard)
+        case .filteredEmpty: AnyView(filteredStatsEmptyState)
+        case .ratingHighlights: AnyView(ratingHighlights)
+        case .ratingsHeading: AnyView(StatsSectionHeading(title: "Your taste", subtitle: "Rating highlights and deeper insights"))
+        case .activityHeading: AnyView(StatsSectionHeading(title: "Activity", subtitle: "Logged dates, context and collection growth"))
+        case .collectionHeading: AnyView(StatsSectionHeading(title: "Collection", subtitle: "Totals, status and tags · All time"))
+        case .comparisonHeading: AnyView(StatsSectionHeading(title: "Ratings & comparisons", subtitle: "Explore flavours and compare drinks"))
         case .summary: AnyView(summaryCard)
         case .tasteDNA: AnyView(tasteDNAEntryCard)
         case .ratingCalibration: AnyView(ratingCalibrationEntryCard)
@@ -512,8 +530,11 @@ struct StatsView: View, Equatable {
                 .font(.subheadline)
                 .foregroundStyle(SippedThemeColor.secondaryText)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity)
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .sippedPrimaryCardStyle()
     }
 
 }
@@ -522,7 +543,8 @@ private enum StatsCardSection: String, Identifiable, Hashable {
     case filters, brandOverview, summary, tasteDNA, ratingCalibration, tasteEvolution, drinkingCalendar, contextInsights
     case collectionBreakdown, statusChart, editionCompletion, flavourChart
     case flavourRatingChart, ratingHistogram, headToHead, timelineChart
-    case boundedRangeExplanation
+    case boundedRangeExplanation, brandComparison, filteredEmpty, ratingHighlights
+    case ratingsHeading, activityHeading, collectionHeading, comparisonHeading
 
     var id: String { rawValue }
 }

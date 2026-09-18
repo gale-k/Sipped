@@ -211,6 +211,25 @@ extension StatsView {
         }
         .pickerStyle(.menu)
         .accessibilityValue(brandStatisticsRangeMode.rawValue)
+        .accessibilityIdentifier("stats.range")
+
+        if !showsLifetimeStatisticsCards {
+          // In a bounded range this is the first overview, so repeat its scope and membership.
+          Text(BrandScopePresentation.displayName(for: brandScope, preferences: brandPreferencesController.document))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(SippedThemeColor.primaryText)
+          Text(statsFilterDescription)
+            .font(.caption)
+            .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        // The existing calculator ranges consumption only. Name that distinction without repeating
+        // the all-time scope already visible in the collection summary above.
+        Text(brandStatisticsRangeMode == .allTime
+             ? "All counts use your filters. Choose a range for logged consumption."
+             : "Logged counts and brand consumption insights use \(brandStatisticsTimeRange.displayName). Tracked and favourites are all-time counts within your filters.")
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
 
         if brandStatisticsRangeMode == .custom {
           ViewThatFits(in: .horizontal) {
@@ -230,18 +249,24 @@ extension StatsView {
             .frame(maxWidth: .infinity, minHeight: 90)
         } else if let result = brandStatisticsResult {
           scopedTotals(result)
-
-          if result.brandSummaries.count > 1 {
-            Divider()
-            Text("Brand comparison")
-              .font(.headline.weight(.bold))
-              .foregroundStyle(SippedThemeColor.primaryText)
-          }
-
-          ForEach(result.brandSummaries) { summary in
-            brandStatisticsRow(summary)
-          }
         }
+      }
+    }
+  }
+
+  var brandStatisticsComparisonCard: some View {
+    // A separate collapsed row keeps brand detail discoverable without pushing every other
+    // insight below the fold. It consumes the same cached result as Scoped Overview.
+    StatsCard(title: "Brand comparison", initiallyCollapsed: true) {
+      if let result = brandStatisticsResult {
+        Text("Consumption: \(brandStatisticsTimeRange.displayName) · Tracked: all time")
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+        ForEach(result.brandSummaries) { summary in
+          brandStatisticsRow(summary)
+        }
+      } else {
+        ProgressView("Calculating statistics…")
       }
     }
   }
@@ -266,7 +291,7 @@ extension StatsView {
     }
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
-      "\(result.trackedCount) tracked, \(result.drankCount) logged, \(result.favouriteCount) favourites, \(brandStatisticsTimeRange.displayName)"
+      "\(result.trackedCount) tracked all time, \(result.drankCount) logged in \(brandStatisticsTimeRange.displayName), \(result.favouriteCount) favourites all time, within your filters"
     )
   }
 
@@ -310,17 +335,12 @@ extension StatsView {
         .foregroundStyle(SippedThemeColor.primaryText)
         .fixedSize(horizontal: false, vertical: true)
 
-      // Keep the three headline comparison metrics on one compact line beneath the brand name.
-      HStack(spacing: 0) {
-        Text("\(summary.drankCount) logged")
-          .fontWeight(.bold)
-          .foregroundStyle(SippedThemeColor.accentText)
-        Text(" · \(summary.trackedCount) tracked · \(rating)")
-          .foregroundStyle(SippedThemeColor.secondaryText)
-      }
-      .font(.caption)
-      .lineLimit(1)
-      .minimumScaleFactor(0.8)
+      // A single wrapping text keeps long names and large type from squeezing three metrics
+      // onto a line whose trailing rating would otherwise be truncated.
+      Text("\(summary.drankCount) logged · \(summary.trackedCount) tracked · \(rating)")
+        .font(.caption)
+        .foregroundStyle(SippedThemeColor.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
 
       Text("Longest streak \(summary.longestLoggingStreak) days · \(sizeText) · \(summary.missingNutritionOrPriceCount) logs missing nutrition or price")
         .font(.caption)

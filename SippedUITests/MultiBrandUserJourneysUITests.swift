@@ -607,6 +607,111 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Reserve"].exists)
     }
 
+    func testStatsPresentationReviewScreenshots() {
+        // Reuse deterministic records for matching before/after screenshots; every run owns an
+        // isolated store and keeps the same appearance, content size, and navigation checkpoints.
+        let app = launchApp(
+            additionalLaunchArguments: ["-sippedAppearanceMode", "dark"],
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "stats-performance-small"]
+        )
+        openTab("Stats", in: app)
+        app.buttons["brand-scope.switcher"].tap()
+        app.buttons["Aurora Energy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["stats.filters"].waitForExistence(timeout: 10))
+        keepScreenshot(named: "Stats review - single brand overview", from: app)
+        let tasteDNA = app.descendants(matching: .any)["stats.taste-dna"]
+        scrollToElement(tasteDNA, in: app)
+        keepScreenshot(named: "Stats review - rating insights", from: app)
+        scrollToElement(app.buttons["Sip Happens Calendar"], in: app)
+        keepScreenshot(named: "Stats review - activity", from: app)
+
+        // Changing scope rebuilds membership through the production selector, not a test shortcut.
+        app.buttons["brand-scope.switcher"].tap()
+        app.buttons["All Enabled Brands"].tap()
+        for _ in 0..<8 { app.swipeDown() }
+        XCTAssertTrue(app.buttons["Scoped Overview"].waitForExistence(timeout: 10))
+        keepScreenshot(named: "Stats review - combined overview", from: app)
+    }
+
+    func testStatsFiltersAndRangeKeepTheirMeaning() {
+        let app = launchApp(additionalLaunchEnvironment: [
+            "SIPPED_TEST_BRAND_FIXTURE": "stats-performance-small"
+        ])
+        openTab("Stats", in: app)
+        let range = app.buttons["stats.range"]
+        scrollToElement(range, in: app)
+        range.tap()
+        app.buttons["This Month"].tap()
+        XCTAssertTrue(app.buttons["Time-range view"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.descendants(matching: .any)["stats.summary"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["stats.taste-dna"].exists)
+        keepScreenshot(named: "Stats review - bounded range", from: app)
+        scrollToElement(app.buttons["Brand comparison"], in: app)
+        app.buttons["Brand comparison"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Consumption:", "Tracked: all time")).firstMatch.exists)
+
+        for _ in 0..<6 { app.swipeDown() }
+        range.tap()
+        app.buttons["All Time"].tap()
+        let edition = app.buttons["stats.filter.edition"]
+        scrollToElement(edition, in: app)
+        edition.tap()
+        app.buttons["Aurora Energy · Edition 1"].tap()
+        let flavour = app.buttons["stats.filter.flavour"]
+        scrollToElement(flavour, in: app)
+        flavour.tap()
+        app.buttons["Aurora Energy · Flavour 2"].tap()
+        // These fixture tags never co-occur. Recovery must clear both filters, without switching
+        // brand scope or changing the independent date range.
+        let empty = app.staticTexts["No matching cans"]
+        scrollToElement(empty, in: app)
+        keepScreenshot(named: "Stats review - filtered empty", from: app)
+        app.buttons["Reset filters"].tap()
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 8))
+        openTab("Fridge", in: app)
+        openTab("Stats", in: app)
+        XCTAssertFalse(app.descendants(matching: .any)["stats.analytics-loading"].exists)
+    }
+
+    func testStatsEmptyScopeKeepsBrandComparisonAvailable() {
+        // Empty brands still belong in comparisons, and the empty page must retain its range
+        // control without requiring fake records or touching the normal simulator store.
+        let app = launchApp(additionalLaunchEnvironment: [
+            "SIPPED_TEST_BRAND_FIXTURE": "user-created-brands"
+        ])
+        openTab("Stats", in: app)
+        XCTAssertTrue(app.staticTexts["No stats yet"].waitForExistence(timeout: 8))
+        keepScreenshot(named: "Stats review - empty collection", from: app)
+        let comparison = app.buttons["Brand comparison"]
+        scrollToElement(comparison, in: app)
+        comparison.tap()
+        XCTAssertTrue(app.staticTexts["Aurora Energy"].exists)
+        XCTAssertTrue(app.staticTexts["Summit Charge"].exists)
+    }
+
+    func testStatsAccessibilityPresentation() {
+        let app = launchApp(
+            usesUserCreatedBrandFixture: true,
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL",
+            additionalLaunchArguments: ["-sippedAppearanceMode", "light"],
+            additionalLaunchEnvironment: ["SIPPED_TEST_THEME_TRANSITIONS": "1"]
+        )
+        openTab("Stats", in: app)
+        app.buttons["brand-scope.switcher"].tap()
+        app.buttons["Aurora Energy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["stats.summary"].waitForExistence(timeout: 8))
+        keepScreenshot(named: "Stats review - accessibility overview", from: app)
+        let flavour = app.buttons["stats.filter.flavour"]
+        scrollToElement(flavour, in: app)
+        keepScreenshot(named: "Stats review - accessibility filters", from: app)
+        let tasteDNA = app.buttons["stats.taste-dna"]
+        scrollToElement(tasteDNA, in: app)
+        XCTAssertLessThanOrEqual(tasteDNA.frame.maxX, app.windows.firstMatch.frame.maxX)
+        keepScreenshot(named: "Stats review - accessibility insight", from: app)
+        tasteDNA.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["taste-dna.page"].waitForExistence(timeout: 8))
+    }
+
     func testCompactStatsControlsStayOnSingleRows() {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         openTab("Stats", in: app)

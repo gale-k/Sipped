@@ -274,6 +274,28 @@ struct SillyRatingBreakdownPopover: View {
     }
 }
 
+// Lightweight group labels give the lazy Stats rows hierarchy without enclosing another stack of
+// cards. Full-height text keeps the same reading order at accessibility sizes and on wide windows.
+struct StatsSectionHeading: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(SippedThemeColor.primaryText)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+    }
+}
+
 struct SummaryStat: View {
     let label: String
     let systemImage: String
@@ -298,10 +320,7 @@ struct SummaryStat: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(semanticColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(semanticColor.opacity(0.45), lineWidth: 1.5)
-        )
+        // Colour and typography distinguish metrics without outlining every nested value tile.
         .shadow(color: semanticColor.opacity(isRecord ? 0.16 : 0), radius: isRecord ? 10 : 0, y: 3)
         .sippedThemeResponsive()
     }
@@ -349,12 +368,17 @@ struct MeasurementStat: View {
 
 struct MeasurementStatGrid: View {
     let items: [MeasurementStatItem]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     // An adaptive grid keeps the cards visible on narrow phones while still expanding to
     // multiple columns on wider layouts like iPad and Mac.
-    private let columns = [
-        GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .top)
-    ]
+    private var columns: [GridItem] {
+        // At accessibility sizes, each measurement owns a full row for its value and label.
+        if dynamicTypeSize.isAccessibilitySize {
+            return [GridItem(.flexible(), alignment: .top)]
+        }
+        return [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .top)]
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
@@ -1384,6 +1408,7 @@ struct StatsCard<Content: View>: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
 
             if !isCollapsed {
                 content()
@@ -1391,7 +1416,10 @@ struct StatsCard<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(SippedPrimaryContentLayout.cardPadding)
+        .padding(.horizontal, SippedPrimaryContentLayout.cardPadding)
+        // Retain the 44-point disclosure target while removing redundant vertical padding from
+        // closed cards; expanded charts keep the established interior spacing.
+        .padding(.vertical, isCollapsed ? 8 : SippedPrimaryContentLayout.cardPadding)
         .sippedPrimaryCardStyle()
         .shadow(
             color: SippedThemeColor(recordAccent).opacity(recordBadge == nil ? 0 : 0.16),

@@ -3,25 +3,24 @@ import SwiftUI
 extension StatsView {
   var tasteDNAEntryCard: some View {
     let profile = currentStatsSnapshot?.tasteDNA ?? .empty
-    return StatsCard(title: String(localized: "Taste DNA")) {
+    return VStack(alignment: .leading, spacing: 0) {
       NavigationLink {
         // The destination receives only the immutable result. It does not observe SwiftData or
         // repeat analysis when cards appear, scroll, or change accessibility layout.
         TasteDNAView(profile: profile)
       } label: {
         HStack(spacing: 12) {
-          Image(systemName: "waveform.path.ecg.rectangle")
-            .font(.title2.weight(.semibold))
-            .foregroundStyle(SippedThemeColor.accentText)
-            .frame(width: 40, height: 40)
-            .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          // At accessibility sizes, decorative symbols yield their width to the full label.
+          if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: "waveform.path.ecg.rectangle")
+              .font(.title2.weight(.semibold))
+              .foregroundStyle(SippedThemeColor.accentText)
+              .frame(width: 40, height: 40)
+              .background(SippedThemeColor.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+          }
 
           VStack(alignment: .leading, spacing: 3) {
-            Text(
-              profile.isEligible
-                ? String(localized: "Explore your rating patterns")
-                : String(localized: "Build your rating profile")
-            )
+            Text("Taste DNA")
               .font(.subheadline.weight(.bold))
               .foregroundStyle(SippedThemeColor.primaryText)
             Text(tasteDNAEntryDescription(profile))
@@ -29,11 +28,15 @@ extension StatsView {
               .foregroundStyle(SippedThemeColor.secondaryText)
               .multilineTextAlignment(.leading)
           }
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
 
-          Spacer(minLength: 4)
-          Image(systemName: "chevron.right")
-            .font(.caption.weight(.bold))
-            .foregroundStyle(SippedThemeColor.accentText)
+          if !dynamicTypeSize.isAccessibilitySize {
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(SippedThemeColor.accentText)
+          }
         }
         .contentShape(Rectangle())
       }
@@ -41,6 +44,8 @@ extension StatsView {
       .accessibilityIdentifier("stats.taste-dna")
       .accessibilityHint("Opens a private profile calculated from your main ratings.")
     }
+    .padding(SippedPrimaryContentLayout.cardPadding)
+    .sippedPrimaryCardStyle()
   }
 
   private func tasteDNAEntryDescription(_ profile: TasteDNAProfile) -> String {
