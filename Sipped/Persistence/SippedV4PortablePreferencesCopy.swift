@@ -573,6 +573,48 @@ enum SippedV4PortablePreferencesCopy {
     )
   }
 
+  // Stage only brands actually changed by this local edit. A remote-only row may have arrived
+  // since the file projection was read and must never be deleted by a whole-snapshot replacement.
+  static func stageBrandChanges(
+    from source: BrandPreferencesDocument,
+    to updated: BrandPreferencesDocument,
+    in context: ModelContext,
+    now: Date = .now
+  ) throws {
+    let models = try context.fetch(FetchDescriptor<SippedSchemaV4.PortableBrandPreference>())
+    var bySyncID = try indexedBySyncID(
+      models, entityName: "portable brand preference", syncID: \.syncID
+    )
+    let retainedIDs = Set(updated.brands.map(\.id))
+    for removed in source.brands where !retainedIDs.contains(removed.id) {
+      if let model = bySyncID[SippedPortablePreferenceIdentity.brand(removed.brandIDRaw)] {
+        context.delete(model)
+      }
+    }
+    for preference in updated.brands where source.preference(for: preference.id) != preference {
+      let syncID = SippedPortablePreferenceIdentity.brand(preference.brandIDRaw)
+      let model: SippedSchemaV4.PortableBrandPreference
+      if let existing = bySyncID[syncID] {
+        model = existing
+        // Preserve immutable identity and creation time while advancing the reconciliation clock.
+        model.revision = model.revision == Int64.max ? Int64.max : model.revision + 1
+        model.updatedAt = now
+      } else {
+        model = SippedSchemaV4.PortableBrandPreference(
+          syncID: syncID, createdAt: preference.createdAt ?? now,
+          updatedAt: preference.updatedAt ?? now
+        )
+        context.insert(model)
+        bySyncID[syncID] = model
+      }
+      copy(
+        .init(syncID: syncID, createdAt: model.createdAt, updatedAt: model.updatedAt,
+              revision: model.revision, preference: preference),
+        to: model
+      )
+    }
+  }
+
   private static func copy(
     _ record: SippedV4PortablePreferencesSnapshot.BrandRecord,
     to model: SippedSchemaV4.PortableBrandPreference

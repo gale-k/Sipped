@@ -1,4 +1,5 @@
 import Synchronization
+import SwiftData
 import XCTest
 
 @testable import Sipped
@@ -651,6 +652,101 @@ final class BrandPreferencesTests: XCTestCase {
     try controller.commit(edited, expectedSource: controller.document)
     XCTAssertEqual(try Data(contentsOf: store.deviceLocalFileURL), localAfterNavigation)
     XCTAssertNotEqual(try Data(contentsOf: store.portableFileURL), initialPortable)
+  }
+
+  @MainActor
+  func testManagedBrandEditsPreserveRemoteRowsAndAdvanceExistingIdentity() throws {
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let controller = BrandPreferencesController(document: .newInstallDocument())
+    controller.portablePreferencesContainer = container
+    var draft = controller.document
+    let brandID = try draft.addBrand(UserBrandDraft(name: "Original"))
+    try controller.commit(draft)
+    let context = ModelContext(container)
+    let original = try XCTUnwrap(try context.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ).first)
+    let syncID = original.syncID
+    let createdAt = original.createdAt
+
+    // This row has arrived remotely but has not reached the file projection yet. Local rename
+    // and delete must touch only the user's changed IDs, leaving the unseen remote row intact.
+    context.insert(SippedSchemaV4.PortableBrandPreference(
+      syncID: SippedPortablePreferenceIdentity.brand("remote-brand"),
+      brandIDRaw: "remote-brand", displayName: "Remote brand"
+    ))
+    try context.save()
+    draft = controller.document
+    try draft.updateBrand(brandID, with: UserBrandDraft(name: "Renamed"))
+    try controller.commit(draft)
+    let renamed = try XCTUnwrap(try ModelContext(container).fetch(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ).first { $0.syncID == syncID })
+    XCTAssertEqual(renamed.displayName, "Renamed")
+    XCTAssertEqual(renamed.createdAt, createdAt)
+    XCTAssertEqual(renamed.revision, 1)
+
+    draft = controller.document
+    draft.setStartupMode(.lastDestination)
+    try controller.commit(draft)
+    XCTAssertEqual(try ModelContext(container).fetch(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ).first { $0.syncID == syncID }?.revision, 1)
+    draft.removeBrand(brandID)
+    try controller.commit(draft)
+    XCTAssertEqual(try ModelContext(container).fetch(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ).map(\.brandIDRaw), ["remote-brand"])
+  }
+
+  @MainActor
+  func testFailedManagedBrandSaveRestoresFileAndDoesNotPublish() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = BrandPreferencesFileStore(directoryURL: directory)
+    let original = BrandPreferencesDocument.newInstallDocument()
+    try store.save(original)
+    let bytes = try store.currentData()
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let controller = BrandPreferencesController(document: original, store: store)
+    controller.portablePreferencesContainer = container
+    var draft = controller.document
+    _ = try draft.addBrand(UserBrandDraft(name: "Must not leak"))
+
+    // Inject a database failure after the verified file write to exercise its compensation path.
+    XCTAssertThrowsError(try controller.commit(draft, savePortableChanges: { _ in
+      throw CocoaError(.fileWriteUnknown)
+    }))
+    XCTAssertEqual(controller.document, original)
+    XCTAssertEqual(try store.currentData(), bytes)
+    XCTAssertEqual(try ModelContext(container).fetchCount(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ), 0)
+    XCTAssertNil(controller.loadErrorMessage)
+    try controller.commit(draft)
+    XCTAssertEqual(try ModelContext(container).fetchCount(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ), 1)
+  }
+
+  @MainActor
+  func testFailedBrandFileSaveRollsBackStagedManagedBrand() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = BrandPreferencesFileStore(
+      directoryURL: directory, prepublishValidator: { _ in false }
+    )
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let controller = BrandPreferencesController(document: .newInstallDocument(), store: store)
+    controller.portablePreferencesContainer = container
+    var draft = controller.document
+    _ = try draft.addBrand(UserBrandDraft(name: "Rejected file"))
+    // A rejected file must never leave an inserted managed row that a later import can resurrect.
+    XCTAssertThrowsError(try controller.commit(draft))
+    XCTAssertTrue(controller.document.brands.isEmpty)
+    XCTAssertEqual(try ModelContext(container).fetchCount(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ), 0)
   }
 
   private func temporaryDirectory() -> URL {

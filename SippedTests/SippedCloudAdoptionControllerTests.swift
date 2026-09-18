@@ -1241,6 +1241,66 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(try fetchCans(from: launch.container), [sharedCan])
   }
 
+  func testSavedNewBrandSurvivesManagedImportAndCloudRelaunch() async throws {
+    let fixture = try makeFixture(
+      localCans: [], cloudCans: [], ledgerState: .available,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let ledgerStore = try SippedCloudAdoptionLedgerStore(
+      directoryURL: fixture.adoptionDirectoryURL
+    )
+    var ledger = try XCTUnwrap(try ledgerStore.read())
+    ledger.activeStore = .cloudV4
+    try ledgerStore.write(ledger)
+    let events = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .available(fingerprint: "account-a")),
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: events
+    )
+    let launch = try await prepare(controller, fixture: fixture)
+    let source = fixture.preferencesController.document
+    var draft = source
+    let brandID = try draft.addBrand(UserBrandDraft(name: "Saved new brand"))
+    draft.setStartupMode(.lastDestination)
+    try fixture.preferencesController.commit(draft, expectedSource: source)
+    let savedPortable = try SippedV4PortablePreferencesSnapshot.capture(from: launch.container)
+
+    // Save Changes must update the same managed records that the next import and launch project
+    // back into the settings file; otherwise an unrelated successful import erases this brand.
+    let evidence = SippedCloudManagedEventEvidence(
+      type: .import, startedAt: fixture.fixedDate.addingTimeInterval(20),
+      endedAt: fixture.fixedDate.addingTimeInterval(21), succeeded: true,
+      errorDescription: nil
+    )
+    events.emit(evidence)
+    try await waitUntil { controller.ledger?.lastCloudActivityAt == evidence.endedAt }
+    XCTAssertEqual(
+      fixture.preferencesController.document.preference(for: brandID)?.displayName,
+      "Saved new brand"
+    )
+    XCTAssertTrue(try SippedV4PortablePreferencesSnapshot.capture(from: launch.container)
+      .brands.contains { $0.preference.id == brandID })
+    XCTAssertEqual(fixture.preferencesController.document.startupMode, .lastDestination)
+    XCTAssertEqual(
+      try SippedV4PortablePreferencesSnapshot.capture(from: launch.container), savedPortable
+    )
+
+    // Reopen through the production adoption path, including its cached-cloud hydration step.
+    let relaunched = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .temporarilyUnavailable),
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: FakeCloudManagedEventObserver()
+    )
+    _ = try await prepare(relaunched, fixture: fixture)
+    fixture.preferencesController.reload()
+    XCTAssertEqual(
+      fixture.preferencesController.document.preference(for: brandID)?.displayName,
+      "Saved new brand"
+    )
+  }
+
   func testCloudRelaunchRepairsInterruptedPortableProjection() async throws {
     let fixture = try makeFixture(
       localCans: [],

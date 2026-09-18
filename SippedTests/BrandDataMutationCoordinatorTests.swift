@@ -39,6 +39,11 @@ final class BrandDataMutationCoordinatorTests: XCTestCase {
     let preferenceStore = BrandPreferencesFileStore(directoryURL: root)
     try preferenceStore.save(preferences)
     let controller = BrandPreferencesController(document: preferences, store: preferenceStore)
+    // Exercise moves/deletes with the same managed brand write target used by the running app.
+    try SippedV4PortablePreferencesCopy.stageBrandChanges(
+      from: .newInstallDocument(), to: controller.document, in: context
+    )
+    controller.portablePreferencesContainer = container
     let can = Can(name: "Moved drink", brandIDRaw: BrandID.monsterEnergy.rawValue)
     let other = Can(name: "Destination drink", brandIDRaw: BrandID.redBull.rawValue)
     let flavour = Tag(name: "Citrus", kind: .flavour, brandIDRaw: can.brandIDRaw)
@@ -113,6 +118,9 @@ final class BrandDataMutationCoordinatorTests: XCTestCase {
       backup, canIdentities: cans.map { ($0.syncID, $0.brandIDRaw) }
     ))
     XCTAssertNil(fixture.controller.document.preference(for: .monsterEnergy))
+    XCTAssertEqual(try context.fetch(
+      FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+    ).map(\.brandIDRaw), [BrandID.redBull.rawValue])
     try PackagingVariantStore.reconcile(in: context)
     XCTAssertTrue(links[0].isLinked)
   }
@@ -239,6 +247,9 @@ final class BrandDataMutationCoordinatorTests: XCTestCase {
       XCTAssertTrue(try context.fetch(FetchDescriptor<PackagingVariantLink>())[0].isLinked)
       XCTAssertEqual(try context.fetchCount(FetchDescriptor<Can>()), 2)
       XCTAssertEqual(try context.fetchCount(FetchDescriptor<CanPhotoAttachment>()), 1)
+      XCTAssertEqual(Set(try context.fetch(
+        FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
+      ).map(\.brandIDRaw)), Set(before.brands.map(\.brandIDRaw)))
     }
   }
 }

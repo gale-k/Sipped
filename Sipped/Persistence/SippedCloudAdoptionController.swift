@@ -150,7 +150,13 @@ final class SippedCloudAdoptionController: ObservableObject {
   private let notificationCenter: NotificationCenter
 
   private var configuration: SippedCloudAdoptionConfiguration?
-  private var runtimeContainer: ModelContainer?
+  private var runtimeContainer: ModelContainer? {
+    didSet {
+      // Keep ordinary brand saves on the mounted local/cloud replica across launch, adoption and
+      // account fallback. Clearing the runtime also detaches the previous account's write target.
+      brandPreferencesController?.portablePreferencesContainer = runtimeContainer
+    }
+  }
   private var launchPreparation:
     (id: UUID, task: Task<SippedCloudAdoptionLaunchResult, Error>)?
   private var activeActionTask: Task<Void, Never>?

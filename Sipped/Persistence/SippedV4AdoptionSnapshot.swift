@@ -89,9 +89,11 @@ enum SippedV4PortablePreferencesHydrator {
     fridgeLayoutController: FridgeLayoutController,
     defaults: UserDefaults
   ) throws {
-    let brandDocument = BrandPreferencesDocument(
-      brands: snapshot.brands.map(\.preference)
-    ).repaired()
+    // Hydration replaces only portable brands. Preserve this device's startup and navigation
+    // choices, and do not echo imported rows back into the managed store as fresh local edits.
+    var brandDocument = brandPreferencesController.document
+    brandDocument.brands = snapshot.brands.map(\.preference)
+    brandDocument = brandDocument.repaired()
     let placements = try JSONDecoder().decode(
       [FridgePlacement].self,
       from: snapshot.layout.placementsData
@@ -123,7 +125,8 @@ enum SippedV4PortablePreferencesHydrator {
       if brandDocument != previousBrands {
         try brandPreferencesController.commit(
           brandDocument,
-          expectedSource: previousBrands
+          expectedSource: previousBrands,
+          updatesPortableStore: false
         )
         committedBrands = true
       }
@@ -153,7 +156,8 @@ enum SippedV4PortablePreferencesHydrator {
       if committedBrands {
         try? brandPreferencesController.commit(
           previousBrands,
-          expectedSource: brandDocument
+          expectedSource: brandDocument,
+          updatesPortableStore: false
         )
       }
       throw error

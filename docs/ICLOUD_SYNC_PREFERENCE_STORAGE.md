@@ -45,6 +45,15 @@ device-local fields. Issue #150 invokes this bridge first for the verified local
 for the explicitly authorised private-cloud seed. Tests and staging continue to use role-specific
 `cloudKitDatabase: .none` factories.
 
+After a runtime store is mounted, ordinary brand saves also stage changed brand records in that
+store. Save succeeds only after both the verified file write and the managed save complete. A
+managed save failure restores the previous file projection and keeps the editor open. Updates
+preserve record identities and advance mutation metadata; deletion removes only explicitly removed
+brands, preserving unrelated records that may have arrived from another device. Adoption rebinds
+the write target when the mounted store changes. Cloud hydration updates the file projection
+without echoing those values back as local mutations, and preserves device-local navigation and
+startup preferences. A later import or relaunch therefore retains successfully saved new brands.
+
 ## Exhaustive classification
 
 The normative classification remains

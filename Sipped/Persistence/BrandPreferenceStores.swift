@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftData
 
 // Both preference documents share deterministic, atomic JSON I/O while retaining separate files
 // and types. This keeps future backup selection explicit rather than hiding state in UserDefaults.
@@ -433,6 +434,9 @@ final class BrandPreferencesController: ObservableObject {
   private let legacyThemeRawID: String?
   private let store: BrandPreferencesFileStore?
   private var persistedFileData: BrandPreferencesPersistenceSnapshot?
+  // Adoption rebinds this whenever the active store changes. User saves must reach the managed
+  // replica before publishing, because cloud hydration later treats those rows as authoritative.
+  var portablePreferencesContainer: ModelContainer?
 
   init(
     registry: BrandRegistry = .legacyCompatibility,
@@ -499,7 +503,9 @@ final class BrandPreferencesController: ObservableObject {
 
   func commit(
     _ draft: BrandPreferencesDocument,
-    expectedSource: BrandPreferencesDocument? = nil
+    expectedSource: BrandPreferencesDocument? = nil,
+    updatesPortableStore: Bool = true,
+    savePortableChanges: (ModelContext) throws -> Void = { try $0.saveWithRollback() }
   ) throws {
     guard loadErrorMessage == nil else {
       throw BrandPreferencesDocumentError.unresolvedLoadFailure
@@ -508,11 +514,38 @@ final class BrandPreferencesController: ObservableObject {
       throw BrandPreferencesDocumentError.staleWrite
     }
     let repaired = draft.repaired(registry: registry, legacyThemeRawID: legacyThemeRawID)
+    let changesBrands = updatesPortableStore && repaired.brands != document.brands
+    let context = changesBrands ? portablePreferencesContainer.map(ModelContext.init) : nil
+    context?.autosaveEnabled = false
+    defer { context?.rollback() }
+    if let context {
+      try SippedV4PortablePreferencesCopy.stageBrandChanges(
+        from: document, to: repaired, in: context
+      )
+    }
+    let previousDocument = document
+    var savedFile = false
     if let store {
       guard let persistedFileData else {
         throw BrandPreferencesDocumentError.staleWrite
       }
       self.persistedFileData = try store.save(repaired, replacing: persistedFileData)
+      savedFile = true
+    }
+    do {
+      if let context, context.hasChanges { try savePortableChanges(context) }
+    } catch {
+      // A failed managed save must not leave a successful-looking file-only edit. Compensate the
+      // verified file write and keep the editor open; block later writes if compensation fails.
+      if savedFile, let store, let persistedFileData {
+        do {
+          self.persistedFileData = try store.save(previousDocument, replacing: persistedFileData)
+        } catch {
+          loadErrorMessage = error.localizedDescription
+          throw BrandPreferencesDocumentError.verificationFailed
+        }
+      }
+      throw error
     }
     // Publish only after the complete atomic write and read-back verification succeeds.
     objectWillChange.send()
