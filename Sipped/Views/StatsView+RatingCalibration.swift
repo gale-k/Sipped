@@ -139,7 +139,7 @@ private struct RatingCalibrationView: View {
   private var coverageCard: some View {
     StatsCard(title: String(localized: "Rated coverage")) {
       VStack(alignment: .leading, spacing: 10) {
-        Text("\(profile.ratedCount) of \(profile.drankCount) finished drinks have a Main Rating (\(profile.ratedCoverage.formatted(.percent.precision(.fractionLength(0)))).")
+        Text("\(profile.ratedCount) of \(profile.drankCount) finished drinks have a Main Rating (\(profile.ratedCoverage.formatted(.percent.precision(.fractionLength(0))))).")
           .font(.headline)
         ProgressView(value: profile.ratedCoverage)
           .tint(SippedThemeColor.accent)
