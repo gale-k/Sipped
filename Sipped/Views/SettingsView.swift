@@ -14,6 +14,7 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case collection
     case brandsAndFridge
     case appearance
+    case statsLayout
     case defaults
     case tags
     case missingData
@@ -847,6 +848,8 @@ struct SettingsView: View {
             return brandsAndFridgeSettingsCard
         case .appearance:
             return appearanceSettingsCard
+        case .statsLayout:
+            return statsLayoutSettingsCard
         case .missingData:
             return missingDataSettingsCard
         case .defaults:
@@ -928,6 +931,24 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings.appearance.open")
             .accessibilityHint("Opens themes, icons and visual presentation settings.")
+        )
+    }
+
+    private var statsLayoutSettingsCard: AnyView {
+        AnyView(
+            NavigationLink {
+                StatsLayoutSettingsView()
+            } label: {
+                settingsDestinationCardLabel(
+                    title: "Stats Layout",
+                    subtitle: "Reorder or hide groups on the Stats page",
+                    systemImage: "chart.bar.doc.horizontal"
+                )
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture().onEnded { SippedHaptics.selection() })
+            .accessibilityIdentifier("settings.stats-layout.open")
+            .accessibilityHint("Opens Stats section order and visibility settings.")
         )
     }
 
@@ -1394,34 +1415,46 @@ struct SettingsView: View {
             SippedHaptics.selection()
             action()
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: systemImage)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.accentText)
-                    .frame(width: 42, height: 42)
-                    .background(
-                        SippedThemeColor.accent.opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 12)
-                    )
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(SippedThemeColor.primaryText)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SippedThemeColor.secondaryText)
-            }
-            .padding(SippedPrimaryContentLayout.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .sippedPrimaryCardStyle()
+            settingsDestinationCardLabel(
+                title: title,
+                subtitle: subtitle,
+                systemImage: systemImage
+            )
         }
         .buttonStyle(.plain)
+    }
+
+    private func settingsDestinationCardLabel(
+        title: String,
+        subtitle: String,
+        systemImage: String
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: systemImage)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(SippedThemeColor.accentText)
+                .frame(width: 42, height: 42)
+                .background(
+                    SippedThemeColor.accent.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(SippedThemeColor.primaryText)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(SippedThemeColor.secondaryText)
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+        }
+        .padding(SippedPrimaryContentLayout.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sippedPrimaryCardStyle()
     }
 
     private func beginTaxonomyPerformanceTransition(

@@ -3,8 +3,8 @@ import SwiftData
 import Charts
 
 extension StatsView {
-    // Filters stay visible below the overview. The active selection is also repeated beside the
-    // headline total so returning from a detail view never makes a filtered number look global.
+    // Filters lead the page. Repeat their active selection beside the headline total so returning
+    // from a detail view never makes a filtered number look global.
     var statsFilterDescription: String {
         ([selectedStatus?.rawValue ?? "All statuses"] + [
             selectedEditionName == Self.allTagSelection ? nil : "Edition: \(selectedEditionName)",

@@ -633,11 +633,88 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Stats review - combined overview", from: app)
     }
 
+    func testStatsLayoutCanHideReorderPersistAndResetSections() {
+        let app = launchApp(additionalLaunchEnvironment: [
+            "SIPPED_TEST_BRAND_FIXTURE": "stats-performance-small"
+        ])
+        openTab("Settings", in: app)
+        let layoutButton = app.buttons["settings.stats-layout.open"]
+        scrollToElement(layoutButton, in: app)
+        layoutButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.page.stats-layout"]
+            .waitForExistence(timeout: 8))
+        keepScreenshot(named: "Stats layout - default", from: app)
+
+        let tasteToggle = app.switches["settings.stats-layout.enabled.taste"]
+        XCTAssertTrue(tasteToggle.waitForExistence(timeout: 5))
+        tasteToggle.tap()
+        app.buttons["settings.stats-layout.up.comparisons"].tap()
+        app.buttons["settings.stats-layout.up.comparisons"].tap()
+        XCTAssertLessThan(
+            app.switches["settings.stats-layout.enabled.comparisons"].frame.minY,
+            app.switches["settings.stats-layout.enabled.activity"].frame.minY
+        )
+        keepScreenshot(named: "Stats layout - customized", from: app)
+
+        // Relaunch through the same isolated defaults suite to prove the settings survive process
+        // recreation before Stats reads the customized order and visibility.
+        app.terminate()
+        app.launch()
+        openTab("Settings", in: app)
+        let relaunchedLayoutButton = app.buttons["settings.stats-layout.open"]
+        scrollToElement(relaunchedLayoutButton, in: app)
+        relaunchedLayoutButton.tap()
+        let restoredTaste = app.switches["settings.stats-layout.enabled.taste"]
+        XCTAssertTrue(restoredTaste.waitForExistence(timeout: 5))
+        XCTAssertEqual(restoredTaste.value as? String, "0")
+        XCTAssertLessThan(
+            app.switches["settings.stats-layout.enabled.comparisons"].frame.minY,
+            app.switches["settings.stats-layout.enabled.activity"].frame.minY
+        )
+
+        openTab("Stats", in: app)
+        // The comparison heading is deliberately short and a full-speed swipe can skip past its
+        // accessibility frame. The chart is a larger stable member of the same reordered group.
+        let comparisonChart = app.descendants(matching: .any)["stats.rating-histogram-chart"]
+        for _ in 0..<8 where !comparisonChart.exists { app.swipeUp() }
+        XCTAssertTrue(comparisonChart.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["stats.section.taste"].exists)
+
+        openTab("Settings", in: app)
+        // Tab navigation retains the Settings path, so returning lands on Stats Layout itself.
+        let reset = app.buttons["settings.stats-layout.reset"]
+        scrollToElement(reset, in: app)
+        reset.tap()
+        XCTAssertEqual(app.switches["settings.stats-layout.enabled.taste"].value as? String, "1")
+        XCTAssertLessThan(
+            app.switches["settings.stats-layout.enabled.taste"].frame.minY,
+            app.switches["settings.stats-layout.enabled.activity"].frame.minY
+        )
+    }
+
+    func testStatsLayoutAccessibilityPresentation() {
+        let app = launchApp(preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL")
+        openTab("Settings", in: app)
+        let layoutButton = app.buttons["settings.stats-layout.open"]
+        scrollToElement(layoutButton, in: app)
+        layoutButton.tap()
+        let tasteToggle = app.switches["settings.stats-layout.enabled.taste"]
+        XCTAssertTrue(tasteToggle.waitForExistence(timeout: 8))
+        XCTAssertLessThanOrEqual(tasteToggle.frame.maxX, app.windows.firstMatch.frame.maxX)
+        keepScreenshot(named: "Stats layout - accessibility", from: app)
+    }
+
     func testStatsFiltersAndRangeKeepTheirMeaning() {
         let app = launchApp(additionalLaunchEnvironment: [
             "SIPPED_TEST_BRAND_FIXTURE": "stats-performance-small"
         ])
         openTab("Stats", in: app)
+        // The scope controls should appear before the all-time overview on the populated page.
+        let filters = app.descendants(matching: .any)["stats.filters"].firstMatch
+        let summary = app.descendants(matching: .any)["stats.summary"].firstMatch
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        XCTAssertLessThan(filters.frame.minY, summary.frame.minY)
         let range = app.buttons["stats.range"]
         scrollToElement(range, in: app)
         range.tap()

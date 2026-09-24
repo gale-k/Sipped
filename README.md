@@ -236,6 +236,8 @@ localisation and persistence boundaries.
 - Drinking calendar, growth timeline, monthly reports, and a Year in Review
 - Edition completion tracking
 - Head-to-head drink comparison
+- Reorder or hide the four Stats insight groups from **Settings → Stats Layout**, with a one-tap
+  reset to the default presentation
 - A private, on-device **Taste DNA** child page with explainable higher/lower associations across
   brands, tags, serving metadata and saved context
 - A private **Rating Calibration** child page describing distribution, typical range, rated

@@ -1,9 +1,10 @@
 # Stats presentation
 
-Stats leads with the active collection's all-time total, status counts and filter description.
-Status and taxonomy controls stay directly below that overview. Selected taxonomy names use
-full-width wrapping rows; accessibility text replaces the status segments with a menu. Reset
-clears status and taxonomy filters while retaining the selected brand and date range.
+Stats leads with status and taxonomy controls so the scope is visible before any results.
+The active collection's all-time total, status counts and filter description follow the controls.
+Selected taxonomy names use full-width wrapping rows; accessibility text replaces the status
+segments with a menu. Reset clears status and taxonomy filters while retaining the selected brand
+and date range.
 
 ## Groups and navigation
 
@@ -17,6 +18,11 @@ clears status and taxonomy filters while retaining the selected brand and date r
 Cards retain their existing applicability rules. Achievements, Silly Stats and the individual-brand
 flavour cloud remain in the navigation bar. Chart selections, calendar drink routes and comparison
 pickers use the same state and destinations as before.
+
+The **Stats Layout** page in Settings lets each person move these four groups up or down, hide any
+group, and restore the default order. The all-time summary, filters, scoped overview, empty/recovery
+states and bounded-range explanation stay fixed so the page always retains its context and controls.
+The layout is stored on the current device and repaired safely if a later app version adds a group.
 
 Combined brand scopes also offer **Scoped Overview** and a separate, initially collapsed **Brand
 comparison**. Expanding the comparison shows every included brand, including zero-record brands.
