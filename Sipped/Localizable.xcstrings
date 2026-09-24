@@ -7,16 +7,6 @@
     " " : {
 
     },
-    " · %lld tracked · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : " · %1$lld tracked · %2$@"
-          }
-        }
-      }
-    },
     "%@ · %@" : {
       "localizations" : {
         "en" : {
@@ -33,6 +23,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · %2$@ stars"
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
           }
         }
       }
@@ -281,16 +281,6 @@
     "%lld Drank" : {
 
     },
-    "%lld drank of %lld tracked" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld drank of %2$lld tracked"
-          }
-        }
-      }
-    },
     "%lld drank, %lld tracked" : {
       "localizations" : {
         "en" : {
@@ -327,8 +317,15 @@
         }
       }
     },
-    "%lld logged" : {
-
+    "%lld logged · %lld tracked · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld logged · %2$lld tracked · %3$@"
+          }
+        }
+      }
     },
     "%lld logs" : {
 
@@ -464,12 +461,12 @@
         }
       }
     },
-    "%lld tracked, %lld logged, %lld favourites, %@" : {
+    "%lld tracked all time, %lld logged in %@, %lld favourites all time, within your filters" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$lld tracked, %2$lld logged, %3$lld favourites, %4$@"
+            "value" : "%1$lld tracked all time, %2$lld logged in %3$@, %4$lld favourites all time, within your filters"
           }
         }
       }
@@ -734,6 +731,9 @@
     "All brands together" : {
 
     },
+    "All counts use your filters. Choose a range for logged consumption." : {
+
+    },
     "All history" : {
 
     },
@@ -741,6 +741,9 @@
 
     },
     "All tidy" : {
+
+    },
+    "All time · %@" : {
 
     },
     "Allows system notifications for silly-rating achievement unlocks." : {
@@ -904,15 +907,6 @@
 
     },
     "Brands" : {
-
-    },
-    "Build a longer timeline" : {
-
-    },
-    "Build your calibration view" : {
-
-    },
-    "Build your rating profile" : {
 
     },
     "Buy again" : {
@@ -1149,6 +1143,9 @@
 
     },
     "Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand." : {
+
+    },
+    "Consumption: %@ · Tracked: all time" : {
 
     },
     "Context" : {
@@ -1549,12 +1546,6 @@
     "Explicitly link same-brand records to create a UUID-backed drink family. Sipped will not infer one from names, barcodes or photos." : {
 
     },
-    "Explore what changed" : {
-
-    },
-    "Explore your rating patterns" : {
-
-    },
     "Export Again" : {
 
     },
@@ -1840,6 +1831,9 @@
 
     },
     "Log an occasion on a consumed drink to unlock context-aware picks." : {
+
+    },
+    "Logged counts and brand consumption insights use %@. Tracked and favourites are all-time counts within your filters." : {
 
     },
     "logged less recently" : {
@@ -2134,6 +2128,9 @@
     "No Global Drink Links" : {
 
     },
+    "No matching cans" : {
+
+    },
     "No matching context in this view." : {
 
     },
@@ -2316,6 +2313,9 @@
 
     },
     "Opens reusable can designs for this brand." : {
+
+    },
+    "Opens Stats section order and visibility settings." : {
 
     },
     "Opens the %@ collection." : {
@@ -2798,6 +2798,12 @@
 
     },
     "Reset all appearance settings?" : {
+
+    },
+    "Reset filters" : {
+
+    },
+    "Reset Stats Layout" : {
 
     },
     "Reset Wishlist Features" : {
@@ -3437,6 +3443,9 @@
     "Tries the local cache and hydrated iCloud asset again." : {
 
     },
+    "Try a different status or tag, or reset your filters to see the whole collection." : {
+
+    },
     "Try Again" : {
 
     },
@@ -3484,9 +3493,6 @@
 
     },
     "Underlying drink" : {
-
-    },
-    "Understand your rating scale" : {
 
     },
     "Unfavourite" : {

@@ -71,6 +71,7 @@ struct StatsView: View, Equatable {
     @AppStorage(SippedShareCardStyle.themeStorageKey) var shareCardThemeRawValue: String = ""
     @AppStorage(SippedAppTheme.storageKey) var globalThemeRawValue: String = SippedAppTheme.classic.rawValue
     @AppStorage(SippedShareCardAppearanceMode.storageKey) var shareCardAppearanceRawValue: String = SippedShareCardAppearanceMode.dark.rawValue
+    @AppStorage(StatsSectionLayoutDocument.storageKey) private var statsSectionLayoutData = Data()
     let achievementRoutePresentationID: UUID
 
     static let allTagSelection = "All"
@@ -454,36 +455,55 @@ struct StatsView: View, Equatable {
     private var statsCardSections: [StatsCardSection] {
         // Keep every card as a stable lazy row; headings group the page without eagerly mounting
         // charts in nested stacks or changing the analytical request/cache lifetime.
-        var sections: [StatsCardSection] = []
+        // Keep the scope controls first so people can choose what every following card describes.
+        var sections: [StatsCardSection] = [.filters]
         if showsLifetimeStatisticsCards { sections.append(.summary) }
         else if showsBrandStatisticsOverview { sections.append(.brandOverview) }
-        sections.append(.filters)
         if filteredCans.isEmpty && hasStatsFilters { sections.append(.filteredEmpty) }
         if showsBrandStatisticsOverview {
             if showsLifetimeStatisticsCards { sections.append(.brandOverview) }
             sections.append(.brandComparison)
         }
         if showsLifetimeStatisticsCards {
-            sections.append(.ratingsHeading)
-            if topEditionRating != nil || topFlavourRating != nil { sections.append(.ratingHighlights) }
-            sections.append(.tasteDNA)
-            sections.append(.ratingCalibration)
-            sections.append(.tasteEvolution)
-            sections.append(.activityHeading)
-            if selectedStatus == nil || selectedStatus == .drank {
-                sections.append(.drinkingCalendar)
-            }
-            sections.append(contentsOf: [.contextInsights, .timelineChart, .collectionHeading, .collectionBreakdown])
-            if selectedStatus == nil { sections.append(.statusChart) }
-            if brandScope == .brand(.monsterEnergy) { sections.append(.editionCompletion) }
-            sections.append(.flavourChart)
-            if selectedStatus == nil || selectedStatus == .drank {
-                sections.append(contentsOf: [.comparisonHeading, .flavourRatingChart, .ratingHistogram, .headToHead])
+            // The saved group order controls only optional insight groups. Overview and recovery
+            // controls stay fixed so every customized page remains understandable and reversible.
+            for group in StatsSectionLayoutDocument.decode(statsSectionLayoutData).enabledSections {
+                appendStatsSections(for: group, to: &sections)
             }
         } else if showsBrandStatisticsOverview {
             sections.append(.boundedRangeExplanation)
         }
         return sections
+    }
+
+    private func appendStatsSections(
+        for group: StatsSectionGroup,
+        to sections: inout [StatsCardSection]
+    ) {
+        switch group {
+        case .taste:
+            sections.append(.ratingsHeading)
+            if topEditionRating != nil || topFlavourRating != nil {
+                sections.append(.ratingHighlights)
+            }
+            sections.append(contentsOf: [.tasteDNA, .ratingCalibration, .tasteEvolution])
+        case .activity:
+            sections.append(.activityHeading)
+            if selectedStatus == nil || selectedStatus == .drank {
+                sections.append(.drinkingCalendar)
+            }
+            sections.append(contentsOf: [.contextInsights, .timelineChart])
+        case .collection:
+            sections.append(contentsOf: [.collectionHeading, .collectionBreakdown])
+            if selectedStatus == nil { sections.append(.statusChart) }
+            if brandScope == .brand(.monsterEnergy) { sections.append(.editionCompletion) }
+            sections.append(.flavourChart)
+        case .comparisons:
+            guard selectedStatus == nil || selectedStatus == .drank else { return }
+            sections.append(
+                contentsOf: [.comparisonHeading, .flavourRatingChart, .ratingHistogram, .headToHead]
+            )
+        }
     }
 
     private func statsCard(for section: StatsCardSection) -> AnyView {
@@ -496,10 +516,10 @@ struct StatsView: View, Equatable {
         case .brandComparison: AnyView(brandStatisticsComparisonCard)
         case .filteredEmpty: AnyView(filteredStatsEmptyState)
         case .ratingHighlights: AnyView(ratingHighlights)
-        case .ratingsHeading: AnyView(StatsSectionHeading(title: "Your taste", subtitle: "Rating highlights and deeper insights"))
-        case .activityHeading: AnyView(StatsSectionHeading(title: "Activity", subtitle: "Logged dates, context and collection growth"))
-        case .collectionHeading: AnyView(StatsSectionHeading(title: "Collection", subtitle: "Totals, status and tags · All time"))
-        case .comparisonHeading: AnyView(StatsSectionHeading(title: "Ratings & comparisons", subtitle: "Explore flavours and compare drinks"))
+        case .ratingsHeading: AnyView(StatsSectionHeading(title: "Your taste", subtitle: "Rating highlights and deeper insights").accessibilityIdentifier("stats.section.taste"))
+        case .activityHeading: AnyView(StatsSectionHeading(title: "Activity", subtitle: "Logged dates, context and collection growth").accessibilityIdentifier("stats.section.activity"))
+        case .collectionHeading: AnyView(StatsSectionHeading(title: "Collection", subtitle: "Totals, status and tags · All time").accessibilityIdentifier("stats.section.collection"))
+        case .comparisonHeading: AnyView(StatsSectionHeading(title: "Ratings & comparisons", subtitle: "Explore flavours and compare drinks").accessibilityIdentifier("stats.section.comparisons"))
         case .summary: AnyView(summaryCard)
         case .tasteDNA: AnyView(tasteDNAEntryCard)
         case .ratingCalibration: AnyView(ratingCalibrationEntryCard)
