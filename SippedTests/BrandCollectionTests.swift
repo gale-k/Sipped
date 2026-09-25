@@ -3,6 +3,21 @@ import XCTest
 @testable import Sipped
 
 final class BrandCollectionTests: XCTestCase {
+  func testFilterScrollRestorationMapsTopMiddleAndBottomToResultEntries() {
+    // The index policy is independent of card height and can be exercised without simulator UI.
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: 0, entryCount: 9), 0)
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: 0.5, entryCount: 9), 4)
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: 1, entryCount: 9), 8)
+  }
+
+  func testFilterScrollRestorationHandlesShortEmptyAndOutOfRangeProgress() {
+    // Short results settle at the top; invalid empty targets are ignored and progress is clamped.
+    XCTAssertNil(BrandCollectionScrollRestoration.targetIndex(progress: 0.5, entryCount: 0))
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: 1, entryCount: 1), 0)
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: -1, entryCount: 5), 0)
+    XCTAssertEqual(BrandCollectionScrollRestoration.targetIndex(progress: 2, entryCount: 5), 4)
+  }
+
   func testSupportedRedBullCatalogueIsUserManagedAndNeverCallsLoader() async {
     let tracker = LockedCatalogueLoads()
     let repository = CatalogueRepository(loader: { brandID in
