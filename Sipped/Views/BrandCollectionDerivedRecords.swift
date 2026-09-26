@@ -80,14 +80,56 @@ final class BrandCollectionDerivedRecords: ObservableObject {
   private var launchRecordIDs: Set<PersistentIdentifier> = []
   private var launchPackagingRevision = 0
   private weak var launchContext: ModelContext?
+  private var deferredThumbnailRecords: [Can] = []
+  private var thumbnailGeneration = UUID()
+  private var thumbnailVariant = "grid"
+  // Leave room in the 64-entry shared cache for visible detail and viewer images.
+  static let maximumLaunchThumbnails = 12
+  static let maximumTotalWarmThumbnails = 36
+  typealias ThumbnailLoader = (ThumbnailCache.Request) async -> Void
+
+  private static func loadThumbnail(_ request: ThumbnailCache.Request) async {
+    _ = await ThumbnailCache.image(
+      for: request.photoData, key: request.key, maxPixelSize: CGFloat(request.maxPixelSize)
+    )
+  }
+
+  func warmDeferredThumbnails(loader: ThumbnailLoader? = nil) async {
+    let records = deferredThumbnailRecords
+    deferredThumbnailRecords.removeAll()
+    await warmThumbnails(records, generation: thumbnailGeneration, loader: loader)
+  }
+
+  private func warmThumbnails(
+    _ records: [Can], generation: UUID, loader: ThumbnailLoader?
+  ) async {
+    for can in records {
+      guard !Task.isCancelled, thumbnailGeneration == generation else { return }
+      guard can.modelContext != nil, !can.isDeleted, let data = can.photoData,
+            let key = ThumbnailCache.key(
+              for: can.persistentModelID, photoRevision: can.photoRevision,
+              photoData: data, variant: thumbnailVariant
+            ) else { continue }
+      // Read each payload only when its bounded turn arrives; never retain a whole brand's bytes.
+      let request = ThumbnailCache.Request(photoData: data, key: key, maxPixelSize: 360)
+      if let loader { await loader(request) } else { await Self.loadThumbnail(request) }
+      await Task.yield()
+    }
+  }
 
   func prepareForLaunch(
     in context: ModelContext,
     preferences: BrandPreferencesDocument,
     wishlistFeaturesEnabled: Bool,
-    shelfEnabled: Bool
+    shelfEnabled: Bool,
+    priorityScope: BrandScope? = nil,
+    thumbnailLoader: ThumbnailLoader? = nil
   ) async throws {
     launchPresentations.removeAll()
+    deferredThumbnailRecords.removeAll()
+    thumbnailGeneration = UUID()
+    let generation = thumbnailGeneration
+    thumbnailVariant = shelfEnabled ? "collection-shelf" : "grid"
     let cans = try context.fetch(FetchDescriptor<Can>())
     let allIDs = Set(cans.map(\.persistentModelID))
     guard let captured = await capture(cans: cans, allRecordIDs: allIDs, photoRecordIDs: nil) else {
@@ -120,17 +162,6 @@ final class BrandCollectionDerivedRecords: ObservableObject {
         filter: BrandCollectionFilter(), searchText: "",
         wishlistFeaturesEnabled: wishlistFeaturesEnabled
       )
-      // Only the first screenful needs decoded photos before a tap. The rest keep the existing
-      // lazy cache path, so a 5,000-record library does not decode thousands of photos at launch.
-      for entry in results.visibleEntries.prefix(12) {
-        try Task.checkCancellation()
-        guard let can = liveIndex.record(for: entry), let data = can.photoData,
-              let key = ThumbnailCache.key(
-                for: can.persistentModelID, photoRevision: can.photoRevision, photoData: data,
-                variant: shelfEnabled ? "collection-shelf" : "grid"
-              ) else { continue }
-        _ = await ThumbnailCache.image(for: data, key: key, maxPixelSize: 360)
-      }
       try Task.checkCancellation()
       // Observation may run while image decoding is suspended. Never publish an old capture over
       // an edit or import that has already invalidated its source records.
@@ -143,6 +174,21 @@ final class BrandCollectionDerivedRecords: ObservableObject {
       )
       await Task.yield()
     }
+    // Prioritise the actual restored scope, then deduplicate a globally bounded background queue.
+    // Metadata for every brand is ready, but only the first destination's images delay launch.
+    let preferred = priorityScope.flatMap { scopes.contains($0) ? $0 : nil } ?? scopes.first
+    let orderedScopes = preferred.map { first in [first] + scopes.filter { $0 != first } } ?? scopes
+    var seen: Set<PersistentIdentifier> = []
+    var immediate: [Can] = []
+    for scope in orderedScopes {
+      for entry in launchPresentations[scope]?.results.visibleEntries.prefix(Self.maximumLaunchThumbnails) ?? [] {
+        guard seen.count < Self.maximumTotalWarmThumbnails else { break }
+        guard let can = liveIndex.record(for: entry), seen.insert(can.persistentModelID).inserted else { continue }
+        if scope == preferred { immediate.append(can) } else { deferredThumbnailRecords.append(can) }
+      }
+    }
+    await warmThumbnails(immediate, generation: generation, loader: thumbnailLoader)
+    try Task.checkCancellation()
   }
 
   func initialPresentation(
@@ -247,6 +293,8 @@ final class BrandCollectionDerivedRecords: ObservableObject {
     previousBrandID: BrandID?,
     currentBrandID: BrandID?
   ) {
+    thumbnailGeneration = UUID()
+    deferredThumbnailRecords.removeAll()
     // A prepared first frame is never allowed to outlive an observed edit, including a photo change.
     launchPresentations.removeAll()
     // A brand move invalidates both old and new components; an ordinary edit invalidates only its

@@ -155,3 +155,13 @@ presence), search, sorting, duplicates, catalogue-only rows, scope isolation, co
 complete-result cache hits. `ThumbnailCacheTests` cover image identity and cache bounds. The UI
 timing fixtures exercise the production Fridge route and the same Collection card/result pipeline,
 not a benchmark-only view.
+
+## Bounded launch photo preparation
+
+Collection results remain prepared for all enabled brands. Photo warming is separate: at most 12
+candidate records from the restored collection (or the first visible Fridge brand) delay readiness.
+After the opaque loading cover is removed, a structured root-owned task warms the remaining queue
+sequentially. The complete plan contains at most 36 unique records across scopes, leaving space in
+the shared 64-entry cache. Image payloads are read only when each request starts. Record edits discard
+pending work, and replacing the root cancels its task. Unwarmed photos retain ordinary visible-card
+loading; a brand's position in the preferences no longer determines restored-scope photo priority.
