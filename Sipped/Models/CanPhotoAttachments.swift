@@ -296,13 +296,18 @@ enum CanPhotoGalleryStore {
 
   // Legacy photos receive a deterministic identity so two devices independently upgrading the
   // same CloudKit Can converge instead of creating duplicate primary attachments.
-  static func adoptLegacyPhotos(in context: ModelContext) throws -> Int {
+  static func adoptLegacyPhotos(
+    in context: ModelContext,
+    readLegacyPhoto: (Can) -> Data? = { $0.photoData }
+  ) throws -> Int {
     let cans = try context.fetch(FetchDescriptor<Can>())
     let attachments = try context.fetch(FetchDescriptor<CanPhotoAttachment>())
     let owners = Set(attachments.map(\.ownerCanSyncID))
     var insertedCount = 0
-    for can in cans where can.photoData != nil && !owners.contains(can.syncID) {
-      guard let data = can.photoData else { continue }
+    // Ownership is scalar metadata. Exclude adopted records before touching external-storage
+    // bytes; the reader also makes this I/O boundary observable in migration regression tests.
+    for can in cans where !owners.contains(can.syncID) {
+      guard let data = readLegacyPhoto(can) else { continue }
       context.insert(CanPhotoAttachment(
         syncID: legacyIdentity(canSyncID: can.syncID),
         ownerCanSyncID: can.syncID,
