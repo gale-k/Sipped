@@ -77,6 +77,16 @@ private struct BrandCollectionAddRequest: Identifiable {
   var id: BrandID { brandID }
 }
 
+enum BrandCollectionScrollRestoration {
+  // Map normalized progress to a stable result index so lazy cards need not estimate pixel heights.
+  static func targetIndex(progress: CGFloat, entryCount: Int) -> Int? {
+    guard entryCount > 0 else { return nil }
+    guard entryCount > 1, progress > 0 else { return 0 }
+    let clampedProgress = min(max(progress, 0), 1)
+    return min(Int((clampedProgress * CGFloat(entryCount - 1)).rounded()), entryCount - 1)
+  }
+}
+
 private struct UnifiedBrandCollectionView: View {
   @Environment(\.modelContext) private var modelContext
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
@@ -109,6 +119,9 @@ private struct UnifiedBrandCollectionView: View {
     catalogueErrorsByBrand: [:]
   )
   @State private var visibleEntries: [BrandCollectionEntry] = []
+  @State private var collectionScrollPosition = ScrollPosition()
+  @State private var collectionScrollProgress: CGFloat = 0
+  @State private var pendingFilterScrollProgress: CGFloat?
   @State private var searchResponse = BrandSearchResponse.empty
   @State private var recordSnapshots: [BrandCollectionRecordSnapshot] = []
   @State private var liveRecordIndex = BrandCollectionLiveRecordIndex(cans: [])
@@ -399,6 +412,7 @@ private struct UnifiedBrandCollectionView: View {
                 collectionEntryButton(for: entry)
               }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
             .padding(.top, 8)
             .padding(.bottom, 24)
@@ -418,6 +432,17 @@ private struct UnifiedBrandCollectionView: View {
           ? .bottom : .top,
         for: .initialOffset
       )
+      .scrollPosition($collectionScrollPosition)
+      // Store normalized progress so a filter can restore the same relative point even when the
+      // new result set has a different content height.
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        let scrollableHeight = max(geometry.contentSize.height - geometry.containerSize.height, 0)
+        guard scrollableHeight > 0 else { return 0 }
+        let offset = geometry.contentOffset.y + geometry.contentInsets.top
+        return min(max(offset / scrollableHeight, 0), 1)
+      } action: { _, progress in
+        collectionScrollProgress = progress
+      }
     }
     .navigationTitle(title)
     .sippedInlineNavigationTitle()
@@ -592,6 +617,13 @@ private struct UnifiedBrandCollectionView: View {
         filter.statuses,
         isEnabled: isEnabled
       )
+    }
+    .onChange(of: filter) { oldFilter, newFilter in
+      // Only an actual filter edit carries scroll progress; search, sorting and data refreshes
+      // retain their established scroll behaviour.
+      if oldFilter != newFilter {
+        pendingFilterScrollProgress = collectionScrollProgress
+      }
     }
     .onChange(of: scope) { oldScope, newScope in
       guard oldScope != newScope else { return }
@@ -1305,7 +1337,13 @@ private struct UnifiedBrandCollectionView: View {
     CollectionPerformanceTrace.endResultsCalculation(trace, cacheHit: result.wasCacheHit)
     guard !Task.isCancelled else { return }
     if overlay != result.overlay { overlay = result.overlay }
-    if visibleEntries != result.visibleEntries { visibleEntries = result.visibleEntries }
+    if visibleEntries != result.visibleEntries {
+      visibleEntries = result.visibleEntries
+    }
+    if let progress = pendingFilterScrollProgress {
+      pendingFilterScrollProgress = nil
+      restoreFilterScroll(progress, in: result.visibleEntries)
+    }
     if searchResponse != result.searchResponse { searchResponse = result.searchResponse }
     // Previous/next detail navigation follows the exact filtered and sorted order of real records;
     // untracked catalogue rows have no Can identity and are intentionally omitted.
@@ -1314,6 +1352,17 @@ private struct UnifiedBrandCollectionView: View {
     )
     if filter != result.reconciledFilter { filter = result.reconciledFilter }
     presentationReadiness.markResultsReady()
+  }
+
+  private func restoreFilterScroll(_ progress: CGFloat, in entries: [BrandCollectionEntry]) {
+    guard let index = BrandCollectionScrollRestoration.targetIndex(
+      progress: progress,
+      entryCount: entries.count
+    ) else { return }
+    // A short result has no meaningful relative scroll range, so leave it at the top. For longer
+    // results, target the corresponding entry; endpoint anchors keep top and bottom exact.
+    let anchor: UnitPoint = progress >= 0.98 ? .bottom : .top
+    collectionScrollPosition.scrollTo(id: entries[index].id, anchor: anchor)
   }
 
   private func brandName(_ brandID: BrandID) -> String {
