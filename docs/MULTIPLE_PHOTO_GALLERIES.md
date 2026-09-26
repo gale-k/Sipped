@@ -52,3 +52,13 @@ The machine-readable current contract is
 [backup-v17.schema.json](schemas/backup-v17.schema.json), with an illustrative
 [gallery manifest](examples/backup-v17-with-photo-gallery.json). CloudKit Production promotion and
 cross-device hydration remain subject to the existing release-verification gates.
+
+## Lazy detail and viewer loading
+
+Detail entry reads ordered gallery identity/revision metadata without attachment payloads. Opening
+the viewer reuses the primary header preview immediately. A worker-owned SwiftData context loads
+only the selected attachment's committed bytes, rejecting changed revisions or missing owners.
+The selected page receives a bounded 4096-pixel image before up to two adjacent 720-pixel previews
+are warmed. Other pages retain no full-resolution bitmap, and route cancellation stops subsequent
+reads and image work. Missing assets show an unavailable state; legacy primary-only records keep
+the established fallback. Form editing and backup continue to read complete gallery values.

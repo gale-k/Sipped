@@ -188,6 +188,13 @@ nonisolated enum CanPhotoGalleryMerge {
   }
 }
 
+// Viewer navigation carries scalar identity only; gallery bytes are requested per visible page.
+nonisolated struct CanPhotoMetadata: Equatable, Sendable, Identifiable {
+  let id: UUID
+  let revision: UUID
+  var isPrimary: Bool
+}
+
 @MainActor
 enum CanPhotoGalleryStore {
   static func photos(for canSyncID: UUID, in context: ModelContext) throws -> [CanPhotoDraft] {
@@ -214,6 +221,42 @@ enum CanPhotoGalleryStore {
         isPrimary: $0.isPrimary
       )
     })
+  }
+
+  static func metadata(for canSyncID: UUID, in context: ModelContext) throws -> [CanPhotoMetadata] {
+    let descriptor = FetchDescriptor<CanPhotoAttachment>(predicate: #Predicate { $0.ownerCanSyncID == canSyncID })
+    let rows = Dictionary(grouping: try context.fetch(descriptor), by: \.syncID)
+      .values.compactMap { $0.max(by: modelPrecedes) }
+      .sorted { $0.order == $1.order ? $0.syncID.uuidString < $1.syncID.uuidString : $0.order < $1.order }
+      .prefix(CanPhotoGalleryPolicy.maximumPhotoCount)
+    var metadata = rows.map { CanPhotoMetadata(id: $0.syncID, revision: $0.revision, isPrimary: $0.isPrimary) }
+    let primaryID = metadata.first(where: \.isPrimary)?.id ?? metadata.first?.id
+    for index in metadata.indices { metadata[index].isPrimary = metadata[index].id == primaryID }
+    return metadata
+  }
+
+  nonisolated static func photoData(
+    for metadata: CanPhotoMetadata, ownerID: UUID, container: ModelContainer
+  ) async throws -> Data? {
+    // A fresh worker-owned context reads only this committed attachment. No managed model crosses
+    // actors, and changed/deleted identities cannot populate an obsolete revision's cache key.
+    let worker = Task.detached(priority: .userInitiated) {
+      try Task.checkCancellation()
+      let context = ModelContext(container)
+      let photoID = metadata.id
+      let descriptor = FetchDescriptor<CanPhotoAttachment>(predicate: #Predicate {
+        $0.ownerCanSyncID == ownerID && $0.syncID == photoID
+      })
+      guard let row = try context.fetch(descriptor).max(by: modelPrecedes),
+            row.revision == metadata.revision else { return nil as Data? }
+      try Task.checkCancellation()
+      return Data(row.photoData)
+    }
+    return try await withTaskCancellationHandler {
+      let data = try await worker.value
+      try Task.checkCancellation()
+      return data
+    } onCancel: { worker.cancel() }
   }
 
   static func replaceGallery(
@@ -338,7 +381,7 @@ enum CanPhotoGalleryStore {
     ))
   }
 
-  private static func modelPrecedes(
+  nonisolated private static func modelPrecedes(
     _ lhs: CanPhotoAttachment,
     _ rhs: CanPhotoAttachment
   ) -> Bool {

@@ -2,8 +2,10 @@ import SwiftUI
 
 struct CanPhotoViewerItem: Identifiable {
     let id: UUID
-    let request: DrinkDetailPhotoRequest
-    let previewImage: PlatformImage
+    let cacheKey: String
+    let accessibilityLabel: String
+    let previewImage: PlatformImage?
+    let loadPhotoData: () async -> Data?
 }
 
 struct CanPhotoViewerPresentation: Identifiable {
@@ -12,7 +14,7 @@ struct CanPhotoViewerPresentation: Identifiable {
 
     // The primary request key matches the detail header's transition source identity.
     var id: String {
-        items.first(where: { $0.id == initialID })?.request.cacheKey ?? "empty"
+        items.first(where: { $0.id == initialID })?.cacheKey ?? "empty"
     }
 }
 
@@ -87,6 +89,8 @@ struct CanPhotoViewer: View {
     @State private var settledScale: CGFloat = CanPhotoViewerGeometry.minimumScale
     @State private var settledOffset: CGSize = .zero
     @State private var selectedID: UUID
+    @State private var nearbyPreviews: [UUID: PlatformImage] = [:]
+    @State private var unavailableKeys: Set<String> = []
     @GestureState private var gestureScale: CGFloat = 1
     @GestureState private var gestureTranslation: CGSize = .zero
 
@@ -140,10 +144,38 @@ struct CanPhotoViewer: View {
         // Close and Escape remain the deliberate dismissal controls.
         .interactiveDismissDisabled()
         .task(id: selectedID) {
-            // Load only the selected image and one neighbour on each side to bound decoded memory.
-            for item in adjacentItems {
+            let selected = selectedItem
+            unavailableKeys.remove(selected.cacheKey)
+            // Keep an already-visible small preview during the selected page's original read.
+            let retainedIDs = Set(adjacentItems.map(\.id))
+            nearbyPreviews = nearbyPreviews.filter { retainedIDs.contains($0.key) }
+            // Publish the selected full image before speculative neighbour work. The loader retains
+            // it independently of NSCache so neighbours cannot evict the visible page's pixels.
+            if let cached = ThumbnailCache.memoryImage(forKey: selected.cacheKey) {
+                await photoLoader.load(
+                    DrinkDetailPhotoRequest(photoData: Data(), cacheKey: selected.cacheKey, maxPixelSize: 4096,
+                                            accessibilityLabel: selected.accessibilityLabel),
+                    imageProvider: { _ in cached }
+                )
+            } else if let data = await selected.loadPhotoData(), !Task.isCancelled {
+                await photoLoader.load(DrinkDetailPhotoRequest(
+                    photoData: data, cacheKey: selected.cacheKey, maxPixelSize: 4096,
+                    accessibilityLabel: selected.accessibilityLabel
+                ))
+            } else if !Task.isCancelled {
+                unavailableKeys.insert(selected.cacheKey)
+            }
+            for item in adjacentItems where item.id != selected.id {
                 guard !Task.isCancelled else { return }
-                await photoLoader.load(item.request)
+                let previewKey = item.cacheKey + "-preview-720"
+                let image: PlatformImage?
+                if let cached = ThumbnailCache.memoryImage(forKey: previewKey) {
+                    image = cached
+                } else if let data = await item.loadPhotoData(), !Task.isCancelled {
+                    image = await ThumbnailCache.image(for: data, key: previewKey, maxPixelSize: 720)
+                } else { image = nil }
+                guard !Task.isCancelled else { return }
+                nearbyPreviews[item.id] = image
             }
         }
         .onChange(of: selectedPhase, initial: true) {
@@ -179,7 +211,14 @@ struct CanPhotoViewer: View {
     }
 
     private var selectedPhase: DrinkDetailPhotoPhase {
-        photoLoader.resolvedPhase(for: selectedItem.request)
+        let key = selectedItem.cacheKey
+        if let photo = photoLoader.loadedPhoto, photo.cacheKey == key {
+            return .ready(key: key, source: photo.source)
+        }
+        if ThumbnailCache.memoryImage(forKey: key) != nil { return .ready(key: key, source: .memory) }
+        if unavailableKeys.contains(key) { return .unavailable(key: key) }
+        return photoLoader.phase.belongs(to: key) && photoLoader.phase != .idle
+            ? photoLoader.phase : .loading(key: key)
     }
 
     private var selectedIndex: Int {
@@ -199,7 +238,24 @@ struct CanPhotoViewer: View {
 
     @ViewBuilder
     private func photoPage(_ item: CanPhotoViewerItem, viewportSize: CGSize) -> some View {
-        let image = photoLoader.displayedPhoto(for: item.request)?.image ?? item.previewImage
+        // Only the selected page may retain a full viewer bitmap. Off-screen page views use small
+        // previews, so TabView cannot defeat NSCache eviction by retaining every visited original.
+        let loaded = item.id == selectedID ? photoLoader.loadedPhoto.flatMap {
+            $0.cacheKey == item.cacheKey ? $0.image : nil
+        } ?? ThumbnailCache.memoryImage(forKey: item.cacheKey) : nil
+        if let image = loaded
+            ?? nearbyPreviews[item.id] ?? ThumbnailCache.memoryImage(forKey: item.cacheKey + "-preview-720") ?? item.previewImage {
+            imagePage(image, item: item, viewportSize: viewportSize)
+        } else if unavailableKeys.contains(item.cacheKey) || photoLoader.unavailableKey == item.cacheKey {
+            Label("Photo unavailable", systemImage: "photo.badge.exclamationmark")
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("can-photo-viewer.unavailable")
+        } else {
+            ProgressView().tint(.white).accessibilityLabel("Loading photo")
+        }
+    }
+
+    private func imagePage(_ image: PlatformImage, item: CanPhotoViewerItem, viewportSize: CGSize) -> some View {
         let effectiveScale = CanPhotoViewerGeometry.clampedScale(settledScale * gestureScale)
         let proposedOffset = CGSize(
             width: settledOffset.width + (effectiveScale > 1 ? gestureTranslation.width : 0),
@@ -212,7 +268,7 @@ struct CanPhotoViewer: View {
             scale: effectiveScale
         )
 
-        platformImageView(image)
+        return platformImageView(image)
             .resizable()
             .scaledToFit()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -229,7 +285,7 @@ struct CanPhotoViewer: View {
             .onTapGesture(count: 2) {
                 toggleDoubleTapZoom(imageSize: image.size, viewportSize: viewportSize)
             }
-            .accessibilityLabel(item.request.accessibilityLabel)
+            .accessibilityLabel(item.accessibilityLabel)
             .accessibilityHint("Swipe left or right for photos. Pinch or double-tap to zoom.")
             .accessibilityValue("\(positionDescription), zoom \(Int((effectiveScale * 100).rounded())) percent")
             .accessibilityIdentifier("can-photo-viewer.image")
