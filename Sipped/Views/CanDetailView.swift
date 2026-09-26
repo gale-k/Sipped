@@ -85,7 +85,7 @@ struct CanDetailView: View {
     @State private var presentationID = UUID()
     @State private var localCacheInvalidationRevision = 0
     @State private var presentedPhotoViewer: CanPhotoViewerPresentation?
-    @State private var photoGallery: [CanPhotoDraft] = []
+    @State private var photoGallery: [CanPhotoMetadata] = []
     @State private var preparedDeletion: PreparedCanDeletion?
     @State private var isPreparingDeletion = false
     @State private var ratingPredictionHistory: [RatingPredictionRecord]?
@@ -766,30 +766,27 @@ struct CanDetailView: View {
         // measures the independent 4096-pixel request from the same tap.
         SippedTransitionPerformance.begin(.photoViewerPresent)
         presentationReadiness.beginViewerPresentation(expectedKey: photoViewerCacheKey)
-        let fallback = CanPhotoDraft(
+        let fallback = CanPhotoMetadata(
             id: CanPhotoGalleryStore.legacyIdentity(canSyncID: can.syncID),
-            revision: can.photoRevision,
-            data: Data(photoData),
-            isPrimary: true
+            revision: can.photoRevision, isPrimary: true
         )
-        let gallery = CanPhotoGalleryPolicy.normalised(photoGallery.isEmpty ? [fallback] : photoGallery)
-        let primaryID = CanPhotoGalleryPolicy.primary(in: gallery)?.id ?? fallback.id
-        let items = gallery.enumerated().compactMap { index, photo -> CanPhotoViewerItem? in
-            guard let decoded = photo.id == primaryID ? preview.image : platformImage(from: photo.data)
-            else { return nil }
+        let gallery = photoGallery.isEmpty ? [fallback] : photoGallery
+        let primaryID = gallery.first(where: \.isPrimary)?.id ?? fallback.id
+        let container = modelContext.container
+        let ownerID = can.syncID
+        let usesLegacyFallback = photoGallery.isEmpty
+        let items = gallery.enumerated().map { index, photo in
             let cacheKey = photo.id == primaryID
                 ? photoViewerCacheKey
                 : "viewer-4096-attachment-\(photo.id.uuidString.lowercased())-\(photo.revision.uuidString.lowercased())"
+            let label = "Photo \(index + 1) of \(gallery.count) for \(can.name)"
             return CanPhotoViewerItem(
-                id: photo.id,
-                request: DrinkDetailPhotoRequest(
-                    photoData: photo.data,
-                    cacheKey: cacheKey,
-                    // The viewer loads only the selected attachment and one neighbour each side.
-                    maxPixelSize: 4_096,
-                    accessibilityLabel: "Photo \(index + 1) of \(gallery.count) for \(can.name)"
-                ),
-                previewImage: decoded
+                id: photo.id, cacheKey: cacheKey, accessibilityLabel: label,
+                previewImage: photo.id == primaryID ? preview.image : nil,
+                loadPhotoData: {
+                    if usesLegacyFallback { return photoData }
+                    return try? await CanPhotoGalleryStore.photoData(for: photo, ownerID: ownerID, container: container)
+                }
             )
         }
         guard items.contains(where: { $0.id == primaryID }) else { return }
@@ -797,22 +794,8 @@ struct CanDetailView: View {
     }
 
     private func loadPhotoGallery() {
-        do {
-            let persisted = try CanPhotoGalleryStore.photos(for: can.syncID, in: modelContext)
-            if persisted.isEmpty, let data = can.photoData {
-                photoGallery = [CanPhotoDraft(
-                    id: CanPhotoGalleryStore.legacyIdentity(canSyncID: can.syncID),
-                    revision: can.photoRevision,
-                    data: Data(data),
-                    isPrimary: true
-                )]
-            } else {
-                photoGallery = persisted
-            }
-        } catch {
-            // The established primary remains usable if an attachment fetch is temporarily blocked.
-            photoGallery = []
-        }
+        // Metadata remains cheap on detail entry. The viewer owns later, bounded payload requests.
+        photoGallery = (try? CanPhotoGalleryStore.metadata(for: can.syncID, in: modelContext)) ?? []
     }
 
     private var voiceNote: CanVoiceNoteValue? {

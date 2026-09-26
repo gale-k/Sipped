@@ -183,6 +183,36 @@ final class CanPhotoGalleryTests: XCTestCase {
     XCTAssertEqual(CanPhotoViewerGalleryPlanner.adjacentIndices(selectedIndex: 0, count: 0), [])
   }
 
+  func testGalleryMetadataAndLazyPayloadRejectStaleRevisions() async throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let can = Can(name: "Eight photos")
+    container.mainContext.insert(can)
+    let drafts = (0..<8).map { index in
+      CanPhotoDraft(data: Data(repeating: UInt8(index), count: 128 * 1024), isPrimary: index == 4)
+    }
+    try CanPhotoGalleryStore.replaceGallery(for: can, with: drafts, in: container.mainContext)
+    try container.mainContext.save()
+    let metadata = try CanPhotoGalleryStore.metadata(for: can.syncID, in: container.mainContext)
+    XCTAssertEqual(metadata.map(\.id), drafts.map(\.id))
+    XCTAssertEqual(metadata.map(\.isPrimary), drafts.map(\.isPrimary))
+    // The worker resolves one requested identity, including a primary in the middle of the gallery.
+    let selected = try await CanPhotoGalleryStore.photoData(for: metadata[4], ownerID: can.syncID, container: container)
+    XCTAssertEqual(selected, drafts[4].data)
+    let wrongOwner = try await CanPhotoGalleryStore.photoData(for: metadata[4], ownerID: UUID(), container: container)
+    XCTAssertNil(wrongOwner)
+    let rows = try container.mainContext.fetch(FetchDescriptor<CanPhotoAttachment>())
+    let changed = try XCTUnwrap(rows.first { $0.syncID == metadata[4].id })
+    changed.photoData = Data("replacement".utf8)
+    changed.recordMutation()
+    try container.mainContext.save()
+    let stale = try await CanPhotoGalleryStore.photoData(for: metadata[4], ownerID: can.syncID, container: container)
+    XCTAssertNil(stale, "A new photo must never populate an old viewer cache key")
+    container.mainContext.delete(try XCTUnwrap(rows.first { $0.syncID == metadata[0].id }))
+    try container.mainContext.save()
+    let deleted = try await CanPhotoGalleryStore.photoData(for: metadata[0], ownerID: can.syncID, container: container)
+    XCTAssertNil(deleted)
+  }
+
   func testPhotoAdoptionPreservesUnrelatedDestinationGalleries() throws {
     let source = try SippedStoreConfiguration.makeV8TestContainer()
     let sourceCan = Can(name: "Local", brandIDRaw: BrandID.redBull.rawValue)
