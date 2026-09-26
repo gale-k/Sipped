@@ -110,6 +110,12 @@ struct RootView: View {
             _ = try? CanPhotoGalleryStore.adoptLegacyPhotos(in: modelContext)
             await restoreStartupIfNeeded()
         }
+        .task(id: isStartupCovered) {
+            // This structured task is cancelled when the root/container is replaced. Background
+            // warming cannot extend the opaque launch cover or outlive its owning model context.
+            guard !isStartupCovered, hasRestoredStartup else { return }
+            await collectionDerivedRecords.warmDeferredThumbnails()
+        }
         .task {
             dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
         }
@@ -869,24 +875,6 @@ struct RootView: View {
         isRestoringStartup = true
         defer { isRestoringStartup = false }
         let preferences = brandPreferencesController.document
-        // Finish all enabled brands' first-screen data and images beneath the opaque launch cover.
-        // Restoration and ordinary brand selection then consume the same prepared destinations.
-        do {
-            try await collectionDerivedRecords.prepareForLaunch(
-                in: modelContext,
-                preferences: preferences,
-                wishlistFeaturesEnabled: wishlistFeaturesEnabled,
-                shelfEnabled: dailyAppearanceController.environmentValue.effectiveShelfEnabled(
-                    manual: SippedProcessDefaults.current.bool(forKey: CollectionShelfPreference.storageKey)
-                )
-            )
-        } catch is CancellationError {
-            // A removed root must not restore navigation after its structured preload was cancelled.
-            return
-        } catch {
-            // Preparation is an optimisation; the existing destination error handling remains the
-            // recovery path if a read fails, without making persisted user data unavailable.
-        }
         var catalogueDrinkKeys: Set<DrinkKey> = []
 
         // Bundled data is loaded only when the saved destination actually contains a catalogue-only
@@ -943,6 +931,33 @@ struct RootView: View {
             catalogueDrinks: catalogueDrinkKeys,
             expeditionPacks: persistedIdentities.expeditionPacks
         )
+        // Resolve navigation before choosing image work. Fridge launches prioritise its first
+        // visible brand; restored collections prioritise their actual scope instead of brand order.
+        let firstVisibleBrand = FridgeLayoutEditor().orderedVisibleBrandIDs(
+            preferences: preferences, layout: fridgeLayoutController.document
+        ).first
+        let priorityScope: BrandScope = resolution.selectedTab == .home && !resolution.path.isEmpty
+            ? resolution.scope : firstVisibleBrand.map { .brand($0) } ?? .allEnabled
+        do {
+            try await collectionDerivedRecords.prepareForLaunch(
+                in: modelContext, preferences: preferences,
+                wishlistFeaturesEnabled: wishlistFeaturesEnabled,
+                shelfEnabled: dailyAppearanceController.environmentValue.effectiveShelfEnabled(
+                    manual: SippedProcessDefaults.current.bool(forKey: CollectionShelfPreference.storageKey)
+                ),
+                priorityScope: priorityScope
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            // Live destination loading remains the recovery path if optional preparation fails.
+        }
+        if preferences != brandPreferencesController.document {
+            // Image awaits allow a remote preference update; resolve and prepare its new scope.
+            isRestoringStartup = false
+            await restoreStartupIfNeeded()
+            return
+        }
         await applyNavigationRequest(
             AppNavigationRequest(
                 selectedTab: resolution.selectedTab,
