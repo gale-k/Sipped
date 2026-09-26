@@ -25,6 +25,8 @@ single-image consumers and mixed-version compatibility. They are not a second ga
 An idempotent post-migration adoption creates one deterministic attachment for a legacy photo and
 copies its bytes without recompression. The same adoption runs after managed imports so older app
 versions can still contribute a photo safely.
+Already-adopted owners are excluded using attachment metadata before reading legacy photo bytes,
+so repeated launch/import adoption does not reload their external photo payloads.
 
 Independent attachment identities allow concurrent additions to coexist. A mutation to the same
 attachment, order or primary selection carries that attachment's revision and mutation metadata;

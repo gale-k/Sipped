@@ -92,6 +92,36 @@ final class CanPhotoGalleryTests: XCTestCase {
     XCTAssertEqual(can.photoData, third.data)
   }
 
+  func testLegacyAdoptionReadsOnlyOwnersWithoutAttachments() throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let context = container.mainContext
+    let adopted = Can(name: "Adopted", photoData: Data("already adopted".utf8))
+    let legacy = Can(name: "Arrived from older app", photoData: Data("legacy".utf8))
+    let empty = Can(name: "No photo")
+    for can in [adopted, legacy, empty] { context.insert(can) }
+    try CanPhotoGalleryStore.replaceGallery(
+      for: adopted,
+      with: [CanPhotoDraft(data: Data("gallery".utf8), isPrimary: true)],
+      in: context
+    )
+    try context.save()
+
+    // Recording actual payload requests proves repeated adoption skips media, not just inserts.
+    var reads: [UUID] = []
+    let reader: (Can) -> Data? = { can in
+      reads.append(can.syncID)
+      return can.photoData
+    }
+    XCTAssertEqual(try CanPhotoGalleryStore.adoptLegacyPhotos(in: context, readLegacyPhoto: reader), 1)
+    XCTAssertEqual(Set(reads), Set([legacy.syncID, empty.syncID]))
+    reads.removeAll()
+    XCTAssertEqual(try CanPhotoGalleryStore.adoptLegacyPhotos(in: context, readLegacyPhoto: reader), 0)
+    XCTAssertEqual(reads, [empty.syncID])
+    let photos = try CanPhotoGalleryStore.photos(for: legacy.syncID, in: context)
+    XCTAssertEqual(photos.map(\.data), [Data("legacy".utf8)])
+    XCTAssertEqual(photos.first?.id, CanPhotoGalleryStore.legacyIdentity(canSyncID: legacy.syncID))
+  }
+
   func testGalleryMergeKeepsIndependentAdditionsAndSurfacesOrderPrimaryConflicts() {
     let first = CanPhotoDraft(id: UUID(), revision: UUID(), data: Data("one".utf8), isPrimary: true)
     let second = CanPhotoDraft(id: UUID(), revision: UUID(), data: Data("two".utf8))
