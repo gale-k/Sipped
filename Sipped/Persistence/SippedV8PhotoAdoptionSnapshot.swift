@@ -24,7 +24,13 @@ nonisolated struct SippedV8PhotoAdoptionSnapshot: Codable, Equatable, Sendable {
     guard !container.mainContext.hasChanges else {
       throw SippedV8PhotoAdoptionError.sourceHasPendingChanges
     }
-    let context = ModelContext(container)
+    return try capture(from: ModelContext(container))
+  }
+
+  // The caller owns this context on its executor; no managed objects cross actors.
+  static func capture(from context: ModelContext) throws -> Self? {
+    let entities = context.container.schema.entitiesByName
+    guard entities["PhotoAttachment"] != nil else { return nil }
     let rows = try context.fetch(FetchDescriptor<CanPhotoAttachment>()).map(row(for:)).sorted(by: precedes)
     return rows.isEmpty ? nil : Self(rows: rows)
   }

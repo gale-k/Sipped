@@ -60,12 +60,31 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
 
     // A fresh context proves the values were committed to the persistent store rather than merely
     // remaining registered in the context that performed the adoption copy.
-    let context = ModelContext(container)
+    return try capture(from: ModelContext(container))
+  }
+
+  // Routine launch keeps asset reads, canonical encoding and hashing off the main actor.
+  @MainActor
+  static func captureForLaunch(from container: ModelContainer) async throws -> Self {
+    guard !container.mainContext.hasChanges else {
+      throw SippedV4VerificationError.destinationHasPendingChanges
+    }
+    let result = try await Task.detached(priority: .userInitiated) {
+      try capture(from: ModelContext(container))
+    }.value
+    try Task.checkCancellation()
+    guard !container.mainContext.hasChanges else {
+      throw SippedV4VerificationError.destinationHasPendingChanges
+    }
+    return result
+  }
+
+  private static func capture(from context: ModelContext) throws -> Self {
     let content = try contentSnapshot(from: context)
     let portableRecords = try actualPortableRecords(from: context)
-    let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
-    let photoAttachments = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
-    let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: container)
+    let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: context)
+    let photoAttachments = try SippedV8PhotoAdoptionSnapshot.capture(from: context)
+    let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: context)
     return try make(
       content: content,
       portableRecords: portableRecords,
@@ -81,6 +100,27 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       throw SippedV4VerificationError.destinationHasPendingChanges
     }
     return try contentSnapshot(from: ModelContext(container))
+  }
+
+  static func verifiedCapture(
+    content: SippedV3ToV4Snapshot,
+    portable: SippedV4PortablePreferencesSnapshot,
+    packaging: SippedV5PackagingAdoptionSnapshot?,
+    photos: SippedV8PhotoAdoptionSnapshot?,
+    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?,
+    context: ModelContext
+  ) throws -> Self {
+    let actual = try actualPortableRecords(from: context)
+    let expected = try expectedPortableRecords(from: portable)
+    // Portable projection decodes/transforms persisted values. Verify it independently, while
+    // content and media already are exact immutable rows from this same committed context.
+    guard actual == expected else {
+      throw SippedV4VerificationError.snapshotMismatch(
+        expected: try canonicalHash(expected), actual: try canonicalHash(actual)
+      )
+    }
+    return try make(content: content, portableRecords: actual, packaging: packaging,
+      photoAttachments: photos, voiceNotes: voiceNotes)
   }
 
   func verify(matches expected: Self) throws {
@@ -204,8 +244,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     )
   }
 
-  @MainActor
-  private static func contentSnapshot(
+  static func contentSnapshot(
     from context: ModelContext
   ) throws -> SippedV3ToV4Snapshot {
     let cans = try context.fetch(FetchDescriptor<SippedSchemaV4.Can>())
@@ -657,7 +696,6 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     return records.sorted(by: portableRecordPrecedes)
   }
 
-  @MainActor
   private static func actualPortableRecords(
     from context: ModelContext
   ) throws -> [PortableRecord] {
@@ -779,7 +817,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     case layout
   }
 
-  private struct PortableRecord: Codable {
+  private struct PortableRecord: Codable, Equatable {
     let kind: PortableKind
     let syncID: UUID
     let key: String
@@ -824,7 +862,6 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       defaultShelfStyleRaw = source.defaultShelfStyleRaw
     }
 
-    @MainActor
     init(_ source: SippedSchemaV4.PortableBrandPreference) {
       brandIDRaw = source.brandIDRaw
       isEnabled = source.isEnabled

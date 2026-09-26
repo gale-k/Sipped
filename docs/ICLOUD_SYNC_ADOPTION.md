@@ -222,3 +222,18 @@ explicit approval documented in [iCloud and CloudKit setup](ICLOUD_SYNC_SETUP.md
 Offline, reinstall, account-change, quota/storage and cross-device backup/restore verification is
 tracked separately in [#171](https://github.com/gale-k/Sipped/issues/171). Public release remains
 blocked while that deferred matrix is open.
+
+## Routine launch verification
+
+Routine local and already-adopted cloud launches read and hash committed values in a fresh
+background `ModelContext`. No main context or managed model crosses the worker boundary, and
+pending main-context writes and cancellation are checked before publishing its immutable result.
+Cloud launch captures each content/media domain once, independently checks the portable projection
+against raw persisted portable records, and validates identities and relationships before hashing.
+It does not reuse a proof across launches or trust media revision metadata as evidence of unchanged
+bytes. Reconciliation that changes the graph triggers another capture.
+
+Initial adoption, copying, interrupted recovery and account fallback retain their separate durable
+read-back verification. Preserved-store evidence, account checks and incomplete-replica handling
+remain in place. This reduces duplicate media work on normal launch without weakening those
+transaction boundaries or changing the verification hash format.

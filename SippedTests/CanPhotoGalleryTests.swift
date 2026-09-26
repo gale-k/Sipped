@@ -52,6 +52,28 @@ final class CanPhotoGalleryTests: XCTestCase {
     XCTAssertEqual(photos[0].order, 0)
   }
 
+  func testBackgroundLaunchVerificationDetectsAttachmentBytesWithoutRevisionChange() async throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let can = Can(name: "Launch gallery")
+    container.mainContext.insert(can)
+    try CanPhotoGalleryStore.replaceGallery(for: can, with: [
+      CanPhotoDraft(data: Data(repeating: 0x41, count: 128 * 1024), isPrimary: true),
+      CanPhotoDraft(data: Data(repeating: 0x42, count: 128 * 1024))
+    ], in: container.mainContext)
+    try container.mainContext.save()
+    let before = try await SippedV4VerificationSnapshot.captureForLaunch(from: container)
+    XCTAssertEqual(before, try SippedV4VerificationSnapshot.capture(from: container))
+    let secondary = try XCTUnwrap(container.mainContext.fetch(
+      FetchDescriptor<CanPhotoAttachment>()).first { !$0.isPrimary })
+    // A remote asset update must be detected even when no metadata revision was advanced.
+    secondary.photoData = Data(repeating: 0x43, count: 128 * 1024)
+    try container.mainContext.save()
+    let after = try await SippedV4VerificationSnapshot.captureForLaunch(from: container)
+    XCTAssertNotEqual(before.photoAttachmentHash, after.photoAttachmentHash)
+    XCTAssertEqual(before.photoHash, after.photoHash)
+    XCTAssertEqual(after, try SippedV4VerificationSnapshot.capture(from: container))
+  }
+
   func testGallerySaveNormalisesOrderPrimaryAndLegacyCache() throws {
     let container = try SippedStoreConfiguration.makeV8TestContainer()
     let context = container.mainContext
