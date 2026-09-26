@@ -418,7 +418,7 @@ final class SippedCloudAdoptionController: ObservableObject {
         && current.cloudDiscoveryOptedOutAt == nil:
         // An offline first launch is not an authoritative local-only decision. Recheck the
         // private seed marker on later launches before this installation can offer an upload.
-        let local = try openVerifiedLocalV4()
+        let local = try await openVerifiedLocalV4ForLaunch()
         runtimeContainer = local.container
         result =
           try await discoverExistingCloudIfAvailable(local: local.container)
@@ -426,7 +426,7 @@ final class SippedCloudAdoptionController: ObservableObject {
       case .restoringPreviousLocal:
         result = try completeInterruptedLocalRestore()
       default:
-        result = try openVerifiedLocalV4()
+        result = try await openVerifiedLocalV4ForLaunch()
       }
 
       runtimeContainer = result.container
@@ -1623,7 +1623,8 @@ final class SippedCloudAdoptionController: ObservableObject {
     )
     let cloud = try configuration.makeCloudV4Container()
     let available: SippedHydratedCloudSnapshot
-    if let completeSnapshot = try? SippedV4AdoptionSnapshot.capture(from: cloud) {
+    if let completeSnapshot = try? await SippedV4AdoptionSnapshot.captureForLaunch(from: cloud) {
+      try Task.checkCancellation()
       // A complete cached graph can contain logical duplicates imported while Sipped was not
       // running. Repair it before projecting portable values or presenting the collection.
       let reconciliation = try SippedV4Reconciler.reconcile(in: cloud, scope: .completeGraph)
@@ -1634,7 +1635,7 @@ final class SippedCloudAdoptionController: ObservableObject {
         // avoids repeating the complete graph fetch and consistency verification on every launch.
         snapshot = completeSnapshot
       } else {
-        snapshot = try SippedV4AdoptionSnapshot.capture(from: cloud)
+        snapshot = try await SippedV4AdoptionSnapshot.captureForLaunch(from: cloud)
       }
       available = SippedHydratedCloudSnapshot(
         snapshot: snapshot,
@@ -1645,6 +1646,7 @@ final class SippedCloudAdoptionController: ObservableObject {
       ledger.hydrationCheckpointAt = nil
       try persist(ledger)
     } else {
+      try Task.checkCancellation()
       guard hasVerifiedAvailableAccount else {
         return try pauseAndOpenVerifiedLocalV4(
           reason: .cloudUnavailable,
@@ -1778,6 +1780,16 @@ final class SippedCloudAdoptionController: ObservableObject {
     return true
   }
 
+  private func openVerifiedLocalV4ForLaunch() async throws -> SippedCloudAdoptionLaunchResult {
+    guard let configuration, let ledger else {
+      throw SippedCloudAdoptionError.missingConfiguration
+    }
+    try ledger.preservedV3StoreEvidence?.verify(storeURL: configuration.v3StoreURL)
+    let local = try configuration.makeLocalV4Container()
+    let actual = try await SippedV4VerificationSnapshot.captureForLaunch(from: local)
+    return try verifiedLocalV4Result(local, actual: actual)
+  }
+
   private func openVerifiedLocalV4() throws -> SippedCloudAdoptionLaunchResult {
     guard let configuration, let ledger else {
       throw SippedCloudAdoptionError.missingConfiguration
@@ -1785,6 +1797,13 @@ final class SippedCloudAdoptionController: ObservableObject {
     try ledger.preservedV3StoreEvidence?.verify(storeURL: configuration.v3StoreURL)
     let local = try configuration.makeLocalV4Container()
     let actual = try SippedV4VerificationSnapshot.capture(from: local)
+    return try verifiedLocalV4Result(local, actual: actual)
+  }
+
+  private func verifiedLocalV4Result(
+    _ local: ModelContainer, actual: SippedV4VerificationSnapshot
+  ) throws -> SippedCloudAdoptionLaunchResult {
+    guard let ledger else { throw SippedCloudAdoptionError.missingLedger }
     if ledger.state != .localOnly && ledger.state != .paused
       && ledger.state != .awaitingAuthority
     {

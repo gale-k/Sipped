@@ -272,6 +272,49 @@ final class SippedCloudAdoptionSafetyTests: XCTestCase {
     )
   }
 
+  func testBackgroundLaunchCaptureMatchesDurableProofAndDetectsMediaChanges() async throws {
+    let fixture = try makeVerificationFixture(reverseRelationshipOrder: false)
+    let durable = try SippedV4AdoptionSnapshot.capture(from: fixture.container)
+    let launch = try await SippedV4AdoptionSnapshot.captureForLaunch(from: fixture.container)
+    let local = try await SippedV4VerificationSnapshot.captureForLaunch(from: fixture.container)
+    XCTAssertEqual(launch.verification, durable.verification)
+    XCTAssertEqual(local, durable.verification)
+    XCTAssertEqual(launch.portable, durable.portable)
+    XCTAssertEqual(launch.content.cans.first?.photoData, fixture.can.photoData)
+
+    // Asset hydration may replace bytes without changing the scalar revision. Every new launch
+    // must hash committed bytes again rather than trusting an earlier revision-keyed proof.
+    fixture.can.photoData = Data(repeating: 0xA7, count: 256 * 1024)
+    try fixture.container.mainContext.save()
+    let changed = try await SippedV4AdoptionSnapshot.captureForLaunch(from: fixture.container)
+    XCTAssertNotEqual(changed.verification.photoHash, durable.verification.photoHash)
+    XCTAssertEqual(changed.verification,
+      try SippedV4VerificationSnapshot.capture(from: fixture.container))
+  }
+
+  func testBackgroundLaunchRejectsPendingWritesAndIncompleteGraph() async throws {
+    let fixture = try makeVerificationFixture(reverseRelationshipOrder: false)
+    fixture.can.notes = "Unsaved"
+    do {
+      _ = try await SippedV4AdoptionSnapshot.captureForLaunch(from: fixture.container)
+      XCTFail("Unsaved values cannot certify a committed replica")
+    } catch {
+      XCTAssertEqual(error as? SippedV4VerificationError, .destinationHasPendingChanges)
+    }
+    fixture.container.mainContext.rollback()
+    let association = try XCTUnwrap(fixture.container.mainContext.fetch(
+      FetchDescriptor<SippedSchemaV4.GlobalDrinkAssociation>()).first)
+    association.targetCanSyncID = UUID()
+    try fixture.container.mainContext.save()
+    do {
+      _ = try await SippedV4AdoptionSnapshot.captureForLaunch(from: fixture.container)
+      XCTFail("An incomplete replica must still wait for hydration")
+    } catch {
+      XCTAssertEqual(error as? SippedV4VerificationError,
+        .incompleteRelationship(entityName: "global drink association"))
+    }
+  }
+
   func testV4VerificationHashesAreDeterministicAndPartitionExactChanges() throws {
     let first = try makeVerificationFixture(reverseRelationshipOrder: false)
     let second = try makeVerificationFixture(reverseRelationshipOrder: true)

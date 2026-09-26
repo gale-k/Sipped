@@ -39,6 +39,34 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
   }
 
   @MainActor
+  static func captureForLaunch(from container: ModelContainer) async throws -> Self {
+    guard !container.mainContext.hasChanges else {
+      throw SippedV4VerificationError.destinationHasPendingChanges
+    }
+    let result = try await Task.detached(priority: .userInitiated) {
+      // One independently owned context captures each media domain once. Only immutable values
+      // leave this worker; adoption/copy still use the separate durable read-back above/below.
+      let context = ModelContext(container)
+      let content = try SippedV4VerificationSnapshot.contentSnapshot(from: context)
+      let portable = try SippedV4PortablePreferencesSnapshot.capture(from: context)
+      let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: context)
+      let photos = try SippedV8PhotoAdoptionSnapshot.capture(from: context)
+      let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: context)
+      let verification = try SippedV4VerificationSnapshot.verifiedCapture(
+        content: content, portable: portable, packaging: packaging, photos: photos,
+        voiceNotes: voiceNotes, context: context
+      )
+      return Self(content: content, portable: portable, packaging: packaging,
+        photos: photos, voiceNotes: voiceNotes, verification: verification)
+    }.value
+    try Task.checkCancellation()
+    guard !container.mainContext.hasChanges else {
+      throw SippedV4VerificationError.destinationHasPendingChanges
+    }
+    return result
+  }
+
+  @MainActor
   func copy(to destination: ModelContainer) throws {
     // Both domains are preflighted before either writer mutates the managed store. This prevents a
     // portable conflict discovered second from leaving content changes committed first.

@@ -35,7 +35,14 @@ nonisolated struct SippedV5PackagingAdoptionSnapshot: Codable, Equatable, Sendab
     // A fresh context proves adoption captures committed values. Deleted definitions and inactive
     // assignment tombstones are not needed when seeding an empty private database; active and
     // archived definitions plus live assignments contain the complete user-visible graph.
-    let context = ModelContext(container)
+    return try capture(from: ModelContext(container))
+  }
+
+  // The caller owns this context on its executor; no managed objects cross actors.
+  static func capture(from context: ModelContext) throws -> Self? {
+    let entities = context.container.schema.entitiesByName
+    guard entities["DrinkFamily"] != nil, entities["PackagingVariant"] != nil,
+      entities["PackagingVariantLink"] != nil else { return nil }
     let cans = try context.fetch(FetchDescriptor<Can>())
     let families = try context.fetch(FetchDescriptor<DrinkFamily>()).filter { !$0.isTombstoned }
     let variants = try context.fetch(FetchDescriptor<PackagingVariant>()).filter { !$0.isTombstoned }

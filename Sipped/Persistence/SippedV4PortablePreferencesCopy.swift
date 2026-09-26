@@ -213,7 +213,11 @@ nonisolated struct SippedV4PortablePreferencesSnapshot: Equatable, Sendable {
     guard !container.mainContext.hasChanges else {
       throw SippedV4PortablePreferencesError.sourceHasPendingChanges
     }
-    let context = ModelContext(container)
+    return try capture(from: ModelContext(container))
+  }
+
+  // Used by launch verification with a context created and consumed by its background worker.
+  static func capture(from context: ModelContext) throws -> Self {
     let brands = try context.fetch(
       FetchDescriptor<SippedSchemaV4.PortableBrandPreference>()
     ).map { model in
