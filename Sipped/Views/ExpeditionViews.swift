@@ -222,14 +222,15 @@ struct ActiveExpeditionCard: View {
     let pack: ExpeditionPack
     let cans: [Can]
     let associations: [GlobalDrinkAssociation]
+    var preparedSummary: ExpeditionProgressSummary? = nil
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
 
     var body: some View {
-        let summary = ExpeditionProgressSummary(
+        let summary = (preparedSummary ?? ExpeditionProgressSummary(
             pack: pack,
             cans: cans,
             associations: associations
-        ).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
+        )).presented(wishlistFeaturesEnabled: wishlistFeaturesEnabled)
         let presentation = ExpeditionPresentationFormatter.presentation(
             packType: pack.packType,
             geography: pack.countryOrRegion,

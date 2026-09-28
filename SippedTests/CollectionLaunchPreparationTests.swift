@@ -29,7 +29,8 @@ final class CollectionLaunchPreparationTests: XCTestCase {
     ] {
       let prepared = try XCTUnwrap(cache.initialPresentation(
         scope: scope, cans: [first, second], preferences: preferences,
-        wishlistFeaturesEnabled: true
+        wishlistFeaturesEnabled: true,
+        packagingFamilies: [], packagingVariants: [], packagingLinks: []
       ))
       XCTAssertEqual(Set(prepared.results.visibleEntries.compactMap(\.record?.name)), Set(names))
     }
@@ -37,7 +38,8 @@ final class CollectionLaunchPreparationTests: XCTestCase {
     navigated.lastOpenedBrandIDRaw = BrandID.redBull.rawValue
     XCTAssertNotNil(cache.initialPresentation(
       scope: .brand(.redBull), cans: [first, second], preferences: navigated,
-      wishlistFeaturesEnabled: true
+      wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
   }
 
@@ -49,7 +51,8 @@ final class CollectionLaunchPreparationTests: XCTestCase {
       wishlistFeaturesEnabled: true, shelfEnabled: false
     )
     let prepared = try XCTUnwrap(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
     XCTAssertTrue(prepared.results.visibleEntries.isEmpty)
     XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Can>()), 0)
@@ -66,21 +69,24 @@ final class CollectionLaunchPreparationTests: XCTestCase {
       wishlistFeaturesEnabled: true, shelfEnabled: false
     )
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
     var disabled = preferences()
     disabled.setEnabled(false, for: .redBull)
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [can], preferences: disabled, wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [can], preferences: disabled, wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [can], preferences: preferences(), wishlistFeaturesEnabled: false
+      scope: .brand(.redBull), cans: [can], preferences: preferences(), wishlistFeaturesEnabled: false,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
     can.name = "After edit"
-    // Observation delivers the edit on MainActor, just as it does between user interactions.
-    for _ in 0..<10 { await Task.yield() }
+    // The prepared result is rejected synchronously, before the deferred UI publication runs.
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [can], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [can], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []
     ))
   }
 
@@ -94,20 +100,121 @@ final class CollectionLaunchPreparationTests: XCTestCase {
     let variant = PackagingVariant(brandIDRaw: BrandID.redBull.rawValue, displayLabel: "Original")
     container.mainContext.insert(variant)
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [variant], packagingLinks: []
     ))
     try await cache.prepareForLaunch(
       in: container.mainContext, preferences: preferences(),
       wishlistFeaturesEnabled: true, shelfEnabled: false
     )
     XCTAssertNotNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [variant], packagingLinks: []
     ))
     // Changing a scalar without a save or timestamp bump must still reject the old first frame.
     variant.displayLabel = "Updated"
     XCTAssertNil(cache.initialPresentation(
-      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true
+      scope: .brand(.redBull), cans: [], preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [variant], packagingLinks: []
     ))
+  }
+
+  func testPackagingRevisionReusesUnchangedGraphAndTracksUnsavedLinkMutations() throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let variant = PackagingVariant(brandIDRaw: BrandID.redBull.rawValue, displayLabel: "Original")
+    let link = PackagingVariantLink(canSyncID: UUID(), variantID: variant.syncID,
+      familyIDRaw: variant.familyIDRaw, brandIDRaw: BrandID.redBull.rawValue)
+    container.mainContext.insert(variant)
+    container.mainContext.insert(link)
+    let cache = BrandCollectionDerivedRecords()
+    let before = cache.packagingRevision(families: [], variants: [variant], links: [link])
+    for _ in 0..<20 {
+      XCTAssertEqual(cache.packagingRevision(families: [], variants: [variant], links: [link]), before)
+    }
+    XCTAssertEqual(cache.packagingCaptureCount, 1)
+    link.isLinked = false
+    let unlinked = cache.packagingRevision(families: [], variants: [variant], links: [link])
+    XCTAssertNotEqual(unlinked, before)
+    XCTAssertEqual(cache.packagingCaptureCount, 2)
+    // Equal-size replacement must invalidate membership even before a save or import event.
+    let replacement = PackagingVariant(brandIDRaw: BrandID.redBull.rawValue, displayLabel: "Replacement")
+    container.mainContext.insert(replacement)
+    XCTAssertNotEqual(cache.packagingRevision(families: [], variants: [replacement], links: [link]), unlinked)
+    container.mainContext.delete(link)
+    let removed = cache.packagingRevision(families: [], variants: [replacement], links: [])
+    XCTAssertNotEqual(removed, unlinked)
+    XCTAssertEqual(cache.packagingCaptureCount, 4)
+  }
+
+  func testMutationDuringStartupCaptureRefreshesBeforePublishing() async throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let cans = (0..<81).map { Can(name: "Drink \($0)", brandIDRaw: BrandID.redBull.rawValue) }
+    cans.forEach { container.mainContext.insert($0) }
+    try container.mainContext.save()
+    let cache = BrandCollectionDerivedRecords()
+    let edit = Task { @MainActor in
+      cans[0].name = "Changed while preparing"
+    }
+    try await cache.prepareForLaunch(in: container.mainContext, preferences: preferences(),
+      wishlistFeaturesEnabled: true, shelfEnabled: false)
+    await edit.value
+    let prepared = try XCTUnwrap(cache.initialPresentation(scope: .brand(.redBull), cans: cans,
+      preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []))
+    XCTAssertTrue(prepared.records.contains { $0.name == "Changed while preparing" })
+    XCTAssertFalse(prepared.records.contains { $0.name == "Drink 0" })
+  }
+
+  func testMembershipRevisionChangesWhenInsertedRecordReceivesDurableIdentity() throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let cache = BrandCollectionDerivedRecords()
+    let can = Can(name: "New record")
+    container.mainContext.insert(can)
+    let temporaryID = can.persistentModelID
+    let inserted = cache.membershipRevision(cans: [can])
+    XCTAssertEqual(cache.membershipRevision(cans: [can]), inserted)
+    try container.mainContext.save()
+    XCTAssertNotEqual(can.persistentModelID, temporaryID)
+    let saved = cache.membershipRevision(cans: [can])
+    XCTAssertNotEqual(saved, inserted)
+    XCTAssertEqual(cache.membershipRevision(cans: [can]), saved)
+  }
+
+  func testSavingPreparedUnsavedRecordsRejectsTemporaryIdentityLookup() async throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let can = Can(name: "Unsaved", brandIDRaw: BrandID.redBull.rawValue)
+    container.mainContext.insert(can)
+    let cache = BrandCollectionDerivedRecords()
+    try await cache.prepareForLaunch(in: container.mainContext, preferences: preferences(),
+      wishlistFeaturesEnabled: true, shelfEnabled: false)
+    XCTAssertNotNil(cache.initialPresentation(scope: .brand(.redBull), cans: [can],
+      preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []))
+    try container.mainContext.save()
+    XCTAssertNil(cache.initialPresentation(scope: .brand(.redBull), cans: [can],
+      preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []))
+  }
+
+  func testPreparedMembershipAllowsReorderingButRejectsSameCountReplacement() async throws {
+    let container = try SippedStoreConfiguration.makeV8TestContainer()
+    let first = Can(name: "First", brandIDRaw: BrandID.redBull.rawValue)
+    let second = Can(name: "Second", brandIDRaw: BrandID.redBull.rawValue)
+    container.mainContext.insert(first)
+    container.mainContext.insert(second)
+    try container.mainContext.save()
+    let cache = BrandCollectionDerivedRecords()
+    try await cache.prepareForLaunch(in: container.mainContext, preferences: preferences(),
+      wishlistFeaturesEnabled: true, shelfEnabled: false)
+    XCTAssertNotNil(cache.initialPresentation(scope: .brand(.redBull), cans: [second, first],
+      preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []))
+    let replacement = Can(name: "Imported", brandIDRaw: BrandID.redBull.rawValue)
+    container.mainContext.insert(replacement)
+    container.mainContext.delete(second)
+    XCTAssertNil(cache.initialPresentation(scope: .brand(.redBull), cans: [first, replacement],
+      preferences: preferences(), wishlistFeaturesEnabled: true,
+      packagingFamilies: [], packagingVariants: [], packagingLinks: []))
   }
 
   #if canImport(UIKit)

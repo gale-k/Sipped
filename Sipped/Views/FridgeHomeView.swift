@@ -30,23 +30,11 @@ struct FridgeHomeView: View {
   let openTimeline: () -> Void
   let openRandom: () -> Void
 
+  @StateObject private var snapshotCache = FridgeHomeSnapshotCache()
+
   private var snapshot: FridgeHomeSnapshot {
-    // Mapping the already-fetched records copies only scalar fields and never touches photos,
-    // relationships or bundled catalogues during ordinary Home rendering.
-    FridgeHomeSnapshot.make(
-      preferences: brandPreferencesController.document,
-      layout: fridgeLayoutController.document,
-      drinks: cans.map {
-        FridgeDrinkSnapshot(
-          brandID: $0.resolvedBrandID,
-          status: $0.status,
-          rating: $0.rating,
-          isFavourite: $0.isFavourite,
-          dateAdded: $0.dateAdded,
-          dateDrank: $0.dateDrank
-        )
-      }
-    )
+    snapshotCache.snapshot(cans: cans, preferences: brandPreferencesController.document,
+      layout: fridgeLayoutController.document)
   }
 
   private var usesAccessibleList: Bool {
