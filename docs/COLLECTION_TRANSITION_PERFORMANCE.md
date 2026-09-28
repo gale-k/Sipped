@@ -165,3 +165,66 @@ sequentially. The complete plan contains at most 36 unique records across scopes
 the shared 64-entry cache. Image payloads are read only when each request starts. Record edits discard
 pending work, and replacing the root cancels its task. Unwarmed photos retain ordinary visible-card
 loading; a brand's position in the preferences no longer determines restored-scope photo priority.
+
+## Retained collection validation
+
+The collection host owns the packaging queries and passes their membership to both prepared and
+live rendering. The root-owned cache retains the packaging signature and observes its scalar
+fields. Unchanged renders compare model references; they do not refetch, sort or hash the packaging
+graph. Membership changes rebuild the signature, and unsaved field edits mark it dirty synchronously
+before publishing the next UI revision. Can membership likewise uses a retained token. Prepared
+membership accepts query reordering but rejects equal-size replacements.
+
+Prepared destinations share the live-record lookup built during launch. Their initializers no
+longer rebuild both record dictionaries on every parent update. That lookup stays on MainActor;
+only immutable collection record values enter the results actor. Normal record changes invalidate
+prepared results before the deferred Observation publication, and the live pipeline still refreshes
+filters, exact routes, imported membership and packaging assignments.
+
+A focused 2026-09-26 ETTrace v1.1.0 capture on iPhone 17 Pro Max / iOS 26.5 Simulator
+identified repeated active-expedition matching and Fridge summary construction during one
+1,000-record collection push. The Debug trace contained 1.100 s of active main-thread samples:
+`ActiveExpeditionCard.body` accounted for 139 ms inclusive (12.64%) and
+`FridgeHomeView.snapshot` for 96 ms (8.71%). App symbols matched the installed binary; unresolved
+app samples were 0.0052%. This instrumented trace locates work and is not a Release timing claim.
+
+Fridge now retains its observed summary across navigation/theme updates. Root retains up to eight
+observed active-pack matching summaries and prepares enabled active packs under the launch cover.
+Their observations include the matching implementation's actual model dependencies; membership,
+unsaved status/name/item/association changes, layout and brand preferences still invalidate them.
+A SwiftData save also advances membership validation because a temporary identifier can become
+durable without replacing the model reference. Startup query hydration may notify observers during
+chunked capture; preparation refreshes the settled snapshots once and rejects any subsequent change
+instead of permanently discarding a valid first frame.
+
+A subsequent warm-entry trace after those cache changes found widget publication consuming 106 ms
+inclusive (29.74% of 357 ms active samples), triggered by the complete navigation-preference
+document changing. The widget observer now watches only `document.brands`; authoritative saves,
+imports, themes, daily appearance and foreground events keep their existing publication paths.
+The toolbar also stops after its first valid tracked record instead of resolving every visible row
+just to decide whether to offer selection. Both profiling runs used temporary CLI linking only;
+ETTrace is not an application dependency.
+
+The realistic benchmark now attaches its complete measurements before asserting its budgets, so
+failed runs retain launch and transition distributions. Every threshold and assertion is unchanged.
+
+## Loading audit validation (2026-09-26)
+
+Final local Release tests on iPhone 17 Pro Max / iOS 26.5 Simulator passed the existing budgets:
+
+| Fixture | Warm samples | Audit first-frame p95 | Final first-frame p95 | Final results p95 | Final interactive p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Photo-heavy collection | 20 | 317.833 ms | 199.149 ms | 80.620 ms | 199.227 ms |
+| Realistic 1,000 records | 5 | 382.607 ms | 232.440 ms | 104.286 ms | 232.520 ms |
+
+The unchanged warm collection first-frame budget is 300 ms. Photo-heavy cold entry was 413.358 ms;
+realistic cold entry was 480.592 ms. The realistic populated launch was 2,978.354 ms, with five
+subsequent launch samples at median 2,976.734 ms / maximum 2,985.286 ms. All eight realistic budgets
+passed, including Stats and launch. These are local simulator fixture measurements, not a controlled
+historical comparison or measurements of the user's phone/library.
+
+The first-brand UI check also passed for populated and empty brands: results were ready before the
+first material frame. The final focused unit run passed 240 tests covering collection/cache
+invalidation, Fridge, expeditions, packaging, tracking, navigation, photos, thumbnails, adoption
+safety and widgets. All builds/tests used isolated DerivedData under `/private/tmp/SippedLoadingWork`;
+no GitHub Actions testing was triggered. The issue/PR records preserve the exact validation commands.

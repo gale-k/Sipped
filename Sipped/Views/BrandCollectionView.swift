@@ -6,6 +6,9 @@ import SwiftUI
 struct BrandCollectionHostView: View {
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
+  @Query private var packagingFamilies: [DrinkFamily]
+  @Query private var packagingVariants: [PackagingVariant]
+  @Query private var packagingLinks: [PackagingVariantLink]
   let scope: BrandScope
   @Binding var navigationPath: [AppRoute]
   let activeScope: BrandScope
@@ -61,11 +64,13 @@ struct BrandCollectionHostView: View {
       expeditionPacks: expeditionPacks,
       expeditionAssociations: expeditionAssociations,
       initialStatus: initialStatus,
+      packagingFamilies: packagingFamilies, packagingVariants: packagingVariants, packagingLinks: packagingLinks,
       initialPresentation: initialStatus == nil ? derivedRecords.initialPresentation(
         scope: scope,
         cans: allCans,
         preferences: brandPreferencesController.document,
-        wishlistFeaturesEnabled: wishlistFeaturesEnabled
+        wishlistFeaturesEnabled: wishlistFeaturesEnabled,
+        packagingFamilies: packagingFamilies, packagingVariants: packagingVariants, packagingLinks: packagingLinks
       ) : nil
     )
   }
@@ -95,9 +100,6 @@ private struct UnifiedBrandCollectionView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
-  @Query private var packagingFamilies: [DrinkFamily]
-  @Query private var packagingVariants: [PackagingVariant]
-  @Query private var packagingLinks: [PackagingVariantLink]
   @AppStorage(CollectionShelfPreference.storageKey) private var collectionShelfViewEnabled = false
   @AppStorage(CollectionShelfFavouriteColour.storageKey)
   private var collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
@@ -131,6 +133,7 @@ private struct UnifiedBrandCollectionView: View {
   @State private var hasCompletedCatalogueLoad = false
   @StateObject private var presentationReadiness = CollectionPresentationReadiness()
   @ObservedObject private var derivedRecords: BrandCollectionDerivedRecords
+  @ObservedObject private var expeditionSummaries: CollectionExpeditionSummaryCache
   @State private var editingCan: Can?
   @State private var noteCan: Can?
   @State private var isSelecting = false
@@ -140,6 +143,9 @@ private struct UnifiedBrandCollectionView: View {
   @State private var saveError: String?
   @State private var collectionLoadError: String?
 
+  let packagingFamilies: [DrinkFamily]
+  let packagingVariants: [PackagingVariant]
+  let packagingLinks: [PackagingVariantLink]
   let scope: BrandScope
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -186,6 +192,9 @@ private struct UnifiedBrandCollectionView: View {
     expeditionPacks: [ExpeditionPack],
     expeditionAssociations: [GlobalDrinkAssociation],
     initialStatus: CanStatus? = nil,
+    packagingFamilies: [DrinkFamily],
+    packagingVariants: [PackagingVariant],
+    packagingLinks: [PackagingVariantLink],
     initialPresentation: BrandCollectionInitialPresentation? = nil
   ) {
     _navigationPath = navigationPath
@@ -196,10 +205,14 @@ private struct UnifiedBrandCollectionView: View {
     self.openTrackedRecord = openTrackedRecord
     self.reportVisibleRecordOrder = reportVisibleRecordOrder
     _derivedRecords = ObservedObject(wrappedValue: derivedRecords)
+    _expeditionSummaries = ObservedObject(wrappedValue: derivedRecords.expeditionSummaries)
     self.allCans = allCans
     self.expeditionPacks = expeditionPacks
     self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
+    self.packagingFamilies = packagingFamilies
+    self.packagingVariants = packagingVariants
+    self.packagingLinks = packagingLinks
     transitionID = CollectionPerformanceTrace.transitionID(for: scope)
     if let prepared = initialPresentation {
       // Seed real results synchronously. The normal tasks still refresh edits and filters, but
@@ -212,7 +225,7 @@ private struct UnifiedBrandCollectionView: View {
       _visibleEntries = State(initialValue: prepared.results.visibleEntries)
       _searchResponse = State(initialValue: prepared.results.searchResponse)
       _recordSnapshots = State(initialValue: prepared.records)
-      _liveRecordIndex = State(initialValue: BrandCollectionLiveRecordIndex(cans: allCans))
+      _liveRecordIndex = State(initialValue: prepared.liveRecordIndex)
       _isLoadingCatalogue = State(initialValue: false)
       _isCapturingRecords = State(initialValue: false)
       _hasCompletedRecordCapture = State(initialValue: true)
@@ -297,8 +310,9 @@ private struct UnifiedBrandCollectionView: View {
     }
   }
 
-  private var visibleTrackedCans: [Can] {
-    visibleEntries.compactMap(trackedCan(for:))
+  private var hasVisibleTrackedCans: Bool {
+    // Toolbar visibility needs one valid record, not an eager lookup of the entire collection.
+    visibleEntries.contains { trackedCan(for: $0) != nil }
   }
 
   private var hasNoEnabledBrands: Bool {
@@ -306,19 +320,16 @@ private struct UnifiedBrandCollectionView: View {
   }
 
   private var recordCaptureIdentity: Int {
-    // This per-render signature reads only store identity and brand ownership. The retained record
-    // observers publish brand-scoped revisions when an editable field or relationship changes.
+    // Query membership changes a retained token; record observers publish scoped field edits.
+    // Unchanged renders no longer hash every Can identity or the full packaging graph.
     var hasher = Hasher()
     hasher.combine(scope)
-    for can in scopedCans {
-      hasher.combine(can.persistentModelID)
-      hasher.combine(can.resolvedBrandID)
-    }
+    hasher.combine(derivedRecords.membershipRevision(cans: allCans))
     hasher.combine(filter.missingDataOnly)
     hasher.combine(derivedRecords.revision(for: scope, preferences: preferences))
     // Variant definitions and assignments are separate entities, so their mutation clocks must
     // explicitly invalidate the detached Can snapshots used by filtering and search.
-    hasher.combine(BrandCollectionPackagingProjection.revision(
+    hasher.combine(derivedRecords.packagingRevision(
       families: packagingFamilies, variants: packagingVariants, links: packagingLinks
     ))
     return hasher.finalize()
@@ -747,7 +758,7 @@ private struct UnifiedBrandCollectionView: View {
             : "line.3.horizontal.decrease.circle")
         }
 
-        if !visibleTrackedCans.isEmpty {
+        if hasVisibleTrackedCans {
           Button(action: beginSelection) {
             Label("Select Drinks", systemImage: "checkmark.circle")
           }
@@ -815,7 +826,7 @@ private struct UnifiedBrandCollectionView: View {
       .accessibilityLabel("Filter and sort")
       .accessibilityValue("\(filter.activeFilterCount) active filters")
 
-      if !visibleTrackedCans.isEmpty {
+      if hasVisibleTrackedCans {
         Button(action: beginSelection) {
           Label("Select drinks", systemImage: "checkmark.circle")
         }
@@ -1042,7 +1053,9 @@ private struct UnifiedBrandCollectionView: View {
         ActiveExpeditionCard(
           pack: activePack,
           cans: scopedCans,
-          associations: expeditionAssociations
+          associations: expeditionAssociations,
+          preparedSummary: expeditionSummaries.summary(pack: activePack, cans: scopedCans,
+            associations: expeditionAssociations)
         )
       }
       .buttonStyle(.plain)

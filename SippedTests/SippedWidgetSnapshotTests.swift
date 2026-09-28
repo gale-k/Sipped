@@ -85,6 +85,29 @@ final class SippedWidgetSnapshotTests: XCTestCase {
     XCTAssertEqual(metrics.loggedThisMonthCount, month.drankCount)
   }
 
+  func testNavigationOnlyPreferencesLeaveWidgetSnapshotUnchanged() throws {
+    let now = try date(2026, 9, 26)
+    let brandID = BrandID(rawValue: "widget-brand")
+    var preferences = BrandPreferencesDocument(brands: [
+      preference(id: brandID, name: "Before", order: 0)
+    ])
+    let records = [record("a", brandID: brandID, name: "Drink", logged: true, date: now)]
+    func snapshot(_ document: BrandPreferencesDocument) -> SippedWidgetSnapshot {
+      SippedWidgetSnapshotBuilder.make(records: records, preferences: document,
+        themeMode: .perBrand, globalThemeID: .classic, now: now, calendar: calendar)
+    }
+    let initial = snapshot(preferences)
+    let widgetPreferences = preferences.brands
+    preferences.recordNavigationSnapshot(AppNavigationSnapshot(selectedTab: .home,
+      scope: .brand(brandID), path: [.brandCollection(brandID)]))
+    XCTAssertEqual(preferences.brands, widgetPreferences)
+    XCTAssertEqual(snapshot(preferences), initial)
+    // Actual brand content remains an input and still requires a fresh widget projection.
+    preferences.brands[0].displayName = "After"
+    XCTAssertNotEqual(preferences.brands, widgetPreferences)
+    XCTAssertNotEqual(snapshot(preferences), initial)
+  }
+
   func testResolverDistinguishesConfirmedZeroFromMissingStaleAndUnavailableData() throws {
     let now = try date(2026, 8, 15)
     let brand = SippedWidgetBrandSnapshot(

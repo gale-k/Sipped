@@ -261,6 +261,12 @@ final class MultiBrandPerformanceUITests: XCTestCase {
         attachment.name = "issue-198-realistic-\(canCount)-transition-baseline.json"
         attachment.lifetime = .keepAlways
         add(attachment)
+        // Preserve every measured distribution even when a gate fails; the limits and failure
+        // condition are unchanged, but a failed run now remains useful for diagnosis.
+        XCTAssertTrue(
+            summary.budgetResults.allSatisfy(\.passed),
+            "Realistic performance budget failure: \(summary.budgetResults.filter { !$0.passed })"
+        )
     }
 
     func testLargeSettingsTaxonomyTransitionTiming() throws {
@@ -833,10 +839,6 @@ final class MultiBrandPerformanceUITests: XCTestCase {
             collectionFirstFrame: collectionWarmFirstFrame,
             collectionInteractive: collectionWarmInteractive,
             collectionResults: collectionWarmResults
-        )
-        XCTAssertTrue(
-            budgetResults.allSatisfy(\.passed),
-            "Realistic performance budget failure: \(budgetResults.filter { !$0.passed })"
         )
         return RealisticScaleSummary(
             schemaVersion: 2,

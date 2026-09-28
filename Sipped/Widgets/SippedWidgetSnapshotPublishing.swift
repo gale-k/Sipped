@@ -62,7 +62,9 @@ struct SippedWidgetSnapshotObserver: View {
       ) { _ in
         publishCommittedSnapshot()
       }
-      .onChange(of: brandPreferencesController.document) { _, _ in
+      // Navigation fields change on every push but never participate in widget content.
+      // Observing only brands avoids a full committed-store fetch during collection entry.
+      .onChange(of: brandPreferencesController.document.brands) { _, _ in
         publishCommittedSnapshot()
       }
       .onChange(of: themeModeRaw) { _, _ in publishCommittedSnapshot() }

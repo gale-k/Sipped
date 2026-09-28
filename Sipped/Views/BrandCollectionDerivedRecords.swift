@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import Observation
+import os
 import SwiftData
 
 // The immutable capture is the only payload sent from SwiftData-backed views to the collection
@@ -36,12 +37,15 @@ private final class BrandCollectionRecordObserver {
 
   private func capture(hasPhoto: Bool?) -> BrandCollectionRecordSnapshot? {
     guard can.modelContext != nil, !can.isDeleted else { return nil }
+    let launchInvalidation = owner?.launchInvalidation
     return withObservationTracking {
       // The revision changes whenever the image is added, replaced or removed, without faulting
       // the external-storage Data value merely to establish Observation.
       _ = can.photoRevision
       return BrandCollectionRecordSnapshot(can: can, hasPhoto: hasPhoto)
     } onChange: { [weak self] in
+      // Observation fires before the setter completes; invalidate synchronously, publish later.
+      launchInvalidation?.withLock { $0 = true }
       Task { @MainActor [weak self] in
         self?.recordObservedMutation()
       }
@@ -62,6 +66,27 @@ private final class BrandCollectionRecordObserver {
   }
 }
 
+// A save can replace a temporary SwiftData identifier without replacing its model reference.
+// Keep that boundary synchronous; the immutable observer token lives exactly as long as the cache.
+nonisolated private final class BrandCollectionMembershipSaveObserver: @unchecked Sendable {
+  private let generation = OSAllocatedUnfairLock(initialState: UInt64(0))
+  private var observer: NSObjectProtocol?
+
+  init() {
+    observer = NotificationCenter.default.addObserver(
+      forName: ModelContext.didSave, object: nil, queue: nil
+    ) { [weak self] _ in
+      self?.generation.withLock { $0 &+= 1 }
+    }
+  }
+
+  var revision: UInt64 { generation.withLock { $0 } }
+
+  deinit {
+    if let observer { NotificationCenter.default.removeObserver(observer) }
+  }
+}
+
 // Root owns this store, so pushed Collection destinations can disappear without discarding their
 // immutable snapshots or one-shot field observers. Captures are chunked to keep relationship
 // faulting out of any single complete display frame, and the observer dictionary is bounded by the
@@ -69,6 +94,7 @@ private final class BrandCollectionRecordObserver {
 @MainActor
 final class BrandCollectionDerivedRecords: ObservableObject {
   private static let captureChunkSize = 40
+  let expeditionSummaries = CollectionExpeditionSummaryCache()
 
   @Published private(set) var brandRevisions: [BrandID: UInt64] = [:]
 
@@ -77,9 +103,62 @@ final class BrandCollectionDerivedRecords: ObservableObject {
   private var launchPresentations: [BrandScope: BrandCollectionInitialPresentation] = [:]
   private var launchPreferences: [BrandPreference] = []
   private var launchWishlistEnabled = true
+  private var launchCans: [Can] = []
   private var launchRecordIDs: Set<PersistentIdentifier> = []
+  fileprivate let launchInvalidation = OSAllocatedUnfairLock(initialState: false)
   private var launchPackagingRevision = 0
-  private weak var launchContext: ModelContext?
+  @Published private var packagingChanges: UInt64 = 0
+  private var packagingFamilies: [DrinkFamily] = []
+  private var packagingVariants: [PackagingVariant] = []
+  private var packagingLinks: [PackagingVariantLink] = []
+  private var packagingInvalidation = OSAllocatedUnfairLock(initialState: true)
+  private var cachedPackagingRevision = 0
+  private(set) var packagingCaptureCount = 0
+
+  // Query arrays supply membership. Reference comparisons avoid fetching, sorting or reading
+  // every field on unchanged renders; Observation invalidates unsaved scalar/link changes too.
+  func packagingRevision(
+    families: [DrinkFamily], variants: [PackagingVariant], links: [PackagingVariantLink]
+  ) -> Int {
+    _ = packagingChanges
+    if !packagingInvalidation.withLock({ $0 }),
+       families.elementsEqual(packagingFamilies, by: { $0 === $1 }),
+       variants.elementsEqual(packagingVariants, by: { $0 === $1 }),
+       links.elementsEqual(packagingLinks, by: { $0 === $1 }) {
+      return cachedPackagingRevision
+    }
+    packagingFamilies = families
+    packagingVariants = variants
+    packagingLinks = links
+    let invalidation = OSAllocatedUnfairLock(initialState: false)
+    packagingInvalidation = invalidation
+    cachedPackagingRevision = withObservationTracking {
+      BrandCollectionPackagingProjection.revision(families: families, variants: variants, links: links)
+    } onChange: { [weak self] in
+      invalidation.withLock { $0 = true }
+      Task { @MainActor [weak self] in
+        self?.packagingChanges &+= 1
+      }
+    }
+    packagingCaptureCount += 1
+    return cachedPackagingRevision
+  }
+  private let membershipSaves = BrandCollectionMembershipSaveObserver()
+  private var membershipCans: [Can] = []
+  private var membershipGeneration: UInt64 = 0
+  private var membershipSaveRevision: UInt64 = 0
+  private var launchSaveRevision: UInt64 = 0
+
+  func membershipRevision(cans: [Can]) -> UInt64 {
+    let savedRevision = membershipSaves.revision
+    if savedRevision != membershipSaveRevision || !cans.elementsEqual(membershipCans, by: { $0 === $1 }) {
+      membershipSaveRevision = savedRevision
+      membershipCans = cans
+      membershipGeneration &+= 1
+    }
+    return membershipGeneration
+  }
+
   private var deferredThumbnailRecords: [Can] = []
   private var thumbnailGeneration = UUID()
   private var thumbnailVariant = "grid"
@@ -126,14 +205,26 @@ final class BrandCollectionDerivedRecords: ObservableObject {
     thumbnailLoader: ThumbnailLoader? = nil
   ) async throws {
     launchPresentations.removeAll()
+    launchInvalidation.withLock { $0 = false }
+    launchSaveRevision = membershipSaves.revision
     deferredThumbnailRecords.removeAll()
     thumbnailGeneration = UUID()
     let generation = thumbnailGeneration
     thumbnailVariant = shelfEnabled ? "collection-shelf" : "grid"
     let cans = try context.fetch(FetchDescriptor<Can>())
     let allIDs = Set(cans.map(\.persistentModelID))
-    guard let captured = await capture(cans: cans, allRecordIDs: allIDs, photoRecordIDs: nil) else {
+    guard var captured = await capture(cans: cans, allRecordIDs: allIDs, photoRecordIDs: nil) else {
       throw CancellationError()
+    }
+    if launchInvalidation.withLock({ $0 }) {
+      // SwiftData query hydration or an edit may notify observers during the chunked capture.
+      // Re-read their refreshed values once instead of permanently rejecting a now-settled graph.
+      // A second change still invalidates preparation below; stale rows are never published.
+      launchInvalidation.withLock { $0 = false }
+      guard let refreshed = await capture(cans: cans, allRecordIDs: allIDs, photoRecordIDs: nil) else {
+        throw CancellationError()
+      }
+      captured = refreshed
     }
     let families = try context.fetch(FetchDescriptor<DrinkFamily>())
     let variants = try context.fetch(FetchDescriptor<PackagingVariant>())
@@ -141,14 +232,23 @@ final class BrandCollectionDerivedRecords: ObservableObject {
     let records = BrandCollectionPackagingProjection.apply(
       to: captured.records, families: families, variants: variants, links: links
     )
-    launchContext = context
     launchPreferences = preferences.brands
     launchWishlistEnabled = wishlistFeaturesEnabled
+    launchCans = cans
     launchRecordIDs = allIDs
-    launchPackagingRevision = BrandCollectionPackagingProjection.revision(
+    launchPackagingRevision = packagingRevision(
       families: families, variants: variants, links: links
     )
     let liveIndex = BrandCollectionLiveRecordIndex(cans: cans)
+    let packs = try context.fetch(FetchDescriptor<ExpeditionPack>())
+    let associations = try context.fetch(FetchDescriptor<GlobalDrinkAssociation>())
+    // Matching a large active pack belongs under the launch cover, not in the push's first frame.
+    for brand in preferences.orderedBrands where brand.isEnabled {
+      if let pack = ExpeditionStore.activePack(for: brand.id, among: packs) {
+        _ = expeditionSummaries.summary(pack: pack,
+          cans: cans.filter { $0.resolvedBrandID == brand.id }, associations: associations)
+      }
+    }
     let scopes = preferences.orderedBrands.filter(\.isEnabled).map { BrandScope.brand($0.id) }
       + [.allEnabled]
     let startingRevisions = brandRevisions
@@ -165,12 +265,13 @@ final class BrandCollectionDerivedRecords: ObservableObject {
       try Task.checkCancellation()
       // Observation may run while image decoding is suspended. Never publish an old capture over
       // an edit or import that has already invalidated its source records.
-      guard brandRevisions == startingRevisions else {
+      guard brandRevisions == startingRevisions, !launchInvalidation.withLock({ $0 }),
+            membershipSaves.revision == launchSaveRevision else {
         launchPresentations.removeAll()
         return
       }
       launchPresentations[scope] = BrandCollectionInitialPresentation(
-        catalogue: catalogue, records: scopedRecords, results: results
+        catalogue: catalogue, records: scopedRecords, results: results, liveRecordIndex: liveIndex
       )
       await Task.yield()
     }
@@ -191,22 +292,32 @@ final class BrandCollectionDerivedRecords: ObservableObject {
     try Task.checkCancellation()
   }
 
+  private func matchesLaunchMembership(_ cans: [Can]) -> Bool {
+    if cans.elementsEqual(launchCans, by: { $0 === $1 }) { return true }
+    // Fetch and Query ordering can differ. Pay for identity comparison only when their retained
+    // arrays differ, then remember that order for subsequent unchanged destination renders.
+    guard Set(cans.map(\.persistentModelID)) == launchRecordIDs else { return false }
+    launchCans = cans
+    return true
+  }
+
   func initialPresentation(
     scope: BrandScope,
     cans: [Can],
     preferences: BrandPreferencesDocument,
-    wishlistFeaturesEnabled: Bool
+    wishlistFeaturesEnabled: Bool,
+    packagingFamilies: [DrinkFamily],
+    packagingVariants: [PackagingVariant],
+    packagingLinks: [PackagingVariantLink]
   ) -> BrandCollectionInitialPresentation? {
     guard let prepared = launchPresentations[scope],
           preferences.brands == launchPreferences,
           wishlistFeaturesEnabled == launchWishlistEnabled,
-          Set(cans.map(\.persistentModelID)) == launchRecordIDs,
-          let context = launchContext,
-          let families = try? context.fetch(FetchDescriptor<DrinkFamily>()),
-          let variants = try? context.fetch(FetchDescriptor<PackagingVariant>()),
-          let links = try? context.fetch(FetchDescriptor<PackagingVariantLink>()),
-          BrandCollectionPackagingProjection.revision(
-            families: families, variants: variants, links: links
+          !launchInvalidation.withLock({ $0 }),
+          membershipSaves.revision == launchSaveRevision,
+          matchesLaunchMembership(cans),
+          packagingRevision(
+            families: packagingFamilies, variants: packagingVariants, links: packagingLinks
           ) == launchPackagingRevision else { return nil }
     // Navigation-only preferences intentionally do not invalidate the prepared results. Brand,
     // membership, packaging and record edits do; the ordinary live pipeline handles those misses.
@@ -305,9 +416,12 @@ final class BrandCollectionDerivedRecords: ObservableObject {
   }
 }
 
-// Immutable destination state is held only for this model-container epoch; it is never persisted.
-nonisolated struct BrandCollectionInitialPresentation: Sendable {
+// Prepared values and their shared live lookup remain on MainActor for this container epoch.
+// Reusing the lookup avoids rebuilding two record dictionaries for each destination initializer.
+@MainActor
+struct BrandCollectionInitialPresentation {
   let catalogue: CollectionCatalogueLoad
   let records: [BrandCollectionRecordSnapshot]
   let results: BrandCollectionComputedResults
+  let liveRecordIndex: BrandCollectionLiveRecordIndex
 }
