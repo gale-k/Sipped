@@ -342,15 +342,16 @@ struct SippedSettingsActionButton: View {
 
     @ViewBuilder
     private var actionLabel: some View {
+        // The button style applies padding and the 44-point minimum to the finished control.
+        // Giving the label its own minimum would add that padding on top and inflate every reset.
         if dynamicTypeSize.isAccessibilitySize {
             // Moving the symbol above the copy leaves the whole button width available to large
-            // text while preserving one generous, tappable action surface.
+            // text while allowing the styled surface to grow with the content.
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: systemImage)
                 actionCopy
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
         } else {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
@@ -358,7 +359,6 @@ struct SippedSettingsActionButton: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
         }
     }
 
@@ -434,8 +434,10 @@ struct SettingsActionLabel: View {
                 }
             }
         }
-        .padding(14)
-        .frame(minHeight: 68)
+        // Two-line destination rows keep room for their explanation without oversized icon tiles
+        // or surplus padding; accessibility copy still determines the height when it wraps.
+        .padding(12)
+        .frame(minHeight: 60)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
@@ -449,7 +451,7 @@ struct SettingsActionLabel: View {
         Image(systemName: systemImage)
             .font(.headline.weight(.semibold))
             .foregroundStyle(SippedThemeColor.onAccent)
-            .frame(width: 40, height: 40)
+            .frame(width: 32, height: 32)
             .background(SippedThemeColor.accent, in: RoundedRectangle(cornerRadius: 10))
     }
 

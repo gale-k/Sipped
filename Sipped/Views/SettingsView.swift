@@ -206,7 +206,6 @@ struct SettingsView: View {
     @AppStorage(SippedImageTintPreference.intensityStorageKey) var imageTintIntensity: Double = 0.25
     @AppStorage(CollectionShelfPreference.storageKey) var collectionShelfViewEnabled: Bool = false
     @AppStorage(CollectionShelfFavouriteColour.storageKey) var collectionShelfFavouriteColourRaw: String = CollectionShelfFavouriteColour.defaultValue.rawValue
-    @AppStorage(FlavourTagCloudPreference.storageKey) var showFlavourTagCloud: Bool = true
     // The default-on AppStorage binding is the only writable UI for the shared wishlist feature
     // preference; RootView republishes changes through the environment to every presentation.
     @AppStorage(WishlistFeaturePreference.storageKey) var wishlistFeaturesEnabled =

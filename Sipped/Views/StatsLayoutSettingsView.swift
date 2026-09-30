@@ -2,6 +2,8 @@ import SwiftUI
 
 struct StatsLayoutSettingsView: View {
   @AppStorage(StatsSectionLayoutDocument.storageKey) private var storedLayout = Data()
+  // Reuse the existing preference key so moving the control preserves saved and synced choices.
+  @AppStorage(FlavourTagCloudPreference.storageKey) private var showFlavourTagCloud = true
 
   private var layout: StatsSectionLayoutDocument {
     StatsSectionLayoutDocument.decode(storedLayout)
@@ -30,17 +32,55 @@ struct StatsLayoutSettingsView: View {
         }
       }
 
-      Button {
+      // Use the shared Settings action so the finished button owns its minimum touch height.
+      SippedSettingsActionButton(
+        title: "Reset Stats Layout",
+        systemImage: "arrow.counterclockwise",
+        kind: .reset
+      ) {
         SippedHaptics.selection()
         storedLayout = StatsSectionLayoutDocument.defaultDocument.encoded()
-      } label: {
-        Label("Reset Stats Layout", systemImage: "arrow.counterclockwise")
-          .font(.headline)
-          .frame(maxWidth: .infinity)
-          .frame(minHeight: SippedPrimaryContentLayout.settingsActionMinimumHeight)
       }
-      .buttonStyle(.bordered)
       .accessibilityIdentifier("settings.stats-layout.reset")
+
+      flavourTagCloudSettings
+    }
+  }
+
+  private var flavourTagCloudSettings: some View {
+    SippedSettingsContentCard {
+      VStack(alignment: .leading, spacing: 8) {
+        // A labelled toggle keeps the title available to VoiceOver and lets large text wrap.
+        Toggle(isOn: $showFlavourTagCloud) {
+          Label {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Show flavour tag cloud")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SippedThemeColor.primaryText)
+              Text("Adds the flavour cloud button to the stats toolbar.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+          } icon: {
+            Image(systemName: "tag.fill")
+              .foregroundStyle(SippedThemeColor.flavourTag)
+          }
+        }
+        .sippedThemeTint()
+        .accessibilityIdentifier("settings.stats-layout.flavour-cloud.toggle")
+
+        SippedSettingsActionButton(
+          title: "Reset Flavour Cloud",
+          systemImage: "arrow.counterclockwise",
+          kind: .reset
+        ) {
+          // Reset only toolbar visibility; the independent section order and visibility stay saved.
+          showFlavourTagCloud = true
+          SippedHaptics.selection()
+        }
+        .accessibilityIdentifier("settings.stats-layout.flavour-cloud.reset")
+      }
     }
   }
 
@@ -103,9 +143,11 @@ struct StatsLayoutSettingsView: View {
     } label: {
       Label(label, systemImage: systemImage)
         .labelStyle(.iconOnly)
-        .frame(width: 44, height: 44)
+        // Twelve points plus the style's horizontal padding gives a 44-point-wide target.
+        // The style supplies the height once, rather than padding an already 44-point label.
+        .frame(width: 12)
     }
-    .buttonStyle(.bordered)
+    .sippedSecondaryAction()
     .accessibilityLabel("\(label) \(section.title)")
     .accessibilityIdentifier(
       "settings.stats-layout.\(direction < 0 ? "up" : "down").\(section.rawValue)"

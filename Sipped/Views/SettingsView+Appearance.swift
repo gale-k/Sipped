@@ -14,7 +14,6 @@ private enum AppearanceSettingsSection: Int, CaseIterable, Identifiable {
     case detailHeader
     case collectionShelf
     case wishlistFeatures
-    case flavourCloud
     case imageTint
     case motion
 
@@ -74,7 +73,6 @@ extension SettingsView {
                     .opacity(dailyAppearanceController.isEnabled ? 0.52 : 1)
             )
         case .wishlistFeatures: AnyView(wishlistFeatureSettings)
-        case .flavourCloud: AnyView(flavourTagCloudSettings)
         case .imageTint: imageTintSettings
         case .motion: reduceMotionSettings
         }
@@ -368,41 +366,6 @@ extension SettingsView {
             }
             .padding(12)
             .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10)))
-    }
-
-    var flavourTagCloudSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: "tag.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(SippedThemeColor.flavourTag)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        SippedThemeColor.flavourTag.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show flavour tag cloud")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(SippedThemeColor.primaryText)
-                    Text("Adds the flavour cloud button to the stats toolbar.")
-                        .font(.caption)
-                        .foregroundStyle(SippedThemeColor.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
-
-                Toggle("", isOn: $showFlavourTagCloud)
-                    .labelsHidden()
-                    .sippedThemeTint()
-            }
-
-            appearanceResetButton("Reset Flavour Cloud") {
-                showFlavourTagCloud = true
-            }
-        }
-        .padding(12)
-        .background(SippedThemeColor.elevatedCard, in: RoundedRectangle(cornerRadius: 10))
     }
 
     var wishlistFeatureSettings: some View {
@@ -715,7 +678,6 @@ extension SettingsView {
         imageTintEnabled = false
         imageTintIntensity = 0.25
         reduceBackgroundMotion = false
-        showFlavourTagCloud = true
         wishlistFeaturesEnabled = WishlistFeaturePreference.defaultValue
 
         if let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
