@@ -37,10 +37,15 @@ Changing an ordinary setting therefore cannot delete a drink, tag, expedition, o
   **Legacy**, **Stylised Brands**, and **Mini Fridge**. Underneath, the three visual choices keep
   using `fridgeHomeStyle`, while List keeps using the established `fridgeHomePresentation`
   preference. Reordering and renaming the options does not rewrite or default either saved value.
-- The customisation action and editor resolve from the selected option: Legacy uses its two-bay
-  shelf controls, while Stylised Brands, Mini Fridge and List use their matching one-dimensional
+- The customisation action and editor resolve from the selected option: Legacy shows its two-bay
+  shelf positions, while Stylised Brands, Mini Fridge and List show their matching one-dimensional
   order. Appearance and the Fridge tab no longer contain fridge configuration controls or reset
   those preferences.
+- Every fridge layout editor uses compact brand rows with native three-line drag handles and an
+  inline Hide control. VoiceOver move actions remain available, including Legacy shelf directions.
+  Large text places Hide below the label.
+  Reordering, hiding, adding and restoring the default layout remain staged until **Done**;
+  **Cancel** leaves the saved layout and visibility unchanged.
 
 The **Brand Settings** disclosure on the Manage Brands page contains the staged per-brand theme,
 texture and story choices. In **Per Brand** mode that theme is resolved within concrete brand

@@ -1,21 +1,4 @@
 import Foundation
-import CoreTransferable
-import UniformTypeIdentifiers
-
-extension UTType {
-  // A private exported type prevents unrelated text drags from being interpreted as brand moves.
-  nonisolated static let sippedFridgeBrand = UTType(
-    exportedAs: "com.gale-k.sipped.fridge-brand"
-  )
-}
-
-nonisolated struct FridgeDragItem: Codable, Equatable, Sendable, Transferable {
-  let brandIDRaw: String
-
-  static var transferRepresentation: some TransferRepresentation {
-    CodableRepresentation(contentType: .sippedFridgeBrand)
-  }
-}
 
 nonisolated enum FridgeMoveDirection: String, CaseIterable, Sendable {
   case left
@@ -130,6 +113,30 @@ nonisolated struct FridgeLayoutEditor: Sendable {
     // semantics: an earlier source lands after the target, while a later source lands before it.
     // It also makes the final card a real end drop target in the two-brand shipped configuration.
     ordered.insert(moved, at: min(destination, ordered.endIndex))
+    return replacingVisiblePlacements(
+      in: layout,
+      preferences: preferences,
+      orderedVisibleBrandIDs: ordered
+    )
+  }
+
+  // Native list offsets describe the insertion point before removal. Reuse placement replacement
+  // so hidden/disabled/unknown brands and each visible brand's span survive the new ordering.
+  func moving(
+    fromOffsets source: IndexSet,
+    toOffset destination: Int,
+    preferences: BrandPreferencesDocument,
+    layout: FridgeLayoutDocument
+  ) -> FridgeLayoutDocument {
+    var ordered = orderedVisibleBrandIDs(preferences: preferences, layout: layout)
+    guard !source.isEmpty, source.allSatisfy({ ordered.indices.contains($0) }),
+          (0...ordered.count).contains(destination) else { return layout }
+    let moved = source.map { ordered[$0] }
+    let insertion = destination - source.filter { $0 < destination }.count
+    for index in source.reversed() {
+      ordered.remove(at: index)
+    }
+    ordered.insert(contentsOf: moved, at: insertion)
     return replacingVisiblePlacements(
       in: layout,
       preferences: preferences,

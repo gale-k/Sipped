@@ -1741,12 +1741,11 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertTrue(legacyLayoutEditor.label.hasPrefix("Customise Legacy Layout"))
         legacyLayoutEditor.tap()
         XCTAssertTrue(fixtureApp.navigationBars["Legacy Layout"].waitForExistence(timeout: 5))
-        let move = fixtureApp.buttons["fridge.move.\(summitBrandID).left"]
-        scrollToElement(move, in: fixtureApp)
         let summitCard = fixtureApp.otherElements["fridge.brand.\(summitBrandID)"]
+        scrollToElement(summitCard, in: fixtureApp)
         let savedPosition = summitCard.value as? String
         XCTAssertNotNil(savedPosition)
-        move.tap()
+        dragFridgeBrand(summitBrandID, before: auroraBrandID, in: fixtureApp)
         XCTAssertNotEqual(summitCard.value as? String, savedPosition)
         fixtureApp.buttons["Cancel"].tap()
 
@@ -2119,6 +2118,112 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 94 - Favourite colour 3x3 grid", from: app)
     }
 
+    func testAllFridgeLayoutStylesSupportDragSaveCancelHideAndReset() {
+        let app = launchApp(routeURL: "sipped://v1/settings/brands", usesUserCreatedBrandFixture: true)
+        let styles = [
+            ("Legacy", "Legacy Layout"),
+            ("Stylised Brands", "Stylised Brands Layout"),
+            ("Mini Fridge", "Mini Fridge Layout"),
+            ("List", "List Order"),
+        ]
+
+        for (style, title) in styles {
+            // Every style uses the same saved layout, so finish each iteration at default order.
+            // Selecting through the real Settings controls also checks the style-specific route.
+            for _ in 0..<3 { app.swipeDown() }
+            let option = app.buttons[style]
+            scrollToElement(option, in: app)
+            option.tap()
+            let openEditor = app.buttons["brand-fridge.organisation.edit"]
+            scrollToElement(openEditor, in: app)
+            openEditor.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            let summit = app.otherElements["fridge.brand.\(summitBrandID)"]
+            scrollToElement(summit, in: app)
+            let savedPosition = summit.value as? String
+            XCTAssertNotNil(savedPosition)
+            XCTAssertLessThanOrEqual(summit.frame.height, 90)
+
+            dragFridgeBrand(summitBrandID, before: auroraBrandID, in: app)
+            XCTAssertLessThan(
+                summit.frame.minY, app.otherElements["fridge.brand.\(auroraBrandID)"].frame.minY
+            )
+            keepScreenshot(named: "Fridge drag handles - \(style)", from: app)
+            app.buttons["Cancel"].tap()
+            openEditor.tap()
+            XCTAssertEqual(summit.value as? String, savedPosition)
+
+            dragFridgeBrand(summitBrandID, before: auroraBrandID, in: app)
+            app.buttons["Done"].tap()
+            // Relaunch proves Done wrote the durable layout instead of just updating the sheet.
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.navigationBars["Brand & Fridge"].waitForExistence(timeout: 8))
+            scrollToElement(openEditor, in: app)
+            openEditor.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            XCTAssertLessThan(
+                summit.frame.minY, app.otherElements["fridge.brand.\(auroraBrandID)"].frame.minY
+            )
+
+            // Hide remains independent of dragging; Add restores its retained placement.
+            app.buttons["fridge.hide.\(summitBrandID)"].tap()
+            XCTAssertFalse(summit.exists)
+            let add = buttonStarting(with: "Add Summit Charge", in: app)
+            scrollToElement(add, in: app)
+            add.tap()
+            // List virtualises rows above the viewport. Re-adding a brand can place its retained
+            // shelf above the Add row, so bring it back on screen before checking restoration.
+            for _ in 0..<3 where !summit.exists { app.swipeDown() }
+            XCTAssertTrue(summit.waitForExistence(timeout: 5))
+            let restore = app.buttons["Restore Default Layout"]
+            scrollToElement(restore, in: app)
+            restore.tap()
+            let confirm = app.sheets.buttons["Restore Default Layout"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            confirm.tap()
+            XCTAssertLessThan(
+                app.otherElements["fridge.brand.\(auroraBrandID)"].frame.minY, summit.frame.minY
+            )
+            app.buttons["Done"].tap()
+        }
+    }
+
+    func testFridgeDragHandlesAtAccessibilityTextSize() {
+        let app = launchApp(
+            routeURL: "sipped://v1/settings/brands",
+            usesUserCreatedBrandFixture: true,
+            preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL"
+        )
+        let editor = app.buttons["brand-fridge.organisation.edit"]
+        scrollToElement(editor, in: app)
+        editor.tap()
+        let brand = app.otherElements["fridge.brand.\(auroraBrandID)"]
+        scrollToElement(brand, in: app)
+        XCTAssertLessThanOrEqual(brand.frame.maxX, app.windows.firstMatch.frame.maxX)
+        keepScreenshot(named: "Fridge drag handles - large text", from: app)
+        XCTAssertTrue(app.buttons["fridge.hide.\(auroraBrandID)"].exists)
+        app.buttons["Cancel"].tap()
+    }
+
+    private func dragFridgeBrand(_ brandID: String, before targetID: String, in app: XCUIApplication) {
+        let source = app.otherElements["fridge.brand.\(brandID)"]
+        let target = app.otherElements["fridge.brand.\(targetID)"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        // The native cell includes the reorder area; the SwiftUI accessibility container may
+        // describe only its content. Derive the handle coordinate from that full cell when present.
+        let cell = app.cells.containing(.any, identifier: "fridge.brand.\(brandID)").firstMatch
+        let trailingEdge = cell.exists ? cell.frame.maxX : app.frame.maxX - 28
+        let handle = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: trailingEdge - 24, dy: source.frame.midY)
+        )
+        let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: trailingEdge - 24, dy: target.frame.minY)
+        )
+        handle.press(forDuration: 0.5, thenDragTo: destination)
+    }
+
     func testThreeFridgeStylesRenderPersistAndPreserveBrandNavigation() {
         let sessionID = UUID().uuidString
         var app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
@@ -2174,9 +2279,11 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         scrollToElement(listLayoutEditor, in: app)
         listLayoutEditor.tap()
         XCTAssertTrue(app.navigationBars["List Order"].waitForExistence(timeout: 5))
-        let listMoveUp = app.buttons["fridge.move.\(auroraBrandID).up"]
-        scrollToElement(listMoveUp, in: app)
-        XCTAssertTrue(app.buttons["fridge.move.\(auroraBrandID).down"].exists)
+        let listBrand = app.otherElements["fridge.brand.\(auroraBrandID)"]
+        scrollToElement(listBrand, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["fridge.layout.list"].exists)
+        XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).up"].exists)
+        XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).down"].exists)
         XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).left"].exists)
         XCTAssertFalse(app.buttons["fridge.move.\(auroraBrandID).right"].exists)
         keepScreenshot(named: "Issue 138 - Dynamic List order editor", from: app)

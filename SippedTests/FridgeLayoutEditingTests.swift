@@ -234,6 +234,62 @@ final class FridgeLayoutEditingTests: XCTestCase {
     )
   }
 
+  func testNativeDragOffsetsMoveToBothEndsWithoutChangingDormantPlacementsOrSpans() throws {
+    let preferences = makePreferences([
+      ("alpha", true), ("bravo", true), ("charlie", true), ("hidden", false),
+    ])
+    let hidden = FridgePlacement(brandIDRaw: "hidden", shelf: 8, slot: 1, span: 2)
+    let unknown = FridgePlacement(brandIDRaw: "future-brand", shelf: 12, slot: 0)
+    let layout = FridgeLayoutDocument(placements: [
+      FridgePlacement(brandIDRaw: "alpha", shelf: 0, slot: 0, span: 2),
+      FridgePlacement(brandIDRaw: "bravo", shelf: 0, slot: 1),
+      FridgePlacement(brandIDRaw: "charlie", shelf: 1, slot: 0),
+      hidden, unknown,
+    ])
+
+    // Moving to the end must adjust the native pre-removal insertion index.
+    let movedDown = editor.moving(
+      fromOffsets: IndexSet(integer: 0), toOffset: 3,
+      preferences: preferences, layout: layout
+    )
+    XCTAssertEqual(orderedRawIDs(movedDown, preferences: preferences), ["bravo", "charlie", "alpha"])
+    XCTAssertTrue(movedDown.placements.contains(hidden))
+    XCTAssertTrue(movedDown.placements.contains(unknown))
+    XCTAssertEqual(movedDown.placements.first { $0.brandIDRaw == "alpha" }?.span, 2)
+
+    let movedUp = editor.moving(
+      fromOffsets: IndexSet(integer: 2), toOffset: 0,
+      preferences: preferences, layout: movedDown
+    )
+    let restored = try JSONDecoder().decode(
+      FridgeLayoutDocument.self, from: JSONEncoder().encode(movedUp)
+    )
+    // Retained dormant records can precede the visible records after normalisation; compare
+    // placement contents rather than treating array storage order as rendered fridge order.
+    XCTAssertEqual(
+      restored.placements.sorted { $0.brandIDRaw < $1.brandIDRaw },
+      layout.placements.sorted { $0.brandIDRaw < $1.brandIDRaw }
+    )
+  }
+
+  func testNativeDragSupportsMultipleSourcesAndRejectsInvalidOffsets() {
+    let preferences = makePreferences([
+      ("alpha", true), ("bravo", true), ("charlie", true), ("delta", true),
+    ])
+    let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
+    let moved = editor.moving(
+      fromOffsets: IndexSet([0, 2]), toOffset: 4,
+      preferences: preferences, layout: layout
+    )
+    XCTAssertEqual(orderedRawIDs(moved, preferences: preferences), ["bravo", "delta", "alpha", "charlie"])
+    for (source, destination) in [(IndexSet(), 0), (IndexSet(integer: 9), 0), (IndexSet(integer: 0), 5)] {
+      XCTAssertEqual(
+        editor.moving(fromOffsets: source, toOffset: destination, preferences: preferences, layout: layout),
+        layout
+      )
+    }
+  }
+
   func testHideShowAndDefaultRestorePreserveDormantAndUnknownPlacements() throws {
     let preferences = makePreferences([
       ("alpha", true),
