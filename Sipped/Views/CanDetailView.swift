@@ -818,16 +818,6 @@ struct CanDetailView: View {
         }
     }
 
-    private func platformImage(from data: Data) -> PlatformImage? {
-        #if canImport(UIKit)
-        UIImage(data: data)
-        #elseif canImport(AppKit)
-        NSImage(data: data)
-        #else
-        nil
-        #endif
-    }
-
     private func reportThumbnailPhase(_ phase: DrinkDetailPhotoPhase) {
         // The header reports only after yielding to the parent's route preparation. This callback
         // stays fail-closed: a removed A header can never make A active again after B is visible.

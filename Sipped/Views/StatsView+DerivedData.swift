@@ -144,15 +144,6 @@ extension StatsView {
         currentStatsSnapshot?.filteredCans ?? []
     }
 
-    var isShowingAllStats: Bool {
-        // The collection-total footer is meaningful only when no Stats filter narrows
-        // the dataset, so keep that condition in one named derived property.
-        selectedStatus == nil
-            && selectedEditionName == Self.allTagSelection
-            && selectedSpecialName == Self.allTagSelection
-            && selectedFlavourName == Self.allTagSelection
-    }
-
     var flavourNames: [String] {
         currentStatsSnapshot?.flavourNames ?? []
     }
