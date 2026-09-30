@@ -295,12 +295,15 @@ struct StatsView: View, Equatable {
                         // Stats is the one ordinary surface where preserved disabled-brand
                         // history is useful. It remains opt-in and never changes brand settings.
                         includesAllIncludingDisabled: true,
+                        centersAggregateScopes: true,
                         select: selectScope,
                         manageBrands: manageBrands
                     )
                 }
 
-                ToolbarItem(placement: .primaryAction) {
+                // Keep this shortcut on the same side for every scope, including brands that
+                // expose the flavour cloud. The cloud joins Achievements on the right instead.
+                ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
                     NavigationLink(value: AppRoute.sillyStats(brandScope)) {
                         Image(systemName: "party.popper.fill")
                             // Use the shared theme accent so the stats action stays consistent with the rest of the nav chrome.
@@ -323,7 +326,7 @@ struct StatsView: View, Equatable {
                     .accessibilityLabel("Achievements")
                     .accessibilityIdentifier("stats.achievements")
                 }
-                ToolbarItem(placement: sippedStatsLeadingToolbarPlacement) {
+                ToolbarItem(placement: .primaryAction) {
                     if showFlavourTagCloud, brandScope.brandID != nil {
                         // The legacy cloud groups raw tag names. Brand comparison charts use
                         // qualified labels, while the interactive cloud stays within one brand.

@@ -12,6 +12,7 @@ struct BrandScopeSwitcher: View {
   let scope: BrandScope
   let includesAllEnabled: Bool
   let includesAllIncludingDisabled: Bool
+  let centersAggregateScopes: Bool
   let registry: BrandRegistry
   let select: (BrandScope) -> Void
   let manageBrands: () -> Void
@@ -20,6 +21,7 @@ struct BrandScopeSwitcher: View {
     scope: BrandScope,
     includesAllEnabled: Bool,
     includesAllIncludingDisabled: Bool = false,
+    centersAggregateScopes: Bool = false,
     registry: BrandRegistry = .supported,
     select: @escaping (BrandScope) -> Void,
     manageBrands: @escaping () -> Void
@@ -27,6 +29,7 @@ struct BrandScopeSwitcher: View {
     self.scope = scope
     self.includesAllEnabled = includesAllEnabled
     self.includesAllIncludingDisabled = includesAllIncludingDisabled
+    self.centersAggregateScopes = centersAggregateScopes
     self.registry = registry
     self.select = select
     self.manageBrands = manageBrands
@@ -92,13 +95,18 @@ struct BrandScopeSwitcher: View {
   #endif
 
   private func scopeLabel(_ activeName: String) -> some View {
-    HStack(spacing: 6) {
+    // Stats uses the same headline font for every scope. Aggregate labels stay on one line,
+    // scaling only when their full name exceeds the space between the surrounding actions.
+    let centersAggregateLabel = centersAggregateScopes && scope.brandID == nil
+    return HStack(spacing: 6) {
       Text(activeName)
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+        .lineLimit(centersAggregateLabel ? 1 : (dynamicTypeSize.isAccessibilitySize ? 2 : 1))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: centersAggregateLabel ? 220 : nil)
         // Common names such as Monster Energy retain their intrinsic width. Very long custom
         // names may scale and then truncate within the system toolbar instead of overlapping
         // Back or the trailing overflow control.
-        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+        .minimumScaleFactor(centersAggregateLabel ? 0.5 : (dynamicTypeSize.isAccessibilitySize ? 1 : 0.8))
         .fixedSize(
           horizontal: !dynamicTypeSize.isAccessibilitySize
             && BrandToolbarLayout.preservesIntrinsicWidth(for: activeName),
