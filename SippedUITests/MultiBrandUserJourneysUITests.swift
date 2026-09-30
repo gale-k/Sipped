@@ -647,9 +647,24 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
 
         let tasteToggle = app.switches["settings.stats-layout.enabled.taste"]
         XCTAssertTrue(tasteToggle.waitForExistence(timeout: 5))
-        tasteToggle.tap()
-        app.buttons["settings.stats-layout.up.comparisons"].tap()
-        app.buttons["settings.stats-layout.up.comparisons"].tap()
+        // At the standard text size, reordering shares each toggle's row rather than adding a
+        // second button row. Verify the rendered rows stay compact as well as testing the drag.
+        XCTAssertLessThanOrEqual(tasteToggle.frame.height, 90)
+        // A native editing list exposes the whole cell as a switch, but only its actual switch
+        // control toggles. Tap the trailing control before verifying drag preserves that choice.
+        tasteToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+        XCTAssertEqual(tasteToggle.value as? String, "0")
+        let comparisonToggle = app.switches["settings.stats-layout.enabled.comparisons"]
+        let activityToggle = app.switches["settings.stats-layout.enabled.activity"]
+        // XCTest exposes the switch's frame as the full cell, including the native reorder area.
+        // Drag inside its trailing edge so the gesture grabs the handle rather than the screen.
+        let handle = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: comparisonToggle.frame.maxX - 24, dy: comparisonToggle.frame.midY)
+        )
+        let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: comparisonToggle.frame.maxX - 24, dy: activityToggle.frame.minY)
+        )
+        handle.press(forDuration: 0.5, thenDragTo: destination)
         XCTAssertLessThan(
             app.switches["settings.stats-layout.enabled.comparisons"].frame.minY,
             app.switches["settings.stats-layout.enabled.activity"].frame.minY
@@ -701,6 +716,9 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         let tasteToggle = app.switches["settings.stats-layout.enabled.taste"]
         XCTAssertTrue(tasteToggle.waitForExistence(timeout: 8))
         XCTAssertLessThanOrEqual(tasteToggle.frame.maxX, app.windows.firstMatch.frame.maxX)
+        // Move the long section header above the viewport so the large-text evidence includes
+        // the actual row and its toggle/drag handle rather than only the introductory text.
+        app.swipeUp(velocity: .slow)
         keepScreenshot(named: "Stats layout - accessibility", from: app)
     }
 

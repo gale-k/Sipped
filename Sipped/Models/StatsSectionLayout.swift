@@ -113,6 +113,20 @@ nonisolated struct StatsSectionLayoutDocument: Codable, Equatable, Sendable {
     records.insert(record, at: destination)
   }
 
+  // List destinations describe the insertion point before removal. Adjust it by the number of
+  // earlier source records, keeping each record's visibility attached during either drag direction.
+  mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+    self = repaired()
+    guard !source.isEmpty, source.allSatisfy({ records.indices.contains($0) }),
+          (0...records.count).contains(destination) else { return }
+    let moved = source.map { records[$0] }
+    let insertion = destination - source.filter { $0 < destination }.count
+    for index in source.reversed() {
+      records.remove(at: index)
+    }
+    records.insert(contentsOf: moved, at: insertion)
+  }
+
   static func decode(_ data: Data) -> Self {
     guard !data.isEmpty,
           let decoded = try? JSONDecoder().decode(Self.self, from: data),

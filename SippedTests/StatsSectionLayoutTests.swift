@@ -41,6 +41,32 @@ final class StatsSectionLayoutTests: XCTestCase {
     XCTAssertTrue(repaired.isEnabled(.comparisons))
   }
 
+  func testDragToBeginningAndEndPreservesHiddenGroupsAfterRelaunch() {
+    var layout = StatsSectionLayoutDocument.defaultDocument
+    layout.setEnabled(false, for: .comparisons)
+
+    // Native List offsets refer to the order before the dragged record is removed.
+    layout.move(fromOffsets: IndexSet(integer: 3), toOffset: 0)
+    XCTAssertEqual(layout.orderedSections, [.comparisons, .taste, .activity, .collection])
+    layout.move(fromOffsets: IndexSet(integer: 0), toOffset: 4)
+
+    let restored = StatsSectionLayoutDocument.decode(layout.encoded())
+    XCTAssertEqual(restored.orderedSections, StatsSectionGroup.allCases)
+    XCTAssertFalse(restored.isEnabled(.comparisons))
+  }
+
+  func testDragMultipleGroupsAndNoOpDestinations() {
+    var layout = StatsSectionLayoutDocument.defaultDocument
+    layout.move(fromOffsets: IndexSet([0, 2]), toOffset: 4)
+    XCTAssertEqual(layout.orderedSections, [.activity, .comparisons, .taste, .collection])
+
+    let unchanged = layout
+    layout.move(fromOffsets: IndexSet(integer: 1), toOffset: 2)
+    layout.move(fromOffsets: IndexSet(integer: 8), toOffset: 0)
+    layout.move(fromOffsets: IndexSet(integer: 0), toOffset: 5)
+    XCTAssertEqual(layout, unchanged)
+  }
+
   func testInvalidOrFutureDataFallsBackToDefault() throws {
     XCTAssertEqual(StatsSectionLayoutDocument.decode(Data([0xFF])), .defaultDocument)
 

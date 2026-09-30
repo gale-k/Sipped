@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct StatsLayoutSettingsView: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @AppStorage(StatsSectionLayoutDocument.storageKey) private var storedLayout = Data()
   // Reuse the existing preference key so moving the control preserves saved and synced choices.
   @AppStorage(FlavourTagCloudPreference.storageKey) private var showFlavourTagCloud = true
@@ -10,41 +11,67 @@ struct StatsLayoutSettingsView: View {
   }
 
   var body: some View {
-    SippedSettingsPage(
-      title: "Stats Layout",
-      accessibilityIdentifier: "settings.page.stats-layout"
-    ) {
-      SippedSettingsSection(
-        title: "Sections",
-        subtitle: "Choose which groups appear after the Stats overview and arrange their order."
-      ) {
-        SippedSettingsContentCard {
-          VStack(spacing: 0) {
-            ForEach(Array(layout.orderedSections.enumerated()), id: \.element) { index, section in
-              if index > 0 {
-                Divider()
-                  .overlay(SippedThemeColor.strongSurfaceStroke)
-                  .accessibilityHidden(true)
-              }
-              sectionRow(section, index: index)
-            }
-          }
+    // The List owns scrolling and reordering together, so dragging never competes with a nested
+    // ScrollView. Stable section identities keep each visibility toggle attached to its group.
+    List {
+      Section {
+        ForEach(layout.orderedSections) { section in
+          sectionRow(section)
+            .listRowBackground(SippedThemeColor.card)
+            .listRowInsets(EdgeInsets(
+              top: 6,
+              leading: SippedPrimaryContentLayout.cardPadding,
+              bottom: 6,
+              trailing: SippedPrimaryContentLayout.cardPadding
+            ))
         }
+        .onMove(perform: moveSections)
+      } header: {
+        SippedSettingsSectionHeader(
+          title: "Sections",
+          subtitle: "Choose which groups appear after the Stats overview and arrange their order."
+        )
+        .textCase(nil)
       }
 
-      // Use the shared Settings action so the finished button owns its minimum touch height.
-      SippedSettingsActionButton(
-        title: "Reset Stats Layout",
-        systemImage: "arrow.counterclockwise",
-        kind: .reset
-      ) {
-        SippedHaptics.selection()
-        storedLayout = StatsSectionLayoutDocument.defaultDocument.encoded()
-      }
-      .accessibilityIdentifier("settings.stats-layout.reset")
+      // Keep non-reorderable actions outside the movable Section, using the shared card controls.
+      Section {
+        VStack(spacing: SippedPrimaryContentLayout.settingsSectionSpacing) {
+          SippedSettingsActionButton(
+            title: "Reset Stats Layout",
+            systemImage: "arrow.counterclockwise",
+            kind: .reset
+          ) {
+            SippedHaptics.selection()
+            storedLayout = StatsSectionLayoutDocument.defaultDocument.encoded()
+          }
+          .accessibilityIdentifier("settings.stats-layout.reset")
 
-      flavourTagCloudSettings
+          flavourTagCloudSettings
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+      }
     }
+    #if os(iOS) || os(visionOS)
+    // Always-active edit mode exposes Apple's three-line handles without an extra Edit button.
+    .listStyle(.insetGrouped)
+    .environment(\.editMode, .constant(.active))
+    .listSectionSpacing(SippedPrimaryContentLayout.settingsSectionSpacing)
+    #else
+    .listStyle(.inset)
+    #endif
+    .scrollContentBackground(.hidden)
+    // Let the native list supply grouping while matching the other Settings pages' content edges.
+    .contentMargins(.horizontal, SippedPrimaryContentLayout.horizontalPadding, for: .scrollContent)
+    .sippedPrimaryContentWidth()
+    .sippedScrollableBottomInset(SippedScrollableChrome.floatingTabBarClearance)
+    .sippedScreenBackground()
+    .sippedThemeTint()
+    .navigationTitle("Stats Layout")
+    .sippedInlineNavigationTitle()
+    .accessibilityIdentifier("settings.page.stats-layout")
   }
 
   private var flavourTagCloudSettings: some View {
@@ -84,38 +111,45 @@ struct StatsLayoutSettingsView: View {
     }
   }
 
-  private func sectionRow(_ section: StatsSectionGroup, index: Int) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Toggle(isOn: enabledBinding(for: section)) {
-        Label {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(section.title)
-              .font(.headline)
-            Text(section.subtitle)
-              .font(.caption)
-              .foregroundStyle(SippedThemeColor.secondaryText)
-          }
-        } icon: {
-          Image(systemName: section.systemImage)
-            .foregroundStyle(SippedThemeColor.accentText)
-        }
+  @ViewBuilder
+  private func sectionRow(_ section: StatsSectionGroup) -> some View {
+    // Accessibility sizes place the switch below the full-width label. This keeps the native
+    // handle while preventing the switch from squeezing large words into narrow fragments.
+    if dynamicTypeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: 12) {
+        sectionLabel(section)
+        sectionToggle(section).labelsHidden()
       }
-      .accessibilityIdentifier("settings.stats-layout.enabled.\(section.rawValue)")
-
-      HStack(spacing: 10) {
-        Spacer(minLength: 0)
-        moveButton(section, direction: -1, label: "Move up", systemImage: "arrow.up")
-          .disabled(index == 0)
-        moveButton(
-          section,
-          direction: 1,
-          label: "Move down",
-          systemImage: "arrow.down"
-        )
-        .disabled(index == layout.orderedSections.count - 1)
-      }
+    } else {
+      sectionToggle(section)
     }
-    .padding(.vertical, 12)
+  }
+
+  private func sectionLabel(_ section: StatsSectionGroup) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: section.systemImage)
+        .foregroundStyle(SippedThemeColor.accentText)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(section.title)
+          .font(.headline)
+          .foregroundStyle(SippedThemeColor.primaryText)
+        Text(section.subtitle)
+          .font(.caption)
+          .foregroundStyle(SippedThemeColor.secondaryText)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func sectionToggle(_ section: StatsSectionGroup) -> some View {
+    // Both presentations use the same saved binding and accessible label/actions.
+    Toggle(isOn: enabledBinding(for: section)) {
+      sectionLabel(section)
+    }
+    .accessibilityIdentifier("settings.stats-layout.enabled.\(section.rawValue)")
+    // Retain explicit VoiceOver actions alongside the system's drag interaction.
+    .accessibilityAction(named: "Move up") { moveSection(section, by: -1) }
+    .accessibilityAction(named: "Move down") { moveSection(section, by: 1) }
   }
 
   private func enabledBinding(for section: StatsSectionGroup) -> Binding<Bool> {
@@ -129,28 +163,18 @@ struct StatsLayoutSettingsView: View {
     )
   }
 
-  private func moveButton(
-    _ section: StatsSectionGroup,
-    direction: Int,
-    label: String,
-    systemImage: String
-  ) -> some View {
-    Button {
-      SippedHaptics.selection()
-      var updated = layout
-      updated.move(section, by: direction)
-      storedLayout = updated.encoded()
-    } label: {
-      Label(label, systemImage: systemImage)
-        .labelStyle(.iconOnly)
-        // Twelve points plus the style's horizontal padding gives a 44-point-wide target.
-        // The style supplies the height once, rather than padding an already 44-point label.
-        .frame(width: 12)
-    }
-    .sippedSecondaryAction()
-    .accessibilityLabel("\(label) \(section.title)")
-    .accessibilityIdentifier(
-      "settings.stats-layout.\(direction < 0 ? "up" : "down").\(section.rawValue)"
-    )
+  private func moveSections(from source: IndexSet, to destination: Int) {
+    // Save the complete records so dragging a hidden group also preserves its visibility flag.
+    var updated = layout
+    updated.move(fromOffsets: source, toOffset: destination)
+    storedLayout = updated.encoded()
+    SippedHaptics.selection()
+  }
+
+  private func moveSection(_ section: StatsSectionGroup, by offset: Int) {
+    var updated = layout
+    updated.move(section, by: offset)
+    storedLayout = updated.encoded()
+    SippedHaptics.selection()
   }
 }

@@ -19,9 +19,11 @@ Cards retain their existing applicability rules. Achievements, Silly Stats and t
 flavour cloud remain in the navigation bar. Chart selections, calendar drink routes and comparison
 pickers use the same state and destinations as before.
 
-The **Stats Layout** page in Settings lets each person move these four groups up or down, hide any
-group, and restore the default order. The all-time summary, filters, scoped overview, empty/recovery
-states and bounded-range explanation stay fixed so the page always retains its context and controls.
+The **Stats Layout** page in Settings lets each person drag the three-line handles to reorder these
+four groups, hide any group, and restore the default order. Each compact row keeps its visibility
+toggle beside the handle, with Move up/Move down actions available to VoiceOver. The all-time
+summary, filters, scoped overview, empty/recovery states and bounded-range explanation stay fixed
+so the page always retains its context and controls.
 The layout is stored on the current device and repaired safely if a later app version adds a group.
 
 Combined brand scopes also offer **Scoped Overview** and a separate, initially collapsed **Brand
