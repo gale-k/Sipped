@@ -1,7 +1,10 @@
 import XCTest
 @testable import Sipped
 
-actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
+// The production protocol inherits MainActor isolation. Keep this test double on the same actor
+// so the complete unit target can compile while still exercising asynchronous notification calls.
+@MainActor
+final class MockAchievementNotificationCentre: AchievementNotificationCentreClient {
     var status: AchievementNotificationAuthorisationStatus
     var requestCount = 0
     var scheduledIDs: [AchievementInstanceID] = []
@@ -22,9 +25,8 @@ actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
 
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         if let schedulingError { throw schedulingError }
-        // Achievement metadata is MainActor-isolated by the app target, so cross that boundary explicitly.
-        let instanceID = await MainActor.run { achievement.id }
-        scheduledIDs.append(instanceID)
+        // Achievement metadata and mock state now share the protocol's MainActor boundary.
+        scheduledIDs.append(achievement.id)
         requestIdentifiers.append(requestIdentifier)
     }
 }
