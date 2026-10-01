@@ -137,12 +137,34 @@ Sipped hashes the CloudKit user record name with the container identifier and re
 one-way fingerprint in the local ledger. The record name, credentials and fingerprint are never
 displayed, exported or synchronised.
 
+Account refreshes use a newest-started-request contract. A `CKAccountChanged` query may overlap a
+manual or lifecycle check, but only the newest non-cancelled request can publish live status.
+An older completion cannot restore a signed-out account, replace a newer fingerprint, pause setup
+or select a different store. Launch, discovery, reconciliation and lease/copy checks await the
+newest query if it is still pending, reusing that request rather than treating supersession as
+user cancellation. Deferred account-change delivery reads the current live snapshot when handled.
+
+Overlapping Settings requests still coalesce. An explicit **Check iCloud Account** retains its own
+result and completion time as historical evidence, even if a notification supersedes it; that
+historical pair never authorises adoption or a store transition. Automatic checks do not create
+manual history, and cancelled checks publish neither live state nor a completed manual result.
+Cancelling one request does not cancel a newer notification query or make an older reply eligible
+again. If a store check is waiting on another caller's cancelled query, it obtains fresh evidence.
+
 The fingerprint is checked before the lease claim, every local-to-cloud copy and each remote seed
 state advancement. An unavailable or indeterminate account pauses an in-progress adoption.
 Changing to a different account cancels the running task, selects the local V4 copy and requests a
 controlled store remount. Data from the former account is never offered as an automatic seed for
 the new one. This release remains paused until the original account returns; it does not expose an
 account-reset shortcut that could mistake account A's preserved copy for authority over account B.
+
+`SippedCloudAccountMonitorTests` and `SippedCloudAdoptionControllerTests` exercise this ordering
+with controlled provider continuations and private notification centres, including both completion
+orders, different fingerprints, cancellation, manual history and store selection. These local
+tests make no real CloudKit request or account switch. They do not complete the separate physical
+account-change and resilience matrix in [#171](https://github.com/gale-k/sipped/issues/171).
+Exact local commands and results for #288 are recorded in
+[Account refresh ordering verification](ICLOUD_ACCOUNT_REFRESH_VERIFICATION.md).
 
 ## Initial hydration and a second local collection
 

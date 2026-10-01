@@ -31,6 +31,13 @@ nonisolated struct SippedCloudAccountCheckResult: Equatable, Sendable {
   let completedAt: Date
 }
 
+// A request's historical evidence is separate from its authority over live account state. The
+// monitor checks the opaque identity again before a caller uses this result for current decisions.
+nonisolated struct SippedCloudAccountRefreshResult: Sendable {
+  let check: SippedCloudAccountCheckResult
+  fileprivate let requestID: UUID
+}
+
 // Settings performs quiet lifecycle refreshes as well as explicit checks. Only a user-initiated
 // request should publish the historical result shown beside the button.
 nonisolated enum SippedCloudAccountRefreshSource: Equatable, Sendable {
@@ -103,8 +110,8 @@ nonisolated struct SippedCloudAccountProvider: SippedCloudAccountProviding {
   }
 }
 
-// The monitor centralises CKAccountChanged handling so Settings and adoption cannot race separate
-// account reads. Every notification is followed by a fresh status/fingerprint check.
+// The monitor centralises CKAccountChanged handling. Requests can overlap, but only the newest
+// started, non-cancelled request may publish; an obsolete response remains historical evidence.
 @MainActor
 final class SippedCloudAccountMonitor: ObservableObject {
   @Published private(set) var snapshot: SippedCloudAccountSnapshot = .couldNotDetermine
@@ -112,6 +119,15 @@ final class SippedCloudAccountMonitor: ObservableObject {
   private let provider: any SippedCloudAccountProviding
   private let notificationCenter: NotificationCenter
   private var accountChangedObserver: NSObjectProtocol?
+  private var latestRequest: RefreshRequest?
+  private var publishedRequestID: UUID?
+
+  // Retaining the provider task lets adoption await an already-started account-change request
+  // instead of using the preceding snapshot or creating another competing account query.
+  private struct RefreshRequest {
+    let id: UUID
+    let task: Task<SippedCloudAccountCheckResult?, Never>
+  }
 
   init(
     provider: any SippedCloudAccountProviding = SippedCloudAccountProvider(),
@@ -140,11 +156,59 @@ final class SippedCloudAccountMonitor: ObservableObject {
   }
 
   @discardableResult
-  func refresh() async -> SippedCloudAccountSnapshot {
-    // Return the result from this exact provider call. Reading the mutable published property after
-    // suspension could instead pick up a concurrently completed account-change refresh.
-    let refreshedSnapshot = await provider.snapshot()
-    snapshot = refreshedSnapshot
-    return refreshedSnapshot
+  func refresh() async -> SippedCloudAccountRefreshResult? {
+    guard !Task.isCancelled else { return nil }
+    let provider = provider
+    let task = Task {
+      let snapshot = await provider.snapshot()
+      // Providers may finish despite cancellation. Their response must not become live state or
+      // a completed manual check after the requesting task was cancelled.
+      guard !Task.isCancelled else { return SippedCloudAccountCheckResult?.none }
+      return SippedCloudAccountCheckResult(snapshot: snapshot, completedAt: .now)
+    }
+    let request = RefreshRequest(id: UUID(), task: task)
+    latestRequest = request
+    return await withTaskCancellationHandler {
+      await finish(request)
+    } onCancel: {
+      // This caller owns only its provider task; cancelling it never cancels a newer request.
+      task.cancel()
+    }
+  }
+
+  func isCurrent(_ result: SippedCloudAccountRefreshResult) -> Bool {
+    latestRequest?.id == result.requestID && publishedRequestID == result.requestID
+  }
+
+  func refreshCurrentSnapshot() async throws -> SippedCloudAccountSnapshot {
+    var result = await refresh()
+    while true {
+      try Task.checkCancellation()
+      if let result, isCurrent(result) { return result.check.snapshot }
+      guard let request = latestRequest else { throw CancellationError() }
+      // Follow any superseding request, including one that starts while this await is suspended.
+      // Waiting never gives this caller ownership of that other request's cancellation.
+      result = await finish(request)
+      if result == nil, latestRequest?.id == request.id {
+        try Task.checkCancellation()
+        // A different caller cancelled the latest query. Obtain fresh evidence rather than
+        // reviving an older response or treating that cancellation as this adoption's cancellation.
+        result = await refresh()
+      }
+    }
+  }
+
+  private func finish(_ request: RefreshRequest) async -> SippedCloudAccountRefreshResult? {
+    guard let check = await request.task.value,
+      !Task.isCancelled, !request.task.isCancelled
+    else { return nil }
+    let result = SippedCloudAccountRefreshResult(check: check, requestID: request.id)
+    if latestRequest?.id == request.id, publishedRequestID != request.id {
+      // Check authority after suspension, and publish once even when adoption also awaited this
+      // task. Older completions can return their raw history but cannot replace the live snapshot.
+      publishedRequestID = request.id
+      snapshot = check.snapshot
+    }
+    return result
   }
 }

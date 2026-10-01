@@ -904,6 +904,231 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertFalse(controller.statusDetail.contains("manual check verified"))
   }
 
+  func testManualRefreshOverlappingNotificationUsesNewestAccountInBothOrders() async throws {
+    for olderCompletesFirst in [true, false] {
+      try await verifyAccountNotificationOverlap(
+        source: .userInitiated,
+        newerSnapshot: .noAccount,
+        olderCompletesFirst: olderCompletesFirst
+      )
+    }
+  }
+
+  func testLifecycleRefreshOverlappingNotificationUsesNewestAccountInBothOrders() async throws {
+    for olderCompletesFirst in [true, false] {
+      try await verifyAccountNotificationOverlap(
+        source: .automatic,
+        newerSnapshot: .available(fingerprint: "account-b"),
+        olderCompletesFirst: olderCompletesFirst
+      )
+    }
+  }
+
+  private func verifyAccountNotificationOverlap(
+    source: SippedCloudAccountRefreshSource,
+    newerSnapshot: SippedCloudAccountSnapshot,
+    olderCompletesFirst: Bool
+  ) async throws {
+    let fixture = try makeFixture(
+      localCans: [], cloudCans: [], ledgerState: .available, activeStore: .cloudV4,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let provider = ControlledCloudAccountProvider(
+      initialSnapshot: .available(fingerprint: "account-a"), delaysRequests: false
+    )
+    let center = NotificationCenter()
+    let controller = makeController(
+      fixture: fixture, accountProvider: provider, leaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver(), notificationCenter: center,
+      observesAccountChanges: true
+    )
+    _ = try await prepare(controller, fixture: fixture)
+    let baseline = await provider.callCount
+    await provider.delayRequests()
+    let startedAt = Date.now
+    let older = Task { await controller.refreshAccount(source: source) }
+    try await provider.waitForRequest(baseline + 1)
+    center.post(name: .CKAccountChanged, object: nil)
+    try await provider.waitForRequest(baseline + 2)
+    if olderCompletesFirst {
+      try await provider.complete(baseline + 1, with: .available(fingerprint: "account-a"))
+      await older.value
+      XCTAssertEqual(controller.state, .available)
+      XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+    }
+    try await provider.complete(baseline + 2, with: newerSnapshot)
+    try await waitUntil { controller.accountSnapshot == newerSnapshot && controller.state == .paused }
+    let pausedLedger = controller.ledger
+    if !olderCompletesFirst {
+      try await provider.complete(baseline + 1, with: .available(fingerprint: "account-a"))
+    }
+    await older.value
+    // Both the queued subscription and refreshAccount's direct return must retain the latest
+    // account and the resulting durable quarantine after the obsolete response settles.
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(controller.accountSnapshot, newerSnapshot)
+    XCTAssertEqual(controller.ledger, pausedLedger)
+    XCTAssertEqual(controller.ledger?.activeStore, .localV4)
+    XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
+    XCTAssertFalse(controller.isRefreshingAccount)
+    XCTAssertNil(fixture.preferencesController.portablePreferencesContainer)
+    if source == .userInitiated {
+      let history = try XCTUnwrap(controller.lastAccountCheck)
+      XCTAssertEqual(history.snapshot, .available(fingerprint: "account-a"))
+      XCTAssertGreaterThanOrEqual(history.completedAt, startedAt)
+    } else {
+      XCTAssertNil(controller.lastAccountCheck)
+    }
+    XCTAssertEqual(try fetchCans(at: fixture.localV4StoreURL), [])
+    XCTAssertEqual(try fetchCans(at: fixture.cloudV4StoreURL), [])
+  }
+
+  func testSupersededUnavailableOrDifferentAccountCannotQuarantineCurrentStore() async throws {
+    for obsolete in [
+      SippedCloudAccountSnapshot.noAccount, .restricted, .available(fingerprint: "account-b")
+    ] {
+      let fixture = try makeFixture(
+        localCans: [], cloudCans: [], ledgerState: .available, activeStore: .cloudV4,
+        accountFingerprint: "account-a"
+      )
+      defer { fixture.cleanUp() }
+      let provider = ControlledCloudAccountProvider(
+        initialSnapshot: .available(fingerprint: "account-a"), delaysRequests: false
+      )
+      let center = NotificationCenter()
+      let controller = makeController(
+        fixture: fixture, accountProvider: provider, leaseStore: FakeCloudSeedLeaseStore(),
+        eventObserver: FakeCloudManagedEventObserver(), notificationCenter: center,
+        observesAccountChanges: true
+      )
+      _ = try await prepare(controller, fixture: fixture)
+      let mountedContainer = fixture.preferencesController.portablePreferencesContainer
+      let baseline = await provider.callCount
+      await provider.delayRequests()
+      let older = Task { await controller.refreshAccount(source: .userInitiated) }
+      try await provider.waitForRequest(baseline + 1)
+      center.post(name: .CKAccountChanged, object: nil)
+      try await provider.waitForRequest(baseline + 2)
+      try await provider.complete(baseline + 2, with: .available(fingerprint: "account-a"))
+      // Wait for the notification publication before releasing its obsolete predecessor.
+      for _ in 0..<20 { await Task.yield() }
+      try await provider.complete(baseline + 1, with: obsolete)
+      await older.value
+      for _ in 0..<20 { await Task.yield() }
+      XCTAssertEqual(controller.accountSnapshot, .available(fingerprint: "account-a"))
+      XCTAssertEqual(controller.state, .available)
+      XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+      XCTAssertNil(controller.ledger?.pauseReason)
+      XCTAssertTrue(fixture.preferencesController.portablePreferencesContainer === mountedContainer)
+      XCTAssertEqual(controller.lastAccountCheck?.snapshot, obsolete)
+    }
+  }
+
+  func testLaunchWaitsForSupersedingNotificationWithoutFalseCancellation() async throws {
+    for olderCompletesFirst in [true, false] {
+      let fixture = try makeFixture(
+        localCans: [], cloudCans: [], ledgerState: .available, activeStore: .cloudV4,
+        accountFingerprint: "account-a"
+      )
+      defer { fixture.cleanUp() }
+      let provider = ControlledCloudAccountProvider()
+      let center = NotificationCenter()
+      let controller = makeController(
+        fixture: fixture, accountProvider: provider, leaseStore: FakeCloudSeedLeaseStore(),
+        eventObserver: FakeCloudManagedEventObserver(), notificationCenter: center,
+        observesAccountChanges: true
+      )
+      let launch = Task { try await prepare(controller, fixture: fixture) }
+      try await provider.waitForRequest(1)
+      center.post(name: .CKAccountChanged, object: nil)
+      try await provider.waitForRequest(2)
+      if olderCompletesFirst {
+        try await provider.complete(1, with: .noAccount)
+      }
+      try await provider.complete(2, with: .available(fingerprint: "account-a"))
+      if !olderCompletesFirst {
+        try await provider.complete(1, with: .noAccount)
+      }
+      let result = try await launch.value
+      // Supersession is not cancellation or sign-out. The verified cloud replica remains selected.
+      XCTAssertFalse(result.isHydrating)
+      XCTAssertEqual(controller.state, .available)
+      XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+      XCTAssertNil(controller.ledger?.pauseReason)
+      XCTAssertEqual(controller.accountSnapshot, .available(fingerprint: "account-a"))
+      let calls = await provider.callCount
+      XCTAssertEqual(calls, 2)
+    }
+  }
+
+  func testCancelledManualRefreshClearsProgressWithoutRecordingOrApplyingReply() async throws {
+    let provider = ControlledCloudAccountProvider()
+    let monitor = SippedCloudAccountMonitor(provider: provider, observesAccountChanges: false)
+    let controller = SippedCloudAdoptionController(
+      accountMonitor: monitor, seedLeaseStore: FakeCloudSeedLeaseStore(),
+      eventObserver: FakeCloudManagedEventObserver(), notificationCenter: NotificationCenter()
+    )
+    let check = Task { await controller.refreshAccount(source: .userInitiated) }
+    try await provider.waitForRequest(1)
+    XCTAssertTrue(controller.isRefreshingAccount)
+    check.cancel()
+    try await provider.complete(1, with: .available(fingerprint: "cancelled"))
+    await check.value
+    XCTAssertFalse(controller.isRefreshingAccount)
+    XCTAssertFalse(controller.isPerformingCloudAction)
+    XCTAssertNil(controller.lastAccountCheck)
+    XCTAssertEqual(controller.accountSnapshot, .couldNotDetermine)
+    XCTAssertEqual(monitor.snapshot, .couldNotDetermine)
+  }
+
+  func testAdoptionWaitsForNewestAccountBeforeClaimingLeaseInBothOrders() async throws {
+    for olderCompletesFirst in [true, false] {
+      let fixture = try makeFixture(localCans: [])
+      defer { fixture.cleanUp() }
+      let provider = ControlledCloudAccountProvider(
+        initialSnapshot: .available(fingerprint: "account-a"), delaysRequests: false
+      )
+      let center = NotificationCenter()
+      let leases = FakeCloudSeedLeaseStore()
+      let controller = makeController(
+        fixture: fixture, accountProvider: provider, leaseStore: leases,
+        eventObserver: FakeCloudManagedEventObserver(), notificationCenter: center,
+        observesAccountChanges: true
+      )
+      _ = try await prepare(controller, fixture: fixture)
+      controller.requestAuthorityConfirmation()
+      let baseline = await provider.callCount
+      await provider.delayRequests()
+      controller.confirmThisDeviceIsAuthoritative()
+      try await provider.waitForRequest(baseline + 1)
+      center.post(name: .CKAccountChanged, object: nil)
+      try await provider.waitForRequest(baseline + 2)
+      if olderCompletesFirst {
+        try await provider.complete(baseline + 1, with: .noAccount)
+        for _ in 0..<20 { await Task.yield() }
+        let report = await leases.report()
+        XCTAssertEqual(report.claimCount, 0)
+        XCTAssertTrue(controller.isPerformingAction)
+      }
+      await provider.resumeAutomaticReplies()
+      try await provider.complete(baseline + 2, with: .available(fingerprint: "account-a"))
+      if !olderCompletesFirst {
+        try await provider.complete(baseline + 1, with: .noAccount)
+      }
+      try await waitUntilIdle(controller)
+      // The stale sign-out neither cancels setup nor authorises it. The latest account is bound
+      // before claiming the lease, and normal later copy/export checks still complete.
+      let report = await leases.report()
+      XCTAssertEqual(report.claimCount, 1)
+      XCTAssertEqual(report.lease?.state, .verified)
+      XCTAssertEqual(controller.state, .available)
+      XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
+      XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
+      XCTAssertNil(controller.ledger?.pauseReason)
+    }
+  }
+
   func testAccountFingerprintChangePausesWithoutCopyingIntoTheNewAccount() async throws {
     let fixture = try makeFixture(
       localCans: [
@@ -1566,6 +1791,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     localCans: [CanSeed],
     cloudCans: [CanSeed]? = nil,
     ledgerState: SippedCloudAdoptionState = .localOnly,
+    activeStore: SippedCloudActiveStore = .localV4,
     authorityConfirmed: Bool = false,
     accountFingerprint: String? = nil,
     hasIndependentLocalData: Bool = false
@@ -1685,6 +1911,9 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       cloudV4StoreURL: cloudV4StoreURL
     )
     ledger.state = ledgerState
+    // Store role is independent of status, allowing overlap tests to mount the actual local-only
+    // cloud stand-in without changing the historical fixtures' default local selection.
+    ledger.activeStore = activeStore
     ledger.preservedV3StoreEvidence = preservedEvidence
     ledger.safetyBackup = safetyBackup.evidence
     ledger.expectedVerification = localVerification
@@ -1835,7 +2064,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
 
   private func makeController(
     fixture: Fixture,
-    accountProvider: FakeCloudAccountProvider,
+    accountProvider: any SippedCloudAccountProviding,
     leaseStore: FakeCloudSeedLeaseStore,
     eventObserver: FakeCloudManagedEventObserver,
     notificationCenter: NotificationCenter = NotificationCenter(),

@@ -179,9 +179,12 @@ final class SippedCloudAdoptionController: ObservableObject {
     self.notificationCenter = notificationCenter
     accountSnapshotCancellable = self.accountMonitor.$snapshot
       .dropFirst()
-      .sink { [weak self] snapshot in
+      .sink { [weak self] _ in
         Task { @MainActor [weak self] in
-          self?.handleAccountSnapshot(snapshot)
+          guard let self else { return }
+          // Delivery is deferred to a task. Read live authority now so a queued older publication
+          // cannot undo an account change that completed before this task ran.
+          self.handleAccountSnapshot(self.accountMonitor.snapshot)
         }
       }
     self.eventObserver.setCompletionHandler { [weak self] evidence in
@@ -450,17 +453,16 @@ final class SippedCloudAdoptionController: ObservableObject {
     isRefreshingAccount = true
     defer { isRefreshingAccount = false }
 
-    let checkedSnapshot = await accountMonitor.refresh()
-    guard !Task.isCancelled else { return }
-    handleAccountSnapshot(checkedSnapshot)
+    guard let result = await accountMonitor.refresh(), !Task.isCancelled else { return }
     if source == .userInitiated {
       // Automatic appearance and foreground refreshes update only the live account state. This
-      // historical pair is reserved for a check the user explicitly requested.
-      lastAccountCheck = SippedCloudAccountCheckResult(
-        snapshot: checkedSnapshot,
-        completedAt: .now
-      )
+      // historical pair belongs to the exact manual request, even if a notification superseded it.
+      lastAccountCheck = result.check
     }
+    // Protect the direct-result path as well as publication: obsolete manual/lifecycle responses
+    // must never pause adoption, switch stores or retry discovery using their historical snapshot.
+    guard accountMonitor.isCurrent(result) else { return }
+    handleAccountSnapshot(result.check.snapshot)
     retryExistingCloudDiscoveryIfNeeded()
   }
 
@@ -1339,8 +1341,10 @@ final class SippedCloudAdoptionController: ObservableObject {
 
     // Reconciliation can produce managed writes (for example, removing a duplicate tag). Refresh
     // the account binding first so no repair is ever exported under a different iCloud account.
-    await accountMonitor.refresh()
-    accountSnapshot = accountMonitor.snapshot
+    // Store decisions require the newest completed query, including a notification that overtook
+    // this refresh. Cancellation stops reconciliation without applying an older account binding.
+    guard let snapshot = try? await accountMonitor.refreshCurrentSnapshot() else { return }
+    accountSnapshot = snapshot
     guard case .available(let fingerprint) = accountSnapshot else { return }
     // The account refresh suspends this MainActor method. Re-read the ledger afterwards so a newer
     // managed export or state transition cannot be overwritten by a stale pre-await copy.
@@ -1383,8 +1387,8 @@ final class SippedCloudAdoptionController: ObservableObject {
   private func discoverExistingCloudIfAvailable(
     local: ModelContainer
   ) async throws -> SippedCloudAdoptionLaunchResult? {
-    await accountMonitor.refresh()
-    accountSnapshot = accountMonitor.snapshot
+    // Discovery must await a superseding notification rather than trust the preceding snapshot.
+    accountSnapshot = try await accountMonitor.refreshCurrentSnapshot()
     guard case .available(let fingerprint) = accountSnapshot else { return nil }
     guard var ledger else { throw SippedCloudAdoptionError.missingLedger }
     if let savedFingerprint = ledger.accountFingerprint,
@@ -1584,8 +1588,8 @@ final class SippedCloudAdoptionController: ObservableObject {
       throw SippedCloudAdoptionError.missingConfiguration
     }
     try ledger.preservedV3StoreEvidence?.verify(storeURL: configuration.v3StoreURL)
-    await accountMonitor.refresh()
-    accountSnapshot = accountMonitor.snapshot
+    // A notification may overtake the launch check. Await its authority before choosing a store.
+    accountSnapshot = try await accountMonitor.refreshCurrentSnapshot()
     let hasVerifiedAvailableAccount: Bool
     switch accountSnapshot {
     case .available(let fingerprint):
@@ -1875,8 +1879,9 @@ final class SippedCloudAdoptionController: ObservableObject {
   // MARK: - Durable state helpers
 
   private func requireAvailableAccount() async throws -> String {
-    await accountMonitor.refresh()
-    accountSnapshot = accountMonitor.snapshot
+    // Every lease/copy boundary waits for current evidence so a superseded fingerprint cannot
+    // authorise a write or turn an unrelated refresh into a user-cancelled adoption.
+    accountSnapshot = try await accountMonitor.refreshCurrentSnapshot()
     guard case .available(let fingerprint) = accountSnapshot else {
       throw SippedCloudAdoptionError.accountUnavailable(accountSnapshot)
     }
