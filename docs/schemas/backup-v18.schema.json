@@ -8,7 +8,7 @@
     "version": {"const": 18},
     "exportDate": {"type": "string", "format": "date-time"},
     "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
-    "tagNutrition": {"type": "array"},
+    "tagNutrition": {"type": "array", "items": {"$ref": "backup-v13.schema.json#/$defs/tag"}},
     "backupScope": {"$ref": "backup-v16.schema.json#/$defs/scope"},
     "packagingVariants": {"$ref": "backup-v16.schema.json#/$defs/packagingPayload"}
   },

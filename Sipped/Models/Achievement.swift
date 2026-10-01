@@ -399,8 +399,9 @@ private struct AchievementContext {
     let uniqueDrankDates: [Date]
     let uniqueTagCount: Int
     let boughtCount: Int
-    let totalCaffeine: Int
-    let totalSugar: Int
+    // Invalid nutrition cannot unlock an achievement or produce a misleading progress value.
+    let totalCaffeine: Int?
+    let totalSugar: Int?
     let zeroSugarCans: [Can]
     let zeroSugarDrankCans: [Can]
     let buyAgainYesCans: [Can]
@@ -432,8 +433,8 @@ private struct AchievementContext {
         self.boughtCount = cans.filter { $0.status == .bought }.count
         // Lifetime-global nutrition rules use the same brand-safe value resolution as Stats.
         // Red Bull and unknown records therefore never inherit Monster's legacy defaults.
-        self.totalCaffeine = drankSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +)
-        self.totalSugar = drankSnapshots.compactMap(\.sugarGrams).reduce(0, +)
+        self.totalCaffeine = NutritionMetric.caffeine.total(drankSnapshots.map(\.caffeineMilligrams))
+        self.totalSugar = NutritionMetric.sugar.total(drankSnapshots.map(\.sugarGrams))
         self.zeroSugarCans = cans.filter { recordSnapshotsByID[$0.persistentModelID]?.sugarGrams == 0 }
         self.zeroSugarDrankCans = drankCans.filter {
             recordSnapshotsByID[$0.persistentModelID]?.sugarGrams == 0
@@ -579,28 +580,28 @@ private struct AchievementContext {
                 name: "Caffeine Addict",
                 description: "Accumulate 5,000mg total caffeine from Drank drinks.",
                 systemImage: "bolt.fill",
-                unlockedAt: totalCaffeine >= 5_000 ? cumulativeCaffeineDate(drankCans, threshold: 5_000) : nil
+                unlockedAt: totalCaffeine.map { $0 >= 5_000 } == true ? cumulativeCaffeineDate(drankCans, threshold: 5_000) : nil
             ),
             Achievement(
                 id: .sugarRush,
                 name: "Sugar Rush",
                 description: "Accumulate 2.5kg total sugar across all Drank drinks.",
                 systemImage: "cube.fill",
-                unlockedAt: totalSugar >= 2_500 ? cumulativeSugarDate(drankCans, threshold: 2_500) : nil
+                unlockedAt: totalSugar.map { $0 >= 2_500 } == true ? cumulativeSugarDate(drankCans, threshold: 2_500) : nil
             ),
             Achievement(
                 id: .sweetReceipt,
                 name: "Sweet Receipt",
                 description: "Log 500g estimated total sugar.",
                 systemImage: "cube.fill",
-                unlockedAt: totalSugar >= 500 ? cumulativeSugarDate(drankCans, threshold: 500) : nil
+                unlockedAt: totalSugar.map { $0 >= 500 } == true ? cumulativeSugarDate(drankCans, threshold: 500) : nil
             ),
             Achievement(
                 id: .syrupLedger,
                 name: "Syrup Ledger",
                 description: "Log 1,000g estimated total sugar.",
                 systemImage: "cube.fill",
-                unlockedAt: totalSugar >= 1_000 ? cumulativeSugarDate(drankCans, threshold: 1_000) : nil
+                unlockedAt: totalSugar.map { $0 >= 1_000 } == true ? cumulativeSugarDate(drankCans, threshold: 1_000) : nil
             ),
             Achievement(
                 id: .zeroEvidence,
@@ -944,10 +945,11 @@ private struct AchievementContext {
         case .wishfulThinking: AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 5)
         case .windowShopper: AchievementProgress(current: cans.filter { $0.status == .wishlist }.count, target: 10)
         case .onAMission: AchievementProgress(current: boughtCount, target: 10)
-        case .caffeineAddict: AchievementProgress(current: totalCaffeine, target: 5_000)
-        case .sugarRush: AchievementProgress(current: totalSugar, target: 2_500)
-        case .sweetReceipt: AchievementProgress(current: totalSugar, target: 500)
-        case .syrupLedger: AchievementProgress(current: totalSugar, target: 1_000)
+        // Missing progress is already supported by achievement cards and prevents false unlocks.
+        case .caffeineAddict: totalCaffeine.map { AchievementProgress(current: $0, target: 5_000) }
+        case .sugarRush: totalSugar.map { AchievementProgress(current: $0, target: 2_500) }
+        case .sweetReceipt: totalSugar.map { AchievementProgress(current: $0, target: 500) }
+        case .syrupLedger: totalSugar.map { AchievementProgress(current: $0, target: 1_000) }
         case .zeroEvidence: AchievementProgress(current: zeroSugarCans.count, target: 5)
         case .zeroArchivist: AchievementProgress(current: zeroSugarCans.count, target: 15)
         case .loyalCustomer: AchievementProgress(current: buyAgainYesCans.count, target: 10)
@@ -1061,7 +1063,9 @@ private struct AchievementContext {
         }.sorted { $0.1 < $1.1 }
 
         for (can, drankDate) in sorted {
-            total += value(can) ?? 0
+            // Threshold dates use checked addition too, independent of the lifetime-total guard.
+            guard let next = NutritionTotals.add(value(can) ?? 0, to: total) else { return nil }
+            total = next
             if total >= threshold { return drankDate }
         }
 

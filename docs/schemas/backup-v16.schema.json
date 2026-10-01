@@ -8,7 +8,7 @@
     "version": {"const": 16},
     "exportDate": {"type": "string", "format": "date-time"},
     "cans": {"type": "array", "items": {"$ref": "#/$defs/can"}},
-    "tagNutrition": {"type": "array"},
+    "tagNutrition": {"type": "array", "items": {"$ref": "backup-v13.schema.json#/$defs/tag"}},
     "backupScope": {"$ref": "#/$defs/scope"},
     "packagingVariants": {"$ref": "#/$defs/packagingPayload"}
   },
@@ -52,6 +52,9 @@
         "brandIDRaw": {"type": "string", "minLength": 1},
         "catalogueDrinkIDRaw": {"type": ["string", "null"]},
         "name": {"type": "string", "minLength": 1},
+        "customCaffeineMilligrams": {"$ref": "backup-v13.schema.json#/$defs/caffeine"},
+        "customTaurineMilligrams": {"$ref": "backup-v13.schema.json#/$defs/taurine"},
+        "customSugarGrams": {"$ref": "backup-v13.schema.json#/$defs/sugar"},
         "flavourTags": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "editionTags": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "specialTags": {"type": "array", "items": {"type": "string", "minLength": 1}},

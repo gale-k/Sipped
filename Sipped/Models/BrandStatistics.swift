@@ -286,11 +286,12 @@ nonisolated struct BrandStatisticsBrandSummary: Hashable, Sendable, Identifiable
   let knownSpend: Double
   let spendSampleCount: Int
   let averagePrice: Double?
-  let knownCaffeineMilligrams: Int
+  // Unavailable nutrition does not invalidate unrelated counts, ratings, prices, or navigation.
+  let knownCaffeineMilligrams: Int?
   let caffeineSampleCount: Int
-  let knownTaurineMilligrams: Int
+  let knownTaurineMilligrams: Int?
   let taurineSampleCount: Int
-  let knownSugarGrams: Int
+  let knownSugarGrams: Int?
   let sugarSampleCount: Int
   let loggingDayCount: Int
   let longestLoggingStreak: Int
@@ -315,8 +316,9 @@ nonisolated struct BrandStatisticsResult: Hashable, Sendable {
   var drankCount: Int { brandSummaries.reduce(0) { $0 + $1.drankCount } }
   var favouriteCount: Int { brandSummaries.reduce(0) { $0 + $1.favouriteCount } }
   var knownSpend: Double { brandSummaries.reduce(0) { $0 + $1.knownSpend } }
-  var knownCaffeineMilligrams: Int {
-    brandSummaries.reduce(0) { $0 + $1.knownCaffeineMilligrams }
+  var knownCaffeineMilligrams: Int? {
+    // A bad brand subtotal must not vanish when the combined scope sums its summaries.
+    NutritionTotals.combine(brandSummaries.map(\.knownCaffeineMilligrams))
   }
 }
 
@@ -393,11 +395,12 @@ nonisolated enum BrandStatisticsCalculator {
       knownSpend: prices.reduce(0, +),
       spendSampleCount: prices.count,
       averagePrice: prices.isEmpty ? nil : prices.reduce(0, +) / Double(prices.count),
-      knownCaffeineMilligrams: caffeine.reduce(0, +),
+      // All nutrition metrics use the same bounds and reporting-overflow arithmetic as Stats.
+      knownCaffeineMilligrams: NutritionMetric.caffeine.total(caffeine.map { Optional($0) }),
       caffeineSampleCount: caffeine.count,
-      knownTaurineMilligrams: taurine.reduce(0, +),
+      knownTaurineMilligrams: NutritionMetric.taurine.total(taurine.map { Optional($0) }),
       taurineSampleCount: taurine.count,
-      knownSugarGrams: sugar.reduce(0, +),
+      knownSugarGrams: NutritionMetric.sugar.total(sugar.map { Optional($0) }),
       sugarSampleCount: sugar.count,
       loggingDayCount: loggingDays.count,
       longestLoggingStreak: longestStreak(days: loggingDays, calendar: calendar),

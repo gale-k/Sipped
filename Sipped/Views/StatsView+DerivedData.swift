@@ -185,15 +185,19 @@ extension StatsView {
     var flavourTagCount: Int { currentStatsSnapshot?.flavourTagCount ?? 0 }
     var editionTagCount: Int { currentStatsSnapshot?.editionTagCount ?? 0 }
     var specialTagCount: Int { currentStatsSnapshot?.specialTagCount ?? 0 }
-    var totalCaffeineMilligrams: Int {
-        currentStatsSnapshot?.totalCaffeineMilligrams ?? 0
+    var totalCaffeineMilligrams: Int? {
+        // A loading snapshot retains zero; an invalid completed total must remain unavailable.
+        guard let snapshot = currentStatsSnapshot else { return 0 }
+        return snapshot.totalCaffeineMilligrams
     }
 
-    var totalTaurineMilligrams: Int {
-        currentStatsSnapshot?.totalTaurineMilligrams ?? 0
+    var totalTaurineMilligrams: Int? {
+        guard let snapshot = currentStatsSnapshot else { return 0 }
+        return snapshot.totalTaurineMilligrams
     }
-    var totalSugarGrams: Int {
-        currentStatsSnapshot?.totalSugarGrams ?? 0
+    var totalSugarGrams: Int? {
+        guard let snapshot = currentStatsSnapshot else { return 0 }
+        return snapshot.totalSugarGrams
     }
     var nutritionAndSpendStats: [MeasurementStatItem] {
         [
@@ -482,7 +486,9 @@ extension StatsView {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    func formattedMilligrams(_ milligrams: Int) -> String {
+    func formattedMilligrams(_ value: Int?) -> String {
+        // The card explicitly reports unavailable totals instead of displaying zero or a partial sum.
+        guard let milligrams = value else { return "Unavailable" }
         if milligrams >= 1000 {
             let grams = Double(milligrams) / 1000.0
             return grams == floor(grams) ? "\(Int(grams))g" : String(format: "%.1fg", grams)
@@ -490,7 +496,8 @@ extension StatsView {
         return "\(milligrams)mg"
     }
 
-    func formattedGrams(_ grams: Int) -> String {
+    func formattedGrams(_ value: Int?) -> String {
+        guard let grams = value else { return "Unavailable" }
         if grams >= 1000 {
             let kilograms = Double(grams) / 1000.0
             return kilograms == floor(kilograms) ? "\(Int(kilograms))kg" : String(format: "%.1fkg", kilograms)

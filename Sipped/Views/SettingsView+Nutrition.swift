@@ -43,28 +43,39 @@ extension SettingsView {
                         )
                 }
 
+                // Old malformed defaults remain stored until the person corrects or resets them.
+                // Show why the bounded controls cannot reproduce those original values.
+                if let edition = selectedEdition,
+                   !NutritionMetric.caffeine.isValid(edition.caffeineMilligrams)
+                    || !NutritionMetric.taurine.isValid(edition.taurineMilligrams)
+                    || !NutritionMetric.sugar.isValid(edition.sugarGrams) {
+                    Text("Saved nutrition values are outside the supported range. Set new values or reset this Edition.")
+                        .font(.footnote)
+                        .foregroundStyle(SippedThemeColor.danger)
+                }
+
                 VStack(spacing: 14) {
                     nutritionStepper(
                         title: "Caffeine",
                         systemImage: "bolt.fill",
-                        value: nutritionBinding(\.caffeineMilligrams, defaultValue: Tag.defaultCaffeineMilligrams),
-                        range: 0...500,
+                        value: nutritionBinding(\.caffeineMilligrams, metric: .caffeine, defaultValue: Tag.defaultCaffeineMilligrams),
+                        range: NutritionMetric.caffeine.range,
                         step: 5
                     )
 
                     nutritionStepper(
                         title: "Taurine",
                         systemImage: "drop.fill",
-                        value: nutritionBinding(\.taurineMilligrams, defaultValue: Tag.defaultTaurineMilligrams),
-                        range: 0...3000,
+                        value: nutritionBinding(\.taurineMilligrams, metric: .taurine, defaultValue: Tag.defaultTaurineMilligrams),
+                        range: NutritionMetric.taurine.range,
                         step: 50
                     )
 
                     nutritionStepper(
                         title: "Sugar",
                         systemImage: "cube.fill",
-                        value: nutritionBinding(\.sugarGrams, defaultValue: Tag.defaultSugarGrams),
-                        range: 0...100,
+                        value: nutritionBinding(\.sugarGrams, metric: .sugar, defaultValue: Tag.defaultSugarGrams),
+                        range: NutritionMetric.sugar.range,
                         step: 1,
                         unit: "g"
                     )
@@ -151,10 +162,18 @@ extension SettingsView {
         )
     }
 
-    func nutritionBinding(_ keyPath: ReferenceWritableKeyPath<Tag, Int?>, defaultValue: Int) -> Binding<Int> {
+    func nutritionBinding(_ keyPath: ReferenceWritableKeyPath<Tag, Int?>, metric: NutritionMetric, defaultValue: Int) -> Binding<Int> {
         Binding(
-            get: { selectedEdition?[keyPath: keyPath] ?? defaultValue },
-            set: { selectedEdition?[keyPath: keyPath] = $0 }
+            get: {
+                // Clamp the control's presentation only, preventing Stepper arithmetic on Int.max.
+                // Reading Settings never rewrites existing data or changes historical totals.
+                let value = selectedEdition?[keyPath: keyPath] ?? defaultValue
+                return min(max(value, metric.range.lowerBound), metric.range.upperBound)
+            },
+            set: { value in
+                guard metric.isValid(value) else { return }
+                selectedEdition?[keyPath: keyPath] = value
+            }
         )
     }
 

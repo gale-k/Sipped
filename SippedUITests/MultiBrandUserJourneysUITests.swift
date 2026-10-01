@@ -99,6 +99,61 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         XCTAssertEqual(accessibilityApp.tabBars.buttons.count, 3)
     }
 
+    func testNutritionBoundsBlockSaveAndPersistCorrectedValues() {
+        // The reusable session permits a second process to verify the saved fields while keeping
+        // both launches isolated from the simulator's normal collection and preferences.
+        let sessionID = UUID().uuidString
+        let app = launchApp(usesUserCreatedBrandFixture: true, sessionID: sessionID)
+        app.buttons["Log a new can"].tap()
+        let name = app.textFields["Can name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Nutrition bounds")
+        let advanced = app.buttons["can-form.advanced-metadata"]
+        scrollToElement(advanced, in: app)
+        advanced.tap()
+        let save = app.navigationBars.buttons["Save"]
+        XCTAssertTrue(save.isEnabled)
+
+        let cases = [
+            ("can.form.caffeine", "10001", "10000"),
+            ("can.form.taurine", "100001", "100000"),
+            ("can.form.sugar", "1001", "1000")
+        ]
+        for (identifier, invalid, valid) in cases {
+            let field = app.textFields[identifier]
+            scrollToElement(field, in: app)
+            field.tap()
+            field.typeText(invalid)
+            XCTAssertFalse(save.isEnabled, "Unsafe \(identifier) must block Save")
+            // Correct the same draft rather than cancelling, proving validation recovers without
+            // discarding the person's other metadata or silently converting the value to nil.
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: invalid.count) + valid)
+            XCTAssertTrue(save.isEnabled, "The inclusive upper bound must be accepted")
+        }
+        keepScreenshot(named: "Issue 287 - Valid nutrition bounds", from: app)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Your fridge"].waitForExistence(timeout: 8))
+        app.terminate()
+
+        let relaunched = launchApp(routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
+                                  usesUserCreatedBrandFixture: true, sessionID: sessionID)
+        let record = relaunched.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Nutrition bounds")).firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: 8))
+        record.tap()
+        XCTAssertTrue(relaunched.buttons["Edit"].waitForExistence(timeout: 5))
+        relaunched.buttons["Edit"].tap()
+        let savedAdvanced = relaunched.buttons["can-form.advanced-metadata"]
+        scrollToElement(savedAdvanced, in: relaunched)
+        savedAdvanced.tap()
+        for (identifier, _, valid) in cases {
+            let field = relaunched.textFields[identifier]
+            scrollToElement(field, in: relaunched)
+            XCTAssertEqual(field.value as? String, valid)
+        }
+        relaunched.buttons["Cancel"].tap()
+    }
+
     func testRatingPromptsStayOptionalStableAndRatingNeutralAtCompactAndAccessibilitySizes() throws {
         let app = launchApp(usesUserCreatedBrandFixture: true)
         app.buttons["Log a new can"].tap()

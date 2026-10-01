@@ -6,6 +6,12 @@ Blank per-drink price and nutrition fields remain linked to Settings rather than
 when the drink is created. Changing a default therefore intentionally updates historical estimates.
 An explicit per-drink override always wins.
 
+Nutrition overrides and tag defaults share inclusive bounds: 0–10,000mg caffeine, 0–100,000mg
+taurine, and 0–1,000g sugar. Zero is explicit; blank/missing values retain inheritance. Imports
+outside these bounds fail before mutation. Already-saved unsafe values or integer overflow make
+the affected total **Unavailable** and suppress its nutrition-achievement progress/unlock; other
+statistics remain usable. See [Nutrition numeric contract](NUTRITION_VALUES.md).
+
 Nutrition uses this order:
 
 1. Per-drink override.

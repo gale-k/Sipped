@@ -17,6 +17,10 @@ validators remain authoritative for cross-field rules such as brand ownership, i
 attachment presence, and conflict classification. Documentation tests parse every checked-in example
 through those same production paths.
 
+Backup nutrition fields also share the [nutrition numeric contract](NUTRITION_VALUES.md): whole
+numbers from 0–10,000mg caffeine, 0–100,000mg taurine, and 0–1,000g sugar, with absence and explicit
+zero preserved. The same bounds apply to drink overrides and tag defaults in every readable version.
+
 ## Local documents
 
 Brand preferences, fridge layout, tracking activity, context-tag presets, daily appearance state,

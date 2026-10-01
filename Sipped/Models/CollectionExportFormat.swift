@@ -1701,6 +1701,12 @@ struct BackupRestoreAnalysis: Identifiable {
                 "Whole-scope replacement requires a version 14 or newer backup with stable sync identities."
             )
         }
+        // Settings obtains this plan before publishing imported preferences. Reject unsafe values
+        // here as well as on the worker, so failed preflight has no preference side effects.
+        for can in export.cans + newCans.map(\.0) + duplicates.map(\.incoming) {
+            try BackupRestorer.validateNutrition(can)
+        }
+        for tag in export.tagNutrition { try BackupRestorer.validateNutrition(tag) }
         let effectiveReplacingIDs = mode == .replace
             ? Set(duplicates.map(\.id))
             : replacingIDs
@@ -3260,6 +3266,12 @@ nonisolated enum BackupRestorer {
                 "Whole-scope replacement requires a version 14 or newer backup with stable sync identities."
             )
         }
+        // In-process callers can construct an analysis without archive preflight. Recheck every
+        // nutrition payload before tag updates or replacement deletes can mutate the destination.
+        for can in analysis.export.cans + analysis.newCans.map(\.0) + analysis.duplicates.map(\.incoming) {
+            try validateNutrition(can)
+        }
+        for tag in analysis.export.tagNutrition { try validateNutrition(tag) }
         let supportsPackaging = contextSupportsPackaging(context)
         let existingFamilies = supportsPackaging
             ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
@@ -3637,6 +3649,11 @@ nonisolated enum BackupRestorer {
         }
         for tag in plan.export.tagNutrition {
             try validate(tag, backupVersion: plan.export.version)
+        }
+        // Validate the actual staged writes as well as their archive envelope. This keeps the
+        // background commit safe even when an in-process caller supplies a handcrafted plan.
+        for can in plan.newCans.map(\.incoming) + plan.replacements.map(\.incoming) {
+            try validateNutrition(can)
         }
         if plan.export.version >= 16 {
             guard let packagingVariants = plan.export.packagingVariants else {
@@ -5510,11 +5527,7 @@ nonisolated enum BackupRestorer {
                 throw BackupRestoreError.invalidFormat("A can contains a rating outside the 0 to 5 range.")
             }
         }
-        for value in [export.customCaffeineMilligrams, export.customTaurineMilligrams, export.customSugarGrams] {
-            guard value.map({ $0 >= 0 }) ?? true else {
-                throw BackupRestoreError.invalidFormat("A can contains a negative nutrition value.")
-            }
-        }
+        try validateNutrition(export)
         guard export.customSizeMilliliters.map({ $0 > 0 }) ?? true else {
             throw BackupRestoreError.invalidFormat("A can contains an invalid custom size.")
         }
@@ -5597,13 +5610,7 @@ nonisolated enum BackupRestorer {
         guard !tag.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw BackupRestoreError.invalidFormat("A tag has no name.")
         }
-        for value in [tag.caffeineMilligrams, tag.taurineMilligrams, tag.sugarGrams] {
-            guard value.map({ $0 >= 0 }) ?? true else {
-                throw BackupRestoreError.invalidFormat(
-                    "A tag contains a negative nutrition value."
-                )
-            }
-        }
+        try validateNutrition(tag)
         guard tag.completionTotal.map({ $0 > 0 }) ?? true else {
             throw BackupRestoreError.invalidFormat(
                 "A tag contains an invalid completion total."
@@ -5627,6 +5634,29 @@ nonisolated enum BackupRestorer {
             throw BackupRestoreError.invalidFormat(
                 "A version 14 tag is missing its CloudKit sync identity or mutation metadata."
             )
+        }
+    }
+
+    // Drinks and detached Edition defaults share the manual-entry contract in every readable
+    // backup version. Reject the whole import; never clamp or silently discard archive evidence.
+    fileprivate static func validateNutrition(_ can: CanExport) throws {
+        try validateNutrition(
+            [(.caffeine, can.customCaffeineMilligrams), (.taurine, can.customTaurineMilligrams), (.sugar, can.customSugarGrams)],
+            owner: "A can"
+        )
+    }
+
+    fileprivate static func validateNutrition(_ tag: TagNutritionExport) throws {
+        try validateNutrition(
+            [(.caffeine, tag.caffeineMilligrams), (.taurine, tag.taurineMilligrams), (.sugar, tag.sugarGrams)],
+            owner: "A tag"
+        )
+    }
+
+    private static func validateNutrition(_ values: [(NutritionMetric, Int?)], owner: String) throws {
+        for (metric, value) in values where !metric.isValid(value) {
+            let reason = (value ?? 0) < 0 ? "negative nutrition value" : "nutrition value outside the supported range"
+            throw BackupRestoreError.invalidFormat("\(owner) contains a \(reason). \(metric.inputMessage)")
         }
     }
 

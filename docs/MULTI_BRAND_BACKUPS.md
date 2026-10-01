@@ -148,6 +148,13 @@ exact raw achievement, scope (`global`, `brand`, `legacy-unscoped`), and optiona
 
 ## Restore preview and conflict rules
 
+Every readable v13–v18 archive must keep drink nutrition overrides and tag defaults within
+0–10,000mg caffeine, 0–100,000mg taurine, and 0–1,000g sugar, inclusive. Missing values and explicit
+zero retain their meanings. Unsafe values reject the whole archive during analysis and are checked
+again before restore mutations or imported preference publication. Valid existing versions remain
+compatible. Existing unsafe saved values are handled as unavailable totals without rewriting them;
+see [Nutrition numeric contract](NUTRITION_VALUES.md).
+
 Every valid archive is analysed before changes:
 
 1. A stable ID with equivalent complete user data and photo content is an exact match and skips.

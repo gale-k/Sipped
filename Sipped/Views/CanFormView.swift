@@ -275,9 +275,9 @@ struct CanFormView: View {
     // never be converted into nil and overwrite a previously saved custom value.
     private var numericValidationMessage: String? {
         if hasInvalidPrice { return "Enter a valid non-negative price." }
-        if hasInvalidCaffeine { return "Enter a valid non-negative caffeine value." }
-        if hasInvalidTaurine { return "Enter a valid non-negative taurine value." }
-        if hasInvalidSugar { return "Enter a valid non-negative sugar value." }
+        if hasInvalidCaffeine { return NutritionMetric.caffeine.inputMessage }
+        if hasInvalidTaurine { return NutritionMetric.taurine.inputMessage }
+        if hasInvalidSugar { return NutritionMetric.sugar.inputMessage }
         if hasInvalidSize { return "Enter a whole custom size greater than 0ml." }
         return nil
     }
@@ -286,13 +286,14 @@ struct CanFormView: View {
         hasNonEmptyInput(customPriceText) && (parsedPrice == nil || (parsedPrice ?? 0) < 0)
     }
     private var hasInvalidCaffeine: Bool {
-        hasNonEmptyInput(customCaffeineText) && (parsedCaffeineMilligrams == nil || (parsedCaffeineMilligrams ?? 0) < 0)
+        // Forms and backup restore share the same bounds, including explicit zero and blank input.
+        !NutritionMetric.caffeine.isValidInput(customCaffeineText)
     }
     private var hasInvalidTaurine: Bool {
-        hasNonEmptyInput(customTaurineText) && (parsedTaurineMilligrams == nil || (parsedTaurineMilligrams ?? 0) < 0)
+        !NutritionMetric.taurine.isValidInput(customTaurineText)
     }
     private var hasInvalidSugar: Bool {
-        hasNonEmptyInput(customSugarText) && (parsedSugarGrams == nil || (parsedSugarGrams ?? 0) < 0)
+        !NutritionMetric.sugar.isValidInput(customSugarText)
     }
     private var hasInvalidSize: Bool {
         hasNonEmptyInput(customSizeText) && (parsedSizeMilliliters == nil || (parsedSizeMilliliters ?? 0) <= 0)
@@ -1437,9 +1438,10 @@ struct CanFormView: View {
                 .sippedNumberKeyboard()
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customCaffeine)
+                .accessibilityIdentifier("can.form.caffeine")
 
                 if hasInvalidCaffeine {
-                    numericValidationLabel("Use a non-negative whole number of milligrams.")
+                    numericValidationLabel(NutritionMetric.caffeine.inputMessage)
                 }
 
                 TextField(
@@ -1452,9 +1454,10 @@ struct CanFormView: View {
                 .sippedNumberKeyboard()
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customTaurine)
+                .accessibilityIdentifier("can.form.taurine")
 
                 if hasInvalidTaurine {
-                    numericValidationLabel("Use a non-negative whole number of milligrams.")
+                    numericValidationLabel(NutritionMetric.taurine.inputMessage)
                 }
             }
         }
@@ -1472,9 +1475,10 @@ struct CanFormView: View {
             .sippedNumberKeyboard()
             .sippedNumericInputTraits()
             .focused($focusedField, equals: .customSugar)
+            .accessibilityIdentifier("can.form.sugar")
 
             if hasInvalidSugar {
-                numericValidationLabel("Use a non-negative whole number of grams.")
+                numericValidationLabel(NutritionMetric.sugar.inputMessage)
             }
         }
     }
@@ -2414,15 +2418,15 @@ struct CanFormView: View {
     }
 
     private var parsedCaffeineMilligrams: Int? {
-        parsedInteger(from: customCaffeineText)
+        NutritionMetric.caffeine.parsedInput(customCaffeineText)
     }
 
     private var parsedTaurineMilligrams: Int? {
-        parsedInteger(from: customTaurineText)
+        NutritionMetric.taurine.parsedInput(customTaurineText)
     }
 
     private var parsedSugarGrams: Int? {
-        parsedInteger(from: customSugarText)
+        NutritionMetric.sugar.parsedInput(customSugarText)
     }
 
     private var parsedSizeMilliliters: Int? {

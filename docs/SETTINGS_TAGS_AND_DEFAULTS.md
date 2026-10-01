@@ -44,6 +44,11 @@ Price uses the drink's brand-scoped overall default when no personal value exist
 brand's size is the starter preset for a new user-managed drink; a saved drink continues retaining
 its own size. Edition nutrition and completion totals remain on the Edition tag model.
 
+Drink nutrition entry, Edition controls, and backup restore share inclusive numeric bounds:
+0–10,000mg caffeine, 0–100,000mg taurine, and 0–1,000g sugar. Unsafe saved Edition values produce a
+warning and a bounded control display without changing the stored default until it is edited or
+reset. See [Nutrition numeric contract](NUTRITION_VALUES.md).
+
 ## Backup compatibility
 
 Drink-level context arrays remain in the collection backup payload. The optional context catalogue

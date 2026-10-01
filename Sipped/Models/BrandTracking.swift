@@ -116,7 +116,8 @@ nonisolated struct BrandTrackingAggregate: Equatable, Sendable {
   // Monster's legacy global defaults and become misleading in an all-brand report.
   let knownSpend: Double
   let spendRecordCount: Int
-  let knownCaffeineMilligrams: Int
+  // Unsafe explicit values make only this total unavailable, preserving the tracking summary.
+  let knownCaffeineMilligrams: Int?
   let caffeineRecordCount: Int
 }
 
@@ -143,7 +144,7 @@ nonisolated enum BrandTrackingCalculator {
       averageRating: ratings.isEmpty ? nil : ratings.reduce(0, +) / Double(ratings.count),
       knownSpend: prices.reduce(0, +),
       spendRecordCount: prices.count,
-      knownCaffeineMilligrams: caffeine.reduce(0, +),
+      knownCaffeineMilligrams: NutritionMetric.caffeine.total(caffeine.map { Optional($0) }),
       caffeineRecordCount: caffeine.count
     )
   }

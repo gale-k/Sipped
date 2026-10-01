@@ -339,9 +339,10 @@ nonisolated struct StatsAnalysisOutput: Sendable {
     let flavourTagCount: Int
     let editionTagCount: Int
     let specialTagCount: Int
-    let totalCaffeineMilligrams: Int
-    let totalTaurineMilligrams: Int
-    let totalSugarGrams: Int
+    // nil marks invalid persisted nutrition or an unrepresentable total, distinct from zero.
+    let totalCaffeineMilligrams: Int?
+    let totalTaurineMilligrams: Int?
+    let totalSugarGrams: Int?
     let totalEstimatedSpend: Double
     let statusBreakdown: [StatusBucket]
     let flavourBreakdown: [CategoryBucket]
@@ -371,9 +372,10 @@ struct StatsSnapshot {
     let flavourTagCount: Int
     let editionTagCount: Int
     let specialTagCount: Int
-    let totalCaffeineMilligrams: Int
-    let totalTaurineMilligrams: Int
-    let totalSugarGrams: Int
+    // Preserve unavailable values when rebinding cached analysis to live model identities.
+    let totalCaffeineMilligrams: Int?
+    let totalTaurineMilligrams: Int?
+    let totalSugarGrams: Int?
     let totalEstimatedSpend: Double
     let statusBreakdown: [StatusBucket]
     let flavourBreakdown: [CategoryBucket]
@@ -567,9 +569,10 @@ nonisolated enum StatsAnalysisCalculator {
             specialTagCount: Set(filteredRecords.flatMap {
                 $0.specialTags.map(\.persistentModelID)
             }).count,
-            totalCaffeineMilligrams: consumedSnapshots.compactMap(\.caffeineMilligrams).reduce(0, +),
-            totalTaurineMilligrams: consumedSnapshots.compactMap(\.taurineMilligrams).reduce(0, +),
-            totalSugarGrams: consumedSnapshots.compactMap(\.sugarGrams).reduce(0, +),
+            // Validate saved inputs as well as the sum, so old malformed backups cannot trap Stats.
+            totalCaffeineMilligrams: NutritionMetric.caffeine.total(consumedSnapshots.map(\.caffeineMilligrams)),
+            totalTaurineMilligrams: NutritionMetric.taurine.total(consumedSnapshots.map(\.taurineMilligrams)),
+            totalSugarGrams: NutritionMetric.sugar.total(consumedSnapshots.map(\.sugarGrams)),
             totalEstimatedSpend: filteredRecords.filter { $0.status != .wishlist }
                 .compactMap(\.price).reduce(0, +),
             statusBreakdown: statusBreakdown,
