@@ -1,10 +1,9 @@
 import XCTest
 @testable import Sipped
 
-// The production protocol inherits MainActor isolation. Keep this test double on the same actor
-// so the complete unit target can compile while still exercising asynchronous notification calls.
-@MainActor
-final class MockAchievementNotificationCentre: AchievementNotificationCentreClient {
+// The mock owns its mutable permission and scheduling state on an independent actor. Async
+// protocol calls cross this boundary instead of moving the mock's state onto MainActor.
+actor MockAchievementNotificationCentre: AchievementNotificationCentreClient {
     var status: AchievementNotificationAuthorisationStatus
     var requestCount = 0
     var scheduledIDs: [AchievementInstanceID] = []
@@ -25,8 +24,10 @@ final class MockAchievementNotificationCentre: AchievementNotificationCentreClie
 
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         if let schedulingError { throw schedulingError }
-        // Achievement metadata and mock state now share the protocol's MainActor boundary.
-        scheduledIDs.append(achievement.id)
+        // Achievement metadata remains MainActor-isolated; bring only its Sendable identity back
+        // to this actor before recording the request in the mock's protected state.
+        let instanceID = await MainActor.run { achievement.id }
+        scheduledIDs.append(instanceID)
         requestIdentifiers.append(requestIdentifier)
     }
 }
@@ -107,6 +108,37 @@ final class AchievementNotificationIntegrationTests: XCTestCase {
         XCTAssertEqual(identifiers[0], "achievement.brand.monster-energy.collector")
         XCTAssertEqual(identifiers[1], "achievement.brand.red-bull.collector")
         XCTAssertEqual(identifiers[2], identifiers[0])
+    }
+
+    func testConcurrentSchedulingPreservesEveryMockRequest() async throws {
+        // Exercise the existential client's convenience overload from outside MainActor while
+        // requests compete for the mock actor; each request must be recorded exactly once.
+        let centre = MockAchievementNotificationCentre(status: .authorised)
+        let unlocked = achievement(.firstSip)
+        try await Self.scheduleConcurrently(unlocked, using: centre, requestCount: 20)
+
+        let scheduledIDs = await centre.scheduledIDs
+        let requestIdentifiers = await centre.requestIdentifiers
+        XCTAssertEqual(scheduledIDs, Array(repeating: unlocked.id, count: 20))
+        XCTAssertEqual(requestIdentifiers.count, 20)
+        XCTAssertTrue(requestIdentifiers.allSatisfy { $0 == nil })
+    }
+
+    private nonisolated static func scheduleConcurrently(
+        _ achievement: Achievement,
+        using client: any AchievementNotificationCentreClient,
+        requestCount: Int
+    ) async throws {
+        // A nonisolated caller verifies that the client contract does not require MainActor;
+        // the task group also waits for every independently scheduled request before assertions.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<requestCount {
+                group.addTask {
+                    try await client.schedule(achievement: achievement)
+                }
+            }
+            try await group.waitForAll()
+        }
     }
 
     func testVersionedPayloadPreservesScopeAndRejectsMalformedRoutes() {
