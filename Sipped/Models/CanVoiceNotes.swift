@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import SwiftData
@@ -58,17 +59,118 @@ nonisolated enum CanVoiceNotePolicy {
   static let maximumDuration: TimeInterval = 5 * 60
   static let maximumEncodedByteCount = 8 * 1_024 * 1_024
   static let fileExtension = "m4a"
+  // Recorder timers and AAC packet padding can differ slightly from the decoded frame duration.
+  static let durationTolerance: TimeInterval = 0.25
+
+  // Only this policy can create a prepared recording. The editor can stage it on MainActor
+  // without decoding the same file again or exposing an unchecked bytes/duration shortcut.
+  struct PreparedRecording: Sendable {
+    let data: Data
+    let durationMilliseconds: Int64
+    fileprivate init(data: Data, durationMilliseconds: Int64) {
+      self.data = data
+      self.durationMilliseconds = durationMilliseconds
+    }
+  }
+
+  static func prepareRecording(at url: URL) async throws -> PreparedRecording {
+    // Read and decode on a worker; propagate cancellation so a dismissed editor cannot publish
+    // late audio. The caller owns the recorder file until this worker has finished reading it.
+    let worker = Task.detached(priority: .userInitiated) {
+      let data = try Data(contentsOf: url)
+      try validateEncodedData(data)
+      try Task.checkCancellation()
+      // Recorder timer updates can lag during automatic completion. The closed media, rather
+      // than the last UI timer tick, determines a newly recorded note's saved duration.
+      let duration = try decodedDuration(data: data)
+      guard duration <= maximumDuration + durationTolerance else { throw CanVoiceNoteError.tooLong }
+      return PreparedRecording(data: data,
+        durationMilliseconds: try storedDurationMilliseconds(duration))
+    }
+    return try await withTaskCancellationHandler {
+      let recording = try await worker.value
+      try Task.checkCancellation()
+      return recording
+    } onCancel: { worker.cancel() }
+  }
 
   static func validated(data: Data, duration: TimeInterval) throws -> (Data, Int64) {
-    guard !data.isEmpty, duration > 0 else { throw CanVoiceNoteError.emptyRecording }
-    guard duration <= maximumDuration + 0.25 else { throw CanVoiceNoteError.tooLong }
+    guard duration.isFinite else { throw CanVoiceNoteError.corruptRecording }
+    guard duration > 0 else { throw CanVoiceNoteError.emptyRecording }
+    guard duration <= maximumDuration + durationTolerance else { throw CanVoiceNoteError.tooLong }
+    try validateEncodedData(data)
+    try Task.checkCancellation()
+    let actualDuration = try decodedDuration(data: data)
+    guard actualDuration <= maximumDuration + durationTolerance else { throw CanVoiceNoteError.tooLong }
+    guard abs(actualDuration - duration) <= durationTolerance else {
+      throw CanVoiceNoteError.corruptRecording
+    }
+    // Keep compatible recorder metadata within the tolerance so old valid backups remain exact
+    // imports. Clamp a timer's tiny limit overrun to the five-minute portable backup boundary.
+    return (Data(data), try storedDurationMilliseconds(duration))
+  }
+
+  private static func storedDurationMilliseconds(_ duration: TimeInterval) throws -> Int64 {
+    // Active backup notes require a positive millisecond duration. Reject sub-millisecond values
+    // that round to zero rather than staging audio that cannot later round-trip through a backup.
+    let milliseconds = Int64((min(duration, maximumDuration) * 1_000).rounded())
+    guard milliseconds > 0 else { throw CanVoiceNoteError.emptyRecording }
+    return milliseconds
+  }
+
+  private static func validateEncodedData(_ data: Data) throws {
+    guard !data.isEmpty else { throw CanVoiceNoteError.emptyRecording }
     guard data.count <= maximumEncodedByteCount else { throw CanVoiceNoteError.tooLarge }
-    // Recorder output and imported backup assets must be MPEG-4 audio containers. Checking the
-    // standard box marker rejects empty/arbitrary bytes before they can reach AVAudioPlayer.
+    // The marker is only a cheap format preflight. A header alone proves nothing about audio.
     guard data.count >= 12, data.subdata(in: 4..<8) == Data("ftyp".utf8) else {
       throw CanVoiceNoteError.corruptRecording
     }
-    return (Data(data), Int64((duration * 1_000).rounded()))
+  }
+
+  private static func decodedDuration(data: Data) throws -> TimeInterval {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("sipped-voice-validation-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                              attributes: [.posixPermissions: 0o700])
+      let url = directory.appendingPathComponent("audio.m4a")
+      try data.write(to: url, options: .atomic)
+      let file = try AVAudioFile(forReading: url)
+      let format = file.processingFormat
+      guard file.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC,
+            format.sampleRate.isFinite, format.sampleRate > 0,
+            format.channelCount > 0, format.channelCount <= 2,
+            file.length > 0,
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_096) else {
+        throw CanVoiceNoteError.corruptRecording
+      }
+      let maximumFrames = (maximumDuration + durationTolerance) * format.sampleRate
+      guard Double(file.length) <= maximumFrames else { throw CanVoiceNoteError.tooLong }
+      var decodedFrames: Int64 = 0
+      // Decode the entire stream in bounded buffers: opening a player or decoding just its first
+      // packet can miss truncation or corrupt packets later in a recording. Never play the audio.
+      while decodedFrames < file.length {
+        try Task.checkCancellation()
+        // AVAudioFile can throw a nil-error wrapper when read after its final frame. Request only
+        // the remaining frames and treat an early zero-frame read as truncation instead of EOF.
+        let remaining = AVAudioFrameCount(min(Int64(buffer.frameCapacity), file.length - decodedFrames))
+        try file.read(into: buffer, frameCount: remaining)
+        guard buffer.frameLength > 0 else { throw CanVoiceNoteError.corruptRecording }
+        decodedFrames += Int64(buffer.frameLength)
+        guard Double(decodedFrames) <= maximumFrames else { throw CanVoiceNoteError.tooLong }
+      }
+      guard decodedFrames > 0, decodedFrames == file.length else {
+        throw CanVoiceNoteError.corruptRecording
+      }
+      return Double(decodedFrames) / format.sampleRate
+    } catch let error as CanVoiceNoteError {
+      throw error
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw CanVoiceNoteError.corruptRecording
+    }
   }
 
   static func stableIdentity(canSyncID: UUID) -> UUID {
@@ -164,13 +266,24 @@ enum CanVoiceNoteStore {
     replacing current: CanVoiceNoteValue?
   ) throws -> CanVoiceNoteValue {
     let validated = try CanVoiceNotePolicy.validated(data: data, duration: duration)
-    if current?.playableData == validated.0,
-       current?.durationMilliseconds == validated.1 { return current! }
+    return stagedReplacement(
+      CanVoiceNotePolicy.PreparedRecording(data: validated.0, durationMilliseconds: validated.1),
+      replacing: current
+    )
+  }
+
+  static func stagedReplacement(
+    _ recording: CanVoiceNotePolicy.PreparedRecording,
+    replacing current: CanVoiceNoteValue?
+  ) -> CanVoiceNoteValue {
+    // Prepared audio has already passed the background decoder; only mutation metadata is staged.
+    if current?.playableData == recording.data,
+       current?.durationMilliseconds == recording.durationMilliseconds { return current! }
     return CanVoiceNoteValue(
       revision: UUID(),
       mutationRevision: (current?.mutationRevision ?? -1) + 1,
-      data: validated.0,
-      durationMilliseconds: validated.1,
+      data: recording.data,
+      durationMilliseconds: recording.durationMilliseconds,
       isRemoved: false
     )
   }

@@ -12,6 +12,7 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   enum RecordingState: Equatable {
     case idle
     case recording
+    case preparing
     case interrupted(String)
   }
 
@@ -22,12 +23,17 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   @Published private(set) var playbackDuration: TimeInterval = 0
   @Published var message: String?
 
-  var onRecordingPrepared: ((Data, TimeInterval) -> Void)?
+  var onRecordingPrepared: ((CanVoiceNotePolicy.PreparedRecording) -> Void)?
+
+  // Saving or replacing must wait until the captured file has passed the background decoder.
+  var isBusy: Bool { recordingState == .recording || recordingState == .preparing }
 
   private var recorder: AVAudioRecorder?
   private var player: AVAudioPlayer?
   private var timerTask: Task<Void, Never>?
   private var playbackTimerTask: Task<Void, Never>?
+  private var preparationTask: Task<Void, Never>?
+  private var preparationID: UUID?
   private var recordingURL: URL?
   private var playbackURL: URL?
   private let permissionRequest: (() async -> Bool)?
@@ -57,12 +63,13 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   deinit {
     timerTask?.cancel()
     playbackTimerTask?.cancel()
+    preparationTask?.cancel()
     if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
     if let playbackURL { try? FileManager.default.removeItem(at: playbackURL) }
   }
 
   func startRecording() async {
-    guard recordingState != .recording else { return }
+    guard !isBusy else { return }
     stopPlayback()
     guard await requestMicrophonePermission() else {
       message = "Microphone access is needed only to record a private voice note. You can enable it in System Settings."
@@ -181,6 +188,11 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   }
 
   func cancelAll() {
+    // Invalidate the completion as well as cancelling its worker: a decoder can finish just as
+    // the editor closes, and that obsolete result must never replace the person's saved note.
+    preparationID = nil
+    preparationTask?.cancel()
+    preparationTask = nil
     if recordingState == .recording {
       recorder?.delegate = nil
       recorder?.stop()
@@ -191,7 +203,10 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
 
   nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder,
                                                     successfully flag: Bool) {
+    let recorderID = ObjectIdentifier(recorder)
     Task { @MainActor in
+      // A queued delegate callback from a discarded recorder cannot finalise a newer session.
+      guard let current = self.recorder, ObjectIdentifier(current) == recorderID else { return }
       if flag {
         finishRecording(
           interruptionMessage: nil,
@@ -215,7 +230,7 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
   ) {
     timerTask?.cancel()
     timerTask = nil
-    let duration = Self.resolvedRecordingDuration(
+    elapsed = Self.resolvedRecordingDuration(
       recorderCurrentTime: 0,
       elapsed: elapsed,
       capturedDuration: capturedDuration
@@ -223,19 +238,29 @@ final class VoiceNoteSessionController: NSObject, ObservableObject, AVAudioRecor
     recorder = nil
     deactivateRecordingSession()
     guard let url = recordingURL else { return }
-    defer {
-      try? FileManager.default.removeItem(at: url)
-      recordingURL = nil
-    }
-    do {
-      let data = try Data(contentsOf: url)
-      let validated = try CanVoiceNotePolicy.validated(data: data, duration: duration)
-      recordingState = interruptionMessage.map(RecordingState.interrupted) ?? .idle
-      message = interruptionMessage
-      onRecordingPrepared?(validated.0, TimeInterval(validated.1) / 1_000)
-    } catch {
-      recordingState = .idle
-      message = error.localizedDescription
+    recordingURL = nil
+    recordingState = .preparing
+    let requestID = UUID()
+    preparationID = requestID
+    preparationTask = Task { [weak self] in
+      // This task owns the closed recorder file until decoding finishes, including cancellation.
+      defer { try? FileManager.default.removeItem(at: url) }
+      do {
+        let recording = try await CanVoiceNotePolicy.prepareRecording(at: url)
+        guard !Task.isCancelled, let self, self.preparationID == requestID else { return }
+        self.preparationID = nil
+        self.preparationTask = nil
+        self.recordingState = interruptionMessage.map(RecordingState.interrupted) ?? .idle
+        self.elapsed = TimeInterval(recording.durationMilliseconds) / 1_000
+        self.message = interruptionMessage
+        self.onRecordingPrepared?(recording)
+      } catch {
+        guard !Task.isCancelled, let self, self.preparationID == requestID else { return }
+        self.preparationID = nil
+        self.preparationTask = nil
+        self.recordingState = .idle
+        self.message = error.localizedDescription
+      }
     }
   }
 
@@ -383,7 +408,11 @@ struct VoiceNoteEditorSection: View {
         .font(.caption)
         .foregroundStyle(SippedThemeColor.secondaryText)
 
-      if controller.recordingState == .recording {
+      if controller.recordingState == .preparing {
+        // The old note stays staged until this finishes; controls cannot race the new result.
+        ProgressView("Checking voice note…")
+          .accessibilityIdentifier("can-form.voice-note.preparing")
+      } else if controller.recordingState == .recording {
         Text("Recording · \(Duration.seconds(controller.elapsed).formatted(.time(pattern: .minuteSecond)))")
           .accessibilityIdentifier("can-form.voice-note.recording-state")
         Button(role: .destructive) { controller.stopRecording() } label: {
@@ -420,10 +449,8 @@ struct VoiceNoteEditorSection: View {
       }
     }
     .onAppear {
-      controller.onRecordingPrepared = { data, duration in
-        do { value = try CanVoiceNoteStore.stagedReplacement(data: data, duration: duration,
-                                                             replacing: value) }
-        catch { controller.message = error.localizedDescription }
+      controller.onRecordingPrepared = { recording in
+        value = CanVoiceNoteStore.stagedReplacement(recording, replacing: value)
       }
     }
     .onChange(of: scenePhase) { _, phase in

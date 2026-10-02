@@ -29,6 +29,12 @@ identical immutable entries. `photoFilename` must name an existing safe `images/
 
 V18 active voice notes use `audio/voice-<Can UUID>-<SHA-256>.m4a`. The JSON stores duration,
 revision, mutation revision and removal state. A tombstone has no filename or audio bytes.
+Active notes must decode completely as AAC, stay within 8 MiB and five minutes, and have metadata
+within 250 ms of the decoded duration. The tolerance accommodates recorder timing and AAC padding;
+portable metadata remains capped at 300,000 ms. Header-only files, unusable streams, truncation and
+misleading durations reject the whole archive. Background analysis and restore preflight validate
+audio before any imported preferences, history or collection data change, and the commit worker
+rechecks staged bytes and metadata. See [Private voice notes](PRIVATE_VOICE_NOTES.md).
 
 ## Export scopes
 
