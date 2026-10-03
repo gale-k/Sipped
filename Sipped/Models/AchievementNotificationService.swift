@@ -162,21 +162,28 @@ nonisolated struct AchievementNotificationPayload: Equatable, Sendable {
     }
 }
 
-// A narrow client protocol lets tests model permission decisions without displaying a system prompt.
-protocol AchievementNotificationCentreClient: Sendable {
+// The asynchronous Sendable boundary supports clients on their own actor instead of inheriting
+// the target's MainActor default. Each conformer keeps its state on its chosen actor.
+nonisolated protocol AchievementNotificationCentreClient: Sendable {
     func authorisationStatus() async -> AchievementNotificationAuthorisationStatus
     func requestAuthorisation() async throws -> Bool
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws
 }
 
 extension AchievementNotificationCentreClient {
-    // Production deliveries keep the stable achievement identifier; debug tests can override it so repeated taps remain visible.
-    func schedule(achievement: Achievement) async throws {
+    // This convenience call shares the client's nonisolated boundary and awaits its conformer;
+    // production keeps stable IDs while debug tests can supply unique request identifiers.
+    nonisolated func schedule(achievement: Achievement) async throws {
         try await schedule(achievement: achievement, requestIdentifier: nil)
     }
 }
 
+// Keep production notification construction and achievement metadata access on MainActor even
+// though the asynchronous client interface can also be implemented by an independent actor.
+// Explicit method annotations retain that boundary when satisfying nonisolated requirements.
+@MainActor
 struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreClient {
+    @MainActor
     func authorisationStatus() async -> AchievementNotificationAuthorisationStatus {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
@@ -189,11 +196,13 @@ struct SystemAchievementNotificationCentreClient: AchievementNotificationCentreC
         }
     }
 
+    @MainActor
     func requestAuthorisation() async throws -> Bool {
         // Sipped only presents readable achievement alerts, so it requests no unused capabilities.
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
+    @MainActor
     func schedule(achievement: Achievement, requestIdentifier: String?) async throws {
         let content = UNMutableNotificationContent()
         content.title = "🏆 Achievement Unlocked"
