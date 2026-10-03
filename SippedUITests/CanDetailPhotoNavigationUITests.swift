@@ -227,6 +227,8 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         sleep(2)
         XCTAssertTrue(recordingState.exists)
         XCTAssertTrue(recordingState.label.hasPrefix("Recording ·"))
+        // Save must wait for the recording and its background validation to finish.
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
 
         app.buttons["Stop Recording"].tap()
         // Simulator microphone input can be silent or unavailable, so playback is covered by the
@@ -235,7 +237,27 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Stop Recording"].exists)
         #else
         // A physical-device run has a real microphone and must produce a playable staged note.
-        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+        app.buttons["Play"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
+        app.buttons["Pause"].tap()
+        // Persist and reopen the real microphone recording in the isolated UI-test collection.
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        scrollToElement(app.buttons["Replace"], in: app)
+        app.buttons["Replace"].tap()
+        XCTAssertTrue(recordingState.waitForExistence(timeout: 5))
+        sleep(2)
+        app.buttons["Stop Recording"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        scrollToElement(app.buttons["Play"], in: app)
+        app.buttons["Play"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
         #endif
         app.buttons["Cancel"].tap()
     }

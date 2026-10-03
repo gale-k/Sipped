@@ -54,9 +54,14 @@ no packaging graph, so newly restored physical records remain unassigned; a lega
 replacement also clears assignments in that replaced scope rather than inventing metadata.
 
 V18 structural validation runs before model mutation. Duplicate stable IDs, malformed photo order
-or primary state, unsafe or missing photo/audio attachments, corrupt or overlong voice notes, more than one live packaging link
+or primary state, unsafe or missing photo/audio attachments, undecodable AAC streams, voice-note
+durations that exceed five minutes or disagree with decoded media beyond the 250 ms tolerance,
+more than one live packaging link
 for a Can, missing definitions or physical records, unresolved/deleted links, catalogue identity
 mismatches and cross-brand/cross-family ownership all fail closed.
+Voice-note validation runs on workers during analysis, before imported preferences/history are
+published, and before the commit context is created. Metadata-only removal tombstones bypass
+audio decoding; versions 13–17 retain their existing lack of voice-note intent.
 
 ### Replace backup scope
 

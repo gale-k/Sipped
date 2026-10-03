@@ -193,7 +193,8 @@ struct CanFormView: View {
         return "Personal nutrition values are optional. Leave any value blank when it is unknown."
     }
     private var isSaveDisabled: Bool {
-        requiredFieldsRemaining > 0 || formValidationMessage != nil
+        // Wait for recorder finalization so Save cannot commit while a replacement is unchecked.
+        requiredFieldsRemaining > 0 || formValidationMessage != nil || voiceNoteController.isBusy
     }
 
     private var selectedStoredPackagingVariant: PackagingVariant? {
@@ -2011,6 +2012,7 @@ struct CanFormView: View {
     }
 
     private func save() {
+        guard !voiceNoteController.isBusy else { return }
         endTextInputSession()
         loadPackagingSelectionIfNeeded()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)

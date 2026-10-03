@@ -2492,6 +2492,9 @@ struct SettingsView: View {
                 replacingPackagingConflictIDs: replacingPackagingConflictIDs,
                 mode: mode
             )
+            // Reject undecodable or mismatched staged audio off MainActor before preference,
+            // notification-history or collection mutations can begin.
+            try await BackupRestorer.validateVoiceNotesInBackground(commitPlan)
             try Task.checkCancellation()
             guard !changeMonitor.hasObservedSave, !modelContext.hasChanges else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis

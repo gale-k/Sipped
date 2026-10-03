@@ -1012,6 +1012,9 @@
     "Checking collection…" : {
 
     },
+    "Checking voice note…" : {
+      "comment" : "Shown while the recorded AAC audio is validated before it can be saved."
+    },
     "Checking your matching history…" : {
 
     },

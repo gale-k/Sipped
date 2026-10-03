@@ -501,11 +501,15 @@ enum CollectionExporter {
             }
             if version >= 18, let voiceNote = can.voiceNote {
                 let filename: String?
+                var durationMilliseconds = voiceNote.isRemoved ? 0 : voiceNote.durationMilliseconds
                 if let data = voiceNote.data, !voiceNote.isRemoved {
                     let validated = try CanVoiceNotePolicy.validated(
                         data: data,
                         duration: TimeInterval(voiceNote.durationMilliseconds) / 1_000
                     )
+                    // Older recorder metadata can exceed the cap by the accepted timing tolerance.
+                    // Export the policy's bounded duration so the archive is readable on restore.
+                    durationMilliseconds = validated.1
                     let audioHash = SHA256.hash(data: validated.0)
                         .map { String(format: "%02x", $0) }.joined()
                     let path = "audio/voice-\(can.syncID.uuidString.lowercased())-\(audioHash).m4a"
@@ -520,7 +524,7 @@ enum CollectionExporter {
                 export.voiceNote = CanVoiceNoteExport(
                     revision: voiceNote.revision,
                     mutationRevision: voiceNote.mutationRevision,
-                    durationMilliseconds: voiceNote.isRemoved ? 0 : voiceNote.durationMilliseconds,
+                    durationMilliseconds: durationMilliseconds,
                     isRemoved: voiceNote.isRemoved,
                     filename: filename,
                     base64: nil
@@ -3272,6 +3276,13 @@ nonisolated enum BackupRestorer {
             try validateNutrition(can)
         }
         for tag in analysis.export.tagNutrition { try validateNutrition(tag) }
+        // The synchronous compatibility API also rejects forged analyses before touching tags or
+        // deleting records. The app's Settings flow uses the detached preflight below instead.
+        try validateVoiceNotes(
+            cans: analysis.export.cans + analysis.newCans.map(\.0) + analysis.duplicates.map(\.incoming),
+            version: analysis.export.version,
+            notes: analysis.voiceNotesByCanID
+        )
         let supportsPackaging = contextSupportsPackaging(context)
         let existingFamilies = supportsPackaging
             ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
@@ -3372,6 +3383,80 @@ nonisolated enum BackupRestorer {
         )
 
         return count
+    }
+
+    nonisolated static func validateVoiceNotesInBackground(
+        _ plan: BackupRestoreCommitPlan
+    ) async throws {
+        // Settings must finish audio preflight before publishing any imported preferences/history.
+        let worker = Task.detached(priority: .userInitiated) {
+            try validateVoiceNotes(
+                cans: plan.export.cans + plan.newCans.map(\.incoming) + plan.replacements.map(\.incoming),
+                version: plan.export.version,
+                notes: plan.voiceNotesByCanID
+            )
+        }
+        try await withTaskCancellationHandler {
+            try await worker.value
+            try Task.checkCancellation()
+        } onCancel: { worker.cancel() }
+    }
+
+    nonisolated private static func validateVoiceNotes(
+        cans: [CanExport],
+        version: Int,
+        notes: [UUID: CanVoiceNoteValue]
+    ) throws {
+        var validatedIDs: Set<UUID> = []
+        for can in cans {
+            try Task.checkCancellation()
+            guard let descriptor = can.voiceNote else {
+                if let id = can.syncID ?? can.id, notes[id] != nil {
+                    throw BackupRestoreError.invalidFormat("An unreviewed voice note was staged for a record.")
+                }
+                continue
+            }
+            guard version >= 18, let id = can.syncID ?? can.id, let note = notes[id],
+                  note.revision == descriptor.revision,
+                  note.mutationRevision >= 0, note.mutationRevision == descriptor.mutationRevision,
+                  note.isRemoved == descriptor.isRemoved,
+                  note.durationMilliseconds == descriptor.durationMilliseconds else {
+                throw BackupRestoreError.invalidFormat("A staged voice note differs from the backup.")
+            }
+            if descriptor.isRemoved {
+                guard note.data == nil, note.durationMilliseconds == 0,
+                      descriptor.filename == nil, descriptor.base64 == nil else {
+                    throw BackupRestoreError.invalidFormat("A removed voice note still contains audio or a duration.")
+                }
+            } else {
+                guard let data = note.data,
+                      descriptor.base64.map({ Data(base64Encoded: $0) == data }) ?? true else {
+                    throw BackupRestoreError.invalidFormat("A voice note has no matching readable audio data.")
+                }
+                // Descriptors appear in both the envelope and staged writes. Check every metadata
+                // match but decode each immutable asset only once during this preflight.
+                if !validatedIDs.contains(id) {
+                    do {
+                        let validated = try CanVoiceNotePolicy.validated(
+                            data: data, duration: note.duration
+                        )
+                        guard validated.1 == note.durationMilliseconds else {
+                            throw CanVoiceNoteError.tooLong
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        throw BackupRestoreError.invalidFormat(error.localizedDescription)
+                    }
+                }
+            }
+            validatedIDs.insert(id)
+        }
+        // An omitted descriptor/map entry must not turn a rejected replacement into a tombstone,
+        // and an extra staged asset must not add unreviewed audio to a record.
+        guard validatedIDs == Set(notes.keys) else {
+            throw BackupRestoreError.invalidFormat("The staged voice notes differ from the backup.")
+        }
     }
 
     static func commitInBackground(
@@ -3650,6 +3735,13 @@ nonisolated enum BackupRestorer {
         for tag in plan.export.tagNutrition {
             try validate(tag, backupVersion: plan.export.version)
         }
+        // Recheck the immutable audio before creating a context, including direct commit callers
+        // that bypassed ZIP analysis and Settings' preference-safe detached preflight.
+        try validateVoiceNotes(
+            cans: plan.export.cans + plan.newCans.map(\.incoming) + plan.replacements.map(\.incoming),
+            version: plan.export.version,
+            notes: plan.voiceNotesByCanID
+        )
         // Validate the actual staged writes as well as their archive envelope. This keeps the
         // background commit safe even when an in-process caller supplies a handcrafted plan.
         for can in plan.newCans.map(\.incoming) + plan.replacements.map(\.incoming) {
@@ -5763,6 +5855,8 @@ nonisolated enum BackupRestorer {
                     data: data,
                     duration: TimeInterval(note.durationMilliseconds) / 1_000
                 )
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 throw BackupRestoreError.invalidFormat(error.localizedDescription)
             }
