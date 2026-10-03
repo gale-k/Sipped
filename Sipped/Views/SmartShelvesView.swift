@@ -69,18 +69,24 @@ struct SmartShelfNameSheet: View {
         Section("Name") {
           TextField("Smart Shelf name", text: $name)
             .accessibilityIdentifier("smart-shelf.name")
-          if let error { Text(error).foregroundStyle(.red) }
+          if let error { Text(error).foregroundStyle(SippedThemeColor.dangerText) }
         }
+        .listRowBackground(SippedThemeColor.card)
         Section("Saved view") {
           Text(scopeName).font(.headline)
           Text(summary)
           Text("The shelf will always use your current collection. Saving stores this name and search privately.")
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
         }
+        .listRowBackground(SippedThemeColor.card)
       }
       #if os(macOS)
       .formStyle(.grouped)
       #endif
+      // Native Form backgrounds otherwise conceal the collection's selected theme.
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(SippedThemeColor.primaryText)
+      .sippedScreenBackground()
       .navigationTitle(title)
       .sippedInlineNavigationTitle()
       .toolbar {
@@ -96,6 +102,9 @@ struct SmartShelfNameSheet: View {
         }
       }
     }
+    .sippedThemeTint()
+    .sippedThemeResponsive()
+    .presentationBackground(SippedThemeColor.background.opacity(0.86))
     #if os(macOS)
     // A desktop sheet needs an explicit content area; Form/List otherwise collapse their
     // flexible body between the title and toolbar, hiding fields or the library's rows.
@@ -135,8 +144,10 @@ struct SmartShelvesLibraryView: View {
         if shelves.isEmpty {
           ContentUnavailableView("No Smart Shelves", systemImage: "books.vertical",
             description: Text("Set up a collection search or filter, then choose Save as Smart Shelf."))
+            .listRowBackground(SippedThemeColor.card)
         } else if matching.isEmpty {
           Text("No matching Smart Shelves")
+            .listRowBackground(SippedThemeColor.card)
         }
         ForEach(matching) { shelf in
           HStack(alignment: .top) {
@@ -150,10 +161,10 @@ struct SmartShelvesLibraryView: View {
                 Text(shelf.name).font(.headline)
                 if let recipe = shelf.criteria {
                   Text(environment.scopeName(recipe.scope)).font(.subheadline)
-                  Text(environment.summary(recipe)).font(.caption).foregroundStyle(.secondary)
+                  Text(environment.summary(recipe)).font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
                   if !environment.resolve(recipe).issues.isEmpty {
                     Label("Needs review / Waiting for data", systemImage: "exclamationmark.circle")
-                      .font(.caption).foregroundStyle(.orange)
+                      .font(.caption).foregroundStyle(SippedThemeColor.warningText)
                   }
                 } else {
                   Label("Needs review — newer definition", systemImage: "exclamationmark.circle")
@@ -186,6 +197,7 @@ struct SmartShelvesLibraryView: View {
             }
             .accessibilityLabel("Actions for \(shelf.name)")
           }
+          .listRowBackground(SippedThemeColor.card)
         }
         .onMove { offsets, destination in
           guard search.isEmpty else { return }
@@ -195,6 +207,10 @@ struct SmartShelvesLibraryView: View {
         }
         .moveDisabled(!search.isEmpty)
       }
+      // The library follows the presenting brand/global palette, including its native rows.
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(SippedThemeColor.primaryText)
+      .sippedScreenBackground()
       .searchable(text: $search, prompt: "Search Smart Shelves")
       .navigationTitle("Smart Shelves")
       .sippedInlineNavigationTitle()
@@ -230,6 +246,9 @@ struct SmartShelvesLibraryView: View {
         get: { error != nil }, set: { if !$0 { error = nil } }
       )) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
     }
+    .sippedThemeTint()
+    .sippedThemeResponsive()
+    .presentationBackground(SippedThemeColor.background.opacity(0.86))
     #if os(macOS)
     .frame(minWidth: 420, idealWidth: 560, minHeight: 420, idealHeight: 560)
     #else
@@ -279,21 +298,30 @@ struct SmartShelfRepairView: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.plain)
+            .foregroundStyle(scope == choice ? SippedThemeColor.accentText : SippedThemeColor.primaryText)
             .accessibilityAddTraits(scope == choice ? .isSelected : [])
           }
         }
+        .listRowBackground(SippedThemeColor.card)
         Section("Needs review") {
           ForEach(issues, id: \.self) { Text($0) }
           Toggle("Remove the unavailable restrictions listed above", isOn: $acceptsRemovals)
             .accessibilityIdentifier("smart-shelf.accept-repair")
           Text("This opens an unsaved working variation. The saved recipe changes only if you choose Update Shelf.")
-            .font(.footnote)
+            .font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
         }
-        if let error { Text(error).foregroundStyle(.red) }
+        .listRowBackground(SippedThemeColor.card)
+        if let error {
+          Text(error).foregroundStyle(SippedThemeColor.dangerText)
+            .listRowBackground(SippedThemeColor.card)
+        }
       }
       #if os(macOS)
       .formStyle(.grouped)
       #endif
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(SippedThemeColor.primaryText)
+      .sippedScreenBackground()
       .navigationTitle("Review Shelf")
       .sippedInlineNavigationTitle()
       .toolbar {
@@ -320,6 +348,10 @@ struct SmartShelfRepairView: View {
         }
       }
     }
+    // Resolve tint at this sheet boundary so repair controls match the inherited theme too.
+    .sippedThemeTint()
+    .sippedThemeResponsive()
+    .presentationBackground(SippedThemeColor.background.opacity(0.86))
     #if os(macOS)
     .frame(minWidth: 420, idealWidth: 520, minHeight: 360, idealHeight: 480)
     #else

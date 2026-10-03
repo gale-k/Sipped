@@ -179,3 +179,53 @@ Legacy backup absence never deletes shelves; shelf deletion never deletes collec
 Live two-device CloudKit transport and Production schema rollout were not exercised. No remote
 CloudKit schema deployment, commit, push or issue-state change was performed. The existing
 untracked `default.profraw` is preserved.
+
+## Selected-theme follow-up — 2026-10-03
+
+Smart Shelf library, save/rename and repair sheets now use the shared theme background, card,
+text and tint colours. The active-shelf banner uses semantic theme text and warning colours.
+No saved-recipe or collection behaviour changed.
+
+Two local UI runs used temporary launch overrides in the existing `SmartShelfUITests.launch`
+helper, plus screenshot attachments for save and rename. The first prepended
+`["-sippedAppTheme", "berry", "-sippedAppearanceMode", "light"]` to launch arguments. The second
+set `SIPPED_TEST_THEME_TRANSITIONS=1` and prepended `["-sippedAppearanceMode", "dark"]`, using the
+existing Aurora/Grape per-brand fixture. These temporary test edits were restored after QA.
+
+```sh
+xcodebuild -project Sipped.xcodeproj -scheme SippedUITests -configuration Debug \
+  -destination 'platform=iOS Simulator,id=B3216E36-F8E3-4BFC-8A4B-E1D203C683B9' \
+  -derivedDataPath /private/tmp/sipped-smart-shelf-theme/simulator \
+  -resultBundlePath /private/tmp/sipped-smart-shelf-theme/berry-light.xcresult \
+  -collect-test-diagnostics never \
+  -only-testing:SippedUITests/SmartShelfUITests/testRenameReorderDeleteCancelAndRelaunch test
+
+xcodebuild -project Sipped.xcodeproj -scheme SippedUITests -configuration Debug \
+  -destination 'platform=iOS Simulator,id=B3216E36-F8E3-4BFC-8A4B-E1D203C683B9' \
+  -derivedDataPath /private/tmp/sipped-smart-shelf-theme/simulator \
+  -resultBundlePath /private/tmp/sipped-smart-shelf-theme/brand-dark.xcresult \
+  -collect-test-diagnostics never \
+  -only-testing:SippedUITests/SmartShelfUITests/testRenameReorderDeleteCancelAndRelaunch \
+  -only-testing:SippedUITests/SmartShelfUITests/testWishlistDisabledAndAccessibilitySizeRetainSavedRestriction test
+
+xcodebuild -project Sipped.xcodeproj -scheme Sipped -configuration Debug \
+  -destination 'platform=macOS' \
+  -derivedDataPath /private/tmp/sipped-smart-shelf-theme/macos build
+
+SIPPED_DERIVED_DATA=/private/tmp/sipped-smart-shelf-theme/device \
+  LLVM_PROFILE_FILE=/private/tmp/sipped-smart-shelf-theme/profile-%p.profraw \
+  /Users/kai/.codex/skills/deploy-sipped-to-iphone/scripts/deploy_sipped_to_iphone.sh
+```
+
+Both UI runs reported **TEST SUCCEEDED**: one test in 65.988 seconds and two tests in 114.867
+seconds, with no failures. Inspected screenshots show Berry Pop's light palette on the library,
+save form and nested rename sheet, and the per-brand Grape dark palette on the library, rename,
+repair form and active banner. The repair sheet was also inspected at accessibility XXXL,
+including its selected scope and scrollable restriction-removal consent. The final banner text
+adjustment was included in the second UI run and both platform builds.
+
+The macOS build reported **BUILD SUCCEEDED**. Physical deployment separately confirmed
+**BUILD SUCCEEDED**, **App installed** (`Kai.Sipped`) and **Launched application with Kai.Sipped
+bundle identifier**. This confirms installation and launch, not a manual walkthrough of the
+phone's personal collection. No GitHub Actions were used. Temporary QA/build files were removed
+and the existing `default.profraw` was preserved.

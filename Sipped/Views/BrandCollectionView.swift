@@ -857,7 +857,7 @@ private struct UnifiedBrandCollectionView: View {
             .font(.caption)
         } else {
           Label("Needs review", systemImage: "exclamationmark.circle")
-            .foregroundStyle(.orange)
+            .foregroundStyle(SippedThemeColor.warningText)
         }
         FlowLayout(spacing: 8, lineSpacing: 8) { smartShelfBannerActions }
           .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
@@ -865,6 +865,8 @@ private struct UnifiedBrandCollectionView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(14)
       .sippedGlassCardStyle(cornerRadius: 18)
+      // Saved-view text shares the collection palette rather than the system text colour.
+      .foregroundStyle(SippedThemeColor.primaryText)
       .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
     }
   }
