@@ -1012,17 +1012,7 @@ private struct UnifiedBrandCollectionView: View {
           }
         }
 
-        if let brandID = selectedBrandID,
-          preferences.supports(.expeditions, for: brandID)
-        {
-          Button {
-            navigationPath.append(.expeditions(brandID))
-          } label: {
-            Label("Expedition Packs", systemImage: "person.text.rectangle.fill")
-          }
-        }
-
-        smartShelfMenuActions
+        // Keep everyday collection actions ahead of expedition and saved-view actions.
         Button { if smartShelfIssues.isEmpty { showingFilters = true } } label: {
           Label("Filter and Sort", systemImage: filter.isActive
             ? "line.3.horizontal.decrease.circle.fill"
@@ -1034,6 +1024,18 @@ private struct UnifiedBrandCollectionView: View {
             Label("Select Drinks", systemImage: "checkmark.circle")
           }
         }
+
+        if let brandID = selectedBrandID,
+          preferences.supports(.expeditions, for: brandID)
+        {
+          Button {
+            navigationPath.append(.expeditions(brandID))
+          } label: {
+            Label("Expedition Packs", systemImage: "person.text.rectangle.fill")
+          }
+        }
+
+        smartShelfMenuActions
       }
     } label: {
       Label("Collection actions", systemImage: "ellipsis.circle")
