@@ -9,6 +9,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
   let packaging: SippedV5PackagingAdoptionSnapshot?
   let photos: SippedV8PhotoAdoptionSnapshot?
   let voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?
+  var smartShelves: SippedV10SmartShelfAdoptionSnapshot? = nil
   let verification: SippedV4VerificationSnapshot
 
   @MainActor
@@ -18,12 +19,14 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: container)
     let photos = try SippedV8PhotoAdoptionSnapshot.capture(from: container)
     let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: container)
+    let smartShelves = try SippedV10SmartShelfAdoptionSnapshot.capture(from: container)
     let verification = try SippedV4VerificationSnapshot.expected(
       content: content,
       portable: portable,
       packaging: packaging,
       photoAttachments: photos,
-      voiceNotes: voiceNotes
+      voiceNotes: voiceNotes,
+      smartShelves: smartShelves
     )
     try SippedV4VerificationSnapshot.capture(from: container).verify(
       matches: verification
@@ -34,6 +37,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       packaging: packaging,
       photos: photos,
       voiceNotes: voiceNotes,
+      smartShelves: smartShelves,
       verification: verification
     )
   }
@@ -52,12 +56,13 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: context)
       let photos = try SippedV8PhotoAdoptionSnapshot.capture(from: context)
       let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: context)
+      let smartShelves = try SippedV10SmartShelfAdoptionSnapshot.capture(from: context)
       let verification = try SippedV4VerificationSnapshot.verifiedCapture(
         content: content, portable: portable, packaging: packaging, photos: photos,
-        voiceNotes: voiceNotes, context: context
+        voiceNotes: voiceNotes, smartShelves: smartShelves, context: context
       )
       return Self(content: content, portable: portable, packaging: packaging,
-        photos: photos, voiceNotes: voiceNotes, verification: verification)
+        photos: photos, voiceNotes: voiceNotes, smartShelves: smartShelves, verification: verification)
     }.value
     try Task.checkCancellation()
     guard !container.mainContext.hasChanges else {
@@ -87,6 +92,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
       in: destination,
       incomingCanIDs: Set(content.cans.map(\.syncID))
     )
+    try smartShelves?.preflight(in: destination)
     _ = try SippedV3ToV4Copy.copy(
       content,
       to: destination,
@@ -100,6 +106,7 @@ nonisolated struct SippedV4AdoptionSnapshot: Sendable {
     try packaging?.copy(to: destination)
     try photos?.copy(to: destination)
     try voiceNotes?.copy(to: destination)
+    try smartShelves?.copy(to: destination)
     try SippedV4VerificationSnapshot.capture(from: destination).verify(
       matches: verification
     )

@@ -82,6 +82,12 @@ private struct BrandCollectionAddRequest: Identifiable {
   var id: BrandID { brandID }
 }
 
+// Confirmation owns a value-only draft; dismissing it cannot create a persisted shelf.
+private struct SmartShelfSaveDraft: Identifiable {
+  let id = UUID()
+  let criteria: SmartShelfCriteria
+}
+
 enum BrandCollectionScrollRestoration {
   // Map normalized progress to a stable result index so lazy cards need not estimate pixel heights.
   static func targetIndex(progress: CGFloat, entryCount: Int) -> Int? {
@@ -94,6 +100,13 @@ enum BrandCollectionScrollRestoration {
 
 private struct UnifiedBrandCollectionView: View {
   @Environment(\.modelContext) private var modelContext
+  @Query private var smartShelfMutations: [SmartShelfMutation]
+  @Query private var smartShelfTags: [Tag]
+  @AppStorage(ContextTagCatalogueStore.storageKey) private var contextCatalogueData = Data()
+  @State private var smartShelfSession = SmartShelfSession()
+  @State private var showingSmartShelves = false
+  @State private var smartShelfSaveDraft: SmartShelfSaveDraft?
+  @State private var showingSmartShelfRepair = false
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Environment(\.dailyAppearance) private var dailyAppearance
   @Environment(\.colorScheme) private var colorScheme
@@ -146,7 +159,8 @@ private struct UnifiedBrandCollectionView: View {
   let packagingFamilies: [DrinkFamily]
   let packagingVariants: [PackagingVariant]
   let packagingLinks: [PackagingVariantLink]
-  let scope: BrandScope
+  let collectionScope: BrandScope
+  private var scope: BrandScope { smartShelfSession.scopeOverride ?? collectionScope }
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
   let manageBrands: () -> Void
@@ -198,7 +212,7 @@ private struct UnifiedBrandCollectionView: View {
     initialPresentation: BrandCollectionInitialPresentation? = nil
   ) {
     _navigationPath = navigationPath
-    self.scope = scope
+    self.collectionScope = scope
     self.activeScope = activeScope
     self.selectScope = selectScope
     self.manageBrands = manageBrands
@@ -355,6 +369,9 @@ private struct UnifiedBrandCollectionView: View {
     var hasher = Hasher()
     hasher.combine(loadIdentity)
     hasher.combine(filter)
+    hasher.combine(smartShelfSession.generation)
+    hasher.combine(smartShelfReferenceRevision)
+    hasher.combine(smartShelfIssues)
     hasher.combine(debouncedSearchText)
     hasher.combine(wishlistFeaturesEnabled)
     hasher.combine(recordSnapshotRevision)
@@ -404,12 +421,24 @@ private struct UnifiedBrandCollectionView: View {
       SippedThemeBackground()
       ScrollView {
         VStack(spacing: 14) {
+          smartShelfBanner
+          if !searchText.isEmpty, !smartShelfSession.isActive {
+            // iPhone search replaces the navigation actions while focused. Keep saving a plain
+            // search reachable without pressing the native Close button, which clears its query.
+            Button("Save as Smart Shelf", systemImage: "plus.rectangle.on.folder", action: prepareSmartShelfSave)
+              .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+              .accessibilityIdentifier("smart-shelf.save-search")
+          }
           progressSummary
           activeExpeditionSummary
           catalogueNotices
           barcodeConflictNotice
 
-          if (isLoadingCatalogue || isCapturingRecords) && overlay.entries.isEmpty {
+          if !smartShelfIssues.isEmpty {
+            ContentUnavailableView("Smart Shelf needs review", systemImage: "exclamationmark.circle",
+              description: Text(smartShelfIssues.joined(separator: "\n")))
+              .accessibilityIdentifier("smart-shelf.unavailable")
+          } else if (isLoadingCatalogue || isCapturingRecords) && overlay.entries.isEmpty {
             ProgressView("Loading collection…")
               .frame(maxWidth: .infinity, minHeight: 380)
           } else if visibleEntries.isEmpty {
@@ -460,9 +489,13 @@ private struct UnifiedBrandCollectionView: View {
     .toolbar {
       ToolbarItem(placement: .principal) {
         BrandScopeSwitcher(
-          scope: activeScope,
+          scope: scope,
           includesAllEnabled: true,
-          select: selectScope,
+          select: { selected in
+            smartShelfSession.clear()
+            smartShelfSession.scopeOverride = nil
+            selectScope(selected)
+          },
           manageBrands: manageBrands
         )
       }
@@ -483,6 +516,34 @@ private struct UnifiedBrandCollectionView: View {
       #else
       debouncedSearchText = searchText
       #endif
+    }
+    .sheet(isPresented: $showingSmartShelves) {
+      SmartShelvesLibraryView(environment: smartShelfEnvironment, apply: applySmartShelf)
+    }
+    .sheet(item: $smartShelfSaveDraft) { draft in
+      SmartShelfNameSheet(title: "Save as Smart Shelf",
+        scopeName: smartShelfEnvironment.scopeName(draft.criteria.scope),
+        summary: smartShelfEnvironment.summary(draft.criteria),
+        save: { try saveNewSmartShelf(name: $0, criteria: draft.criteria) })
+    }
+    .sheet(isPresented: $showingSmartShelfRepair) {
+      if let recipe = smartShelfSession.working {
+        SmartShelfRepairView(recipe: recipe, environment: smartShelfEnvironment) { repaired in
+          smartShelfSession.working = repaired
+          smartShelfSession.captureError = nil
+          smartShelfSession.scopeOverride = repaired.scope
+          smartShelfSession.generation &+= 1
+          filter = smartShelfEnvironment.resolve(repaired).filter
+          searchText = repaired.query
+          debouncedSearchText = repaired.query
+        }
+      }
+    }
+    .onChange(of: smartShelfReferenceRevision) { _, _ in
+      refreshSmartShelfReferences()
+    }
+    .onChange(of: searchText) { _, text in
+      if smartShelfSession.isActive { smartShelfSession.working?.query = text }
     }
     .sheet(isPresented: $showingFilters) {
       CompactBrandCollectionFilterSheet(
@@ -624,6 +685,7 @@ private struct UnifiedBrandCollectionView: View {
     }
     .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
       // A deep link or already-open filter cannot retain a now-invisible wishlist criterion.
+      guard !smartShelfSession.isActive else { return }
       filter.statuses = WishlistFeatureVisibility.sanitisedStatuses(
         filter.statuses,
         isEnabled: isEnabled
@@ -634,10 +696,11 @@ private struct UnifiedBrandCollectionView: View {
       // retain their established scroll behaviour.
       if oldFilter != newFilter {
         pendingFilterScrollProgress = collectionScrollProgress
+        captureSmartShelfWorkingFilter(newFilter)
       }
     }
     .onChange(of: scope) { oldScope, newScope in
-      guard oldScope != newScope else { return }
+      guard oldScope != newScope, !smartShelfSession.isActive else { return }
       // A brand-specific phrase should not silently constrain an unrelated brand after switching.
       // Compatible filters remain staged and the repository reconciles only unsupported values.
       searchText = ""
@@ -699,6 +762,213 @@ private struct UnifiedBrandCollectionView: View {
     }
   }
 
+  private var smartShelfRows: [SmartShelfMutationValue] {
+    smartShelfMutations.map(SmartShelfStore.value)
+  }
+
+  private var smartShelfEnvironment: SmartShelfReferenceEnvironment {
+    let facts = catalogueLoad.packsByBrand.flatMap { brand, pack in
+      pack.drinks.flatMap { drink -> [SmartShelfReference] in
+        var references: [SmartShelfReference] = []
+        if let name = drink.flavour { references.append(.init(kind: "catalogue-flavour", brandID: brand, name: name)) }
+        if let name = drink.edition { references.append(.init(kind: "catalogue-edition", brandID: brand, name: name)) }
+        return references
+      }
+    }
+    return SmartShelfReferenceEnvironment(
+      preferences: preferences,
+      tags: smartShelfTags.map {
+        SmartShelfReference(kind: $0.kindRaw, id: $0.syncID,
+          brandID: $0.kind == .special ? nil : $0.resolvedBrandID, name: $0.name)
+      },
+      contexts: ContextTagCatalogueStore.document(from: contextCatalogueData).presets.map {
+        SmartShelfReference(kind: $0.kind.rawValue, id: $0.id, name: $0.name)
+      },
+      variants: packagingVariants.filter { variant in
+        !variant.isTombstoned && packagingFamilies.contains {
+          !$0.isTombstoned && $0.familyIDRaw == variant.familyIDRaw && $0.brandIDRaw == variant.brandIDRaw
+        }
+      }.map { .init(brandID: BrandID(rawValue: $0.brandIDRaw), familyID: $0.familyIDRaw, variantID: $0.syncID) },
+      catalogueFacts: Set(facts), catalogueBrandIDs: Set(catalogueLoad.packsByBrand.keys),
+      wishlistEnabled: wishlistFeaturesEnabled
+    )
+  }
+
+  private var smartShelfIssues: [String] {
+    guard smartShelfSession.isActive else { return [] }
+    return smartShelfSession.issues(environment: smartShelfEnvironment, rows: smartShelfRows)
+  }
+
+  private var smartShelfReferenceRevision: Int {
+    guard smartShelfSession.isActive else { return 0 }
+    // Only the active recipe is resolved. Shelf counts/results are never calculated for the library.
+    var hasher = Hasher()
+    let environment = smartShelfEnvironment
+    hasher.combine(environment.tags)
+    hasher.combine(environment.contexts)
+    hasher.combine(environment.variants)
+    hasher.combine(environment.catalogueFacts)
+    hasher.combine(wishlistFeaturesEnabled)
+    hasher.combine(resultsPreferencesRevision)
+    for row in smartShelfRows { hasher.combine(row.id); hasher.combine(row.isDeleted) }
+    return hasher.finalize()
+  }
+
+  @ViewBuilder
+  private var smartShelfMenuActions: some View {
+    Button("Smart Shelves", systemImage: "books.vertical") { showingSmartShelves = true }
+      .accessibilityIdentifier("smart-shelf.library")
+    Button(smartShelfSession.isActive ? "Save as New" : "Save as Smart Shelf", systemImage: "plus.rectangle.on.folder") {
+      prepareSmartShelfSave()
+    }
+    .accessibilityIdentifier("smart-shelf.save-as")
+    if smartShelfSession.isActive {
+      Button("Update Shelf", systemImage: "checkmark.circle", action: updateSmartShelf)
+        .accessibilityIdentifier("smart-shelf.menu-update")
+        .disabled(!smartShelfSession.isModified || !smartShelfIssues.isEmpty)
+      Button("Revert", systemImage: "arrow.uturn.backward", action: revertSmartShelf)
+        .accessibilityIdentifier("smart-shelf.menu-revert")
+    }
+    Button("Clear Current View", systemImage: "xmark.circle", action: clearSmartShelfView)
+      .accessibilityIdentifier("smart-shelf.clear")
+  }
+
+  @ViewBuilder
+  private var smartShelfBanner: some View {
+    if let source = smartShelfSession.source {
+      VStack(alignment: .leading, spacing: 10) {
+        Label(source.definition?.name ?? "Smart Shelf", systemImage: "books.vertical.fill")
+          .font(.headline)
+          .accessibilityIdentifier("smart-shelf.active-name")
+        if let newest = SmartShelfMerge.winners(smartShelfRows).first(where: { $0.shelfID == source.shelfID }),
+           newest.id != source.id, !newest.isDeleted {
+          Text("The saved shelf changed. Revert to load its latest recipe, or Save as New to keep this view.")
+            .font(.footnote)
+        }
+        Text(smartShelfSession.isModified ? "Unsaved variation" : "Saved Smart Shelf")
+          .font(.subheadline.weight(.semibold))
+          .accessibilityIdentifier("smart-shelf.state")
+        if let recipe = smartShelfSession.working {
+          Text(smartShelfEnvironment.scopeName(recipe.scope))
+          Text(smartShelfEnvironment.summary(recipe)).font(.caption)
+        }
+        if smartShelfIssues.isEmpty {
+          Text(visibleEntries.isEmpty ? "No drinks match this view." : "\(visibleEntries.count) matching \(visibleEntries.count == 1 ? "drink" : "drinks")")
+            .font(.caption)
+        } else {
+          Label("Needs review", systemImage: "exclamationmark.circle")
+            .foregroundStyle(SippedThemeColor.warningText)
+        }
+        FlowLayout(spacing: 8, lineSpacing: 8) { smartShelfBannerActions }
+          .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(14)
+      .sippedGlassCardStyle(cornerRadius: 18)
+      // Saved-view text shares the collection palette rather than the system text colour.
+      .foregroundStyle(SippedThemeColor.primaryText)
+      .padding(.horizontal, SippedPrimaryContentLayout.horizontalPadding)
+    }
+  }
+
+  @ViewBuilder
+  private var smartShelfBannerActions: some View {
+    if !smartShelfIssues.isEmpty, smartShelfSession.working != nil {
+      Button("Review Shelf") { showingSmartShelfRepair = true }
+    }
+    if smartShelfSession.isModified {
+      Button("Update Shelf", action: updateSmartShelf).disabled(!smartShelfIssues.isEmpty)
+        .accessibilityIdentifier("smart-shelf.update")
+      Button("Save as New", action: prepareSmartShelfSave)
+        .accessibilityIdentifier("smart-shelf.save-as-active")
+      Button("Revert", action: revertSmartShelf).accessibilityIdentifier("smart-shelf.revert")
+    }
+    Button("Smart Shelves") { showingSmartShelves = true }
+      .accessibilityIdentifier("smart-shelf.active-library")
+    Button("Clear", action: clearSmartShelfView).accessibilityIdentifier("smart-shelf.clear-active")
+  }
+
+  private func applySmartShelf(_ row: SmartShelfMutationValue) {
+    smartShelfSession.apply(row)
+    usesInitialResults = false
+    visibleEntries = []
+    searchResponse = .empty
+    reportVisibleRecordOrder([])
+    searchText = smartShelfSession.working?.query ?? ""
+    debouncedSearchText = searchText
+    if let recipe = smartShelfSession.working { filter = smartShelfEnvironment.resolve(recipe).filter }
+    endSelection()
+  }
+
+  private func refreshSmartShelfReferences() {
+    guard let recipe = smartShelfSession.working, smartShelfSession.captureError == nil else { return }
+    let resolution = smartShelfEnvironment.resolve(recipe)
+    // A transient hydration gap blocks results; it never replaces the saved or working recipe.
+    if resolution.issues.isEmpty { filter = resolution.filter }
+  }
+
+  private func captureSmartShelfWorkingFilter(_ changed: BrandCollectionFilter) {
+    guard smartShelfSession.isActive, let working = smartShelfSession.working else { return }
+    // Programmatic application/rename resolution is already represented by the durable recipe.
+    let resolution = smartShelfEnvironment.resolve(working)
+    guard resolution.filter != changed else { return }
+    guard resolution.issues.isEmpty else {
+      saveError = "Review the unavailable shelf restrictions before editing this view."
+      filter = resolution.filter
+      return
+    }
+    do {
+      smartShelfSession.working = try smartShelfEnvironment.capture(scope: scope, query: searchText, filter: changed)
+      smartShelfSession.captureError = nil
+    } catch { smartShelfSession.captureError = error.localizedDescription }
+  }
+
+  private func prepareSmartShelfSave() {
+    do {
+      let recipe = try smartShelfSession.isActive
+        ? smartShelfSession.recipeForSaving(environment: smartShelfEnvironment, query: searchText)
+        : smartShelfEnvironment.capture(scope: scope, query: searchText, filter: filter)
+      smartShelfSaveDraft = SmartShelfSaveDraft(criteria: recipe)
+    } catch { saveError = error.localizedDescription }
+  }
+
+  private func saveNewSmartShelf(name: String, criteria: SmartShelfCriteria) throws {
+    let existing = SmartShelfMerge.shelves(try SmartShelfStore.rows(in: ModelContext(modelContext.container)))
+    let definition = SmartShelfDefinition(id: UUID(), name: name,
+      order: (existing.map(\.order).max() ?? -1) + 1, criteriaData: try criteria.encoded())
+    try SmartShelfStore.save(definition, in: modelContext)
+    if let saved = try SmartShelfStore.rows(in: ModelContext(modelContext.container)).first(where: { $0.shelfID == definition.id }) {
+      applySmartShelf(saved)
+    }
+  }
+
+  private func updateSmartShelf() {
+    guard let source = smartShelfSession.source, var definition = source.definition,
+          let recipe = smartShelfSession.working else { return }
+    do {
+      guard smartShelfIssues.isEmpty else { throw SmartShelfError.invalid(smartShelfIssues.joined(separator: "\n")) }
+      definition.criteriaData = try recipe.encoded()
+      try SmartShelfStore.save(definition, expectedEventID: source.id, in: modelContext)
+      revertSmartShelf()
+    } catch { saveError = error.localizedDescription }
+  }
+
+  private func revertSmartShelf() {
+    guard let id = smartShelfSession.source?.shelfID else { return }
+    do {
+      if let current = SmartShelfMerge.winners(try SmartShelfStore.rows(in: ModelContext(modelContext.container)))
+        .first(where: { $0.shelfID == id }) { applySmartShelf(current) }
+    } catch { saveError = error.localizedDescription }
+  }
+
+  private func clearSmartShelfView() {
+    smartShelfSession.clear()
+    smartShelfSession.scopeOverride = nil
+    filter = BrandCollectionFilter()
+    searchText = ""
+    debouncedSearchText = ""
+  }
+
   private var selectedBrandID: BrandID? {
     guard case .brand(let brandID) = scope else { return nil }
     return brandID
@@ -742,17 +1012,8 @@ private struct UnifiedBrandCollectionView: View {
           }
         }
 
-        if let brandID = selectedBrandID,
-          preferences.supports(.expeditions, for: brandID)
-        {
-          Button {
-            navigationPath.append(.expeditions(brandID))
-          } label: {
-            Label("Expedition Packs", systemImage: "person.text.rectangle.fill")
-          }
-        }
-
-        Button { showingFilters = true } label: {
+        // Keep everyday collection actions ahead of expedition and saved-view actions.
+        Button { if smartShelfIssues.isEmpty { showingFilters = true } } label: {
           Label("Filter and Sort", systemImage: filter.isActive
             ? "line.3.horizontal.decrease.circle.fill"
             : "line.3.horizontal.decrease.circle")
@@ -763,6 +1024,18 @@ private struct UnifiedBrandCollectionView: View {
             Label("Select Drinks", systemImage: "checkmark.circle")
           }
         }
+
+        if let brandID = selectedBrandID,
+          preferences.supports(.expeditions, for: brandID)
+        {
+          Button {
+            navigationPath.append(.expeditions(brandID))
+          } label: {
+            Label("Expedition Packs", systemImage: "person.text.rectangle.fill")
+          }
+        }
+
+        smartShelfMenuActions
       }
     } label: {
       Label("Collection actions", systemImage: "ellipsis.circle")
@@ -818,12 +1091,17 @@ private struct UnifiedBrandCollectionView: View {
         }
       }
 
-      Button { showingFilters = true } label: {
+      Menu { smartShelfMenuActions } label: {
+        Label("Smart Shelves", systemImage: "books.vertical")
+      }
+      .accessibilityIdentifier("smart-shelf.regular-menu")
+      Button { if smartShelfIssues.isEmpty { showingFilters = true } } label: {
         Label("Filter and sort", systemImage: filter.isActive
           ? "line.3.horizontal.decrease.circle.fill"
           : "line.3.horizontal.decrease.circle")
       }
       .accessibilityLabel("Filter and sort")
+      .accessibilityIdentifier("collection-toolbar.filter")
       .accessibilityValue("\(filter.activeFilterCount) active filters")
 
       if hasVisibleTrackedCans {
@@ -1204,7 +1482,10 @@ private struct UnifiedBrandCollectionView: View {
         .sippedMacCollectionReadableText()
     } actions: {
       if filter.isActive {
-        Button("Clear filters") { filter = BrandCollectionFilter() }
+        Button("Clear filters") {
+          if smartShelfSession.isActive { clearSmartShelfView() }
+          else { filter = BrandCollectionFilter() }
+        }
           .buttonStyle(.borderedProminent)
           .accessibilityIdentifier("collection.empty.primary-action")
       } else if let brandID = userManagedBrandID, !hasPresentationSearchQuery {
@@ -1327,6 +1608,14 @@ private struct UnifiedBrandCollectionView: View {
 
   @MainActor
   private func refreshResults() async {
+    let requestedGeneration = smartShelfSession.generation
+    guard smartShelfIssues.isEmpty else {
+      visibleEntries = []
+      searchResponse = .empty
+      reportVisibleRecordOrder([])
+      presentationReadiness.markResultsReady()
+      return
+    }
     let snapshots = recordSnapshots
     let requestedScope = scope
     let requestedPreferences = preferences
@@ -1345,10 +1634,11 @@ private struct UnifiedBrandCollectionView: View {
       filter: requestedFilter,
       searchText: requestedSearch,
       wishlistFeaturesEnabled: wishlistFeaturesEnabled,
-      preferencesRevision: resultsPreferencesRevision
+      preferencesRevision: resultsPreferencesRevision,
+      preservesCriteria: smartShelfSession.isActive
     )
     CollectionPerformanceTrace.endResultsCalculation(trace, cacheHit: result.wasCacheHit)
-    guard !Task.isCancelled else { return }
+    guard !Task.isCancelled, requestedGeneration == smartShelfSession.generation, smartShelfIssues.isEmpty else { return }
     if overlay != result.overlay { overlay = result.overlay }
     if visibleEntries != result.visibleEntries {
       visibleEntries = result.visibleEntries

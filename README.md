@@ -55,7 +55,7 @@ open. See
 [iCloud sync data contract](docs/ICLOUD_SYNC_DATA_CONTRACT.md), plus
 [iCloud sync release verification](docs/ICLOUD_SYNC_RELEASE_VERIFICATION.md).
 
-Manual ZIP backup remains available with iCloud Sync. Version 18 round-trips immutable sync
+Manual ZIP backup remains available with iCloud Sync. Version 19 round-trips Saved Smart Shelves, immutable sync
 identities, packaging-variant graphs, ordered photo galleries and private voice notes, exports only portable preferences, previews merge or scope replacement, and requires a
 verified local recovery ZIP plus a second confirmation before destructive replacement. See
 [iCloud-aware backup, import and restore](docs/ICLOUD_SYNC_BACKUP_RESTORE.md).
@@ -63,13 +63,14 @@ Consumed drink logs can also carry one [private voice note](docs/PRIVATE_VOICE_N
 five-minute recording, playback, scrubbing, conflict-safe sync and v18 backup support.
 
 The iPhone/macOS target now declares the shared `iCloud.Kai.Sipped` capability and a separately
-named private SwiftData configuration. The live runtime reaches additive V9 only after a non-destructive,
+named private SwiftData configuration. The live runtime reaches additive V10 only after a non-destructive,
 hash-verified V3-to-V4 copy; tests, previews, fixtures, migrations, recovery and visionOS remain
 explicitly local. V5 adds drink-family, packaging-variant and assignment entities without changing
 physical records; V6 adds the family's shared taste profile, and V7 adds opt-in shared Can Stories
 plus durable family/variant deletion tombstones. V8 adds independently syncable ordered photo
 attachments while retaining the established primary-photo cache. V9 adds one externally stored,
-tombstone-capable private voice-note attachment per physical drink.
+tombstone-capable private voice-note attachment per physical drink. V10 adds independently
+synchronised Smart Shelf mutation records.
 iPad also selects an explicit local store. See
 [iCloud and CloudKit setup](docs/ICLOUD_SYNC_SETUP.md).
 
@@ -140,6 +141,9 @@ Fridge-owned feature sheets, and compatibility behaviour for old state and deep 
 See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for the complete data and route contract.
 
 ### Collection
+- Save named **Smart Shelves** with reusable search, filters, ordering and brand scope; reopen,
+  update, revert, rename and organise them without changing any drinks. Definitions use private
+  managed storage and v19 backups. See [Saved Smart Shelves](docs/SAVED_SMART_SHELVES.md).
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Hide wishlist-specific controls, filters, labels, summaries, statistics, achievements and
   expedition states from **Settings → Appearance** without deleting or rewriting wishlist records

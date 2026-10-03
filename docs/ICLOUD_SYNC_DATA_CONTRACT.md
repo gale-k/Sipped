@@ -106,6 +106,7 @@ states otherwise.
 | `DrinkFamily` | Synchronised source | Exact catalogue tuples or explicit UUIDs identify one same-brand underlying drink; mutable names, barcodes and photos never establish identity. |
 | `PackagingVariant` | Synchronised source | Stable variant ID, label, optional period/year, market, note, order, archive state and mutation clock are durable collector metadata. |
 | `PackagingVariantLink` | Synchronised source | A scalar Can/family/variant assignment follows the user. Partial hydration retains its IDs and renders a neutral downloading state instead of clearing intent. |
+| `SmartShelfMutation` (V10) | Synchronised source | Explicitly saved private search/filter recipes, stable shelf/event UUIDs, order and deletion markers; [conflict and backup contract](SAVED_SMART_SHELVES.md). Unsaved queries and working variations stay transient. |
 | SwiftData `PersistentIdentifier` | Device-local implementation identity | A local object identifier is valid only inside one store. It must not be exposed as cross-device identity. |
 
 Drink history and consumption logs are not separate records in the current architecture. Their source

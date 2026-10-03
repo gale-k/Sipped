@@ -60,10 +60,16 @@ nonisolated struct ContextTagCatalogueDocument: Codable, Equatable, Sendable {
   var formatVersion: Int = currentFormatVersion
   var presets: [ContextTagPreset]
 
+  // Deterministic built-in identities survive relaunch before a custom catalogue is first saved.
+  // Existing saved UUIDs remain authoritative and are never remapped by display name.
   static let builtIn = ContextTagCatalogueDocument(
     presets:
-      CanMood.allCases.map { ContextTagPreset(kind: .mood, name: $0.rawValue.capitalized) }
-      + CanOccasion.allCases.map { ContextTagPreset(kind: .occasion, name: $0.rawValue.capitalized) }
+      CanMood.allCases.map { ContextTagPreset(
+        id: SippedPortablePreferenceIdentity.appPreference("context-preset/mood/\($0.rawValue)"),
+        kind: .mood, name: $0.rawValue.capitalized) }
+      + CanOccasion.allCases.map { ContextTagPreset(
+        id: SippedPortablePreferenceIdentity.appPreference("context-preset/occasion/\($0.rawValue)"),
+        kind: .occasion, name: $0.rawValue.capitalized) }
   )
 
   func presets(for kind: ContextTagKind) -> [ContextTagPreset] {

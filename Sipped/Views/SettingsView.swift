@@ -142,6 +142,7 @@ struct SettingsView: View {
     @Query private var packagingVariantLinks: [PackagingVariantLink]
     @Query private var photoAttachments: [CanPhotoAttachment]
     @Query private var voiceNoteAttachments: [CanVoiceNoteAttachment]
+    @Query private var smartShelfMutations: [SmartShelfMutation]
 
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
@@ -2157,6 +2158,7 @@ struct SettingsView: View {
             tags: tags,
             photoAttachments: photoAttachments,
             voiceNoteAttachments: voiceNoteAttachments,
+            smartShelfMutations: smartShelfMutations,
             expeditionPacks: expeditionPacks,
             expeditionAssociations: expeditionAssociations,
             drinkFamilies: drinkFamilies,
@@ -2326,7 +2328,8 @@ struct SettingsView: View {
                 exportDate: .now,
                 cans: [],
                 backupScope: BackupExportScope(kind: .completeApp),
-                packagingVariants: .empty
+                packagingVariants: .empty,
+                smartShelves: []
             )
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -2430,6 +2433,7 @@ struct SettingsView: View {
                     tags: tags,
                     photoAttachments: photoAttachments,
                     voiceNoteAttachments: voiceNoteAttachments,
+                    smartShelfMutations: smartShelfMutations,
                     expeditionPacks: expeditionPacks,
                     expeditionAssociations: expeditionAssociations,
                     drinkFamilies: drinkFamilies,

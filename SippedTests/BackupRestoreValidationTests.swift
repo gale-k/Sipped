@@ -86,7 +86,7 @@ final class BackupRestoreValidationTests: XCTestCase {
 
         XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("JSON"))
-            XCTAssertTrue(error.localizedDescription.contains("v13 through v18 ZIP"))
+            XCTAssertTrue(error.localizedDescription.contains("v13 through v19 ZIP"))
         }
     }
 
@@ -96,7 +96,7 @@ final class BackupRestoreValidationTests: XCTestCase {
 
         XCTAssertThrowsError(try BackupRestorer.analyze(at: url, existingCans: [])) { error in
             XCTAssertTrue(error.localizedDescription.contains("Version 12"))
-            XCTAssertTrue(error.localizedDescription.contains("versions 13 through 18 ZIP"))
+            XCTAssertTrue(error.localizedDescription.contains("versions 13 through 19 ZIP"))
         }
     }
 

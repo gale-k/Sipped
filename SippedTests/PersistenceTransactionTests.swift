@@ -78,7 +78,8 @@ final class PersistenceTransactionTests: XCTestCase {
                 cans: [incoming],
                 expeditions: ExpeditionBackupPayload(packs: [], activePackInstanceID: nil, associations: []),
                 backupScope: BackupExportScope(kind: .completeApp),
-                packagingVariants: .empty
+                packagingVariants: .empty,
+                smartShelves: []
             ),
             scope: BackupExportScope(kind: .completeApp),
             newCans: [],
@@ -118,7 +119,8 @@ final class PersistenceTransactionTests: XCTestCase {
                 exportDate: .now,
                 cans: [incoming],
                 backupScope: BackupExportScope(kind: .completeApp),
-                packagingVariants: .empty
+                packagingVariants: .empty,
+                smartShelves: []
             ),
             scope: BackupExportScope(kind: .completeApp),
             newCans: [(incoming, nil)],
