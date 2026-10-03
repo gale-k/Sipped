@@ -199,7 +199,7 @@ final class BackupV13Tests: XCTestCase {
 
         let destination = try makeContainer()
         let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
-        XCTAssertEqual(analysis.export.version, 18)
+        XCTAssertEqual(analysis.export.version, 19)
         XCTAssertEqual(analysis.export.cans.first?.brandIDRaw, unknownBrand)
         XCTAssertEqual(analysis.export.tagNutrition.first?.brandIDRaw, unknownBrand)
         XCTAssertEqual(analysis.export.expeditions?.packs.first?.brandIDRaw, unknownBrand)
@@ -380,8 +380,8 @@ final class BackupV13Tests: XCTestCase {
     }
 
     func testNormalAndSafetyBackupsAdvanceIndependently() {
-        XCTAssertEqual(CollectionExporter.currentVersion, 18)
-        XCTAssertEqual(CollectionExporter.readableVersions, [13, 14, 15, 16, 17, 18])
+        XCTAssertEqual(CollectionExporter.currentVersion, 19)
+        XCTAssertEqual(CollectionExporter.readableVersions, [13, 14, 15, 16, 17, 18, 19])
         XCTAssertEqual(V1SafetyBackupArchive.collectionFormatVersion, 12)
     }
 

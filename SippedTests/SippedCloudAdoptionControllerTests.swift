@@ -1759,6 +1759,82 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
 
   // MARK: - Fixtures
 
+  func testSavedShelvesSurviveManagedImportRelaunchAndAccountChange() async throws {
+    let fixture = try makeFixture(localCans: [], cloudCans: [], ledgerState: .available,
+      activeStore: .cloudV4, accountFingerprint: "account-a", usesCurrentSchema: true)
+    defer { fixture.cleanUp() }
+    let provider = FakeCloudAccountProvider(snapshot: .available(fingerprint: "account-a"))
+    let events = FakeCloudManagedEventObserver()
+    let controller = makeController(fixture: fixture, accountProvider: provider,
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: events)
+    let launch = try await prepare(controller, fixture: fixture)
+    let shelf = SmartShelfDefinition(id: UUID(), name: "Account A shelf", order: 0,
+      criteriaData: try SmartShelfCriteria(scope: .allEnabled, query: "private query").encoded())
+    try SmartShelfStore.save(shelf, in: launch.container.mainContext)
+    let savedRows = try SmartShelfStore.rows(in: ModelContext(launch.container))
+    let evidence = SippedCloudManagedEventEvidence(type: .import,
+      startedAt: fixture.fixedDate.addingTimeInterval(20), endedAt: fixture.fixedDate.addingTimeInterval(21),
+      succeeded: true, errorDescription: nil)
+    events.emit(evidence)
+    try await waitUntil { controller.ledger?.lastCloudActivityAt == evidence.endedAt }
+    XCTAssertEqual(try SmartShelfStore.rows(in: ModelContext(launch.container)), savedRows)
+
+    let relaunched = makeController(fixture: fixture, accountProvider: provider,
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: FakeCloudManagedEventObserver())
+    let reopened = try await prepare(relaunched, fixture: fixture)
+    XCTAssertEqual(SmartShelfMerge.shelves(try SmartShelfStore.rows(in: ModelContext(reopened.container))), [shelf])
+    await provider.setSnapshot(.available(fingerprint: "account-b"))
+    await relaunched.refreshAccount()
+    XCTAssertEqual(relaunched.ledger?.activeStore, .localV4)
+    XCTAssertEqual(relaunched.ledger?.pauseReason, .accountChanged)
+    let local = try fixture.configuration.makeLocalV4Container()
+    XCTAssertTrue(try SmartShelfStore.rows(in: ModelContext(local)).isEmpty)
+    // The former account's replica stays intact; its private query is not copied into B's store.
+    XCTAssertEqual(try SmartShelfStore.rows(in: ModelContext(reopened.container)), savedRows)
+  }
+
+  func testReviewedShelvesImportWithoutOverwritingOverlappingDrinksIncludingResume() async throws {
+    for resumes in [false, true] {
+      let id = UUID(), backupID = UUID()
+      let fixture = try makeFixture(localCans: [.init(syncID: id, backupID: backupID, name: "Local version")],
+        cloudCans: [.init(syncID: id, backupID: backupID, name: "Cloud version")],
+        ledgerState: .additionalLocalData, activeStore: .cloudV4, accountFingerprint: "account-a",
+        hasIndependentLocalData: true, usesCurrentSchema: true)
+      defer { fixture.cleanUp() }
+      let local = try fixture.configuration.makeLocalV4Container()
+      let cloud = try fixture.configuration.makeCloudV4Container()
+      let shelf = SmartShelfDefinition(id: UUID(), name: "Separate local shelf", order: 0,
+        criteriaData: try SmartShelfCriteria(scope: .allEnabled, query: "").encoded())
+      try SmartShelfStore.save(shelf, in: local.mainContext)
+      if resumes {
+        // Model termination immediately after the shelves-only transaction. A retry must never
+        // promote that approval into permission to overwrite the conflicting drink graph.
+        let snapshot = try SippedV4AdoptionSnapshot.capture(from: local)
+        try snapshot.smartShelves?.copy(to: cloud)
+        let store = try SippedCloudAdoptionLedgerStore(directoryURL: fixture.adoptionDirectoryURL)
+        var ledger = try XCTUnwrap(try store.read())
+        ledger.reviewedLocalImportVerification = snapshot.verification
+        ledger.reviewedLocalImportAddsContent = false
+        ledger.reviewedLocalImportReplacesPortable = false
+        ledger.reviewedLocalImportStartedAt = fixture.fixedDate
+        try store.write(ledger)
+      }
+      let controller = makeController(fixture: fixture,
+        accountProvider: FakeCloudAccountProvider(snapshot: .available(fingerprint: "account-a")),
+        leaseStore: FakeCloudSeedLeaseStore(), eventObserver: FakeCloudManagedEventObserver())
+      _ = try await prepare(controller, fixture: fixture)
+      controller.prepareAdditionalLocalDataReview()
+      let review = try XCTUnwrap(controller.additionalLocalDataReview)
+      XCTAssertFalse(review.canAddDistinctContent)
+      XCTAssertEqual(review.smartShelfCount, resumes ? 0 : 1)
+      controller.importReviewedAdditionalLocalData(replacingPortablePreferences: false)
+      try await waitUntilIdle(controller)
+      XCTAssertEqual(controller.state, .available)
+      XCTAssertEqual(try fetchCans(from: cloud).map(\.name), ["Cloud version"])
+      XCTAssertEqual(SmartShelfMerge.shelves(try SmartShelfStore.rows(in: ModelContext(cloud))), [shelf])
+    }
+  }
+
   private struct CanSeed: Equatable {
     let syncID: UUID
     let backupID: UUID
@@ -1794,7 +1870,8 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     activeStore: SippedCloudActiveStore = .localV4,
     authorityConfirmed: Bool = false,
     accountFingerprint: String? = nil,
-    hasIndependentLocalData: Bool = false
+    hasIndependentLocalData: Bool = false,
+    usesCurrentSchema: Bool = false
   ) throws -> Fixture {
     let rootURL = FileManager.default.temporaryDirectory
       .appendingPathComponent(
@@ -1942,12 +2019,16 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       legacyMigrationCoordinator: migrationCoordinator,
       cloudPermitted: true,
       makeLocalV4Container: {
-        try SippedStoreConfiguration.makeV4LocalApplicationContainer(at: localV4StoreURL)
+        try usesCurrentSchema
+          ? SippedStoreConfiguration.makeV10LocalApplicationContainer(at: localV4StoreURL)
+          : SippedStoreConfiguration.makeV4LocalApplicationContainer(at: localV4StoreURL)
       },
       makeCloudV4Container: {
         // The tests deliberately exercise cloud state transitions over the explicit recovery role.
         // cloudKitDatabase remains .none even though cloudPermitted unlocks controller behaviour.
-        try SippedStoreConfiguration.makeV4RecoveryContainer(at: cloudV4StoreURL)
+        return try usesCurrentSchema
+          ? SippedStoreConfiguration.makeV10RecoveryContainer(at: cloudV4StoreURL)
+          : SippedStoreConfiguration.makeV4RecoveryContainer(at: cloudV4StoreURL)
       }
     )
     return Fixture(

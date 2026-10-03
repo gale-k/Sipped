@@ -1,12 +1,12 @@
 # Multi-brand backups
 
-Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–17 remain
-readable with their original identity rules. New exports use version 18. V16 introduced the
-packaging-variant graph, v17 adds ordered photo attachments, and v18 adds private voice notes.
+Sipped backup version 13 remains the readable legacy, merge-only ZIP contract and versions 14–18 remain
+readable with their original identity rules. New exports use version 19. V16 introduced the
+packaging-variant graph, v17 adds ordered photo attachments, v18 adds private voice notes, and v19 adds Saved Smart Shelves.
 The exact v13 legacy JSON structure is
 [backup-v13.schema.json](schemas/backup-v13.schema.json); checked-in [examples](examples/) exercise
 all three scopes, multiple brands, images, expeditions, conflicts, and unknown identities.
-The current structure is [backup-v18.schema.json](schemas/backup-v18.schema.json); the v17 photo
+The current structure is [backup-v19.schema.json](schemas/backup-v19.schema.json); the v17 photo
 boundary remains documented by [backup-v17.schema.json](schemas/backup-v17.schema.json), and the v16
 packaging boundary remains documented by [backup-v16.schema.json](schemas/backup-v16.schema.json) and its
 [production-restorer example](examples/backup-v16-with-packaging-variants.json).
@@ -54,7 +54,7 @@ device-local and excluded.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `version` | integer | yes | `18` for new backups; `13`–`17` remain readable. |
+| `version` | integer | yes | `19` for new backups; `13`–`18` remain readable. |
 | `exportDate` | ISO-8601 string | yes | Backup creation timestamp. |
 | `cans` | array | yes | Tracking records; empty for preferences-only. |
 | `tagNutrition` | array | no | Scoped tag definitions. |
@@ -63,9 +63,18 @@ device-local and excluded.
 | `personalisation` | object/null | no | Portable preferences. |
 | `achievementNotificationHistory` | object/null | no | Version 3 exact handled identities. |
 | `packagingVariants` | object | v16+ | Families, variants and exact per-Can assignments. |
+| `smartShelves` | array | v19 | Effective saved-view events and deletion markers. |
 
 Unknown object keys are ignored and not preserved. Missing optional keys and explicit null decode as
 absent. Scope and cross-brand validation happen after decoding.
+
+## Smart Shelves in v19
+
+Shelf events retain stable event/shelf UUIDs, generation, timestamp, deletion state and opaque
+definition bytes. Both import modes union events; absence never deletes a shelf. Selected-brand
+exports include only wholly single-brand recipes, while complete/preferences-only exports include
+all shelves. Unsupported future criteria remain opaque and unavailable until supported. See
+[Saved Smart Shelves](SAVED_SMART_SHELVES.md) for identity, scope, date and conflict rules.
 
 ## Can records
 

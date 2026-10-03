@@ -32,6 +32,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
   let photoAttachmentHash: String?
   let voiceNoteCount: Int?
   let voiceNoteHash: String?
+  var smartShelfCount: Int? = nil
+  var smartShelfHash: String? = nil
   let combinedHash: String
 
   static func expected(
@@ -39,7 +41,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     portable: SippedV4PortablePreferencesSnapshot,
     packaging: SippedV5PackagingAdoptionSnapshot? = nil,
     photoAttachments: SippedV8PhotoAdoptionSnapshot? = nil,
-    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot? = nil
+    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot? = nil,
+    smartShelves: SippedV10SmartShelfAdoptionSnapshot? = nil
   ) throws -> Self {
     let normalisedContent = normalised(content)
     let portableRecords = try expectedPortableRecords(from: portable)
@@ -48,7 +51,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       portableRecords: portableRecords,
       packaging: packaging,
       photoAttachments: photoAttachments,
-      voiceNotes: voiceNotes
+      voiceNotes: voiceNotes,
+      smartShelves: smartShelves
     )
   }
 
@@ -85,12 +89,14 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     let packaging = try SippedV5PackagingAdoptionSnapshot.capture(from: context)
     let photoAttachments = try SippedV8PhotoAdoptionSnapshot.capture(from: context)
     let voiceNotes = try SippedV9VoiceNoteAdoptionSnapshot.capture(from: context)
+    let smartShelves = try SippedV10SmartShelfAdoptionSnapshot.capture(from: context)
     return try make(
       content: content,
       portableRecords: portableRecords,
       packaging: packaging,
       photoAttachments: photoAttachments,
-      voiceNotes: voiceNotes
+      voiceNotes: voiceNotes,
+      smartShelves: smartShelves
     )
   }
 
@@ -108,6 +114,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     packaging: SippedV5PackagingAdoptionSnapshot?,
     photos: SippedV8PhotoAdoptionSnapshot?,
     voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?,
+    smartShelves: SippedV10SmartShelfAdoptionSnapshot? = nil,
     context: ModelContext
   ) throws -> Self {
     let actual = try actualPortableRecords(from: context)
@@ -120,7 +127,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       )
     }
     return try make(content: content, portableRecords: actual, packaging: packaging,
-      photoAttachments: photos, voiceNotes: voiceNotes)
+      photoAttachments: photos, voiceNotes: voiceNotes, smartShelves: smartShelves)
   }
 
   func verify(matches expected: Self) throws {
@@ -137,7 +144,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     portableRecords: [PortableRecord],
     packaging: SippedV5PackagingAdoptionSnapshot?,
     photoAttachments: SippedV8PhotoAdoptionSnapshot?,
-    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?
+    voiceNotes: SippedV9VoiceNoteAdoptionSnapshot?,
+    smartShelves: SippedV10SmartShelfAdoptionSnapshot?
   ) throws -> Self {
     try validateStableIdentities(in: content, portableRecords: portableRecords)
     try validateRelationships(in: content)
@@ -218,7 +226,7 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       packagingCombinedHash
     }
     let voiceNoteHash = try voiceNotes.map(canonicalHash)
-    let combinedHash = if let voiceNotes, let voiceNoteHash {
+    let voiceCombinedHash = if let voiceNotes, let voiceNoteHash {
       try canonicalHash(V9CombinedMaterial(
         priorCombinedHash: photoCombinedHash,
         voiceNoteCount: voiceNotes.rows.count,
@@ -227,6 +235,10 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
     } else {
       photoCombinedHash
     }
+    let smartShelfHash = try smartShelves.map(canonicalHash)
+    let combinedHash = try smartShelfHash.map {
+      try canonicalHash([voiceCombinedHash, $0])
+    } ?? voiceCombinedHash
     return Self(
       counts: counts,
       identityHash: hashes.identity,
@@ -240,6 +252,8 @@ nonisolated struct SippedV4VerificationSnapshot: Codable, Equatable, Sendable {
       photoAttachmentHash: photoAttachmentHash,
       voiceNoteCount: voiceNotes?.rows.count,
       voiceNoteHash: voiceNoteHash,
+      smartShelfCount: smartShelves?.rows.count,
+      smartShelfHash: smartShelfHash,
       combinedHash: combinedHash
     )
   }

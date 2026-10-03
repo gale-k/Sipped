@@ -146,6 +146,9 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
   // unrelated stable-identity collision.
   var reviewedLocalImportVerification: SippedV4VerificationSnapshot?
   var reviewedLocalImportReplacesPortable: Bool?
+  // A shelves-only reviewed import must not gain permission to copy overlapping drinks on retry.
+  // Nil preserves the earlier ledger contract, which always resumed its content transaction.
+  var reviewedLocalImportAddsContent: Bool?
   var reviewedLocalImportStartedAt: Date?
   var reviewedLocalContentWrittenAt: Date?
   var reviewedLocalPortableWrittenAt: Date?
@@ -196,6 +199,7 @@ nonisolated struct SippedCloudAdoptionLedger: Codable, Equatable, Sendable {
     hasIndependentLocalData = false
     reviewedLocalImportVerification = nil
     reviewedLocalImportReplacesPortable = nil
+    reviewedLocalImportAddsContent = nil
     reviewedLocalImportStartedAt = nil
     reviewedLocalContentWrittenAt = nil
     reviewedLocalPortableWrittenAt = nil

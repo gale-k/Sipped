@@ -1154,6 +1154,16 @@ struct BackupRestorePreviewView: View {
                             value: analysis.export.achievementNotificationHistory?
                                 .handledIdentities.count ?? 0
                         )
+                        if let shelves = analysis.export.smartShelves {
+                            BackupRestorePreviewMetric(label: "Smart Shelves", value: shelves.filter { !$0.isDeleted }.count)
+                            BackupRestorePreviewMetric(label: "Shelf deletions", value: shelves.filter(\.isDeleted).count)
+                        }
+                    }
+
+                    if analysis.export.smartShelves != nil {
+                        Text("Smart Shelves are merged in both restore modes. Only saved deletions remove shelves; omitted shelves stay unchanged.")
+                            .font(.footnote)
+                            .foregroundStyle(SippedThemeColor.secondaryText)
                     }
 
                     if analysis.export.version >= 14 {
@@ -1686,7 +1696,7 @@ struct BackupExportOptionsView: View {
                 Section("Backup type") {
                     exportButton(
                         title: "Complete App",
-                        detail: "All brands, images, expeditions, themes, fridge settings and notification history.",
+                        detail: "All brands, images, expeditions, Smart Shelves, themes, fridge settings and notification history.",
                         selection: .completeApp
                     )
 
@@ -1702,7 +1712,7 @@ struct BackupExportOptionsView: View {
                         if let selectedBrandID {
                             exportButton(
                                 title: "Selected Brand",
-                                detail: "Only this brand's records, tags, expeditions and per-brand theme.",
+                                detail: "This brand's records, tags, expeditions, theme and wholly single-brand Smart Shelves. Use Complete App for shelves spanning brands.",
                                 selection: .selectedBrand(selectedBrandID)
                             )
                         }
@@ -1710,13 +1720,13 @@ struct BackupExportOptionsView: View {
 
                     exportButton(
                         title: "Preferences Only",
-                        detail: "Themes, brand visibility, fridge layout and portable app settings; no drinks or images.",
+                        detail: "Themes, brand visibility, fridge layout, Smart Shelves and portable app settings; no drinks or images.",
                         selection: .preferencesOnly
                     )
                 }
 
                 Section("Privacy") {
-                    Text("Collection backups may contain dates, ratings, prices, notes, stories and photos. App icon selection, system permissions and recent activity are excluded.")
+                    Text("Backups may contain dates, ratings, prices, notes, stories, photos and saved Smart Shelf names and searches. App icon selection, system permissions and recent activity are excluded.")
                         .font(.footnote)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                 }

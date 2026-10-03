@@ -16,10 +16,12 @@ nonisolated struct CollectionExport: Codable, Sendable {
     // V16 adds stable drink-family, packaging-variant and per-record assignment data. Older
     // readable archives decode nil and leave every restored physical record unassigned.
     var packagingVariants: PackagingVariantBackupPayload?
+    // V19 carries independent shelf mutations; nil in older ZIPs means no shelf intent.
+    var smartShelves: [SmartShelfMutationValue]? = nil
 
     enum CodingKeys: String, CodingKey {
         case version, exportDate, cans, tagNutrition, expeditions
-        case backupScope, personalisation, achievementNotificationHistory, packagingVariants
+        case backupScope, personalisation, achievementNotificationHistory, packagingVariants, smartShelves
     }
 
     init(
@@ -31,7 +33,8 @@ nonisolated struct CollectionExport: Codable, Sendable {
         backupScope: BackupExportScope? = nil,
         personalisation: BackupPersonalisation? = nil,
         achievementNotificationHistory: AchievementNotificationHistoryDocument? = nil,
-        packagingVariants: PackagingVariantBackupPayload? = nil
+        packagingVariants: PackagingVariantBackupPayload? = nil,
+        smartShelves: [SmartShelfMutationValue]? = nil
     ) {
         self.version = version
         self.exportDate = exportDate
@@ -42,6 +45,7 @@ nonisolated struct CollectionExport: Codable, Sendable {
         self.personalisation = personalisation
         self.achievementNotificationHistory = achievementNotificationHistory
         self.packagingVariants = packagingVariants
+        self.smartShelves = smartShelves
     }
 
     init(from decoder: Decoder) throws {
@@ -57,6 +61,7 @@ nonisolated struct CollectionExport: Codable, Sendable {
             AchievementNotificationHistoryDocument.self,
             forKey: .achievementNotificationHistory
         )
+        smartShelves = try c.decodeIfPresent([SmartShelfMutationValue].self, forKey: .smartShelves)
         packagingVariants = try c.decodeIfPresent(
             PackagingVariantBackupPayload.self,
             forKey: .packagingVariants
@@ -337,11 +342,11 @@ nonisolated struct CanVoiceNoteExport: Codable, Equatable, Sendable {
 enum CollectionExporter {
     // Normal user exports advance independently from the pre-migration V1 safety archive, whose
     // frozen private Codable shapes continue to write exactly version 12.
-    nonisolated static let currentVersion = 18
+    nonisolated static let currentVersion = 19
     // V13 remains the merge-only legacy contract, while v14 carries the first complete V4
     // mutation clocks. V15 changes Expedition identity semantics, V16 adds packaging variants,
-    // V17 adds ordered galleries, and V18 adds private voice-note assets and tombstones.
-    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, 16, 17, currentVersion]
+    // V17 adds galleries, V18 adds private voice notes, and V19 adds saved shelf recipes.
+    nonisolated static let readableVersions: Set<Int> = [13, 14, 15, 16, 17, 18, currentVersion]
 
     nonisolated struct Snapshot: Sendable {
         var cans: [CanSnapshot]
@@ -351,6 +356,7 @@ enum CollectionExporter {
         var personalisation: BackupPersonalisation?
         var achievementNotificationHistory: AchievementNotificationHistoryDocument?
         var packagingVariants: PackagingVariantBackupPayload?
+        var smartShelves: [SmartShelfMutationValue] = []
     }
 
     nonisolated struct CanSnapshot: Sendable, Equatable {
@@ -577,9 +583,11 @@ enum CollectionExporter {
             backupScope: snapshot.backupScope,
             personalisation: snapshot.personalisation,
             achievementNotificationHistory: snapshot.achievementNotificationHistory,
-            packagingVariants: packagingPayload
+            packagingVariants: packagingPayload,
+            smartShelves: version >= 19 ? snapshot.smartShelves : nil
         )
 
+        try SmartShelfBackup.validate(export.smartShelves, version: version, scope: snapshot.backupScope)
         var entries: [(name: String, data: Data)] = [
             ("collection.json", try makeJSONEncoder().encode(export))
         ]
@@ -655,6 +663,7 @@ enum CollectionExporter {
         tags: [Tag],
         photoAttachments: [CanPhotoAttachment] = [],
         voiceNoteAttachments: [CanVoiceNoteAttachment] = [],
+        smartShelfMutations: [SmartShelfMutation] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -716,7 +725,8 @@ enum CollectionExporter {
                 links: packagingVariantLinks,
                 scopedCans: projected.cans,
                 selection: selection
-            )
+            ),
+            smartShelves: SmartShelfBackup.projected(smartShelfMutations.map(SmartShelfStore.value), scope: selection.scope)
         )
     }
 
@@ -726,6 +736,7 @@ enum CollectionExporter {
         tags: [Tag],
         photoAttachments: [CanPhotoAttachment] = [],
         voiceNoteAttachments: [CanVoiceNoteAttachment] = [],
+        smartShelfMutations: [SmartShelfMutation] = [],
         expeditionPacks: [ExpeditionPack] = [],
         expeditionAssociations: [GlobalDrinkAssociation] = [],
         drinkFamilies: [DrinkFamily] = [],
@@ -797,6 +808,7 @@ enum CollectionExporter {
         let capturedCans = canSnapshots
         let capturedTags = tagNutrition
         let backupScope = selection.scope
+        let capturedShelves = SmartShelfBackup.projected(smartShelfMutations.map(SmartShelfStore.value), scope: backupScope)
         let capturedPackaging = packagingBackup(
             families: drinkFamilies,
             variants: packagingVariants,
@@ -816,7 +828,8 @@ enum CollectionExporter {
                 backupScope: backupScope,
                 personalisation: personalisation,
                 achievementNotificationHistory: nil,
-                packagingVariants: capturedPackaging
+                packagingVariants: capturedPackaging,
+                smartShelves: capturedShelves
             )
         }
         return try await withTaskCancellationHandler(
@@ -2747,12 +2760,13 @@ nonisolated enum BackupRestorer {
         var export = parsed.export
         guard let explicitScope = export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13 through v18 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13 through v19 ZIP backups can be restored."
             )
         }
         let scope: BackupExportScope
         do { scope = try explicitScope.validated() }
         catch { throw BackupRestoreError.invalidFormat(error.localizedDescription) }
+        try SmartShelfBackup.validate(export.smartShelves, version: export.version, scope: scope)
         do { _ = try export.personalisation?.validated() }
         catch { throw BackupRestoreError.invalidFormat(error.localizedDescription) }
         if let history = export.achievementNotificationHistory {
@@ -3283,6 +3297,8 @@ nonisolated enum BackupRestorer {
             version: analysis.export.version,
             notes: analysis.voiceNotesByCanID
         )
+        try SmartShelfBackup.validate(analysis.export.smartShelves, version: analysis.export.version, scope: analysis.scope)
+        try SmartShelfStore.preflight(analysis.export.smartShelves ?? [], in: context)
         let supportsPackaging = contextSupportsPackaging(context)
         let existingFamilies = supportsPackaging
             ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
@@ -3382,6 +3398,7 @@ nonisolated enum BackupRestorer {
             context: context
         )
 
+        try SmartShelfBackup.restore(analysis.export.smartShelves, in: context)
         return count
     }
 
@@ -3500,6 +3517,7 @@ nonisolated enum BackupRestorer {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         do {
+            try SmartShelfStore.preflight(plan.export.smartShelves ?? [], in: context)
             let existingCans = try context.fetch(FetchDescriptor<Can>())
             let existingCansByID = Dictionary(uniqueKeysWithValues: existingCans.map {
                 ($0.persistentModelID, $0)
@@ -3681,6 +3699,7 @@ nonisolated enum BackupRestorer {
             guard !shouldAbort() else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
+            try SmartShelfBackup.restore(plan.export.smartShelves, in: context)
             willSave()
             guard !shouldAbort() else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
@@ -3701,12 +3720,12 @@ nonisolated enum BackupRestorer {
     ) throws {
         guard CollectionExporter.readableVersions.contains(plan.export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(plan.export.version) cannot be restored. Sipped restores versions 13 through 18 ZIP backups."
+                "Version \(plan.export.version) cannot be restored. Sipped restores versions 13 through 19 ZIP backups."
             )
         }
         guard let archivedScope = plan.export.backupScope else {
             throw BackupRestoreError.unsupportedBackup(
-                "Only explicitly scoped Sipped v13 through v18 ZIP backups can be restored."
+                "Only explicitly scoped Sipped v13 through v19 ZIP backups can be restored."
             )
         }
         do {
@@ -3766,6 +3785,7 @@ nonisolated enum BackupRestorer {
                 "A legacy backup cannot supply packaging-variant assignments."
             )
         }
+        try SmartShelfBackup.validate(plan.export.smartShelves, version: plan.export.version, scope: plan.scope)
         try validateScopeConsistency(export: plan.export, scope: plan.scope)
     }
 
@@ -4713,7 +4733,7 @@ nonisolated enum BackupRestorer {
         // similar to collection.json.
         guard url.pathExtension.localizedCaseInsensitiveCompare("zip") == .orderedSame else {
             throw BackupRestoreError.unsupportedBackup(
-                "Select a Sipped v13 through v18 ZIP backup. JSON and older collection files are no longer supported."
+                "Select a Sipped v13 through v19 ZIP backup. JSON and older collection files are no longer supported."
             )
         }
         if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -4758,7 +4778,7 @@ nonisolated enum BackupRestorer {
 
         guard CollectionExporter.readableVersions.contains(export.version) else {
             throw BackupRestoreError.unsupportedBackup(
-                "Version \(export.version) cannot be restored. Sipped restores versions 13 through 18 ZIP backups."
+                "Version \(export.version) cannot be restored. Sipped restores versions 13 through 19 ZIP backups."
             )
         }
         return (export, entries)

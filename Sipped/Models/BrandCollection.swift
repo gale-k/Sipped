@@ -518,6 +518,7 @@ actor BrandCollectionResultsRepository {
     let filter: BrandCollectionFilter
     let searchText: String
     let wishlistFeaturesEnabled: Bool
+    let preservesCriteria: Bool
   }
 
   private var components: [ComponentKey: BrandCollectionOverlay] = [:]
@@ -534,7 +535,8 @@ actor BrandCollectionResultsRepository {
     filter: BrandCollectionFilter,
     searchText: String,
     wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue,
-    preferencesRevision: Int = 0
+    preferencesRevision: Int = 0,
+    preservesCriteria: Bool = false
   ) async -> BrandCollectionComputedResults {
     let startedAt = CFAbsoluteTimeGetCurrent()
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
@@ -562,7 +564,8 @@ actor BrandCollectionResultsRepository {
       components: componentInputs.map(\.key),
       filter: filter,
       searchText: searchText,
-      wishlistFeaturesEnabled: wishlistFeaturesEnabled
+      wishlistFeaturesEnabled: wishlistFeaturesEnabled,
+      preservesCriteria: preservesCriteria
     )
     if let cached = resultCache[resultsKey] {
       touchResultCacheKey(resultsKey)
@@ -644,7 +647,9 @@ actor BrandCollectionResultsRepository {
       visibleFilter.statuses,
       isEnabled: wishlistFeaturesEnabled
     )
-    let reconciled = visibleFilter.reconciled(
+    // Saved recipes have already passed durable-reference resolution. A zero-result selection
+    // must not be intersected away; ordinary transient browsing retains its existing policy.
+    let reconciled = preservesCriteria ? filter : visibleFilter.reconciled(
       scope: scope,
       availableBrandIDs: availableIDs,
       availableFlavourTokens: availableFlavours,

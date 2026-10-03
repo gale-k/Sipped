@@ -1,15 +1,15 @@
 # iCloud-aware backup, import and restore
 
-Sipped backup version 18 is a manual, point-in-time ZIP snapshot of **data currently available on
+Sipped backup version 19 is a manual, point-in-time ZIP snapshot of **data currently available on
 this device**. It is available whether iCloud Sync is off, being set up, active, paused or
 unavailable. CloudKit synchronisation is not a backup and Sipped does not delay an export until
 CloudKit appears idle.
 
-The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14–v17 backups
-remain readable, and normal v18 backups do not modify, replace or prune the preserved V3 store or
+The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14–v18 backups
+remain readable, and normal v19 backups do not modify, replace or prune the preserved V3 store or
 that safety archive.
 
-## What version 18 includes
+## What version 19 includes
 
 - Every can's immutable V4 `syncID`, legacy `backupID`, creation/update times, revision and photo
   revision. `backupID` is never the sole cross-device identity.
@@ -27,6 +27,10 @@ that safety archive.
   mutation metadata. Versions 13–16 single photos restore as one byte-identical primary.
 - At most one private AAC/M4A voice note per Can, including its duration, revision, mutation clock
   and removal tombstone. Audio is stored under a content-addressed `audio/` ZIP path.
+- Saved Smart Shelf definitions and deletion markers with stable UUIDs and versioned private recipes.
+  Merge and scope replacement both union shelf events; missing shelf definitions never imply deletion.
+  Selected-brand exports include only that brand’s wholly single-brand shelves; complete and
+  preferences-only exports include every shelf. See [Saved Smart Shelves](SAVED_SMART_SHELVES.md).
 - Portable brand preferences, fridge layout and the allow-listed portable app-preference records,
   including their deterministic IDs.
 
@@ -41,7 +45,7 @@ uploads and deletions can propagate to other devices.
 
 ### Merge
 
-Merge is the default. V18 matches cans by immutable `syncID`, keeps local-only records and adds
+Merge is the default. V19 matches cans by immutable `syncID`, keeps local-only records and adds
 records absent from this device. Changed matching records remain explicit preview conflicts and are
 skipped or replaced according to the person's choice. Re-importing the same archive is idempotent.
 V14 remains readable through its original stable-ID path. V13 remains readable through its legacy,
@@ -53,7 +57,7 @@ stable identity. Changed values appear as explicit **Skip** or **Replace** confl
 no packaging graph, so newly restored physical records remain unassigned; a legacy scope
 replacement also clears assignments in that replaced scope rather than inventing metadata.
 
-V18 structural validation runs before model mutation. Duplicate stable IDs, malformed photo order
+V19 structural validation runs before model mutation. Duplicate stable IDs, malformed photo order
 or primary state, unsafe or missing photo/audio attachments, undecodable AAC streams, voice-note
 durations that exceed five minutes or disagree with decoded media beyond the 250 ms tolerance,
 more than one live packaging link
@@ -67,7 +71,7 @@ audio decoding; versions 13–17 retain their existing lack of voice-note intent
 
 Replace is available for v14 and newer backups and requires a second destructive confirmation.
 Before any preference or SwiftData mutation, Sipped writes and read-back verifies a complete local
-v18 recovery ZIP under Application Support. If checkpoint creation fails, the restore stops without
+v19 recovery ZIP under Application Support. If checkpoint creation fails, the restore stops without
 changing data.
 
 Replace reuses incoming sync IDs and deletes local records in the selected archive scope that are

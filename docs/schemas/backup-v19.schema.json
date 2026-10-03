@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gale-k.github.io/Sipped/schemas/backup-v19.schema.json",
+  "title": "Sipped backup v19 collection.json",
+  "type": "object",
+  "required": [
+    "version",
+    "exportDate",
+    "cans",
+    "tagNutrition",
+    "backupScope",
+    "packagingVariants",
+    "smartShelves"
+  ],
+  "properties": {
+    "version": {
+      "const": 19
+    },
+    "exportDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cans": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/can"
+      }
+    },
+    "tagNutrition": {
+      "type": "array",
+      "items": {
+        "$ref": "backup-v13.schema.json#/$defs/tag"
+      }
+    },
+    "backupScope": {
+      "$ref": "backup-v16.schema.json#/$defs/scope"
+    },
+    "packagingVariants": {
+      "$ref": "backup-v16.schema.json#/$defs/packagingPayload"
+    },
+    "smartShelves": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/smartShelfMutation"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "voiceNote": {
+      "type": "object",
+      "required": [
+        "revision",
+        "mutationRevision",
+        "durationMilliseconds",
+        "isRemoved"
+      ],
+      "properties": {
+        "revision": {
+          "$ref": "#/$defs/uuid"
+        },
+        "mutationRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMilliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300000
+        },
+        "isRemoved": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string",
+          "pattern": "^audio/voice-[^/]+-[0-9a-f]{64}\\.m4a$"
+        },
+        "base64": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "can": {
+      "allOf": [
+        {
+          "$ref": "backup-v17.schema.json#/$defs/can"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "voiceNote": {
+              "$ref": "#/$defs/voiceNote"
+            }
+          }
+        }
+      ]
+    },
+    "smartShelfMutation": {
+      "type": "object",
+      "required": [
+        "id",
+        "shelfID",
+        "generation",
+        "modifiedAt",
+        "isDeleted",
+        "definitionData"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "shelfID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "definitionData": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "Opaque encoded SmartShelfDefinition containing id, name, numeric order and versioned criteriaData."
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -77,6 +77,10 @@ struct SippedAdditionalLocalDataReviewView: View {
               value: review.voiceNoteCount
             )
             BackupRestorePreviewMetric(
+              label: "Smart Shelf changes",
+              value: review.smartShelfCount
+            )
+            BackupRestorePreviewMetric(
               label: "Portable preferences",
               value: review.portablePreferenceCount
             )
@@ -132,6 +136,12 @@ struct SippedAdditionalLocalDataReviewView: View {
             .foregroundStyle(SippedThemeColor.secondaryText)
           }
 
+          if review.smartShelfCount > 0 {
+            Text("Applying these choices adds the listed Smart Shelf changes using their saved identities. Unavailable tags or brands remain visible for review in the shelf.")
+              .font(.footnote)
+              .foregroundStyle(SippedThemeColor.secondaryText)
+          }
+
           if let safetyBackupURL = review.safetyBackupURL {
             ShareLink(item: safetyBackupURL) {
               Label("Save Local Safety Backup", systemImage: "square.and.arrow.up")
@@ -161,7 +171,7 @@ struct SippedAdditionalLocalDataReviewView: View {
   }
 
   private var confirmationTitle: String {
-    if review.canAddDistinctContent || replacesPortablePreferences {
+    if review.canAddDistinctContent || review.smartShelfCount > 0 || replacesPortablePreferences {
       return "Apply Reviewed Choices"
     }
     return "Keep iCloud Copy"
