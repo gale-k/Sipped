@@ -210,6 +210,10 @@ Search indexes are versioned, cancellable, partitioned by brand and memory-only 
 not persisted to a second cache. See [Brand-aware Search](docs/BRAND_SEARCH.md) for ranking,
 normalisation, privacy, filter reconciliation and performance guarantees.
 
+The planned [Barcode scanning workflow](docs/BARCODE_SCANNING.md) defines saved-drink lookup,
+reviewed new-drink drafts and barcode attachment. Camera scanning and online product lookup are
+tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2) and are not yet available.
+
 ### Logging
 Per-can fields include:
 - Overall star rating + four vibe ratings: **Taste**, **Can Design**, **Chaos Level**, **Emotional Attachment**
