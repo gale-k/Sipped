@@ -3,8 +3,8 @@ import Foundation
 // Search indexes are deliberately in-memory. This keeps private notes and stories out of another
 // persisted file while the version still gives every cache entry an explicit invalidation boundary.
 nonisolated enum BrandSearchIndexVersion {
-  // V2 adds packaging variant labels and notes to otherwise unchanged exact record documents.
-  static let current = 2
+  // V3 separates literal legacy codes from validated GTIN identity and preserves known symbology.
+  static let current = 3
 }
 
 // The first search release renders drink results, but the stable kind vocabulary leaves room for
@@ -67,6 +67,35 @@ nonisolated struct BrandSearchDocument: Hashable, Sendable, Identifiable {
   let barcodes: [String]
   let isCollected: Bool
   let isFavourite: Bool
+  let verifiedBarcodes: [VerifiedBarcode]
+
+  // Existing projections keep passing unlabelled manual strings. Catalogue projections carry
+  // their format separately so an eight-digit UPC-E is never indexed as an EAN-8 by length.
+  init(
+    identity: BrandSearchIdentity,
+    kind: BrandSearchResultKind,
+    canonicalName: String,
+    aliases: [String],
+    brandTerms: [String],
+    detailTerms: [String],
+    privateTerms: [String],
+    barcodes: [String],
+    isCollected: Bool,
+    isFavourite: Bool,
+    verifiedBarcodes: [VerifiedBarcode] = []
+  ) {
+    self.identity = identity
+    self.kind = kind
+    self.canonicalName = canonicalName
+    self.aliases = aliases
+    self.brandTerms = brandTerms
+    self.detailTerms = detailTerms
+    self.privateTerms = privateTerms
+    self.barcodes = barcodes
+    self.isCollected = isCollected
+    self.isFavourite = isFavourite
+    self.verifiedBarcodes = verifiedBarcodes
+  }
 
   var id: BrandSearchIdentity { identity }
   var brandID: BrandID { identity.brandID }
@@ -158,16 +187,17 @@ nonisolated struct BrandSearchIndex: Hashable, Sendable {
     documents = source.filter { $0.brandID == brandID }.map(IndexedDocument.init)
   }
 
-  fileprivate func search(_ rawQuery: String, activeBrandID: BrandID?) -> [BrandSearchResult] {
+  fileprivate func search(
+    _ rawQuery: String,
+    activeBrandID: BrandID?,
+    barcodeKeys: Set<BarcodeComparisonKey>,
+    barcodeOnly: Bool
+  ) -> [BrandSearchResult] {
     let query = BrandSearchNormaliser.text(rawQuery)
-    guard !query.isEmpty, !Task.isCancelled else { return [] }
-    let compactCandidate = BrandSearchNormaliser.compact(rawQuery)
-    let compactQuery = compactCandidate.unicodeScalars.allSatisfy(
-      CharacterSet.decimalDigits.contains
-    ) ? compactCandidate : ""
+    guard !Task.isCancelled else { return [] }
     return documents.compactMap { document in
       guard !Task.isCancelled,
-        let match = document.match(query: query, compactQuery: compactQuery)
+        let match = document.match(query: query, barcodeKeys: barcodeKeys, barcodeOnly: barcodeOnly)
       else { return nil }
       var score = match.score
       if document.source.isCollected { score += 20 }
@@ -184,7 +214,7 @@ nonisolated struct BrandSearchIndex: Hashable, Sendable {
     let brandTerms: [String]
     let searchableText: String
     let searchableTokens: [String]
-    let barcodes: Set<String>
+    let barcodes: Set<BarcodeComparisonKey>
 
     init(_ source: BrandSearchDocument) {
       self.source = source
@@ -200,11 +230,28 @@ nonisolated struct BrandSearchIndex: Hashable, Sendable {
         .filter { !$0.isEmpty }
         .joined(separator: " ")
       searchableTokens = searchableText.split(separator: " ").map(String.init)
-      barcodes = Set(source.barcodes.map(BrandSearchNormaliser.compact).filter { !$0.isEmpty })
+      var keys = Set(source.barcodes.flatMap { BarcodeComparisonPolicy.storedKeys($0) })
+      for barcode in source.verifiedBarcodes {
+        if let symbology = RetailBarcodeSymbology(catalogueValue: barcode.symbology) {
+          keys.formUnion(BarcodeComparisonPolicy.storedKeys(barcode.value, symbology: symbology))
+        } else {
+          // Unknown catalogue formats remain literal-only; failed format mapping is not permission
+          // to infer another symbology from the digits.
+          keys.formUnion(BarcodeComparisonPolicy.legacyKeys(barcode.value))
+        }
+      }
+      barcodes = keys
     }
 
-    func match(query: String, compactQuery: String) -> (kind: BrandSearchMatchKind, score: Int)? {
-      if !compactQuery.isEmpty, barcodes.contains(compactQuery) { return (.exactBarcode, 1_000) }
+    func match(
+      query: String,
+      barcodeKeys: Set<BarcodeComparisonKey>,
+      barcodeOnly: Bool
+    ) -> (kind: BrandSearchMatchKind, score: Int)? {
+      if !barcodes.isDisjoint(with: barcodeKeys) { return (.exactBarcode, 1_000) }
+      // A supplied scanner format requests barcode identity, never a similarly named text result.
+      // Empty text also must not become a prefix match when looking up a punctuation-only legacy ID.
+      guard !barcodeOnly, !query.isEmpty else { return nil }
       if canonical == query { return (.exactCanonicalName, 900) }
       if aliases.contains(query) { return (.exactAlias, 850) }
       if canonical.hasPrefix(query) { return (.canonicalPrefix, 700) }
@@ -245,10 +292,12 @@ actor BrandSearchIndexRepository {
   func search(
     query: String,
     documents: [BrandSearchDocument],
-    activeBrandID: BrandID? = nil
+    activeBrandID: BrandID? = nil,
+    barcodeSymbology: RetailBarcodeSymbology? = nil
   ) -> BrandSearchResponse {
     let normalisedQuery = BrandSearchNormaliser.text(query)
-    guard !normalisedQuery.isEmpty, !Task.isCancelled else {
+    let barcodeKeys = BarcodeComparisonPolicy.queryKeys(query, symbology: barcodeSymbology)
+    guard !normalisedQuery.isEmpty || !barcodeKeys.isEmpty, !Task.isCancelled else {
       return BrandSearchResponse(
         indexVersion: BrandSearchIndexVersion.current,
         normalisedQuery: normalisedQuery,
@@ -280,14 +329,19 @@ actor BrandSearchIndexRepository {
         components[brandID] = CachedComponent(revision: revision, index: index)
         buildCounts[brandID, default: 0] += 1
       }
-      results.append(contentsOf: index.search(query, activeBrandID: activeBrandID))
+      results.append(contentsOf: index.search(
+        query,
+        activeBrandID: activeBrandID,
+        barcodeKeys: barcodeKeys,
+        barcodeOnly: barcodeSymbology != nil
+      ))
     }
     results.sort(by: BrandSearchResult.precedes)
 
     let exactBarcodeResults = results.filter { $0.matchKind == .exactBarcode }
     let conflict = exactBarcodeResults.count > 1
       ? BrandBarcodeConflict(
-        normalisedBarcode: BrandSearchNormaliser.compact(query),
+        normalisedBarcode: BarcodeComparisonPolicy.displayValue(query),
         results: exactBarcodeResults
       )
       : nil
@@ -378,8 +432,6 @@ extension BrandSearchDocument {
     }
     privateTerms.append(contentsOf: entry.record?.occasionNames ?? [])
     privateTerms.append(contentsOf: entry.record?.moodNames ?? [])
-    let barcodes = (entry.definition?.verifiedBarcodes.map(\.value) ?? [])
-      + (entry.record?.manuallyStoredBarcodes ?? [])
     self.init(
       identity: identity,
       kind: entry.record == nil ? .catalogueDrink : .trackedDrink,
@@ -388,9 +440,10 @@ extension BrandSearchDocument {
       brandTerms: brandTerms,
       detailTerms: detailTerms,
       privateTerms: privateTerms,
-      barcodes: barcodes,
+      barcodes: entry.record?.manuallyStoredBarcodes ?? [],
       isCollected: entry.record != nil,
-      isFavourite: entry.isFavourite
+      isFavourite: entry.isFavourite,
+      verifiedBarcodes: entry.definition?.verifiedBarcodes ?? []
     )
   }
 }

@@ -112,6 +112,48 @@ final class CataloguePackValidationTests: XCTestCase {
     }
   }
 
+  func testCatalogueValidatesFormatLengthAndCheckDigit() throws {
+    // Known symbology is mandatory for catalogue facts, including otherwise ambiguous eight digits.
+    for (value, format) in [("012345678905", "UPC-A"), ("0012345678905", "EAN-13"),
+      ("01234565", "UPC-E"), ("01234565", "EAN-8"), ("10123456789057", "GTIN-14")]
+    {
+      let barcode = VerifiedBarcode(value: value, symbology: format, market: "GB", verifiedOn: "2026-10-04")
+      let pack = makePack(drinks: [makeDrink(id: "drink", name: "Drink", barcodes: [barcode])])
+      XCTAssertEqual(try CataloguePackValidator.validate(pack), pack)
+    }
+    for (value, format) in [("0012345678904", "EAN-13"), ("012345678905", "EAN-8"),
+      ("0123-45678905", "UPC-A"), ("012345678905", "QR"), ("123456", "UPC-E"),
+      // Check the catalogue boundary itself so broad edge trimming cannot bypass the parser.
+      ("\u{200B}012345678905", "UPC-A"), ("012345678905\u{200B}", "UPC-A")]
+    {
+      let barcode = VerifiedBarcode(value: value, symbology: format, market: "GB", verifiedOn: "2026-10-04")
+      XCTAssertThrowsError(try CataloguePackValidator.validate(
+        makePack(drinks: [makeDrink(id: "drink", name: "Drink", barcodes: [barcode])])
+      ), "\(format): \(value)")
+    }
+  }
+
+  func testEquivalentCatalogueOwnersConflictButDifferentEightDigitFormatsDoNot() throws {
+    func barcode(_ value: String, _ format: String) -> VerifiedBarcode {
+      VerifiedBarcode(value: value, symbology: format, market: "GB", verifiedOn: "2026-10-04")
+    }
+    let duplicate = makePack(drinks: [
+      makeDrink(id: "first", name: "First", barcodes: [barcode("012345678905", "UPC-A")]),
+      makeDrink(id: "second", name: "Second", barcodes: [barcode("0012345678905", "EAN-13")]),
+    ])
+    XCTAssertThrowsError(try CataloguePackValidator.validate(duplicate)) { error in
+      guard case .invalid(let issues) = error as? CataloguePackValidationError else {
+        return XCTFail("Expected catalogue validation issues")
+      }
+      XCTAssertTrue(issues.contains { $0.path == "drinks[1].verifiedBarcodes[0]" && $0.message.contains("conflicts") })
+    }
+    let distinct = makePack(drinks: [
+      makeDrink(id: "ean", name: "EAN", barcodes: [barcode("01234565", "EAN-8")]),
+      makeDrink(id: "upc", name: "UPC", barcodes: [barcode("01234565", "UPC-E")]),
+    ])
+    XCTAssertEqual(try CataloguePackValidator.validate(distinct), distinct)
+  }
+
   func testValidationRejectsEmptyCatalogueAndMissingNutrition() {
     let empty = CataloguePack(
       schemaVersion: 1,

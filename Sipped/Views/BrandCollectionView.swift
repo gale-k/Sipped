@@ -510,9 +510,9 @@ private struct UnifiedBrandCollectionView: View {
       try? await Task.sleep(for: .milliseconds(220))
       guard !Task.isCancelled else { return }
       #if os(macOS)
-      // macOS treats whitespace- or punctuation-only input as no query, matching the search
-      // index while leaving the existing iPhone and iPad text-field behaviour untouched.
-      debouncedSearchText = MacCollectionSearchPresentation.normalizedQuery(searchText)
+      // Preserve the macOS empty-query rule, but pass meaningful input through unchanged so text
+      // folding cannot remove barcode punctuation or convert Unicode numerals before validation.
+      debouncedSearchText = MacCollectionSearchPresentation.lookupQuery(searchText)
       #else
       debouncedSearchText = searchText
       #endif
@@ -2311,6 +2311,11 @@ struct CatalogueRouteDestinationView: View {
 nonisolated enum MacCollectionSearchPresentation {
   static func normalizedQuery(_ rawQuery: String) -> String {
     BrandSearchNormaliser.text(rawQuery)
+  }
+
+  static func lookupQuery(_ rawQuery: String) -> String {
+    // Normalisation still decides presentation; identity-sensitive consumers receive original text.
+    isActive(rawQuery) ? rawQuery : ""
   }
 
   static func isActive(_ rawQuery: String) -> Bool {

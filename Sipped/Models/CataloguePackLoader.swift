@@ -137,10 +137,18 @@ nonisolated enum CataloguePackValidator {
 
       for (barcodeIndex, barcode) in drink.verifiedBarcodes.enumerated() {
         let barcodePath = "\(path).verifiedBarcodes[\(barcodeIndex)]"
-        let value = barcode.value.trimmingCharacters(in: .whitespacesAndNewlines)
         let symbology = barcode.symbology.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty || symbology.isEmpty {
-          issues.append(issue(barcodePath, "value and symbology must not be empty"))
+        var comparisonValue: String?
+        if let format = RetailBarcodeSymbology(catalogueValue: symbology) {
+          do {
+            // The shared parser owns permitted presentation whitespace. Pre-trimming with
+            // Foundation's broader set would silently remove invalid zero-width characters.
+            comparisonValue = try RetailBarcode.parse(barcode.value, symbology: format).canonicalGTIN14
+          } catch {
+            issues.append(issue(barcodePath, error.localizedDescription))
+          }
+        } else {
+          issues.append(issue(barcodePath, "must specify a supported retail barcode symbology"))
         }
         if barcode.market != pack.market {
           issues.append(issue("\(barcodePath).market", "must match the pack market"))
@@ -151,7 +159,9 @@ nonisolated enum CataloguePackValidator {
         if !isISODate(barcode.verifiedOn) {
           issues.append(issue("\(barcodePath).verifiedOn", "must use YYYY-MM-DD"))
         }
-        let barcodeKey = "\(symbology.lowercased())|\(value)"
+        // Equivalent UPC/EAN representations cannot hide a duplicate catalogue owner. Invalid
+        // inputs already have validation errors and receive no invented comparison identity.
+        guard let barcodeKey = comparisonValue else { continue }
         if let owner = barcodeOwners[barcodeKey] {
           let message =
             owner.index == index
