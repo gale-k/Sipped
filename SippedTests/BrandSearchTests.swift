@@ -258,6 +258,107 @@ final class BrandSearchTests: XCTestCase {
     XCTAssertTrue(misspelling.results.isEmpty)
   }
 
+  func testEquivalentFormatsReturnEveryOwnerAndConflictInBothDirections() async {
+    let repository = BrandSearchIndexRepository()
+    let codes = ["012345678905", "0012345678905", "00012345678905"]
+    let sources = codes.enumerated().map {
+      document(id: $0.offset, brandID: $0.offset == 1 ? .redBull : .monsterEnergy,
+        name: "Owner \($0.offset)", barcodes: [$0.element])
+    }
+    for query in codes + ["0123 4567 8905"] {
+      let response = await repository.search(query: query, documents: sources)
+      XCTAssertEqual(Set(response.results.map(\.id)), Set(sources.map(\.id)), query)
+      XCTAssertTrue(response.results.allSatisfy { $0.matchKind == .exactBarcode })
+      XCTAssertEqual(response.barcodeConflict?.results.count, 3)
+    }
+    XCTAssertEqual(sources.map(\.barcodes), codes.map { [$0] })
+  }
+
+  func testPaddingDoesNotMergePackagingIndicatorsOrDifferentProducts() async {
+    let repository = BrandSearchIndexRepository()
+    let sources = [
+      document(id: 1, name: "Single", barcodes: ["012345678905"]),
+      document(id: 2, name: "Multipack", barcodes: ["10123456789057"]),
+      document(id: 3, name: "Different", barcodes: ["012345678912"]),
+    ]
+    for (query, expected) in [("00012345678905", 0), ("10123456789057", 1), ("0012345678912", 2)] {
+      let result = await repository.search(query: query, documents: sources)
+      XCTAssertEqual(result.results.map(\.id), [sources[expected].id])
+      XCTAssertNil(result.barcodeConflict)
+    }
+  }
+
+  func testMalformedAndPartialQueriesDoNotRepairIntoValidBarcodes() async {
+    let repository = BrandSearchIndexRepository()
+    let source = document(id: 1, name: "Original", barcodes: ["012345678905"])
+    for query in ["0123-45678905", "+012345678905", "012345678905.0", "012345",
+      "０１２３４５６７８９０５", "012345\n678905", "0012345678904"]
+    {
+      let response = await repository.search(query: query, documents: [source])
+      XCTAssertTrue(response.results.isEmpty, query)
+    }
+  }
+
+  func testLegacyLiteralLookupPreservesInvalidAndAmbiguousStoredValues() async {
+    let repository = BrandSearchIndexRepository()
+    let values = ["old-Code!", "123", "0012345678904", "01234565", "---"]
+    let sources = values.enumerated().map {
+      document(id: $0.offset, name: "Legacy \($0.offset)", barcodes: [$0.element])
+    }
+    for (index, query) in values.enumerated() {
+      let result = await repository.search(query: query, documents: sources)
+      XCTAssertEqual(result.results.map(\.id), [sources[index].id], query)
+    }
+    for query in ["oldCode", "00012345678904", "00000001234565", "00012345000065"] {
+      let result = await repository.search(query: query, documents: sources)
+      XCTAssertTrue(result.results.isEmpty, query)
+    }
+  }
+
+  func testKnownUPCEAndEAN8StayDistinctWhileUnlabelledLookupShowsAllLiteralOwners() async {
+    let repository = BrandSearchIndexRepository()
+    let raw = "01234565" // Valid under both formats, with different expanded identities.
+    let ean = document(id: 1, name: "EAN", verifiedBarcodes: [verified(raw, .ean8)])
+    let upc = document(id: 2, name: "UPC", verifiedBarcodes: [verified(raw, .upce)])
+    let legacy = document(id: 3, name: "Unlabelled", barcodes: [raw])
+    let sources = [ean, upc, legacy]
+    for (format, expected) in [(RetailBarcodeSymbology.ean8, ean), (.upce, upc)] {
+      let result = await repository.search(query: raw, documents: sources, barcodeSymbology: format)
+      XCTAssertEqual(result.results.map(\.id), [expected.id])
+      XCTAssertNil(result.barcodeConflict)
+    }
+    let unlabelled = await repository.search(query: raw, documents: sources)
+    XCTAssertEqual(unlabelled.results.count, 3)
+    XCTAssertEqual(unlabelled.barcodeConflict?.results.count, 3)
+    let expanded = await repository.search(query: "012345000065", documents: sources)
+    XCTAssertEqual(expanded.results.map(\.id), [upc.id])
+  }
+
+  func testKnownFormatLookupNeverFallsBackToLegacyOrText() async {
+    let repository = BrandSearchIndexRepository()
+    let sources = [document(id: 1, name: "0012345678904", barcodes: ["0012345678904"])]
+    let strict = await repository.search(query: "0012345678904", documents: sources, barcodeSymbology: .ean13)
+    XCTAssertTrue(strict.results.isEmpty)
+    let text = await repository.search(query: "0012345678904", documents: sources)
+    XCTAssertEqual(text.results.map(\.id), [sources[0].id])
+  }
+
+  func testKnownSymbologyChangeInvalidatesTheBrandIndex() async {
+    let repository = BrandSearchIndexRepository()
+    let ean = document(id: 1, name: "Owner", verifiedBarcodes: [verified("01234565", .ean8)])
+    let upc = document(id: 1, name: "Owner", verifiedBarcodes: [verified("01234565", .upce)])
+    let first = await repository.search(query: "00000001234565", documents: [ean])
+    XCTAssertEqual(first.results.count, 1)
+    let changed = await repository.search(query: "00000001234565", documents: [upc])
+    XCTAssertTrue(changed.results.isEmpty)
+    let count = await repository.buildCount(for: .monsterEnergy)
+    XCTAssertEqual(count, 2)
+  }
+
+  private func verified(_ value: String, _ symbology: RetailBarcodeSymbology) -> VerifiedBarcode {
+    VerifiedBarcode(value: value, symbology: symbology.rawValue, market: "GB", verifiedOn: "2026-10-04")
+  }
+
   func testDuplicateDurableRecordIdentityCanRemainVisibleButNonRoutable() async {
     let repository = BrandSearchIndexRepository()
     let backupID = UUID(uuidString: "00000000-0000-0000-0000-000000000052")!
@@ -434,7 +535,8 @@ final class BrandSearchTests: XCTestCase {
     aliases: [String] = [],
     detailTerms: [String] = [],
     privateTerms: [String] = [],
-    barcodes: [String] = []
+    barcodes: [String] = [],
+    verifiedBarcodes: [VerifiedBarcode] = []
   ) -> BrandSearchDocument {
     let backupID = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", id + 1))!
     let brand = BrandRegistry.legacyCompatibility.definition(for: brandID)
@@ -449,7 +551,8 @@ final class BrandSearchTests: XCTestCase {
       privateTerms: privateTerms,
       barcodes: barcodes,
       isCollected: true,
-      isFavourite: false
+      isFavourite: false,
+      verifiedBarcodes: verifiedBarcodes
     )
   }
 

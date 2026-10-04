@@ -202,6 +202,8 @@ backup, and fallback guarantees.
 - Match names, aliases, local notes/stories, packaging labels/notes, tags, sizes and
   verified/manual barcodes on device
 - Rank exact barcodes, canonical names and aliases above conservative prefix or text matches
+- Match validated UPC-A, EAN-13 and zero-padded GTIN-14 representations while preserving
+  packaging identifiers and keeping unlabelled eight-digit codes exact-only
 - Keep hidden enabled brands searchable while excluding disabled brands from ordinary results
 - Show every branded owner of a conflicting barcode and never guess a destination
 - Reuse the existing Collection/Shelf layouts and stable typed drink routes for every result

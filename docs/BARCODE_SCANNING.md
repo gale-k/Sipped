@@ -1,10 +1,58 @@
 # Barcode scanning workflow
 
 This is the implementation contract for [issue #295](https://github.com/gale-k/sipped/issues/295),
-step 1 of [the barcode feature](https://github.com/gale-k/sipped/issues/2). It defines the intended
-behaviour for the remaining steps. Camera scanning, equivalent-format matching and online product
-lookup are **not implemented by this documentation change**. The current app supports manually
-entered barcodes and local typed search, as described in [Brand-aware Search](BRAND_SEARCH.md).
+step 1 of [the barcode feature](https://github.com/gale-k/sipped/issues/2), with the validation and
+comparison foundation implemented in [issue #296](https://github.com/gale-k/sipped/issues/296).
+The current app supports validated manual entry and equivalent-format local typed search.
+Camera scanning, the new Scan barcode entry points, association flows and online product lookup
+remain planned in the following workflow. See also [Brand-aware Search](BRAND_SEARCH.md).
+
+## Implemented validation and identity
+
+`RetailBarcode` is a pure transient parser used by manual-entry validation, catalogue validation
+and search comparison. It retains the original input and supplied symbology while deriving digits
+and, when unambiguous, a 14-digit GTIN comparison key. It never rewrites persisted values.
+
+| Format | Complete input | Comparison rule |
+| --- | --- | --- |
+| UPC-A | 12 ASCII digits with a valid check digit | Pad with two leading zeroes. |
+| EAN-13 | 13 ASCII digits with a valid check digit | Pad with one leading zero. |
+| GTIN-14 | 14 ASCII digits with a valid check digit | Retain every digit, including packaging indicators. |
+| Known EAN-8 | 8 ASCII digits and explicit EAN-8 symbology | Validate its own checksum and pad with six zeroes. |
+| Known UPC-E | 8 ASCII digits: number system, six payload digits and check digit | Require number system 0 or 1 and valid zero-suppression structure; expand to UPC-A, validate the expanded checksum, then pad to 14 digits. |
+| Unlabelled eight-digit input | 8 digits passing at least one supported structural/checksum validation | Keep the format unknown and match only the displayed digits; never infer EAN-8 or expand to UPC-A. |
+
+Leading/trailing whitespace and horizontal whitespace between digits are presentation only.
+Interior line breaks, punctuation, Unicode numerals, URLs, all-zero placeholders and incomplete
+codes are rejected for new input. UPC-E input must include its number system and check digit;
+six/seven-digit strings are not completed by guessing. A valid checksum proves structure, not
+product ownership, GS1 allocation or nutrition accuracy.
+
+Comparison keys separate validated GTIN identity from literal legacy lookup. Ordinary typed search
+continues to find unusual existing stored values exactly, including old bad check digits; it does
+not grant those values padded aliases or strip their punctuation. For example, `0012345678904`
+can find that exact saved legacy value but cannot match a zero-padded alternative. Bare eight-digit
+values remain exact-only even when only one checksum passes. `01234565` is a deliberate ambiguity
+case: explicit EAN-8 and UPC-E produce different GTINs, while unlabelled search shows every literal
+owner without choosing a format.
+
+The search API's optional `barcodeSymbology` provides strict known-format queries for later scanner
+integration: invalid input returns no barcode match, and names/aliases/notes cannot substitute for
+barcode identity. An unlabelled saved eight-digit value is not treated as a confirmed match for a
+known-format scanner query; association/review in step 3 must resolve that uncertainty explicitly.
+Catalogue validation requires a supported explicit symbology and checks duplicates across equivalent
+UPC/EAN encodings. The memory-only search index is version 3 and includes symbology in invalidation.
+
+Manual forms validate only new or changed rows. Adding a valid code preserves unchanged legacy rows
+byte-for-byte; leaving the whole field untouched preserves nil versus an empty array, and clearing
+an existing list remains explicit. No schema or backup migration is introduced. Lookup operates on
+detached projections; focused tests verify it leaves the model context clean and that mixed valid,
+ambiguous and malformed legacy strings still survive a real ZIP export/restore.
+
+The UPC-A/EAN-13 relationship is documented in [Apple TN2325](https://developer.apple.com/library/archive/technotes/tn2325/_index.html).
+Padding follows [GS1's GTIN representation guidance](https://support.gs1.org/support/solutions/articles/43000734355-what-is-the-required-format-of-gtin-in-gs1-edi-standards-).
+Zero-suppression rules and reference cases are in [GS1 General Specifications 24.0, section 5.2.2.4](https://ref.gs1.org/standards/genspecs/24.0.0/);
+the accepted 0/1 number-system convention is also explicit in [ZXing's UPC-E implementation](https://github.com/zxing/zxing/blob/master/core/src/main/java/com/google/zxing/oned/UPCEReader.java).
 
 ## Purpose and boundaries
 
@@ -263,7 +311,8 @@ shared document plus the ownership table (handoff to subsequent steps).
 
 Step 1 is complete when these decisions cover its acceptance criteria and agree with the current
 Fridge/form/navigation ownership. Existing search/navigation tests can substantiate those current
-boundaries; they cannot prove future canonical matching, scanner reliability, provider parsing or
-draft integration. Later steps must turn the walkthroughs into appropriate unit, integration and UI
+boundaries. Step 2 adds focused canonical matching, input validation and backup-preservation tests;
+these do not prove scanner reliability, provider parsing or the later draft integration. Subsequent
+steps must turn the remaining walkthroughs into appropriate unit, integration and UI
 checks and record actual device evidence. Keep checks local on the Mac, use isolated DerivedData
 and profiling output under `/private/tmp`, and distinguish build, install and launch results.

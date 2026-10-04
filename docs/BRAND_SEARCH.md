@@ -19,8 +19,9 @@ expedition, achievement and settings results later.
 
 ## Index and privacy
 
-`BrandSearchIndexVersion.current` is version 2. Version 2 adds packaging labels and distinguishing
-notes to otherwise unchanged record documents. `BrandSearchIndexRepository` is an actor with one
+`BrandSearchIndexVersion.current` is version 3. Version 3 adds validated barcode comparison keys and
+retains catalogue symbology; it preserves version 2's packaging labels and distinguishing notes.
+`BrandSearchIndexRepository` is an actor with one
 immutable component per brand and source revision. A change to one brand rebuilds only that
 component; combined search queries components without copying documents into a second global
 index. Every query is structured and cancellable, and the 220 ms view debounce prevents obsolete
@@ -38,9 +39,10 @@ Search covers canonical names, recognised aliases, textual brand names and alias
 variant labels and distinguishing notes, flavour,
 edition and special tags, context/occasion/mood values, status, size, catalogue availability, local
 notes, stories, verified catalogue barcodes and manually stored barcodes where present. The drink
-form stages aliases and numeric manual barcodes one per line; cancelling changes nothing. Untouched
-legacy nil arrays remain nil, while an explicit clear remains an intentionally empty array for
-lossless backup round trips.
+form stages aliases and manual barcodes one per line; cancelling changes nothing. New barcode rows
+must pass the shared retail length/digit/checksum policy. Untouched legacy rows, including unusual
+values, remain unchanged when adding a new code. Untouched nil arrays remain nil, while an explicit
+clear remains an intentionally empty array for lossless backup round trips.
 
 Variant labels are ordinary public detail terms. Distinguishing notes remain private, memory-only
 terms beside Can notes and stories. Both still return the exact physical Can route; neither a label
@@ -58,9 +60,22 @@ prefix and then factual/private text. Collected, active-brand and favourite stat
 documented boosts. Ties use normalised name, raw brand ID and stable entity identity. With an empty
 query, the existing selected collection sort remains unchanged.
 
-An exact numeric barcode owned by more than one stable destination produces an explicit textual
-conflict banner and keeps every candidate visible. Combined candidates include their brand names.
-No result opens automatically, and partial barcodes are not treated as exact lookup.
+Validated UPC-A, EAN-13 and their zero-padded GTIN-14 forms share one comparison key. A nonzero
+packaging indicator is retained. Known EAN-8 and UPC-E formats have distinct rules: UPC-E expands
+before its checksum is checked; unlabelled eight-digit manual/legacy values stay exact-only.
+Catalogue projections preserve format instead of reducing all verified codes to strings.
+
+Barcode identity never uses the general text normaliser. Only horizontal presentation whitespace
+is ignored in numeric input; punctuation, Unicode numeral folding, missing digits and invalid
+checksums cannot manufacture a valid equivalent barcode. Ordinary typed search retains literal
+lookup for existing unusual/invalid stored codes, without deriving aliases for them. Calls supplying
+`barcodeSymbology` validate strictly and match barcode identities only, with no legacy or text
+fallback. Name, alias and ordinary text search retain their existing rules.
+
+Multiple exact owners, including equivalent UPC/EAN representations, produce an explicit textual
+conflict banner and keep every candidate visible. Combined candidates include their brand names.
+No result opens automatically. See [Barcode validation and identity](BARCODE_SCANNING.md#implemented-validation-and-identity)
+for supported formats, ambiguous input and compatibility boundaries.
 
 ## Filters and state
 

@@ -46,5 +46,25 @@ final class MacOSQA127Tests: XCTestCase {
       "bad apple"
     )
   }
+
+  func testCollectionForwardsBarcodeInputWithoutRepairingPunctuationOrDigits() async {
+    let source = BrandSearchDocument(
+      identity: .record(brandID: .redBull, backupID: UUID()), kind: .trackedDrink,
+      canonicalName: "Saved can", aliases: [], brandTerms: [], detailTerms: [], privateTerms: [],
+      barcodes: ["012345678905"], isCollected: true, isFavourite: false
+    )
+    let repository = BrandSearchIndexRepository()
+    for raw in ["0123-45678905", "０１２３４５６７８９０５", "\u{200B}012345678905"] {
+      let forwarded = MacCollectionSearchPresentation.lookupQuery(raw)
+      XCTAssertEqual(forwarded, raw)
+      let response = await repository.search(query: forwarded, documents: [source])
+      XCTAssertTrue(response.results.isEmpty, raw)
+    }
+    let valid = await repository.search(
+      query: MacCollectionSearchPresentation.lookupQuery("0012345678905"), documents: [source])
+    XCTAssertEqual(valid.results.map(\.id), [source.id])
+    XCTAssertEqual(MacCollectionSearchPresentation.lookupQuery("!!!"), "")
+    XCTAssertEqual(MacCollectionSearchPresentation.lookupQuery("  Bad Apple!  "), "  Bad Apple!  ")
+  }
 }
 #endif

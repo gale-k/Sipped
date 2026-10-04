@@ -4,6 +4,37 @@ import XCTest
 
 @MainActor
 final class BackupV13Tests: XCTestCase {
+    func testBarcodeLookupDoesNotMutateLegacyValuesOrTheirBackupRoundTrip() async throws {
+        let codes = ["012345678905", "0012345678905", "01234565", "0012345678904", "  old-Code!  "]
+        let can = Can(name: "Barcode owner", brandIDRaw: BrandID.redBull.rawValue,
+                      manuallyStoredBarcodes: codes, status: .bought)
+        let source = try makeContainer()
+        source.mainContext.insert(can)
+        try source.mainContext.save()
+        let originalID = can.syncID
+        let originalRevision = can.revision
+        let snapshot = CollectionSnapshot((offset: 0, element: can), backupIDCount: 1, brandSearchTerms: [])
+        let result = await BrandSearchIndexRepository().search(
+            query: "00012345678905", documents: [snapshot.searchDocument])
+        XCTAssertEqual(result.results.count, 1)
+        XCTAssertFalse(source.mainContext.hasChanges)
+        XCTAssertEqual(can.manuallyStoredBarcodes, codes)
+        XCTAssertEqual(can.syncID, originalID)
+        XCTAssertEqual(can.revision, originalRevision)
+        XCTAssertEqual(can.status, .bought)
+
+        // Validation at the editor boundary must not become validation or rewriting during restore.
+        let export = CollectionExporter.makeSnapshot(from: [can], tags: [])
+        let url = try writeZip(CollectionExporter.makeZipData(snapshot: export))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
+        let destination = try makeContainer()
+        _ = try BackupRestorer.restore(analysis, replacingIDs: [], context: destination.mainContext, existingTags: [])
+        let restored = try XCTUnwrap(destination.mainContext.fetch(FetchDescriptor<Can>()).first)
+        XCTAssertEqual(restored.manuallyStoredBarcodes, codes)
+        XCTAssertEqual(restored.backupID, can.backupID)
+    }
+
     func testRestoreAnalysisUsesArchivedCustomBrandNameBeforeCurrentPreferences() {
         let customBrand = BrandID(rawValue: "user:summer-soda")
         let archivedPreferences = BrandPreferencesDocument(brands: [

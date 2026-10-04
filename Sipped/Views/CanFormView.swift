@@ -130,6 +130,8 @@ struct CanFormView: View {
     @FocusState private var focusedField: Field?
     private let originalAliasesText: String
     private let originalManualBarcodesText: String
+    // This immutable baseline also preserves unusual individual rows when another code is added.
+    private let originalManualBarcodes: [String]?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -301,15 +303,12 @@ struct CanFormView: View {
     }
 
     private var barcodeValidationMessage: String? {
-        // Legacy/imported strings remain lossless when untouched. Validation applies only after the
-        // person edits this staged field, so unrelated form changes never rewrite old evidence.
-        guard manualBarcodesText != originalManualBarcodesText else { return nil }
-        let invalid = listLines(manualBarcodesText).first { line in
-            let compact = BrandSearchNormaliser.compact(line)
-            return compact.isEmpty
-                || !compact.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains)
-        }
-        return invalid == nil ? nil : "Enter barcodes using digits only, one per line."
+        // Validate only new/changed rows. Adding a valid code must not force an unrelated legacy
+        // value to be corrected, reinterpreted or removed before the existing draft can save.
+        ManualBarcodeEntryPolicy.validationMessage(
+            text: manualBarcodesText,
+            original: originalManualBarcodes
+        )
     }
 
     private enum Field: Hashable {
@@ -362,6 +361,7 @@ struct CanFormView: View {
         let manualBarcodesText = (can?.manuallyStoredBarcodes ?? []).joined(separator: "\n")
         self.originalAliasesText = aliasesText
         self.originalManualBarcodesText = manualBarcodesText
+        self.originalManualBarcodes = can?.manuallyStoredBarcodes
         _aliasesText = State(initialValue: aliasesText)
         _manualBarcodesText = State(initialValue: manualBarcodesText)
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
@@ -1513,14 +1513,17 @@ struct CanFormView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Manual barcodes")
                         .font(.subheadline.weight(.semibold))
-                    TextField("One verified barcode per line", text: $manualBarcodesText, axis: .vertical)
+                    TextField("One complete barcode per line", text: $manualBarcodesText, axis: .vertical)
                         .sippedTextFieldStyle(cornerRadius: 12)
                         // A normal keyboard keeps Return available for the one-value-per-line form.
-                        // Validation below still accepts digits only before persistence.
+                        // New rows share the retail format/checksum policy before persistence.
                         .sippedPlainInputTraits()
                         .lineLimit(2...6)
                         .focused($focusedField, equals: .manualBarcodes)
                     Text("Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand.")
+                        .font(.caption)
+                        .foregroundStyle(SippedThemeColor.secondaryText)
+                    Text("Use 8, 12, 13 or 14 digits with a valid check digit. Eight-digit manual codes match exactly until their format is known.")
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                     if let barcodeValidationMessage {
@@ -2440,10 +2443,12 @@ struct CanFormView: View {
     }
 
     private var parsedManualBarcodes: [String] {
-        uniqueListValues(
-            listLines(manualBarcodesText).map(BrandSearchNormaliser.compact),
-            key: { $0 }
-        )
+        // Save is already gated by the same policy's validation message. Preserve original strings
+        // and only remove presentation whitespace from newly accepted values.
+        (try? ManualBarcodeEntryPolicy.values(
+            text: manualBarcodesText,
+            original: originalManualBarcodes
+        )) ?? []
     }
 
     private func listLines(_ text: String) -> [String] {
