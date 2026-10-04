@@ -215,7 +215,9 @@ normalisation, privacy, filter reconciliation and performance guarantees.
 The planned [Barcode scanning workflow](docs/BARCODE_SCANNING.md) defines saved-drink lookup,
 reviewed new-drink drafts and barcode attachment. Fridge’s **Barcode** action supports offline exact
 saved-drink lookup, explicit match selection, **Add another**, and associations reviewed in the normal
-editor. See [Saved barcode lookup](docs/SAVED_BARCODE_LOOKUP.md). Camera scanning and integrated
+editor. Supported iPhones can **Scan with camera**, review the captured digits, and pass them to
+that same lookup. See [Saved barcode lookup](docs/SAVED_BARCODE_LOOKUP.md) and
+[Native barcode capture](docs/BARCODE_CAMERA.md). Contextual form scanning and integrated
 online product suggestions remain tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
 
 ### Logging

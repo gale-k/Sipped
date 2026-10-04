@@ -69,6 +69,50 @@ final class SavedBarcodeLookupUITests: XCTestCase {
     keepScreenshot("Saved barcode association after relaunch", app)
   }
 
+  // Exercise the real handoff and editor Save with two physical owners of one backup ID.
+  // Cancelling leaves both untouched; saving attaches only to the selected packaged can.
+  func testSharedBackupIDAssociationCancelSaveRelaunchOpenAndAddAnother() {
+    let session = UUID().uuidString
+    var app = launch(session: session, duplicateBackupIDs: true)
+    lookup("5060166690007", in: app)
+    associate(in: app)
+    XCTAssertEqual(app.staticTexts["can-form.pending-barcode"].label, "5060166690007")
+    app.buttons["Cancel"].tap()
+    lookup("5060166690007", in: app)
+    XCTAssertTrue(app.buttons["barcode-lookup.associate"].waitForExistence(timeout: 8))
+    associate(in: app)
+    app.buttons["Save"].tap()
+    XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 8))
+    app.terminate()
+    app = launch(session: session, duplicateBackupIDs: true)
+    lookup("5060166690007", in: app)
+    let row = app.buttons["barcode-lookup.record.\(target)"]
+    scrollTo(row, in: app)
+    XCTAssertTrue(app.staticTexts["Saved match"].exists) // The sibling did not receive the code.
+    row.tap()
+    let open = app.buttons["barcode-lookup.open"]
+    scrollTo(open, in: app)
+    keepScreenshot("Shared backup ID permits exact barcode actions", app)
+    open.tap()
+    XCTAssertTrue(app.scrollViews["drink-detail.11111111-1111-4111-8111-111111111111.\(target)"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.scrollViews["drink-detail.11111111-1111-4111-8111-111111111111.\(target)"].staticTexts["Needs a code"].exists)
+    // Opening a match installs Collection beneath detail. Pop both real stack destinations;
+    // reselecting the current tab deliberately preserves the stack instead of resetting it.
+    app.navigationBars.buttons["BackButton"].tap()
+    XCTAssertTrue(app.navigationBars["Aurora Energy collection"].waitForExistence(timeout: 8))
+    app.navigationBars.buttons["BackButton"].tap()
+    XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 8))
+    lookup("5060166690007", in: app)
+    scrollTo(app.buttons["barcode-lookup.record.\(target)"], in: app)
+    app.buttons["barcode-lookup.record.\(target)"].tap()
+    let another = app.buttons["barcode-lookup.add-another"]
+    scrollTo(another, in: app)
+    another.tap()
+    XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 8))
+    XCTAssertEqual(app.staticTexts["can-form.pending-barcode"].label, "5060166690007")
+    app.buttons["Cancel"].tap()
+  }
+
   func testAddAnotherCancelAndSaveCreatesExactlyOneAdditionalOwner() {
     let app = launch()
     lookup("012345678905", in: app)
@@ -128,11 +172,12 @@ final class SavedBarcodeLookupUITests: XCTestCase {
   }
 
   private func launch(session: String = UUID().uuidString, arguments: [String] = [],
-    fixture: String = "barcode-lookup") -> XCUIApplication {
+    fixture: String = "barcode-lookup", duplicateBackupIDs: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
     app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = session
     app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+    if duplicateBackupIDs { app.launchEnvironment["SIPPED_TEST_BARCODE_DUPLICATE_BACKUP_ID"] = "1" }
     app.launchArguments = arguments
     app.launch()
     XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 25))
@@ -157,7 +202,9 @@ final class SavedBarcodeLookupUITests: XCTestCase {
     let associate = app.buttons["barcode-lookup.associate"]
     scrollTo(associate, in: app)
     associate.tap()
-    let row = app.buttons["barcode-lookup.record.\(target)"]
+    // A backup ID can label several rows. The visible name selects the intended physical owner.
+    let row = app.buttons.matching(identifier: "barcode-lookup.record.\(target)")
+      .containing(.staticText, identifier: "Needs a code").firstMatch
     scrollTo(row, in: app)
     row.tap()
     let review = app.buttons["barcode-lookup.review-association"]

@@ -2,7 +2,8 @@
 
 Implemented for [issue #297](https://github.com/gale-k/sipped/issues/297), step 3 of the
 [barcode workflow](BARCODE_SCANNING.md). Choose **Barcode** after **Log** on the Fridge to enter a
-printed code without camera permission. Native capture remains step 4.
+printed code without camera permission, or choose **Scan with camera** on supported iPhones.
+See [Native barcode capture](BARCODE_CAMERA.md) for permission, capture review and recovery.
 
 ## Identification and scope
 
@@ -61,8 +62,10 @@ No migration, automatic merge, removal of another owner's association or durable
 Selections capture display values, revision and exact store-local/sync/durable identity. Actions
 re-fetch current data before confirmation and again after sheet dismissal. An edited/deleted
 record, newly disabled brand, changed catalogue facts or duplicate identity produces recovery,
-not a guessed destination. Ambiguous durable owners remain visible but cannot open/copy/associate;
-their brand collection provides the existing explicit physical-record recovery route.
+not a guessed destination. Shared legacy backup IDs do not block an explicitly selected can:
+its exact physical ID and unique sync ID must identify the same current row, whose brand and
+backup ID must still match. Portable routes remain ambiguous without an in-session selection hint.
+Missing physical/sync identity and duplicate sync owners remain blocked. No existing IDs are rewritten.
 
 An association editor rechecks physical identity and enabled brand on every Save/conflict retry.
 Concurrent ordinary field edits still use the existing three-way conflict review. An invalid
