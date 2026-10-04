@@ -3,9 +3,11 @@
 This is the implementation contract for [issue #295](https://github.com/gale-k/sipped/issues/295),
 step 1 of [the barcode feature](https://github.com/gale-k/sipped/issues/2), with the validation and
 comparison foundation implemented in [issue #296](https://github.com/gale-k/sipped/issues/296).
-The current app supports validated manual entry and equivalent-format local typed search.
-Camera scanning, the new Scan barcode entry points, association flows and online product lookup
-remain planned in the following workflow. See also [Brand-aware Search](BRAND_SEARCH.md).
+The current app supports validated manual entry and equivalent-format local typed search. Step 3,
+[issue #297](https://github.com/gale-k/sipped/issues/297), adds the Fridge **Barcode** manual lookup,
+saved-record selection, **Add another**, and staged associations. Its shipped behaviour is described
+in [Saved barcode lookup](SAVED_BARCODE_LOOKUP.md). Camera scanning, contextual form scanning and
+integrated online product suggestions remain planned below. See also [Brand-aware Search](BRAND_SEARCH.md).
 
 ## Implemented validation and identity
 

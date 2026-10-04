@@ -30,7 +30,7 @@ nonisolated struct BrandCollectionRecordSnapshot: Hashable, Sendable {
   let isFavourite: Bool
   // Nil means photo presence has not been requested. Default Collection entry never needs this
   // field; the Missing Data filter resolves it after the first frame through a predicate fetch.
-  let hasPhoto: Bool?
+  var hasPhoto: Bool?
   let hasStory: Bool
   let storyApplies: Bool
   let hasNotes: Bool

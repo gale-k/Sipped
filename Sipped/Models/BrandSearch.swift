@@ -99,6 +99,20 @@ nonisolated struct BrandSearchDocument: Hashable, Sendable, Identifiable {
 
   var id: BrandSearchIdentity { identity }
   var brandID: BrandID { identity.brandID }
+
+  // Identification and ordinary search must derive exactly the same barcode keys. Keeping this
+  // projection shared also lets a selected destination be rechecked without text matching.
+  var barcodeComparisonKeys: Set<BarcodeComparisonKey> {
+    var keys = Set(barcodes.flatMap { BarcodeComparisonPolicy.storedKeys($0) })
+    for barcode in verifiedBarcodes {
+      if let format = RetailBarcodeSymbology(catalogueValue: barcode.symbology) {
+        keys.formUnion(BarcodeComparisonPolicy.storedKeys(barcode.value, symbology: format))
+      } else {
+        keys.formUnion(BarcodeComparisonPolicy.legacyKeys(barcode.value))
+      }
+    }
+    return keys
+  }
   var route: AppRoute? { identity.route }
 }
 
@@ -230,17 +244,7 @@ nonisolated struct BrandSearchIndex: Hashable, Sendable {
         .filter { !$0.isEmpty }
         .joined(separator: " ")
       searchableTokens = searchableText.split(separator: " ").map(String.init)
-      var keys = Set(source.barcodes.flatMap { BarcodeComparisonPolicy.storedKeys($0) })
-      for barcode in source.verifiedBarcodes {
-        if let symbology = RetailBarcodeSymbology(catalogueValue: barcode.symbology) {
-          keys.formUnion(BarcodeComparisonPolicy.storedKeys(barcode.value, symbology: symbology))
-        } else {
-          // Unknown catalogue formats remain literal-only; failed format mapping is not permission
-          // to infer another symbology from the digits.
-          keys.formUnion(BarcodeComparisonPolicy.legacyKeys(barcode.value))
-        }
-      }
-      barcodes = keys
+      barcodes = source.barcodeComparisonKeys
     }
 
     func match(

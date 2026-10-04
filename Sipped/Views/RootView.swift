@@ -44,6 +44,9 @@ struct RootView: View {
     @State private var selectedTab: AppTab = .home
     @State private var hasMountedStats = false
     @State private var presentedFridgeFeature: FridgeFeaturePresentation?
+    // Settings navigation unmounts Fridge, so its pending barcode detour belongs to the current
+    // root session. It is deliberately absent from durable navigation snapshots and backups.
+    @State private var pendingBarcodeManagementResume: SavedBarcodeLookupResume?
     @State private var newDrinkRequest: NewDrinkPresentationRequest?
     @State private var showingMissingNewDrinkBrandAlert = false
     @State private var newDrinkSaveToast: SaveToastPayload?
@@ -571,6 +574,7 @@ struct RootView: View {
             if selectedTab == .home {
                 FridgeHomeView(
                     navigationPath: measuredHomePathBinding,
+                    pendingBarcodeManagementResume: $pendingBarcodeManagementResume,
                     collectionDerivedRecords: collectionDerivedRecords,
                     activeScope: homeRouter.scope,
                     selectScope: { selectScope($0, in: .home) },

@@ -8,6 +8,7 @@ struct FridgeHomeView: View {
   @Environment(\.sippedAccessibilityOverride) private var accessibilityOverride
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
+  @Environment(\.modelContext) private var modelContext
   @Query private var cans: [Can]
   @Query private var expeditionPacks: [ExpeditionPack]
   @Query private var expeditionAssociations: [GlobalDrinkAssociation]
@@ -16,11 +17,18 @@ struct FridgeHomeView: View {
   @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
     FridgeHomeStyle.defaultValue.rawValue
   @Binding var navigationPath: [AppRoute]
+  @Binding var pendingBarcodeManagementResume: SavedBarcodeLookupResume?
   @State private var visibleRecordOrder: [PersistentIdentifier] = []
   @State private var trackingSelectionHint: TrackingRouteSelectionHint?
   @State private var canLogRequest: NewDrinkPresentationRequest?
   @State private var showingMissingLogBrandAlert = false
   @State private var saveToast: SaveToastPayload?
+  @State private var showingBarcodeLookup = false
+  @State private var barcodeHandoff: SavedBarcodeHandoff?
+  @State private var barcodeForm: BarcodeFormPresentation?
+  @State private var barcodeError: String?
+  @State private var resumeBarcode: RetailBarcode?
+  @State private var resumeBarcodeScope: BrandScope = .allEnabled
   // Root owns this container-scoped cache so launch can prepare it before restoring navigation.
   @ObservedObject var collectionDerivedRecords: BrandCollectionDerivedRecords
 
@@ -121,6 +129,32 @@ struct FridgeHomeView: View {
       )
     }
     .saveToast($saveToast)
+    .sheet(isPresented: $showingBarcodeLookup, onDismiss: completeBarcodeHandoff) {
+      SavedBarcodeLookupView(derivedRecords: collectionDerivedRecords, initialBarcode: resumeBarcode,
+        initialScope: resumeBarcodeScope) {
+        barcodeHandoff = $0
+      }
+    }
+    .sheet(item: $barcodeForm) { request in
+      CanFormView(can: request.can, trackingContext: request.context,
+        selectableBrandIDs: request.selectableBrandIDs, barcodeAttachment: request.barcode,
+        barcodeAssociationTarget: request.target, onSave: { saveToast = $0 })
+    }
+    .alert("Barcode destination changed", isPresented: Binding(
+      get: { barcodeError != nil }, set: { if !$0 { barcodeError = nil } }
+    )) {
+      Button("Return to lookup") { showingBarcodeLookup = true }
+      Button("Cancel", role: .cancel) { resumeBarcode = nil }
+    } message: { Text(barcodeError ?? "Select the drink again.") }
+    .onAppear {
+      // Brand management is an explicit detour. Retain its code only in this live Fridge session.
+      if let resume = pendingBarcodeManagementResume {
+        pendingBarcodeManagementResume = nil
+        resumeBarcode = resume.barcode
+        resumeBarcodeScope = resume.scope
+        showingBarcodeLookup = true
+      }
+    }
   }
 
   private func openBrand(_ brandID: BrandID) {
@@ -194,7 +228,9 @@ struct FridgeHomeView: View {
           quickActionButtons
         }
       } else {
-        HStack(spacing: 10) {
+        // Four actions need more room than the former three-button row. Reflow by available width
+        // so their labels stay intact on iPhone while wider screens can retain a single row.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
           quickActionButtons
         }
       }
@@ -209,6 +245,18 @@ struct FridgeHomeView: View {
       accessibilityLabel: "Log a new can",
       accessibilityHint: "Opens the new can form",
       action: beginLoggingCan
+    )
+    FridgeQuickAction(
+      title: "Barcode",
+      systemImage: "barcode",
+      accessibilityLabel: "Find a saved drink by barcode",
+      accessibilityHint: "Enter a printed barcode to find saved drinks offline",
+      action: {
+        resumeBarcode = nil
+        resumeBarcodeScope = .allEnabled
+        barcodeHandoff = nil
+        showingBarcodeLookup = true
+      }
     )
     FridgeQuickAction(
       title: "Timeline",
@@ -237,6 +285,51 @@ struct FridgeHomeView: View {
     // The shared policy preserves the existing active-brand preference and picker order while the
     // widget route can apply the stricter configured-scope variant of the same eligibility rules.
     canLogRequest = request
+  }
+
+  private func completeBarcodeHandoff() {
+    guard let handoff = barcodeHandoff else { resumeBarcode = nil; return }
+    barcodeHandoff = nil
+    resumeBarcode = handoff.barcode
+    // Recovery retains the explicitly chosen scope instead of silently broadening a failed action.
+    resumeBarcodeScope = handoff.scope
+    do {
+      let preferences = brandPreferencesController.document
+      switch handoff.action {
+      case .open, .addAnother, .associate:
+        guard let candidate = handoff.candidate else { throw SavedBarcodeLookupError.changedTarget }
+        let can = try SavedBarcodeLiveRecords.resolve(candidate, in: modelContext, scope: handoff.scope,
+          preferences: preferences, cataloguePacks: handoff.cataloguePacks,
+          barcode: handoff.action == .associate ? nil : handoff.barcode)
+        if handoff.action == .open {
+          selectScope(.brand(candidate.entry.brandID))
+          openTrackedDrink(can)
+        } else if handoff.action == .associate {
+          barcodeForm = BarcodeFormPresentation(can: can, context: TrackingRecordContext(can: can),
+            selectableBrandIDs: [], barcode: handoff.barcode,
+            target: candidate.entry.record.map(BarcodeAssociationTarget.init(record:)))
+        } else {
+          guard let request = NewDrinkBrandPolicy.request(for: .brand(candidate.entry.brandID),
+            preferences: preferences) else { throw SavedBarcodeLookupError.unavailableScope }
+          barcodeForm = BarcodeFormPresentation(can: nil, context: BarcodeAssociationPolicy.newContext(from: candidate),
+            selectableBrandIDs: request.selectableBrandIDs, barcode: handoff.barcode, target: nil)
+        }
+      case .manual:
+        guard let request = NewDrinkBrandPolicy.request(forFridgeScope: activeScope,
+          preferences: preferences) else { throw SavedBarcodeLookupError.unavailableScope }
+        barcodeForm = BarcodeFormPresentation(can: nil, context: TrackingRecordContext(brandID: request.brandID),
+          selectableBrandIDs: request.selectableBrandIDs, barcode: handoff.barcode, target: nil)
+      case .collection:
+        guard let brandID = handoff.candidate?.entry.brandID,
+          preferences.preference(for: brandID)?.isEnabled == true else {
+          throw SavedBarcodeLookupError.unavailableScope
+        }
+        selectScope(.brand(brandID))
+      case .manageBrands:
+        pendingBarcodeManagementResume = SavedBarcodeLookupResume(barcode: handoff.barcode, scope: handoff.scope)
+        manageBrands()
+      }
+    } catch { barcodeError = error.localizedDescription }
   }
 
   private var fridge: some View {
@@ -440,6 +533,17 @@ struct FridgeHomeView: View {
     .frame(maxWidth: .infinity, minHeight: 340)
     .sippedGlassCardStyle(cornerRadius: 24)
   }
+}
+
+// Keeping edit/new presentation in one request prevents overlapping sheets. New records receive
+// detached product values; an existing Can is supplied only after exact live identity validation.
+private struct BarcodeFormPresentation: Identifiable {
+  let id = UUID()
+  let can: Can?
+  let context: TrackingRecordContext
+  let selectableBrandIDs: [BrandID]
+  let barcode: RetailBarcode?
+  let target: BarcodeAssociationTarget?
 }
 
 // Keeping the destination switch behind a single concrete View prevents NavigationStack from
@@ -1212,6 +1316,7 @@ private struct FridgeBrandMonogram: View {
   @Previewable @State var navigationPath: [AppRoute] = []
   FridgeHomeView(
     navigationPath: $navigationPath,
+    pendingBarcodeManagementResume: .constant(nil),
     collectionDerivedRecords: BrandCollectionDerivedRecords(),
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },
@@ -1232,6 +1337,7 @@ private struct FridgeBrandMonogram: View {
   // to inspect that conditional metrics collapse without reserved gaps.
   FridgeHomeView(
     navigationPath: $navigationPath,
+    pendingBarcodeManagementResume: .constant(nil),
     collectionDerivedRecords: BrandCollectionDerivedRecords(),
     activeScope: .brand(.monsterEnergy),
     selectScope: { _ in },

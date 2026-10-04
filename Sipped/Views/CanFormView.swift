@@ -132,6 +132,10 @@ struct CanFormView: View {
     private let originalManualBarcodesText: String
     // This immutable baseline also preserves unusual individual rows when another code is added.
     private let originalManualBarcodes: [String]?
+    // A barcode association adds draft values only. This guard is checked on every Save/conflict
+    // retry so a disabled, deleted or ambiguous target cannot be replaced by another record.
+    private let barcodeAttachment: RetailBarcode?
+    private let barcodeAssociationTarget: BarcodeAssociationTarget?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -328,6 +332,8 @@ struct CanFormView: View {
         draft: CanFormDraft? = nil,
         trackingContext: TrackingRecordContext? = nil,
         selectableBrandIDs: [BrandID] = [],
+        barcodeAttachment: RetailBarcode? = nil,
+        barcodeAssociationTarget: BarcodeAssociationTarget? = nil,
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil,
@@ -338,6 +344,8 @@ struct CanFormView: View {
             ?? draft?.trackingContext
             ?? .monsterUserManaged
         self.can = can
+        self.barcodeAttachment = barcodeAttachment
+        self.barcodeAssociationTarget = barcodeAssociationTarget
         _trackingContext = State(initialValue: resolvedTrackingContext)
         // Editing and catalogue forms never permit identity changes. Callers must opt in with a
         // concrete list, and the current context remains available even if a malformed list omits it.
@@ -363,7 +371,10 @@ struct CanFormView: View {
         self.originalManualBarcodesText = manualBarcodesText
         self.originalManualBarcodes = can?.manuallyStoredBarcodes
         _aliasesText = State(initialValue: aliasesText)
-        _manualBarcodesText = State(initialValue: manualBarcodesText)
+        let stagedCodes = barcodeAttachment.map {
+            BarcodeAssociationPolicy.appending($0, to: can?.manuallyStoredBarcodes)
+        }
+        _manualBarcodesText = State(initialValue: stagedCodes?.joined(separator: "\n") ?? manualBarcodesText)
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
@@ -447,6 +458,17 @@ struct CanFormView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if let barcodeAttachment {
+                        // Association changes only the detached manual-code draft. This visible
+                        // confirmation makes the pending addition reviewable before ordinary Save.
+                        formCard(title: "Barcode draft", systemImage: "barcode") {
+                            Text(barcodeAttachment.digits).monospaced()
+                                .accessibilityIdentifier("can-form.pending-barcode")
+                            Text("Review or edit Manual barcodes in Advanced Metadata. Save applies your changes; Cancel leaves your collection unchanged.")
+                                .font(.subheadline)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
+                        }
+                    }
                     formCard(title: "Brand", systemImage: "building.2.fill") {
                         VStack(alignment: .leading, spacing: 5) {
                             if selectableBrandIDs.count > 1 {
@@ -1520,6 +1542,8 @@ struct CanFormView: View {
                         .sippedPlainInputTraits()
                         .lineLimit(2...6)
                         .focused($focusedField, equals: .manualBarcodes)
+                        .accessibilityLabel("Manual barcodes")
+                        .accessibilityIdentifier("can-form.manual-barcodes")
                     Text("Conflicting barcodes stay separate in search; Sipped never guesses a drink or brand.")
                         .font(.caption)
                         .foregroundStyle(SippedThemeColor.secondaryText)
@@ -1532,6 +1556,9 @@ struct CanFormView: View {
                 }
             }
         }
+        // A container prevents this card's identifier from replacing its editable children's
+        // identities; VoiceOver and UI verification can address the manual-code field directly.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("can-form.advanced-metadata.search"))
     }
 
@@ -2031,6 +2058,12 @@ struct CanFormView: View {
             saveError = "This tracking form no longer matches the record's brand. Close it and try again."
             return
         }
+        if editSession == nil, barcodeAttachment != nil,
+           NewDrinkBrandPolicy.request(for: .brand(trackingContext.brandID),
+               preferences: brandPreferencesController.document) == nil {
+            saveError = "This destination brand is no longer enabled. Choose an enabled brand before saving."
+            return
+        }
         let draftValues = makeEditValues(trimmedName: trimmedName)
         if editSession != nil {
             saveExistingDraft(draftValues, keepsConflictingLocalFields: false)
@@ -2046,6 +2079,12 @@ struct CanFormView: View {
         guard let editSession else { return }
 
         do {
+            if let barcodeAssociationTarget {
+                try barcodeAssociationTarget.validate(
+                    current: SavedBarcodeLiveRecords.fetch(in: modelContext),
+                    preferences: brandPreferencesController.document
+                )
+            }
             guard let current = try persistedCan(syncID: editSession.syncID) else {
                 // Delete wins. The detached draft remains available only through the explicit
                 // recreate action, which creates a new syncID and backupID.
