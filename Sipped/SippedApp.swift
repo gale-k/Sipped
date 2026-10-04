@@ -364,6 +364,11 @@ enum SippedUITestConfiguration {
             let directory = try preferencesDirectoryURL()
             let store = BrandPreferencesFileStore(directoryURL: directory)
             let fixture = ProcessInfo.processInfo.environment["SIPPED_TEST_BRAND_FIXTURE"]
+            if fixture == "barcode-lookup-empty" {
+                // Recovery journeys use a genuinely empty installation rather than enabling a
+                // hidden default brand. The named UI-test store keeps it isolated and durable.
+                return BrandPreferencesController(document: .newInstallDocument(), store: store)
+            }
             if SippedRealisticPerformanceFixtureSpecification(
                 fixtureIdentifier: fixture
             ) != nil {
@@ -377,6 +382,7 @@ enum SippedUITestConfiguration {
             if [
                 "user-created-brands",
                 "user-created-populated",
+                "barcode-lookup",
                 "packaging-variants",
                 "photo-navigation",
                 "route-owner-navigation",
@@ -396,9 +402,9 @@ enum SippedUITestConfiguration {
                 // Visual journeys use ordinary saved brands with UUID-shaped identities. The
                 // fixture exercises production user-brand behaviour without exposing legacy IDs.
                 var document = userCreatedBrandFixture(
-                    hidesSummitInFridge: fixture == "silly-stats-multi-brand",
+                    hidesSummitInFridge: fixture == "silly-stats-multi-brand" || fixture == "barcode-lookup",
                     includesDisabledStatsBrand: fixture == "silly-stats-multi-brand"
-                        || fixture?.hasPrefix("stats-performance-") == true
+                        || fixture?.hasPrefix("stats-performance-") == true || fixture == "barcode-lookup"
                 )
                 if ProcessInfo.processInfo.environment["SIPPED_TEST_THEME_TRANSITIONS"] == "1" {
                     // The opt-in transition fixture gives global, Aurora and Summit deliberately
@@ -546,6 +552,7 @@ enum SippedUITestConfiguration {
         )
         guard realisticSpecification != nil || [
             "user-created-populated",
+            "barcode-lookup",
             "packaging-variants",
             "photo-navigation",
             "route-owner-navigation",
@@ -567,6 +574,27 @@ enum SippedUITestConfiguration {
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
         let auroraID = "11111111-1111-4111-8111-111111111111"
+
+        if fixture == "barcode-lookup" {
+            // Only the opt-in isolated UI-test store receives these synthetic owners. Shared
+            // product codes deliberately span bought/drank records and a hidden enabled brand.
+            let owners: [(String, String, String, String?, CanStatus)] = [
+                ("33333333-3333-4333-8333-333333333333", auroraID, "Aurora Citrus", "012345678905", .bought),
+                ("44444444-4444-4444-8444-444444444444", auroraID, "Aurora Citrus another can", "0012345678905", .drank),
+                ("77777777-7777-4777-8777-777777777777", "22222222-2222-4222-8222-222222222222", "Summit Citrus", "00012345678905", .bought),
+                ("88888888-8888-4888-8888-888888888888", auroraID, "Needs a code", nil, .bought),
+                ("99999999-9999-4999-8999-999999999998", "99999999-9999-4999-8999-999999999999", "Disabled owner", "012345678905", .drank),
+            ]
+            for (id, brand, name, code, status) in owners {
+                context.insert(Can(backupID: UUID(uuidString: id)!, name: name, brandIDRaw: brand,
+                    manuallyStoredBarcodes: code.map { [$0] } ?? ["old-code", "0012345678904"],
+                    status: status, notes: "Personal fixture note", rating: 4,
+                    dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
+                    customSizeMilliliters: 500, isFavourite: true))
+            }
+            try context.saveWithRollback()
+            return
+        }
 
         if let realisticSpecification {
             #if os(iOS)

@@ -77,6 +77,11 @@ conflict banner and keep every candidate visible. Combined candidates include th
 No result opens automatically. See [Barcode validation and identity](BARCODE_SCANNING.md#implemented-validation-and-identity)
 for supported formats, ambiguous input and compatibility boundaries.
 
+The Fridge **Barcode** action uses a separate saved-only identification result built from these same
+projections and comparison keys. It validates a canonical code, never accepts text/legacy fallback,
+and ignores display filters while preserving explicit enabled-brand scope. See
+[Saved barcode lookup](SAVED_BARCODE_LOOKUP.md) for selection, association and stale-target handling.
+
 ## Filters and state
 
 Search relevance and filters are separate. Existing status, buy-again, tag matching, minimum
