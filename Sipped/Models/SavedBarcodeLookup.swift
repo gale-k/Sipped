@@ -45,7 +45,11 @@ nonisolated struct SavedBarcodeCandidate: Identifiable, Hashable, Sendable {
   let entry: BrandCollectionEntry
   let revision: Int64
   var id: BrandCollectionEntryID { entry.id }
-  var canAct: Bool { !entry.hasAmbiguousRecordIdentity }
+  var canAct: Bool {
+    // A reused legacy backup ID makes portable routes ambiguous, but an explicit selection
+    // still identifies a physical can. Live validation also checks that its sync ID is unique.
+    entry.record?.persistentModelID != nil && entry.record?.syncID != nil
+  }
 }
 
 nonisolated enum SavedBarcodeLookupPolicy {
@@ -149,13 +153,18 @@ nonisolated struct BarcodeAssociationTarget: Hashable, Sendable {
     guard preferences.preference(for: record.brandID)?.isEnabled == true else {
       throw SavedBarcodeLookupError.unavailableScope
     }
-    let durable = current.filter { $0.snapshot.brandID == record.brandID && $0.snapshot.backupID == record.backupID }
-    let sync = current.filter { $0.snapshot.syncID == record.syncID }
-    guard !durable.isEmpty, !sync.isEmpty else { throw SavedBarcodeLookupError.changedTarget }
-    guard record.persistentModelID != nil, record.syncID != nil,
-      durable.count == 1, sync.count == 1 else { throw SavedBarcodeLookupError.ambiguousIdentity }
-    guard let live = durable.first?.snapshot,
-      live.persistentModelID == record.persistentModelID, live.syncID == record.syncID else {
+    guard let physicalID = record.persistentModelID, let syncID = record.syncID else {
+      throw SavedBarcodeLookupError.ambiguousIdentity
+    }
+    // Resolve the session's exact physical row before checking portable metadata. Legacy backup
+    // IDs may be shared; they must still match this row, but cannot select a different owner.
+    let physical = current.filter { $0.snapshot.persistentModelID == physicalID }
+    let sync = current.filter { $0.snapshot.syncID == syncID }
+    guard !physical.isEmpty, !sync.isEmpty else { throw SavedBarcodeLookupError.changedTarget }
+    guard physical.count == 1, sync.count == 1 else { throw SavedBarcodeLookupError.ambiguousIdentity }
+    guard let live = physical.first?.snapshot,
+      live.brandID == record.brandID, live.backupID == record.backupID,
+      live.syncID == syncID, sync.first?.snapshot.persistentModelID == physicalID else {
       throw SavedBarcodeLookupError.changedTarget
     }
   }

@@ -87,6 +87,94 @@ final class SavedBarcodeLookupTests: XCTestCase {
     XCTAssertTrue(found.allSatisfy { !$0.canAct && BrandSearchDocument(entry: $0.entry).route == nil })
   }
 
+  // Reproduce legacy backup-ID reuse with actual saved rows and a production packaging link.
+  // Explicit lookup actions must identify each row while portable routes remain ambiguous.
+  func testSharedBackupIDsResolveEveryPhysicalOwnerWithAndWithoutPackaging() async throws {
+    for packaged in [false, true] {
+      let store = try container()
+      let context = store.mainContext
+      let sharedID = UUID()
+      let cans = (0..<3).map { index in
+        Can(backupID: sharedID, name: "Owner \(index)", brandIDRaw: a.rawValue,
+          manuallyStoredBarcodes: ["5060166690007"], status: .bought)
+      }
+      cans.forEach { context.insert($0) }
+      if packaged {
+        let family = try PackagingVariantStore.createFamily(id: .user(UUID()), brandID: a,
+          catalogueDrinkID: nil, displayName: cans[0].name, context: context)
+        let variant = try PackagingVariantStore.createVariant(family: family,
+          values: PackagingVariantEditableValues(displayLabel: "Original", releaseYear: nil,
+            periodLabel: nil, market: nil, note: nil), logicalOrder: 0, context: context)
+        try PackagingVariantStore.assign(can: cans[0], to: variant, family: family,
+          links: [], context: context)
+      }
+      try context.save()
+      let before = cans.map { SippedCanEditValues(can: $0) }
+      let records = try SavedBarcodeLiveRecords.fetch(in: context)
+      let code = try SavedBarcodeLookupPolicy.barcode("5060166690007")
+      let found = try await SavedBarcodeLookupRepository().matches(barcode: code, scope: .allEnabled,
+        preferences: preferences(), records: records, cataloguePacks: [:])
+      XCTAssertEqual(found.count, 3)
+      XCTAssertEqual(Set(found.map(\.id)).count, 3)
+      XCTAssertEqual(Set(cans.map(\.syncID)).count, 3)
+      XCTAssertEqual(records.filter { $0.snapshot.hasPackagingVariant }.count, packaged ? 1 : 0)
+      for selected in found {
+        XCTAssertTrue(selected.canAct)
+        XCTAssertNil(BrandSearchDocument(entry: selected.entry).route)
+        let can = try SavedBarcodeLiveRecords.resolve(selected, in: context, scope: .allEnabled,
+          preferences: preferences(), cataloguePacks: [:], barcode: code)
+        XCTAssertEqual(can.persistentModelID, selected.entry.record?.persistentModelID)
+        XCTAssertEqual(can.syncID, selected.entry.record?.syncID)
+        // This is the editor's Save/conflict-retry guard, separately from result selection.
+        try BarcodeAssociationTarget(record: XCTUnwrap(selected.entry.record))
+          .validate(current: records, preferences: preferences())
+      }
+      XCTAssertEqual(cans.map { SippedCanEditValues(can: $0) }, before)
+      XCTAssertTrue(cans.allSatisfy { $0.backupID == sharedID })
+      XCTAssertFalse(context.hasChanges)
+    }
+  }
+
+  // Never fall back to a sibling when the selected row disappears or its identity changes.
+  func testSharedBackupIDTargetRejectsReplacementChangedMetadataAndMissingIdentities() throws {
+    let store = try container()
+    let context = store.mainContext
+    let sharedID = UUID()
+    let original = Can(backupID: sharedID, name: "Selected", brandIDRaw: a.rawValue)
+    let sibling = Can(backupID: sharedID, name: "Sibling", brandIDRaw: a.rawValue)
+    context.insert(original); context.insert(sibling)
+    try context.save()
+    let records = try SavedBarcodeLiveRecords.fetch(in: context)
+    let snapshot = try XCTUnwrap(records.first { $0.snapshot.syncID == original.syncID }?.snapshot)
+    let target = BarcodeAssociationTarget(record: snapshot)
+    let selected = try XCTUnwrap(SavedBarcodeLookupPolicy.candidates(scope: .allEnabled,
+      preferences: preferences(), records: records, cataloguePacks: [:]).first { $0.entry.record?.syncID == original.syncID })
+    let siblingOnly = records.filter { $0.snapshot.syncID == sibling.syncID }
+    XCTAssertThrowsError(try target.validate(current: siblingOnly, preferences: preferences()))
+    // Fetch ordering is unspecified: duplicate the selected row, rather than an arbitrary sibling.
+    XCTAssertThrowsError(try target.validate(current: records + [SavedBarcodeRecord(snapshot: snapshot,
+      revision: original.revision)], preferences: preferences()))
+    original.backupID = UUID()
+    XCTAssertThrowsError(try target.validate(current: SavedBarcodeLiveRecords.fetch(in: context), preferences: preferences()))
+    original.backupID = sharedID
+    original.brandIDRaw = b.rawValue
+    XCTAssertThrowsError(try target.validate(current: SavedBarcodeLiveRecords.fetch(in: context), preferences: preferences()))
+    original.brandIDRaw = a.rawValue
+    original.revision += 1
+    XCTAssertThrowsError(try SavedBarcodeLiveRecords.resolve(selected, in: context, scope: .allEnabled,
+      preferences: preferences(), cataloguePacks: [:], barcode: nil))
+    var disabled = preferences()
+    disabled.brands[0].isEnabled = false
+    XCTAssertThrowsError(try target.validate(current: records, preferences: disabled))
+    // Metadata-only snapshots have no physical selection evidence and must remain non-actionable.
+    let metadataOnly = record(a, code: "5060166690007", backupID: sharedID)
+    let choice = try XCTUnwrap(SavedBarcodeLookupPolicy.candidates(scope: .allEnabled,
+      preferences: preferences(), records: [metadataOnly], cataloguePacks: [:]).first)
+    XCTAssertFalse(choice.canAct)
+    XCTAssertThrowsError(try BarcodeAssociationTarget(record: metadataOnly.snapshot)
+      .validate(current: [metadataOnly], preferences: preferences()))
+  }
+
   func testAssociationSelectionSearchUsesVisibleBrandAndSizeWithoutIdentifyingByText() throws {
     var prefs = preferences()
     prefs.brands[0].displayName = "Aurora Energy"
@@ -171,7 +259,8 @@ final class SavedBarcodeLookupTests: XCTestCase {
     var disabled = preferences()
     disabled.brands[0].isEnabled = false
     XCTAssertThrowsError(try BarcodeAssociationTarget(record: records[0].snapshot).validate(current: records, preferences: disabled))
-    let duplicate = Can(backupID: can.backupID, name: "Duplicate", brandIDRaw: a.rawValue, status: .drank)
+    // A second owner of the same sync ID is unsafe even when the selected physical row exists.
+    let duplicate = Can(syncID: can.syncID, name: "Duplicate", brandIDRaw: a.rawValue)
     container.mainContext.insert(duplicate)
     XCTAssertThrowsError(try BarcodeAssociationTarget(record: records[0].snapshot).validate(
       current: SavedBarcodeLiveRecords.fetch(in: container.mainContext), preferences: preferences()))

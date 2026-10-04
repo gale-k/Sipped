@@ -6,8 +6,9 @@ comparison foundation implemented in [issue #296](https://github.com/gale-k/sipp
 The current app supports validated manual entry and equivalent-format local typed search. Step 3,
 [issue #297](https://github.com/gale-k/sipped/issues/297), adds the Fridge **Barcode** manual lookup,
 saved-record selection, **Add another**, and staged associations. Its shipped behaviour is described
-in [Saved barcode lookup](SAVED_BARCODE_LOOKUP.md). Camera scanning, contextual form scanning and
-integrated online product suggestions remain planned below. See also [Brand-aware Search](BRAND_SEARCH.md).
+in [Saved barcode lookup](SAVED_BARCODE_LOOKUP.md). Step 4 adds [native camera capture](BARCODE_CAMERA.md)
+to this lookup. Contextual form scanning and integrated online product suggestions remain planned
+below. See also [Brand-aware Search](BRAND_SEARCH.md).
 
 ## Implemented validation and identity
 

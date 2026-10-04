@@ -592,6 +592,23 @@ enum SippedUITestConfiguration {
                     dateAdded: Date(timeIntervalSince1970: 1_700_000_100),
                     customSizeMilliliters: 500, isFavourite: true))
             }
+            if ProcessInfo.processInfo.environment["SIPPED_TEST_BARCODE_DUPLICATE_BACKUP_ID"] == "1" {
+                // Opt-in regression data reproduces a legacy shared backup ID without sharing
+                // physical or sync identity. The existing isolated fixture survives relaunch.
+                let targetID = UUID(uuidString: "88888888-8888-4888-8888-888888888888")!
+                let target = try context.fetch(FetchDescriptor<Can>()).first { $0.backupID == targetID }!
+                context.insert(Can(backupID: targetID, name: "Legacy sibling", brandIDRaw: auroraID,
+                    status: .drank, dateAdded: Date(timeIntervalSince1970: 1_700_000_200)))
+                let family = try PackagingVariantStore.createFamily(id: .user(UUID()),
+                    brandID: BrandID(rawValue: auroraID), catalogueDrinkID: nil,
+                    displayName: target.name, context: context)
+                let variant = try PackagingVariantStore.createVariant(family: family,
+                    values: PackagingVariantEditableValues(displayLabel: "Original packaging",
+                        releaseYear: nil, periodLabel: nil, market: nil, note: nil),
+                    logicalOrder: 0, context: context)
+                try PackagingVariantStore.assign(can: target, to: variant, family: family,
+                    links: [], context: context)
+            }
             try context.saveWithRollback()
             return
         }

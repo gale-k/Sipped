@@ -47,6 +47,10 @@ struct SavedBarcodeLookupView: View {
   @State private var catalogueRetries: [BrandID] = []
   @State private var refresh = 0
   @State private var repository = SavedBarcodeLookupRepository()
+  // Camera selection is delivered after its sheet dismisses. This keeps code/symbology together
+  // and prevents the input-field change handlers from resetting the submitted camera result.
+  @State private var showingScanner = false
+  @State private var capturedBarcode: RetailBarcode?
   @FocusState private var inputFocused: Bool
 
   init(derivedRecords: BrandCollectionDerivedRecords, initialBarcode: RetailBarcode? = nil,
@@ -82,6 +86,10 @@ struct SavedBarcodeLookupView: View {
     NavigationStack {
       Form {
         Section("Barcode") {
+          #if os(iOS) && !targetEnvironment(macCatalyst)
+          Button("Scan with camera") { inputFocused = false; showingScanner = true }
+            .accessibilityIdentifier("barcode-lookup.scan")
+          #endif
           TextField("Printed barcode", text: $input)
             .sippedPlainInputTraits()
             .focused($inputFocused)
@@ -156,6 +164,11 @@ struct SavedBarcodeLookupView: View {
     }
     .sippedThemeTint()
     .sippedThemeResponsive()
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    .sheet(isPresented: $showingScanner, onDismiss: applyCameraSelection) {
+      BarcodeScannerView { capturedBarcode = $0 }
+    }
+    #endif
     .task(id: taskID) { await lookup() }
     .onChange(of: input) { _, _ in resetInput() }
     .onChange(of: format) { _, _ in resetInput() }
@@ -247,6 +260,15 @@ struct SavedBarcodeLookupView: View {
       }
     }
     .foregroundStyle(SippedThemeColor.primaryText)
+  }
+
+  private func applyCameraSelection() {
+    guard let captured = capturedBarcode else { return }
+    capturedBarcode = nil
+    // Keep the typed field unchanged: a separate authoritative value carries the scanned format
+    // into exact lookup, avoiding onChange races and eight-digit format inference.
+    barcode = captured
+    errorMessage = nil; selectedID = nil; associating = false; refresh += 1
   }
 
   private func resetInput() {

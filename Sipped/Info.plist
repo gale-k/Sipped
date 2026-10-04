@@ -13,6 +13,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Barcode scanning requests permission only after the user opens the camera. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a printed drink barcode to find saved drinks. Camera images are not saved or uploaded.</string>
 	<!-- Permission is requested only after Record Voice Note is explicitly activated. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record a private voice note that stays attached to your drink log.</string>
