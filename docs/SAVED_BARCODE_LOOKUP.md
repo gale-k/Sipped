@@ -44,12 +44,12 @@ opens automatically, even for one match.
 - **Continue manually** opens the normal eligible-brand new form. A valid code is staged; invalid
   input is discarded. An empty/disabled-only brand set offers **Manage Brands** without inventing
   a brand. A code retained through that explicit detour exists only in the current live session.
-- **Look up online** is an explicit browser handoff to the Open Food Facts product page, with the
-  barcode-only disclosure visible before the action. Local identification makes no HTTP request;
-  this action imports no suggestions or models. The integrated provider client and field review
-  remain steps 5/6. A confirmed UPC-E expands to UPC-A for the web route, avoiding confusion with
-  EAN-8 digits. Open Food Facts documents its product/website deployment in its
-  [official documentation](https://openfoodfacts.github.io/openfoodfacts-server/api/).
+- **Look up online** explicitly requests a detached Open Food Facts product suggestion after a
+  local miss. The barcode-only disclosure appears before the action. Local identification makes
+  no HTTP request; suggestions never update a saved drink or populate the normal manual form.
+  See [Open Food Facts lookup](OPEN_FOOD_FACTS_LOOKUP.md) for response states, cache, privacy,
+  attribution and version assumptions. Applying reviewed fields remains step 6 (#300).
+  A confirmed UPC-E expands to UPC-A for the provider request, avoiding confusion with EAN-8.
 
 ## Associations and stale data
 

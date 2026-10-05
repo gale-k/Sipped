@@ -47,6 +47,8 @@ struct SavedBarcodeLookupView: View {
   @State private var catalogueRetries: [BrandID] = []
   @State private var refresh = 0
   @State private var repository = SavedBarcodeLookupRepository()
+  // A separate transient session owns explicit online requests; local lookup never starts one.
+  @StateObject private var online = OpenFoodFactsLookupSession()
   // Camera selection is delivered after its sheet dismisses. This keeps code/symbology together
   // and prevents the input-field change handlers from resetting the submitted camera result.
   @State private var showingScanner = false
@@ -87,7 +89,7 @@ struct SavedBarcodeLookupView: View {
       Form {
         Section("Barcode") {
           #if os(iOS) && !targetEnvironment(macCatalyst)
-          Button("Scan with camera") { inputFocused = false; showingScanner = true }
+          Button("Scan with camera") { online.reset(); inputFocused = false; showingScanner = true }
             .accessibilityIdentifier("barcode-lookup.scan")
           #endif
           TextField("Printed barcode", text: $input)
@@ -173,6 +175,9 @@ struct SavedBarcodeLookupView: View {
     .onChange(of: input) { _, _ in resetInput() }
     .onChange(of: format) { _, _ in resetInput() }
     .onChange(of: scope) { _, _ in selectedID = nil }
+    // Local identity/scope changes invalidate any provider result tied to the previous request.
+    .onChange(of: taskID) { _, _ in online.reset() }
+    .onDisappear { online.reset() }
   }
 
   @ViewBuilder private var resultSections: some View {
@@ -195,12 +200,21 @@ struct SavedBarcodeLookupView: View {
       }
     } else if matches.isEmpty {
       Section("No saved match in \(scopeName)") {
-        Button("Associate with an existing drink") { associating = true; selectedID = nil }
+        Button("Associate with an existing drink") { online.reset(); associating = true; selectedID = nil }
           .accessibilityIdentifier("barcode-lookup.associate")
         if let barcode {
-          Link("Look up online", destination: BarcodeAssociationPolicy.onlineURL(for: barcode))
-          Text("Opens Open Food Facts in your browser and sends this barcode. No drink details are imported.")
+          Text("Online lookup sends this public barcode to Open Food Facts. Your collection, notes, photos and drinking history are not sent.")
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+          Button(online.phase == .idle ? "Look up online" : "Try online lookup again") { online.start(barcode) }
+            .disabled(online.phase == .loading)
+            .accessibilityIdentifier("barcode-online.lookup")
+          if online.phase == .loading {
+            ProgressView("Looking up product…").accessibilityIdentifier("barcode-online.loading")
+            Button("Cancel online lookup") { online.reset() }
+              .accessibilityIdentifier("barcode-online.cancel")
+          } else if case .result(let result) = online.phase {
+            OpenFoodFactsResultView(outcome: result)
+          }
         }
       }
     } else {
@@ -265,6 +279,7 @@ struct SavedBarcodeLookupView: View {
   private func applyCameraSelection() {
     guard let captured = capturedBarcode else { return }
     capturedBarcode = nil
+    online.reset()
     // Keep the typed field unchanged: a separate authoritative value carries the scanned format
     // into exact lookup, avoiding onChange races and eight-digit format inference.
     barcode = captured
@@ -272,6 +287,7 @@ struct SavedBarcodeLookupView: View {
   }
 
   private func resetInput() {
+    online.reset()
     barcode = nil; hasResult = false; loading = false
     selectedID = nil; associating = false; errorMessage = nil; catalogueWarnings = [:]
   }
@@ -279,6 +295,7 @@ struct SavedBarcodeLookupView: View {
   private func submit() {
     // Submission reveals results or validation feedback instead of leaving them behind the keyboard.
     inputFocused = false
+    online.reset()
     do {
       barcode = try SavedBarcodeLookupPolicy.barcode(input, symbology: format)
       errorMessage = nil; selectedID = nil; associating = false; refresh += 1
@@ -286,6 +303,7 @@ struct SavedBarcodeLookupView: View {
   }
 
   @MainActor private func lookup() async {
+    online.reset()
     guard let barcode else { return }
     loading = true; hasResult = false; selectedID = nil; errorMessage = nil
     do {

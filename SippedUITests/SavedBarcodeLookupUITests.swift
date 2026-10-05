@@ -171,12 +171,81 @@ final class SavedBarcodeLookupUITests: XCTestCase {
     app.buttons["Cancel"].tap()
   }
 
+  // Provider fixtures use the same durable local-store journey. Suggestions must remain detached
+  // from the ordinary editor, and failure/cancellation must preserve offline recovery actions.
+  func testOnlineSuggestionRequiresExplicitActionAndDoesNotPopulateManualDraft() {
+    let app = launch(provider: "found")
+    lookup("5060166690007", in: app)
+    let online = app.buttons["barcode-online.lookup"]
+    scrollTo(online, in: app)
+    XCTAssertFalse(app.staticTexts["barcode-online.product"].exists)
+    online.tap()
+    let product = app.staticTexts["barcode-online.product"]
+    scrollTo(product, in: app)
+    XCTAssertEqual(product.label, "Provider suggestion")
+    XCTAssertTrue(app.staticTexts["Package: 6 x 250 ml"].exists)
+    let attribution = app.links["barcode-online.attribution"]
+    // SwiftUI Link can expose as a button on iOS; its text is still directly discoverable.
+    XCTAssertTrue(attribution.exists || app.buttons["barcode-online.attribution"].exists)
+    keepScreenshot("Detached online suggestion and attribution", app)
+    let manual = app.buttons["barcode-lookup.manual"]
+    scrollTo(manual, in: app); manual.tap()
+    XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["Provider suggestion"].exists)
+    XCTAssertFalse(app.staticTexts["Provider brand"].exists)
+    XCTAssertEqual(app.staticTexts["can-form.pending-barcode"].label, "5060166690007")
+    app.buttons["Cancel"].tap()
+    lookup("5060166690007", in: app)
+    scrollTo(app.buttons["barcode-lookup.associate"], in: app)
+    XCTAssertTrue(app.staticTexts["No saved match in All enabled brands"].exists)
+  }
+
+  func testProviderFailuresKeepManualAndAssociationRecoveryAvailable() {
+    for fixture in ["offline", "not-found", "timeout", "rate-limited", "invalid"] {
+      let app = launch(provider: fixture)
+      lookup("5060166690007", in: app)
+      let online = app.buttons["barcode-online.lookup"]
+      scrollTo(online, in: app); online.tap()
+      let status = app.staticTexts["barcode-online.status"]
+      scrollTo(status, in: app)
+      XCTAssertTrue(status.exists)
+      if fixture == "offline" { keepScreenshot("Online lookup offline recovery", app) }
+      let associate = app.buttons["barcode-lookup.associate"]
+      scrollTo(associate, in: app, upwards: false)
+      XCTAssertTrue(associate.isEnabled)
+      let manual = app.buttons["barcode-lookup.manual"]
+      scrollTo(manual, in: app); manual.tap()
+      XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 8))
+      app.buttons["Cancel"].tap()
+      app.terminate()
+    }
+  }
+
+  func testCancelOnlineRequestCannotPublishAndLocalMatchesDoNotOfferLookup() {
+    let app = launch(provider: "delayed")
+    lookup("5060166690007", in: app)
+    let online = app.buttons["barcode-online.lookup"]
+    scrollTo(online, in: app); online.tap()
+    let cancel = app.buttons["barcode-online.cancel"]
+    scrollTo(cancel, in: app); cancel.tap()
+    let late = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"),
+      object: app.staticTexts["barcode-online.product"])
+    late.isInverted = true
+    XCTAssertEqual(XCTWaiter.wait(for: [late], timeout: 3), .completed)
+    app.buttons["Cancel"].tap()
+    lookup("012345678905", in: app)
+    XCTAssertTrue(app.staticTexts["3 saved matches — choose a can"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["barcode-online.lookup"].exists)
+  }
+
   private func launch(session: String = UUID().uuidString, arguments: [String] = [],
-    fixture: String = "barcode-lookup", duplicateBackupIDs: Bool = false) -> XCUIApplication {
+    fixture: String = "barcode-lookup", duplicateBackupIDs: Bool = false,
+    provider: String? = nil) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
     app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = session
     app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = fixture
+    if let provider { app.launchEnvironment["SIPPED_TEST_OPEN_FOOD_FACTS"] = provider }
     if duplicateBackupIDs { app.launchEnvironment["SIPPED_TEST_BARCODE_DUPLICATE_BACKUP_ID"] = "1" }
     app.launchArguments = arguments
     app.launch()

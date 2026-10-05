@@ -7,7 +7,8 @@ The current app supports validated manual entry and equivalent-format local type
 [issue #297](https://github.com/gale-k/sipped/issues/297), adds the Fridge **Barcode** manual lookup,
 saved-record selection, **Add another**, and staged associations. Its shipped behaviour is described
 in [Saved barcode lookup](SAVED_BARCODE_LOOKUP.md). Step 4 adds [native camera capture](BARCODE_CAMERA.md)
-to this lookup. Contextual form scanning and integrated online product suggestions remain planned
+to this lookup. Step 5 adds explicit, detached [Open Food Facts product suggestions](OPEN_FOOD_FACTS_LOOKUP.md)
+after a local miss. Applying reviewed suggestions and contextual form scanning remain planned
 below. See also [Brand-aware Search](BRAND_SEARCH.md).
 
 ## Implemented validation and identity
