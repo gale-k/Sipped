@@ -217,8 +217,10 @@ reviewed new-drink drafts and barcode attachment. Fridge’s **Barcode** action 
 saved-drink lookup, explicit match selection, **Add another**, and associations reviewed in the normal
 editor. Supported iPhones can **Scan with camera**, review the captured digits, and pass them to
 that same lookup. See [Saved barcode lookup](docs/SAVED_BARCODE_LOOKUP.md) and
-[Native barcode capture](docs/BARCODE_CAMERA.md). Contextual form scanning and integrated
-online product suggestions remain tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
+[Native barcode capture](docs/BARCODE_CAMERA.md). After a local miss, **Look up online** explicitly
+requests detached [Open Food Facts suggestions](docs/OPEN_FOOD_FACTS_LOOKUP.md), with attribution
+and separate offline/service recovery. Applying reviewed suggestions to a drink form and contextual
+form scanning remain tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
 
 ### Logging
 Per-can fields include:
