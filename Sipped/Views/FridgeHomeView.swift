@@ -125,6 +125,8 @@ struct FridgeHomeView: View {
       CanFormView(
         trackingContext: TrackingRecordContext(brandID: request.brandID),
         selectableBrandIDs: request.selectableBrandIDs,
+        initialValues: request.initialValues,
+        allowsBrandCreation: true,
         onSave: { saveToast = $0 }
       )
     }
@@ -138,7 +140,8 @@ struct FridgeHomeView: View {
     .sheet(item: $barcodeForm) { request in
       CanFormView(can: request.can, trackingContext: request.context,
         selectableBrandIDs: request.selectableBrandIDs, barcodeAttachment: request.barcode,
-        barcodeAssociationTarget: request.target, onSave: { saveToast = $0 })
+        barcodeAssociationTarget: request.target, initialValues: request.initialValues,
+        allowsBrandCreation: request.allowsBrandCreation, onSave: { saveToast = $0 })
     }
     .alert("Barcode destination changed", isPresented: Binding(
       get: { barcodeError != nil }, set: { if !$0 { barcodeError = nil } }
@@ -314,11 +317,18 @@ struct FridgeHomeView: View {
           barcodeForm = BarcodeFormPresentation(can: nil, context: BarcodeAssociationPolicy.newContext(from: candidate),
             selectableBrandIDs: request.selectableBrandIDs, barcode: handoff.barcode, target: nil)
         }
+      case .reviewedDraft:
+        guard let request = handoff.reviewedRequest,
+          NewDrinkBrandPolicy.request(for: .brand(request.brandID), preferences: preferences) != nil
+        else { throw SavedBarcodeLookupError.unavailableScope }
+        barcodeForm = BarcodeFormPresentation(can: nil, context: TrackingRecordContext(brandID: request.brandID),
+          selectableBrandIDs: request.selectableBrandIDs, barcode: nil, target: nil,
+          initialValues: request.initialValues, allowsBrandCreation: true)
       case .manual:
         guard let request = NewDrinkBrandPolicy.request(forFridgeScope: activeScope,
           preferences: preferences) else { throw SavedBarcodeLookupError.unavailableScope }
         barcodeForm = BarcodeFormPresentation(can: nil, context: TrackingRecordContext(brandID: request.brandID),
-          selectableBrandIDs: request.selectableBrandIDs, barcode: handoff.barcode, target: nil)
+          selectableBrandIDs: request.selectableBrandIDs, barcode: handoff.barcode, target: nil, allowsBrandCreation: true)
       case .collection:
         guard let brandID = handoff.candidate?.entry.brandID,
           preferences.preference(for: brandID)?.isEnabled == true else {
@@ -544,6 +554,8 @@ private struct BarcodeFormPresentation: Identifiable {
   let selectableBrandIDs: [BrandID]
   let barcode: RetailBarcode?
   let target: BarcodeAssociationTarget?
+  var initialValues: DrinkDraftInitialValues? = nil
+  var allowsBrandCreation = false
 }
 
 // Keeping the destination switch behind a single concrete View prevents NavigationStack from

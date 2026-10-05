@@ -219,8 +219,10 @@ editor. Supported iPhones can **Scan with camera**, review the captured digits, 
 that same lookup. See [Saved barcode lookup](docs/SAVED_BARCODE_LOOKUP.md) and
 [Native barcode capture](docs/BARCODE_CAMERA.md). After a local miss, **Look up online** explicitly
 requests detached [Open Food Facts suggestions](docs/OPEN_FOOD_FACTS_LOOKUP.md), with attribution
-and separate offline/service recovery. Applying reviewed suggestions to a drink form and contextual
-form scanning remain tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
+and separate offline/service recovery. **Review suggested drink** prepares an editable draft after
+you choose a saved brand and confirm any single-can size. **Scan or enter a barcode** in the drink
+editor reviews selected facts while retaining your other edits. See [Reviewed barcode drafts](docs/BARCODE_DRINK_DRAFTS.md);
+reviewed nutrition conversion remains tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
 
 ### Logging
 Per-can fields include:

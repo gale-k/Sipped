@@ -17,7 +17,8 @@ etc.), serving quantity/unit, and available caffeine/taurine/sugars values, unit
 Values remain raw suggestions; zero is distinct from missing. Negative or non-finite quantities
 are omitted. Aggregated/computed nutrition is not substituted for missing input sets. No unit
 conversion, per-can totals, rounding, default filling or inferred serving size happens here.
-Field review/form application is #300; nutrition/size conversion is #301.
+Field review/form application is implemented in [Reviewed barcode drafts](BARCODE_DRINK_DRAFTS.md) (#300).
+Automatic nutrition/size conversion remains #301; a person can explicitly enter a confirmed single-can size.
 
 | Outcome | Meaning and recovery |
 | --- | --- |
@@ -78,7 +79,9 @@ an IP can still cause a provider limit. No request waits in an automatic retry q
 
 Only the public barcode and necessary request metadata leave the device. Saved records, chosen
 scope/brand, notes, photos, drinking history and collection identifiers never enter a request.
-Provider suggestions have no SwiftData context and are not persisted, exported, backed up or synced.
+Raw provider suggestions have no SwiftData context and are not persisted, exported, backed up or synced.
+With #300, only explicitly accepted name/barcode and a manually confirmed size become ordinary
+editable fields and can persist through the editor’s normal Save; source attribution remains transient.
 The bounded cache is memory only and the transport has no disk cache. The provider still sees
 normal connection metadata, including the client's IP address.
 
