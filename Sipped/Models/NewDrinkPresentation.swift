@@ -6,15 +6,18 @@ nonisolated struct NewDrinkPresentationRequest: Identifiable, Equatable, Sendabl
   let id: UUID
   let brandID: BrandID
   let selectableBrandIDs: [BrandID]
+  let initialValues: DrinkDraftInitialValues?
 
   init(
     id: UUID = UUID(),
     brandID: BrandID,
-    selectableBrandIDs: [BrandID]
+    selectableBrandIDs: [BrandID],
+    initialValues: DrinkDraftInitialValues? = nil
   ) {
     self.id = id
     self.brandID = brandID
     self.selectableBrandIDs = selectableBrandIDs
+    self.initialValues = initialValues
   }
 }
 

@@ -54,7 +54,9 @@ struct CanFormView: View {
     // Most entry points keep identity fixed. The Fridge Log action can opt into a short list of
     // user-managed brands, with this local value becoming immutable again when Save begins.
     @State private var trackingContext: TrackingRecordContext
-    let selectableBrandIDs: [BrandID]
+    @State private var selectableBrandIDs: [BrandID]
+    private let allowsBrandCreation: Bool
+    @State private var showingBrandCreation = false
     let onSave: ((SaveToastPayload) -> Void)?
     let onSaveCompletion: ((Can) -> Void)?
     let onDelete: (() -> Void)?
@@ -134,8 +136,16 @@ struct CanFormView: View {
     private let originalManualBarcodes: [String]?
     // A barcode association adds draft values only. This guard is checked on every Save/conflict
     // retry so a disabled, deleted or ambiguous target cannot be replaced by another record.
-    private let barcodeAttachment: RetailBarcode?
+    @State private var barcodeAttachment: RetailBarcode?
     private let barcodeAssociationTarget: BarcodeAssociationTarget?
+    @StateObject private var barcodeDerivedRecords = BrandCollectionDerivedRecords()
+    @State private var showingDraftLookup = false
+    @State private var reviewedBarcodeValues: DrinkDraftInitialValues?
+    @State private var barcodeSources: [BarcodeDraftSource]
+    // Save dismisses asynchronously to let text input settle. Lock after success so a second tap
+    // during that interval cannot insert another physical can.
+    @State private var didCompleteSave = false
+    @State private var injectedSaveFailure = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -200,7 +210,7 @@ struct CanFormView: View {
     }
     private var isSaveDisabled: Bool {
         // Wait for recorder finalization so Save cannot commit while a replacement is unchecked.
-        requiredFieldsRemaining > 0 || formValidationMessage != nil || voiceNoteController.isBusy
+        didCompleteSave || requiredFieldsRemaining > 0 || formValidationMessage != nil || voiceNoteController.isBusy
     }
 
     private var selectedStoredPackagingVariant: PackagingVariant? {
@@ -334,6 +344,8 @@ struct CanFormView: View {
         selectableBrandIDs: [BrandID] = [],
         barcodeAttachment: RetailBarcode? = nil,
         barcodeAssociationTarget: BarcodeAssociationTarget? = nil,
+        initialValues: DrinkDraftInitialValues? = nil,
+        allowsBrandCreation: Bool = false,
         onSave: ((SaveToastPayload) -> Void)? = nil,
         onSaveCompletion: ((Can) -> Void)? = nil,
         onDelete: (() -> Void)? = nil,
@@ -344,14 +356,18 @@ struct CanFormView: View {
             ?? draft?.trackingContext
             ?? .monsterUserManaged
         self.can = can
-        self.barcodeAttachment = barcodeAttachment
+        let accepted = can == nil ? initialValues : nil
+        let barcodeAttachment = barcodeAttachment ?? accepted?.barcode
+        _barcodeAttachment = State(initialValue: barcodeAttachment)
+        _barcodeSources = State(initialValue: accepted.map { [$0.source] } ?? [])
         self.barcodeAssociationTarget = barcodeAssociationTarget
         _trackingContext = State(initialValue: resolvedTrackingContext)
         // Editing and catalogue forms never permit identity changes. Callers must opt in with a
         // concrete list, and the current context remains available even if a malformed list omits it.
-        self.selectableBrandIDs = can == nil
+        _selectableBrandIDs = State(initialValue: can == nil
             ? Self.uniqueBrandIDs([resolvedTrackingContext.brandID] + selectableBrandIDs)
-            : []
+            : [])
+        self.allowsBrandCreation = can == nil && allowsBrandCreation
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
@@ -362,7 +378,7 @@ struct CanFormView: View {
 
         // Keep form text in simple value-state bindings so SwiftUI can maintain
         // a stable text-input session while the sheet updates around the field.
-        _name = State(initialValue: can?.name ?? draft?.name ?? resolvedTrackingContext.factualName ?? "")
+        _name = State(initialValue: can?.name ?? draft?.name ?? accepted?.name ?? resolvedTrackingContext.factualName ?? "")
         _notes = State(initialValue: can?.notes ?? "")
         let aliasesValue = can?.aliases ?? resolvedTrackingContext.aliases
         let aliasesText = aliasesValue.joined(separator: "\n")
@@ -379,9 +395,12 @@ struct CanFormView: View {
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
         _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
-        let preferredSize = resolvedTrackingContext.preferredSizeMillilitres
+        let preferredSize = accepted?.sizeMillilitres ?? resolvedTrackingContext.preferredSizeMillilitres
         let preferredPreset = CanSize.allCases.first { $0.volumeMilliliters == preferredSize }
+        // A reviewed size is an explicit physical-can choice, even when it equals a brand's
+        // default preset. Keep an override so a subsequent brand change cannot replace it.
         _customSizeText = State(initialValue: can?.customSizeMilliliters.map(String.init)
+            ?? accepted?.sizeMillilitres.map(String.init)
             ?? (preferredSize != nil && preferredPreset == nil ? preferredSize.map(String.init) ?? "" : ""))
         _status = State(initialValue: can?.status ?? draft?.status ?? .drank)
         // Story-enabled brands default new records to Yes. Existing records always restore their
@@ -458,6 +477,7 @@ struct CanFormView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    AnyView(barcodeDraftCard)
                     if let barcodeAttachment {
                         // Association changes only the detached manual-code draft. This visible
                         // confirmation makes the pending addition reviewable before ordinary Save.
@@ -496,9 +516,16 @@ struct CanFormView: View {
                                     .font(.caption)
                                     .foregroundStyle(SippedThemeColor.secondaryText)
                             }
+                            if allowsBrandCreation {
+                                Button("Add Brand") { endTextInputSession(); showingBrandCreation = true }
+                                    .disabled(brandPreferencesController.loadErrorMessage != nil)
+                                    .accessibilityIdentifier("can-form.add-brand")
+                                Text("A saved new brand remains in Settings if you cancel this drink.")
+                                    .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+                            }
                         }
                         .accessibilityElement(
-                            children: selectableBrandIDs.count > 1 ? .contain : .combine
+                            children: selectableBrandIDs.count > 1 || allowsBrandCreation ? .contain : .combine
                         )
                     }
 
@@ -537,6 +564,7 @@ struct CanFormView: View {
                                 }
 
                                 TextField("Can name", text: $name)
+                                    .accessibilityIdentifier("can-form.name")
                                     .sippedTextFieldStyle(cornerRadius: 12)
                                     .sippedNameInputTraits()
                                     .submitLabel(.next)
@@ -825,6 +853,28 @@ struct CanFormView: View {
             } message: {
                 Text(saveError ?? "Please try again.")
             }
+            .sheet(isPresented: $showingDraftLookup, onDismiss: applyReviewedBarcodeValues) {
+                SavedBarcodeLookupView(derivedRecords: barcodeDerivedRecords,
+                    initialScope: .brand(trackingContext.brandID),
+                    draftTarget: BarcodeDraftTarget(brandID: trackingContext.brandID,
+                        name: name, sizeMillilitres: parsedSizeMilliliters ?? size.volumeMilliliters)) { handoff in
+                    reviewedBarcodeValues = handoff.reviewedRequest?.initialValues
+                }
+            }
+            .sheet(isPresented: $showingBrandCreation) {
+                BrandEditorView(title: "Add Brand", initialDraft: UserBrandDraft()) { draft in
+                    // The brand is a separately confirmed transaction. Retain this form's value
+                    // state, then use its normal brand-switch policy to clear only scoped tags.
+                    let source = brandPreferencesController.document
+                    var updated = source
+                    let brandID = try updated.addBrand(draft)
+                    try brandPreferencesController.commit(updated, expectedSource: source)
+                    if draft.isEnabled {
+                        selectableBrandIDs.append(brandID)
+                        switchTrackingBrand(to: brandID)
+                    }
+                }
+            }
             .sheet(item: $conflictReview) { review in
                 CanEditConflictReviewView(
                     review: review,
@@ -855,6 +905,40 @@ struct CanFormView: View {
         .sippedThemeTint()
         .sippedThemeResponsive()
         .sippedFormSheetSize()
+    }
+
+    private var barcodeDraftCard: some View {
+        formCard(title: "Barcode suggestions", systemImage: "barcode.viewfinder") {
+            ForEach(Array(barcodeSources.enumerated()), id: \.offset) { _, source in
+                BarcodeDraftSourceView(source: source)
+            }
+            if !barcodeSources.isEmpty {
+                Text("Current can size: \(parsedSizeMilliliters ?? size.volumeMilliliters) ml")
+                Text("Edit the name in Details and the can size in Advanced Metadata below.")
+                    .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+            }
+            Button("Scan or enter a barcode") {
+                endTextInputSession()
+                showingDraftLookup = true
+            }
+            .accessibilityIdentifier("can-form.scan-barcode")
+            Text("Review suggestions before applying them. Your other edits stay in this form; only Save updates your collection.")
+                .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+        }
+    }
+
+    private func applyReviewedBarcodeValues() {
+        guard let accepted = reviewedBarcodeValues else { return }
+        reviewedBarcodeValues = nil
+        // Only explicitly accepted facts are assigned. The mounted form owns private values,
+        // taxonomy and packaging, so no provider result or saved drink can replace those fields.
+        if let proposedName = accepted.name { name = proposedName }
+        if let confirmedSize = accepted.sizeMillilitres { customSizeText = String(confirmedSize) }
+        if let barcode = accepted.barcode {
+            manualBarcodesText = BarcodeDrinkDraftPolicy.appending(barcode, to: manualBarcodesText)
+            barcodeAttachment = barcode
+        }
+        if !barcodeSources.contains(accepted.source) { barcodeSources.append(accepted.source) }
     }
 
     private func formCard<Content: View>(
@@ -1428,6 +1512,7 @@ struct CanFormView: View {
                 .pickerStyle(.segmented)
 
                 TextField("Custom ml", text: $customSizeText)
+                    .accessibilityIdentifier("can-form.size")
                     .sippedTextFieldStyle()
                     .sippedNumberKeyboard()
                     .sippedNumericInputTraits()
@@ -1509,6 +1594,7 @@ struct CanFormView: View {
     private var notesCard: some View {
         formCard(title: "Notes", systemImage: "note.text") {
             TextField("Add notes…", text: $notes, axis: .vertical)
+                .accessibilityIdentifier("can-form.notes")
                 .sippedTextFieldStyle(cornerRadius: 12)
                 .sippedPlainInputTraits()
                 .lineLimit(4...9)
@@ -2042,7 +2128,7 @@ struct CanFormView: View {
     }
 
     private func save() {
-        guard !voiceNoteController.isBusy else { return }
+        guard !didCompleteSave, !voiceNoteController.isBusy else { return }
         endTextInputSession()
         loadPackagingSelectionIfNeeded()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2058,7 +2144,7 @@ struct CanFormView: View {
             saveError = "This tracking form no longer matches the record's brand. Close it and try again."
             return
         }
-        if editSession == nil, barcodeAttachment != nil,
+        if editSession == nil, (barcodeAttachment != nil || !barcodeSources.isEmpty),
            NewDrinkBrandPolicy.request(for: .brand(trackingContext.brandID),
                preferences: brandPreferencesController.document) == nil {
             saveError = "This destination brand is no longer enabled. Choose an enabled brand before saving."
@@ -2275,6 +2361,17 @@ struct CanFormView: View {
                     in: modelContext
                 )
             }
+            // The deterministic UI fixture fails inside the same rollback boundary as a disk save
+            // failure. It is unavailable outside an explicitly isolated Debug UI-test session.
+            #if DEBUG
+            let environment = ProcessInfo.processInfo.environment
+            if !injectedSaveFailure, environment["SIPPED_UI_TESTING"] == "1",
+               environment["SIPPED_TEST_SESSION_ID"] != nil,
+               environment["SIPPED_TEST_CAN_SAVE_FAILURE"] == "once" {
+                injectedSaveFailure = true
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            #endif
             try modelContext.saveWithRollback()
         } catch {
             modelContext.rollback()
@@ -2286,6 +2383,7 @@ struct CanFormView: View {
     }
 
     private func completeSuccessfulSave(for savedCan: Can, recordsEdit: Bool) {
+        didCompleteSave = true
         SippedHaptics.notification(.success)
         let toast = SaveToastPayload.make(
             for: savedCan.status,

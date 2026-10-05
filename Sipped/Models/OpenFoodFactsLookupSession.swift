@@ -61,6 +61,16 @@ private nonisolated struct OpenFoodFactsUITestLookup: OpenFoodFactsLookingUp {
     case "delayed": try await Task.sleep(for: .seconds(30))
     default: break
     }
+    if fixture == "partial" {
+      return .found(OpenFoodFactsProduct(code: barcode.digits, name: nil, brands: nil,
+        quantity: nil, productQuantity: nil, productQuantityUnit: nil, nutrition: []))
+    }
+    // A single-can fixture still requires manual size confirmation; the full fixture exercises
+    // the multipack correction path. Both remain private, deterministic test-store suggestions.
+    if fixture == "single" {
+      return .found(OpenFoodFactsProduct(code: barcode.digits, name: "Provider suggestion", brands: "Provider brand",
+        quantity: "250 ml", productQuantity: 250, productQuantityUnit: "ml", nutrition: []))
+    }
     return .found(OpenFoodFactsProduct(code: barcode.digits, name: "Provider suggestion", brands: "Provider brand",
       quantity: "6 x 250 ml", productQuantity: 1500, productQuantityUnit: "ml", nutrition: []))
   }

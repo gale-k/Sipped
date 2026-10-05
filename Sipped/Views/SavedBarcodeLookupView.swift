@@ -4,12 +4,13 @@ import SwiftUI
 // A confirmed action is queued as values and delivered after this sheet dismisses. The Fridge
 // revalidates it again before navigation or presenting the ordinary form.
 struct SavedBarcodeHandoff {
-  enum Action { case open, addAnother, associate, manual, collection, manageBrands }
+  enum Action { case open, addAnother, associate, manual, collection, manageBrands, reviewedDraft }
   let action: Action
   let candidate: SavedBarcodeCandidate?
   let barcode: RetailBarcode?
   let scope: BrandScope
   let cataloguePacks: [BrandID: CataloguePack]
+  var reviewedRequest: NewDrinkPresentationRequest? = nil
 }
 
 // Root retains only this transient handoff while Settings unmounts the Fridge. It is consumed on
@@ -30,6 +31,9 @@ struct SavedBarcodeLookupView: View {
   @Query private var links: [PackagingVariantLink]
   @ObservedObject var derivedRecords: BrandCollectionDerivedRecords
   let onHandoff: (SavedBarcodeHandoff) -> Void
+  let draftTarget: BarcodeDraftTarget?
+  @State private var draftReview: BarcodeDraftProposal?
+  @State private var reviewedRequest: NewDrinkPresentationRequest?
   @State private var input: String
   @State private var format: RetailBarcodeSymbology?
   @State private var barcode: RetailBarcode?
@@ -56,9 +60,10 @@ struct SavedBarcodeLookupView: View {
   @FocusState private var inputFocused: Bool
 
   init(derivedRecords: BrandCollectionDerivedRecords, initialBarcode: RetailBarcode? = nil,
-    initialScope: BrandScope = .allEnabled, onHandoff: @escaping (SavedBarcodeHandoff) -> Void) {
+    initialScope: BrandScope = .allEnabled, draftTarget: BarcodeDraftTarget? = nil, onHandoff: @escaping (SavedBarcodeHandoff) -> Void) {
     self.derivedRecords = derivedRecords
     self.onHandoff = onHandoff
+    self.draftTarget = draftTarget
     _input = State(initialValue: initialBarcode?.digits ?? "")
     _format = State(initialValue: initialBarcode?.digits.count == 8 ? initialBarcode?.symbology : nil)
     _barcode = State(initialValue: initialBarcode)
@@ -145,10 +150,14 @@ struct SavedBarcodeLookupView: View {
           }
         }
         Section {
-          Button("Continue manually") { handoff(.manual) }
+          Button(draftTarget == nil ? "Continue manually" : "Review barcode only") {
+            if draftTarget != nil, let barcode { draftReview = BarcodeDraftProposal(barcode: barcode) }
+            else if draftTarget == nil { handoff(.manual) }
+          }
+          .disabled(draftTarget != nil && barcode == nil)
             .accessibilityIdentifier("barcode-lookup.manual")
         }
-        if NewDrinkBrandPolicy.eligibleBrands(in: preferences).isEmpty {
+        if draftTarget == nil, NewDrinkBrandPolicy.eligibleBrands(in: preferences).isEmpty {
           Section("Add a brand first") {
             Text("An enabled brand is needed to prepare a new drink.")
             Button("Manage Brands") { handoff(.manageBrands) }
@@ -171,6 +180,9 @@ struct SavedBarcodeLookupView: View {
       BarcodeScannerView { capturedBarcode = $0 }
     }
     #endif
+    .sheet(item: $draftReview, onDismiss: completeDraftReview) { proposal in
+      BarcodeDraftReviewView(proposal: proposal, target: draftTarget) { reviewedRequest = $0 }
+    }
     .task(id: taskID) { await lookup() }
     .onChange(of: input) { _, _ in resetInput() }
     .onChange(of: format) { _, _ in resetInput() }
@@ -200,8 +212,10 @@ struct SavedBarcodeLookupView: View {
       }
     } else if matches.isEmpty {
       Section("No saved match in \(scopeName)") {
-        Button("Associate with an existing drink") { online.reset(); associating = true; selectedID = nil }
-          .accessibilityIdentifier("barcode-lookup.associate")
+        if draftTarget == nil {
+          Button("Associate with an existing drink") { online.reset(); associating = true; selectedID = nil }
+            .accessibilityIdentifier("barcode-lookup.associate")
+        }
         if let barcode {
           Text("Online lookup sends this public barcode to Open Food Facts. Your collection, notes, photos and drinking history are not sent.")
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
@@ -214,6 +228,10 @@ struct SavedBarcodeLookupView: View {
               .accessibilityIdentifier("barcode-online.cancel")
           } else if case .result(let result) = online.phase {
             OpenFoodFactsResultView(outcome: result)
+            if case .found(let product) = result {
+              Button("Review suggested drink") { draftReview = BarcodeDraftProposal(barcode: barcode, product: product) }
+                .accessibilityIdentifier("barcode-online.review")
+            }
           }
         }
       }
@@ -228,7 +246,12 @@ struct SavedBarcodeLookupView: View {
     if let selected {
       Section("Selected drink") {
         candidateDetails(selected)
-        if !selected.canAct {
+        if draftTarget != nil {
+          Text("Only name, size and barcode are proposed. This editor keeps its own brand and personal fields.")
+          Button("Review product details") {
+            if let barcode { draftReview = BarcodeDraftProposal(barcode: barcode, candidate: selected) }
+          }.accessibilityIdentifier("barcode-lookup.review-details")
+        } else if !selected.canAct {
           Text(SavedBarcodeLookupError.ambiguousIdentity.localizedDescription)
           Button("Open brand collection") { handoff(.collection, candidate: selected) }
         } else if associating {
@@ -339,6 +362,16 @@ struct SavedBarcodeLookupView: View {
       guard !Task.isCancelled else { return }
       loading = false; errorMessage = error.localizedDescription
     }
+  }
+
+  private func completeDraftReview() {
+    // Deliver after the child closes, then let the parent wait for this lookup's dismissal. This
+    // prevents competing sheet presentations and leaves Cancel entirely free of editor mutations.
+    guard let request = reviewedRequest else { return }
+    reviewedRequest = nil
+    onHandoff(SavedBarcodeHandoff(action: .reviewedDraft, candidate: nil, barcode: barcode,
+      scope: scope, cataloguePacks: packs, reviewedRequest: request))
+    dismiss()
   }
 
   private func handoff(_ action: SavedBarcodeHandoff.Action, candidate: SavedBarcodeCandidate? = nil) {

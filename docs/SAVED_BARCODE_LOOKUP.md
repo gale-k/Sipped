@@ -46,9 +46,11 @@ opens automatically, even for one match.
   a brand. A code retained through that explicit detour exists only in the current live session.
 - **Look up online** explicitly requests a detached Open Food Facts product suggestion after a
   local miss. The barcode-only disclosure appears before the action. Local identification makes
-  no HTTP request; suggestions never update a saved drink or populate the normal manual form.
+  no HTTP request; suggestions never update a saved drink or populate the normal manual form
+  automatically. **Review suggested drink** applies only the person's explicitly accepted fields.
   See [Open Food Facts lookup](OPEN_FOOD_FACTS_LOOKUP.md) for response states, cache, privacy,
-  attribution and version assumptions. Applying reviewed fields remains step 6 (#300).
+  attribution and version assumptions. Step 6 adds explicit [reviewed drink drafts](BARCODE_DRINK_DRAFTS.md)
+  and contextual scanning from the mounted drink editor.
   A confirmed UPC-E expands to UPC-A for the provider request, avoiding confusion with EAN-8.
 
 ## Associations and stale data

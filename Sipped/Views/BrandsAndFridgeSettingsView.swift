@@ -1062,7 +1062,8 @@ private struct BrandEditorTarget: Identifiable {
   var id: String { brandID?.rawValue ?? "new-brand" }
 }
 
-private struct BrandEditorView: View {
+// Shared focused editor: barcode review uses the same validation UI as Brand management.
+struct BrandEditorView: View {
   @Environment(\.dismiss) private var dismiss
   let title: String
   let onSave: (UserBrandDraft) throws -> Void
