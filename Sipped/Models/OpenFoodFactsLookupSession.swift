@@ -65,6 +65,18 @@ private nonisolated struct OpenFoodFactsUITestLookup: OpenFoodFactsLookingUp {
       return .found(OpenFoodFactsProduct(code: barcode.digits, name: nil, brands: nil,
         quantity: nil, productQuantity: nil, productQuantityUnit: nil, nutrition: []))
     }
+    if fixture == "nutrition" {
+      // Competing sources and absent taurine exercise explicit selection without production
+      // requests. The whole-product amount is a multipack, independent of the reviewed size.
+      return .found(OpenFoodFactsProduct(code: barcode.digits, name: "Provider suggestion", brands: "Provider brand",
+        quantity: "6 x 250 ml", productQuantity: 1500, productQuantityUnit: "ml", nutrition: [
+          .init(source: "packaging", preparation: "as_sold", per: "100ml", perQuantity: 100, perUnit: "ml",
+            nutrients: ["caffeine": .init(value: 32, unit: "mg", modifier: nil),
+              "sugars": .init(value: 10.5, unit: "g", modifier: nil)]),
+          .init(source: "manufacturer", preparation: "as_sold", per: "serving", perQuantity: 0.25, perUnit: "l",
+            nutrients: ["caffeine": .init(value: 0, unit: "g", modifier: nil),
+              "sugars": .init(value: 0, unit: "g", modifier: nil)])]))
+    }
     // A single-can fixture still requires manual size confirmation; the full fixture exercises
     // the multipack correction path. Both remain private, deterministic test-store suggestions.
     if fixture == "single" {

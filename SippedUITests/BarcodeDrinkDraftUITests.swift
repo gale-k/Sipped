@@ -89,12 +89,15 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     let notes = app.descendants(matching: .any).matching(identifier: "can-form.notes").firstMatch
     scrollTo(notes, in: app); notes.tap(); notes.typeText(" and unsaved note")
     let scan = app.buttons["can-form.scan-barcode"]
-    scrollTo(scan, in: app, upwards: false); scan.tap()
+    // The scanner is after Advanced Metadata; return upward to fields after child dismissal.
+    scrollTo(scan, in: app)
+    screenshot("Barcode action at bottom of existing can editor", app)
+    scan.tap()
     XCTAssertTrue(app.navigationBars["Find by barcode"].waitForExistence(timeout: 8))
     app.navigationBars["Find by barcode"].buttons["Cancel"].tap()
-    scrollTo(name, in: app)
+    scrollTo(name, in: app, upwards: false)
     XCTAssertEqual(name.value as? String, "My edited name")
-    scrollTo(scan, in: app, upwards: false); scan.tap()
+    scrollTo(scan, in: app); scan.tap()
     enterCode("5060166690007", in: app)
     online(in: app)
     // Existing nonempty facts default to Keep; applying the barcode must not overwrite them.
@@ -103,7 +106,7 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     XCTAssertFalse(app.buttons["barcode-draft.brand"].exists)
     app.buttons["barcode-draft.accept"].tap()
     XCTAssertTrue(app.navigationBars["Edit Can"].waitForExistence(timeout: 8))
-    scrollTo(name, in: app)
+    scrollTo(name, in: app, upwards: false)
     XCTAssertEqual(name.value as? String, "My edited name")
     scrollTo(notes, in: app)
     XCTAssertTrue((notes.value as? String ?? "").contains("unsaved note"))
@@ -167,7 +170,9 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     scrollTo(confirmedSize, in: app)
     XCTAssertEqual(confirmedSize.value as? String, "250")
     let scan = app.buttons["can-form.scan-barcode"]
-    scrollTo(scan, in: app, upwards: false); scan.tap()
+    scrollTo(scan, in: app)
+    screenshot("Barcode action below Advanced Metadata in new editor", app)
+    scan.tap()
     enterCode("5060166690007", in: app)
     online(in: app)
     let useName = app.switches["barcode-draft.use-name"]
@@ -178,7 +183,7 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     confirmSize("330", in: app)
     app.buttons["barcode-draft.accept"].tap()
     XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 8))
-    scrollTo(name, in: app)
+    scrollTo(name, in: app, upwards: false)
     XCTAssertEqual(name.value as? String, "Approved replacement")
     scrollTo(app.staticTexts["Current can size: 330 ml"], in: app, upwards: false)
     screenshot("Explicit field replacement returns to the same new editor", app)

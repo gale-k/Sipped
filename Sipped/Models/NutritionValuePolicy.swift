@@ -2,7 +2,7 @@ import Foundation
 
 // These generous per-drink storage limits also apply to Edition defaults. They are data bounds,
 // not consumption advice; nil still means inherited/missing and zero remains an explicit value.
-nonisolated enum NutritionMetric: CaseIterable, Sendable {
+nonisolated enum NutritionMetric: CaseIterable, Hashable, Sendable {
     case caffeine, taurine, sugar
 
     var range: ClosedRange<Int> {

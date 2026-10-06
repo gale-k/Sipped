@@ -14,6 +14,11 @@ restore. Blank form values and omitted or `null` backup fields remain absent. Ex
 zero. Manual entry accepts an optional matching `mg` or `g` suffix, rejects fractions and invalid
 text, and blocks Save for out-of-range values. Edition controls use the same limits.
 
+[Reviewed barcode nutrition](BARCODE_NUTRITION.md) converts only explicit supported units/bases
+for a confirmed single-can volume. Fractional provider totals retain a visible original value and
+require explicit acceptance of nearest-whole-number rounding (halves up). Blank and zero keep this
+same contract; provider absence never turns an inherited Edition value into a verified zero.
+
 ## Restore and existing data
 
 Every supported v13–v18 ZIP is checked during analysis. Out-of-range drink overrides or tag defaults,

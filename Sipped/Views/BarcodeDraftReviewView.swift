@@ -15,6 +15,8 @@ struct BarcodeDraftReviewView: View {
   @State private var useBarcode = true
   @State private var brandID: BrandID?
   @State private var addingBrand = false
+  @State private var nutritionSource: Int?
+  @State private var nutritionChoices: Set<NutritionMetric> = []
   @FocusState private var focusedField: Field?
   private enum Field: Hashable { case name, size }
 
@@ -39,7 +41,18 @@ struct BarcodeDraftReviewView: View {
     guard let brandID else { return false }
     let brandAllowed = target != nil || eligible.contains { $0.id == brandID }
     let hasAcceptedName = useName && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    return brandAllowed && !invalidSize && (useBarcode || useSize || hasAcceptedName)
+    return brandAllowed && !invalidSize && acceptedNutrition.count == nutritionChoices.count
+      && (useBarcode || useSize || hasAcceptedName)
+  }
+
+  private var confirmedNutritionSize: Int? {
+    useSize ? BarcodeDrinkDraftPolicy.confirmedSize(sizeText) : nil
+  }
+  private var acceptedNutrition: [BarcodeNutritionSuggestion] {
+    NutritionMetric.allCases.filter { nutritionChoices.contains($0) }.compactMap {
+      BarcodeNutritionMapper.preview(sets: proposal.nutrition, selectedSet: nutritionSource,
+        confirmedSize: confirmedNutritionSize, metric: $0).suggestion
+    }
   }
 
   var body: some View {
@@ -103,6 +116,10 @@ struct BarcodeDraftReviewView: View {
           if invalidSize { Text("Enter a whole number greater than zero.").foregroundStyle(SippedThemeColor.danger) }
         }
         .listRowBackground(SippedThemeColor.elevatedCard)
+        if proposal.source.url != nil {
+          BarcodeNutritionReviewSection(sets: proposal.nutrition, confirmedSize: confirmedNutritionSize,
+            target: target, selectedSet: $nutritionSource, selectedMetrics: $nutritionChoices)
+        }
         Section("Barcode") {
           Text(proposal.barcode.digits).monospaced()
           if let format = proposal.barcode.symbology { Text(format.rawValue).font(.caption) }
@@ -112,7 +129,7 @@ struct BarcodeDraftReviewView: View {
         }
         .listRowBackground(SippedThemeColor.elevatedCard)
         Section {
-          Text("Ratings, notes, photos, favourites and drinking history are never copied. Choose Edition, flavour and packaging explicitly in the drink editor. Online nutrition is not applied by this review.")
+          Text("Ratings, notes, photos, favourites and drinking history are never copied. Choose Edition, flavour and packaging explicitly in the drink editor. Only nutrition values you explicitly select are applied.")
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
         }
         .listRowBackground(SippedThemeColor.elevatedCard)
@@ -122,6 +139,10 @@ struct BarcodeDraftReviewView: View {
       .sippedScreenBackground()
       .navigationTitle("Review drink draft").sippedInlineNavigationTitle()
       .sippedNavBarStyle()
+      // Recalculation never inherits a previous checkbox approval for a different total.
+      .onChange(of: sizeText) { nutritionChoices.removeAll() }
+      .onChange(of: useSize) { nutritionChoices.removeAll() }
+      .onChange(of: nutritionSource) { nutritionChoices.removeAll() }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
@@ -150,7 +171,7 @@ struct BarcodeDraftReviewView: View {
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let values = DrinkDraftInitialValues(name: useName && !trimmedName.isEmpty ? trimmedName : nil,
       sizeMillilitres: useSize ? BarcodeDrinkDraftPolicy.confirmedSize(sizeText) : nil,
-      barcode: useBarcode ? proposal.barcode : nil, source: proposal.source)
+      barcode: useBarcode ? proposal.barcode : nil, source: proposal.source, nutrition: acceptedNutrition)
     onAccept(NewDrinkPresentationRequest(brandID: brandID,
       selectableBrandIDs: target == nil ? eligible.map(\.id) : [brandID], initialValues: values))
     dismiss()

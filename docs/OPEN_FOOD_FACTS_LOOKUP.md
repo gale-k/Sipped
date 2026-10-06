@@ -18,7 +18,8 @@ Values remain raw suggestions; zero is distinct from missing. Negative or non-fi
 are omitted. Aggregated/computed nutrition is not substituted for missing input sets. No unit
 conversion, per-can totals, rounding, default filling or inferred serving size happens here.
 Field review/form application is implemented in [Reviewed barcode drafts](BARCODE_DRINK_DRAFTS.md) (#300).
-Automatic nutrition/size conversion remains #301; a person can explicitly enter a confirmed single-can size.
+The subsequent [nutrition review](BARCODE_NUTRITION.md) converts only supported, explicitly selected
+input sets for a confirmed single-can size. The lookup itself never converts or applies values.
 
 | Outcome | Meaning and recovery |
 | --- | --- |
