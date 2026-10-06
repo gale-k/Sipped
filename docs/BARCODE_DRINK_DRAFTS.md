@@ -36,6 +36,13 @@ the destination brand cannot silently replace a reviewed size with that brand’
 Saving the brand is an independent confirmed action: it remains in Settings even if the drink is
 later cancelled. A disabled new brand cannot be used until explicitly enabled.
 
+## Theme consistency
+
+Lookup input, saved matches, association choices, provider results and recovery sections use the
+active Sipped theme's card and text colours. Camera capture/recovery, draft review, nutrition
+choices, nested Add Brand and the ordinary can editor inherit the presenting screen's resolved
+theme. This preserves both global themes and brand themes when scanning from a brand editor.
+
 ## Scan while editing
 
 **Scan or enter a barcode** is available in the **Barcode** card at the bottom of new and existing

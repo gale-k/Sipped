@@ -95,9 +95,11 @@ struct SavedBarcodeLookupView: View {
         Section("Barcode") {
           #if os(iOS) && !targetEnvironment(macCatalyst)
           Button("Scan with camera") { online.reset(); inputFocused = false; showingScanner = true }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.scan")
           #endif
-          TextField("Printed barcode", text: $input)
+          TextField("Printed barcode", text: $input,
+            prompt: Text("Printed barcode").foregroundStyle(SippedThemeColor.secondaryText))
             .sippedPlainInputTraits()
             .focused($inputFocused)
             .submitLabel(.search)
@@ -115,8 +117,12 @@ struct SavedBarcodeLookupView: View {
           Text("Automatic accepts 12, 13 or 14 digits. For eight digits, choose the printed EAN-8 or UPC-E format.")
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
           Button("Find saved drinks", action: submit)
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.submit")
         }
+        // Form rows paint their own opaque platform surface unless each section opts into the
+        // inherited Sipped palette. Apply it to input, result and recovery sections alike.
+        .listRowBackground(SippedThemeColor.elevatedCard)
         Section {
           Picker("Search scope", selection: $scope) {
             Text("All enabled brands").tag(BrandScope.allEnabled)
@@ -130,16 +136,22 @@ struct SavedBarcodeLookupView: View {
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
             .accessibilityIdentifier("barcode-lookup.scope")
         }
+        .listRowBackground(SippedThemeColor.elevatedCard)
         if let errorMessage {
           Section {
             Text(errorMessage).foregroundStyle(SippedThemeColor.primaryText)
               .accessibilityIdentifier("barcode-lookup.error")
             // Invalid input has no lookup to retry; keep recovery beside the editable digits.
-            if barcode != nil { Button("Refresh results") { refresh += 1 } }
+            if barcode != nil {
+              Button("Refresh results") { refresh += 1 }
+                .foregroundStyle(SippedThemeColor.accentText)
+            }
           }
+          .listRowBackground(SippedThemeColor.elevatedCard)
         }
         if loading {
           Section { ProgressView("Finding saved drinks…") }
+            .listRowBackground(SippedThemeColor.elevatedCard)
         } else if hasResult {
           resultSections
         }
@@ -147,23 +159,31 @@ struct SavedBarcodeLookupView: View {
           Section("Catalogue unavailable") {
             Text("Saved manual codes were checked. Some catalogue codes could not be loaded; retry before treating this as a complete lookup.")
             Button("Retry lookup") { catalogueRetries = Array(catalogueWarnings.keys); refresh += 1 }
+              .foregroundStyle(SippedThemeColor.accentText)
           }
+          .listRowBackground(SippedThemeColor.elevatedCard)
         }
         Section {
           Button(draftTarget == nil ? "Continue manually" : "Review barcode only") {
             if draftTarget != nil, let barcode { draftReview = BarcodeDraftProposal(barcode: barcode) }
             else if draftTarget == nil { handoff(.manual) }
           }
+          .foregroundStyle(SippedThemeColor.accentText)
           .disabled(draftTarget != nil && barcode == nil)
             .accessibilityIdentifier("barcode-lookup.manual")
         }
+        .listRowBackground(SippedThemeColor.elevatedCard)
         if draftTarget == nil, NewDrinkBrandPolicy.eligibleBrands(in: preferences).isEmpty {
           Section("Add a brand first") {
             Text("An enabled brand is needed to prepare a new drink.")
             Button("Manage Brands") { handoff(.manageBrands) }
+              .foregroundStyle(SippedThemeColor.accentText)
           }
+          .listRowBackground(SippedThemeColor.elevatedCard)
         }
       }
+      // Keep content semantic while action labels explicitly retain their readable accent tint.
+      .foregroundStyle(SippedThemeColor.primaryText)
       .scrollContentBackground(.hidden)
       .scrollDismissesKeyboard(.interactively)
       .sippedScreenBackground()
@@ -198,10 +218,12 @@ struct SavedBarcodeLookupView: View {
         Text(barcode.digits).monospaced().textSelection(.enabled)
         Text("\(barcode.symbology?.rawValue ?? "") · \(scopeName)").font(.caption)
       }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     }
     if associating {
       Section("Choose an existing drink") {
-        TextField("Search saved drinks", text: $associationSearch)
+        TextField("Search saved drinks", text: $associationSearch,
+          prompt: Text("Search saved drinks").foregroundStyle(SippedThemeColor.secondaryText))
           .accessibilityIdentifier("barcode-lookup.association-search")
         ForEach(SavedBarcodeLookupPolicy.associationCandidates(candidates, query: associationSearch,
           preferences: preferences)) { candidate in
@@ -209,39 +231,51 @@ struct SavedBarcodeLookupView: View {
         }
         if candidates.isEmpty { Text("No saved drinks in \(scopeName).") }
         Button("Back to lookup") { associating = false; selectedID = nil }
+          .foregroundStyle(SippedThemeColor.accentText)
       }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     } else if matches.isEmpty {
       Section("No saved match in \(scopeName)") {
         if draftTarget == nil {
           Button("Associate with an existing drink") { online.reset(); associating = true; selectedID = nil }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.associate")
         }
         if let barcode {
           Text("Online lookup sends this public barcode to Open Food Facts. Your collection, notes, photos and drinking history are not sent.")
             .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
           Button(online.phase == .idle ? "Look up online" : "Try online lookup again") { online.start(barcode) }
+            .foregroundStyle(SippedThemeColor.accentText)
             .disabled(online.phase == .loading)
             .accessibilityIdentifier("barcode-online.lookup")
           if online.phase == .loading {
             ProgressView("Looking up product…").accessibilityIdentifier("barcode-online.loading")
             Button("Cancel online lookup") { online.reset() }
+              .foregroundStyle(SippedThemeColor.accentText)
               .accessibilityIdentifier("barcode-online.cancel")
           } else if case .result(let result) = online.phase {
             OpenFoodFactsResultView(outcome: result)
             if case .found(let product) = result {
               Button("Review suggested drink") { draftReview = BarcodeDraftProposal(barcode: barcode, product: product) }
+                .foregroundStyle(SippedThemeColor.accentText)
                 .accessibilityIdentifier("barcode-online.review")
             }
           }
         }
       }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     } else {
       Section(matches.count == 1 ? "Saved match" : "\(matches.count) saved matches — choose a can") {
         ForEach(matches) { candidateRow($0) }
       }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     }
     if scope != .allEnabled {
-      Section { Button("Search all enabled brands") { scope = .allEnabled } }
+      Section {
+        Button("Search all enabled brands") { scope = .allEnabled }
+          .foregroundStyle(SippedThemeColor.accentText)
+      }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     }
     if let selected {
       Section("Selected drink") {
@@ -250,21 +284,28 @@ struct SavedBarcodeLookupView: View {
           Text("Only name, size and barcode are proposed. This editor keeps its own brand and personal fields.")
           Button("Review product details") {
             if let barcode { draftReview = BarcodeDraftProposal(barcode: barcode, candidate: selected) }
-          }.accessibilityIdentifier("barcode-lookup.review-details")
+          }
+          .foregroundStyle(SippedThemeColor.accentText)
+          .accessibilityIdentifier("barcode-lookup.review-details")
         } else if !selected.canAct {
           Text(SavedBarcodeLookupError.ambiguousIdentity.localizedDescription)
           Button("Open brand collection") { handoff(.collection, candidate: selected) }
+            .foregroundStyle(SippedThemeColor.accentText)
         } else if associating {
           Text("The barcode will be staged in this drink’s editor. Only Save attaches it.")
           Button("Review association") { handoff(.associate, candidate: selected) }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.review-association")
         } else {
           Button("Open saved drink") { handoff(.open, candidate: selected) }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.open")
           Button("Add another") { handoff(.addAnother, candidate: selected) }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.add-another")
         }
       }
+      .listRowBackground(SippedThemeColor.elevatedCard)
     }
   }
 
