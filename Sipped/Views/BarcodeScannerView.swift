@@ -174,11 +174,15 @@ struct BarcodeScannerView: View {
               dismiss()
             }
             .buttonStyle(.borderedProminent)
+            // An inherited text style must not override contrast on the filled accent button.
+            .foregroundStyle(SippedThemeColor.onAccent)
             .accessibilityIdentifier("barcode-scanner.use")
             Button("Scan again") { session.start() }
+              .foregroundStyle(SippedThemeColor.accentText)
           case .paused:
             Text("Scanning paused while the app was inactive.")
             Button("Resume scanning") { session.start() }
+              .foregroundStyle(SippedThemeColor.accentText)
               .accessibilityIdentifier("barcode-scanner.resume")
           case .unavailable(let message, let settings):
             Text(message).accessibilityIdentifier("barcode-scanner.unavailable")
@@ -186,16 +190,22 @@ struct BarcodeScannerView: View {
               Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
               }
+              .foregroundStyle(SippedThemeColor.accentText)
             }
             Button("Retry scanning") { session.start() }
+              .foregroundStyle(SippedThemeColor.accentText)
           case .closed: EmptyView()
           }
           if let message = session.validationMessage {
             Text(message).accessibilityIdentifier("barcode-scanner.validation")
           }
           Button("Enter digits manually") { session.close(); dismiss() }
+            .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-scanner.manual")
         }
+        // Camera availability, capture review and manual fallback share the parent's resolved
+        // text palette, just as the backdrop and control tint already do.
+        .foregroundStyle(SippedThemeColor.primaryText)
         .padding()
       }
       .sippedScreenBackground()

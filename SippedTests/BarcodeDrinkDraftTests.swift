@@ -13,7 +13,8 @@ final class BarcodeDrinkDraftTests: XCTestCase {
       XCTAssertNil(proposal.sizeMillilitres)
       XCTAssertEqual(proposal.name, "Drink")
       XCTAssertEqual(proposal.source.brandText, "Untrusted brand")
-      // There is deliberately no nutrition or brand-ID inference in the accepted-values type.
+      // Raw sets are retained only for review; no nutrition or brand-ID choice is inferred.
+      XCTAssertEqual(proposal.nutrition, product.nutrition)
       XCTAssertEqual(proposal.source.url, product.sourceURL)
     }
   }

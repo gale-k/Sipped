@@ -14,9 +14,11 @@ drinks. No drink, packaging relationship or tag is created until the ordinary dr
 5. Check the label for one can’s size. Enter whole millilitres and choose **Use this size**. A
    provider’s whole-product amount, including a multipack total, is never inferred as the can size.
    Leaving size off keeps the editor’s ordinary brand default; check that default before saving.
-6. Choose **Prepare draft**. The normal editor shows accepted fields, source attribution, source
+6. Optionally review [nutrition](BARCODE_NUTRITION.md): choose the matching source, inspect its
+   per-can totals and select each amount explicitly. Missing values are not zero; rounding is shown.
+7. Choose **Prepare draft**. The normal editor shows accepted fields, source attribution, source
    page and ODbL link. Every field stays editable. Choose Edition, flavour and packaging yourself.
-7. **Save** uses existing validation and the normal transaction. Cancel creates nothing. A failed
+8. **Save** uses existing validation and the normal transaction. Cancel creates nothing. A failed
    Save keeps the editable draft and rolls back changes; successful Save locks repeated taps while
    the sheet dismisses, so one action creates one physical can.
 
@@ -34,9 +36,18 @@ the destination brand cannot silently replace a reviewed size with that brand’
 Saving the brand is an independent confirmed action: it remains in Settings even if the drink is
 later cancelled. A disabled new brand cannot be used until explicitly enabled.
 
+## Theme consistency
+
+Lookup input, saved matches, association choices, provider results and recovery sections use the
+active Sipped theme's card and text colours. Camera capture/recovery, draft review, nutrition
+choices, nested Add Brand and the ordinary can editor inherit the presenting screen's resolved
+theme. This preserves both global themes and brand themes when scanning from a brand editor.
+
 ## Scan while editing
 
-**Scan or enter a barcode** is available in the Barcode suggestions card of new and existing forms.
+**Scan or enter a barcode** is available in the **Barcode** card at the bottom of new and existing
+forms, after **Advanced Metadata** and above **Danger Zone** when editing. Reviewed source facts,
+nutrition summaries and size warnings remain in **Barcode suggestions** near the top.
 It opens the same local-first lookup scoped to the editor’s brand. Expansion to all enabled brands
 is explicit. A contextual result cannot move the record to the product owner’s brand or open/edit
 that owner. Choose **Review product details**, **Review suggested drink**, or **Review barcode only**.
@@ -59,9 +70,11 @@ It creates fresh physical/sync/backup identities on Save. Ratings, personal note
 price paid, dates, favourites, buy-again choice and drinking history are not copied from the match;
 the editor uses its ordinary new-record defaults. No packaging variant, flavour or Edition is inferred.
 
-This step does not convert or apply raw provider nutrition. [#301](https://github.com/gale-k/sipped/issues/301)
-owns reviewed unit/basis conversion and validation. Attribution is visible while preparing/editing
-the draft; this step adds no persistent provider/provenance schema, backup or sync fields.
+Raw nutrition is never applied directly. [Reviewed nutrition](BARCODE_NUTRITION.md), implemented
+for #301, requires explicit source/size selection and checked unit/basis conversion. Each accepted
+amount becomes an ordinary per-can override; missing values preserve the existing default behaviour.
+Attribution is visible while preparing/editing the draft; these steps add no persistent provider/
+provenance schema, backup or sync fields.
 
 ## Local verification
 

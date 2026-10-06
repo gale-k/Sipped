@@ -14,6 +14,14 @@ nonisolated struct DrinkDraftInitialValues: Equatable, Sendable {
   let sizeMillilitres: Int?
   let barcode: RetailBarcode?
   let source: BarcodeDraftSource
+  var nutrition: [BarcodeNutritionSuggestion] = []
+
+  // Recheck the reviewed size at the editor boundary and refuse duplicate metric assignments.
+  func nutritionValue(_ metric: NutritionMetric) -> Int? {
+    let matches = nutrition.filter { $0.metric == metric }
+    guard matches.count == 1 else { return nil }
+    return matches[0].validatedValue(for: sizeMillilitres)
+  }
 }
 
 nonisolated struct BarcodeDraftProposal: Identifiable, Sendable {
@@ -22,10 +30,12 @@ nonisolated struct BarcodeDraftProposal: Identifiable, Sendable {
   let name: String?
   let sizeMillilitres: Int?
   let source: BarcodeDraftSource
+  let nutrition: [OpenFoodFactsProduct.NutritionSet]
 
   init(barcode: RetailBarcode, product: OpenFoodFactsProduct) {
     self.barcode = barcode
     name = product.name
+    nutrition = product.nutrition
     // A whole-product amount can be a multipack or another market's package. The reviewer must
     // enter the single can's millilitres; never turn product_quantity into a can size implicitly.
     sizeMillilitres = nil
@@ -36,6 +46,7 @@ nonisolated struct BarcodeDraftProposal: Identifiable, Sendable {
   init(barcode: RetailBarcode, candidate: SavedBarcodeCandidate? = nil) {
     self.barcode = barcode
     name = candidate?.entry.displayName
+    nutrition = []
     let size = candidate?.entry.record?.sizeMillilitres
     sizeMillilitres = size.flatMap { $0 > 0 ? $0 : nil }
     source = BarcodeDraftSource(title: candidate == nil ? "Barcode entry" : "Saved drink",
@@ -49,6 +60,8 @@ nonisolated struct BarcodeDraftTarget: Sendable {
   let brandID: BrandID
   let name: String
   let sizeMillilitres: Int?
+  var nutritionText: [NutritionMetric: String] = [:]
+  var nutritionDefaults: [NutritionMetric: Int] = [:]
 }
 
 nonisolated enum BarcodeDrinkDraftPolicy {

@@ -142,6 +142,9 @@ struct CanFormView: View {
     @State private var showingDraftLookup = false
     @State private var reviewedBarcodeValues: DrinkDraftInitialValues?
     @State private var barcodeSources: [BarcodeDraftSource]
+    // Provenance is presentation-only until the separate backup/schema step. These checked
+    // values are ordinary editable overrides, and future provider replies cannot assign them.
+    @State private var barcodeNutrition: [NutritionMetric: BarcodeNutritionSuggestion]
     // Save dismisses asynchronously to let text input settle. Lock after success so a second tap
     // during that interval cannot insert another physical can.
     @State private var didCompleteSave = false
@@ -286,6 +289,7 @@ struct CanFormView: View {
 
     private var formValidationMessage: String? {
         numericValidationMessage ?? barcodeValidationMessage
+            ?? (nutritionNeedingSizeReview.isEmpty ? nil : "Review nutrition for the changed can size, or confirm your per-can values in Barcode suggestions.")
     }
 
     // Blank advanced values intentionally mean "use the default". Non-empty invalid values must
@@ -360,6 +364,11 @@ struct CanFormView: View {
         let barcodeAttachment = barcodeAttachment ?? accepted?.barcode
         _barcodeAttachment = State(initialValue: barcodeAttachment)
         _barcodeSources = State(initialValue: accepted.map { [$0.source] } ?? [])
+        _barcodeNutrition = State(initialValue: accepted?.nutrition.reduce(into: [:]) { values, suggestion in
+            if accepted?.nutritionValue(suggestion.metric) == suggestion.value {
+                values[suggestion.metric] = suggestion
+            }
+        } ?? [:])
         self.barcodeAssociationTarget = barcodeAssociationTarget
         _trackingContext = State(initialValue: resolvedTrackingContext)
         // Editing and catalogue forms never permit identity changes. Callers must opt in with a
@@ -392,9 +401,12 @@ struct CanFormView: View {
         }
         _manualBarcodesText = State(initialValue: stagedCodes?.joined(separator: "\n") ?? manualBarcodesText)
         _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
-        _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init) ?? "")
-        _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init) ?? "")
-        _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init) ?? "")
+        _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init)
+            ?? accepted?.nutritionValue(.caffeine).map(String.init) ?? "")
+        _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init)
+            ?? accepted?.nutritionValue(.taurine).map(String.init) ?? "")
+        _customSugarText = State(initialValue: can?.customSugarGrams.map(String.init)
+            ?? accepted?.nutritionValue(.sugar).map(String.init) ?? "")
         let preferredSize = accepted?.sizeMillilitres ?? resolvedTrackingContext.preferredSizeMillilitres
         let preferredPreset = CanSize.allCases.first { $0.volumeMilliliters == preferredSize }
         // A reviewed size is an explicit physical-can choice, even when it equals a brand's
@@ -477,7 +489,11 @@ struct CanFormView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    AnyView(barcodeDraftCard)
+                    if !barcodeSources.isEmpty || !nutritionNeedingSizeReview.isEmpty {
+                        // Accepted facts and size warnings stay prominent; the scanning action
+                        // lives after the editor fields so ordinary logging starts with the can.
+                        AnyView(barcodeDraftCard)
+                    }
                     if let barcodeAttachment {
                         // Association changes only the detached manual-code draft. This visible
                         // confirmation makes the pending addition reviewable before ordinary Save.
@@ -710,8 +726,8 @@ struct CanFormView: View {
                         }
                     }
 
-                    // Notes stay visible on their own so they are not buried inside the advanced
-                    // metadata disclosure, which remains the last section in the form.
+                    // Notes stay visible above the advanced metadata disclosure so they are
+                    // easy to reach during ordinary logging.
                     notesCard
 
                     if showsConsumedFields {
@@ -742,6 +758,10 @@ struct CanFormView: View {
                             }
                         )
                     }
+
+                    // Scanning is an optional action after the editable metadata. Keep deletion
+                    // in the final danger section and reuse the same lookup/draft state below.
+                    AnyView(barcodeScanCard)
 
                     if isEditing {
                         formCard(title: "Danger Zone", systemImage: "trash") {
@@ -857,7 +877,10 @@ struct CanFormView: View {
                 SavedBarcodeLookupView(derivedRecords: barcodeDerivedRecords,
                     initialScope: .brand(trackingContext.brandID),
                     draftTarget: BarcodeDraftTarget(brandID: trackingContext.brandID,
-                        name: name, sizeMillilitres: parsedSizeMilliliters ?? size.volumeMilliliters)) { handoff in
+                        name: name, sizeMillilitres: parsedSizeMilliliters ?? size.volumeMilliliters,
+                        nutritionText: [.caffeine: customCaffeineText, .taurine: customTaurineText, .sugar: customSugarText],
+                        nutritionDefaults: usesBrandDefaults ? [.caffeine: defaultCaffeineMilligramsForCurrentSelection,
+                            .taurine: defaultTaurineMilligramsForCurrentSelection, .sugar: defaultSugarGramsForCurrentSelection] : [:])) { handoff in
                     reviewedBarcodeValues = handoff.reviewedRequest?.initialValues
                 }
             }
@@ -916,7 +939,29 @@ struct CanFormView: View {
                 Text("Current can size: \(parsedSizeMilliliters ?? size.volumeMilliliters) ml")
                 Text("Edit the name in Details and the can size in Advanced Metadata below.")
                     .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+                // Show effective defaults beside accepted provider amounts before the person
+                // reaches Save, even while the detailed nutrition fields remain collapsed.
+                ForEach(NutritionMetric.allCases, id: \.self) { metric in
+                    Text("\(metric.barcodeName): \(nutritionSourceText(metric))").font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+                        .accessibilityIdentifier("can-form.nutrition.\(metric.providerKey).summary")
+                }
             }
+            if !nutritionNeedingSizeReview.isEmpty {
+                Text("Can size changed. Provider totals were accepted for a different size: \(nutritionNeedingSizeReview.map { "\($0.metric.barcodeName) \($0.value) \($0.metric.barcodeUnit) for \($0.sizeMillilitres) ml" }.joined(separator: "; ")). Scan again to recalculate, or confirm these per-can values against your label.")
+                    .font(.caption).foregroundStyle(SippedThemeColor.danger)
+                    .accessibilityIdentifier("can-form.nutrition-size-review")
+                Button("Keep these checked per-can values") {
+                    // Explicit confirmation turns only the affected suggestions into manual
+                    // overrides. It never recalculates or removes the user's entered amounts.
+                    for value in nutritionNeedingSizeReview { barcodeNutrition.removeValue(forKey: value.metric) }
+                }
+                .accessibilityIdentifier("can-form.confirm-nutrition-size")
+            }
+        }
+    }
+
+    private var barcodeScanCard: some View {
+        formCard(title: "Barcode", systemImage: "barcode.viewfinder") {
             Button("Scan or enter a barcode") {
                 endTextInputSession()
                 showingDraftLookup = true
@@ -934,11 +979,62 @@ struct CanFormView: View {
         // taxonomy and packaging, so no provider result or saved drink can replace those fields.
         if let proposedName = accepted.name { name = proposedName }
         if let confirmedSize = accepted.sizeMillilitres { customSizeText = String(confirmedSize) }
+        for suggestion in accepted.nutrition {
+            guard let value = accepted.nutritionValue(suggestion.metric) else { continue }
+            switch suggestion.metric {
+            case .caffeine: customCaffeineText = String(value)
+            case .taurine: customTaurineText = String(value)
+            case .sugar: customSugarText = String(value)
+            }
+            barcodeNutrition[suggestion.metric] = suggestion
+        }
         if let barcode = accepted.barcode {
             manualBarcodesText = BarcodeDrinkDraftPolicy.appending(barcode, to: manualBarcodesText)
             barcodeAttachment = barcode
         }
         if !barcodeSources.contains(accepted.source) { barcodeSources.append(accepted.source) }
+    }
+
+    private func nutritionText(_ metric: NutritionMetric) -> String {
+        switch metric { case .caffeine: customCaffeineText; case .taurine: customTaurineText; case .sugar: customSugarText }
+    }
+
+    private var nutritionNeedingSizeReview: [BarcodeNutritionSuggestion] {
+        // Editing a nutrient explicitly already makes it a personal override. Untouched accepted
+        // totals require acknowledgement when size changes, preventing stale per-can Stats.
+        NutritionMetric.allCases.compactMap { metric in
+            guard let suggestion = barcodeNutrition[metric],
+                suggestion.requiresSizeReview(overrideText: nutritionText(metric),
+                    size: hasInvalidSize ? nil : parsedSizeMilliliters ?? size.volumeMilliliters)
+            else { return nil }
+            return suggestion
+        }
+    }
+
+    private func nutritionSourceText(_ metric: NutritionMetric) -> String {
+        let text = nutritionText(metric)
+        if hasNonEmptyInput(text) {
+            if let suggestion = barcodeNutrition[metric], metric.parsedInput(text) == suggestion.value {
+                return "Provider information accepted: \(suggestion.value) \(metric.barcodeUnit) · \(suggestion.source) · \(suggestion.sizeMillilitres) ml.\(nutritionNeedingSizeReview.contains(suggestion) ? " Size changed; review before saving." : "")"
+            }
+            return "Your per-can entry: \(text). This overrides any Edition default."
+        }
+        if usesBrandDefaults {
+            let value: Int = switch metric {
+            case .caffeine: defaultCaffeineMilligramsForCurrentSelection
+            case .taurine: defaultTaurineMilligramsForCurrentSelection
+            case .sugar: defaultSugarGramsForCurrentSelection
+            }
+            return metric.isValid(value)
+                ? "Your Edition default: \(value) \(metric.barcodeUnit). Blank inherits this; it is not provider verified."
+                : "Your Edition default is unavailable. Check it in Settings or enter a valid per-can value."
+        }
+        return "Unknown personal value. No provider nutrition accepted; exact catalogue facts may apply when available."
+    }
+
+    private func nutritionSourceCaption(_ metric: NutritionMetric) -> some View {
+        Text(nutritionSourceText(metric)).font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+            .accessibilityIdentifier("can-form.nutrition.\(metric.providerKey).source")
     }
 
     private func formCard<Content: View>(
@@ -1547,6 +1643,7 @@ struct CanFormView: View {
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customCaffeine)
                 .accessibilityIdentifier("can.form.caffeine")
+                if !barcodeSources.isEmpty { nutritionSourceCaption(.caffeine) }
 
                 if hasInvalidCaffeine {
                     numericValidationLabel(NutritionMetric.caffeine.inputMessage)
@@ -1563,6 +1660,7 @@ struct CanFormView: View {
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customTaurine)
                 .accessibilityIdentifier("can.form.taurine")
+                if !barcodeSources.isEmpty { nutritionSourceCaption(.taurine) }
 
                 if hasInvalidTaurine {
                     numericValidationLabel(NutritionMetric.taurine.inputMessage)
@@ -1584,6 +1682,7 @@ struct CanFormView: View {
             .sippedNumericInputTraits()
             .focused($focusedField, equals: .customSugar)
             .accessibilityIdentifier("can.form.sugar")
+            if !barcodeSources.isEmpty { nutritionSourceCaption(.sugar) }
 
             if hasInvalidSugar {
                 numericValidationLabel(NutritionMetric.sugar.inputMessage)

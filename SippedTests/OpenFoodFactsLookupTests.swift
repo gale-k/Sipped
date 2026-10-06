@@ -52,6 +52,18 @@ import XCTest
     XCTAssertEqual(set.nutrients["sugars"]?.modifier, "<")
   }
 
+  func testInvalidRedundant100mlQuantityCannotDisappearIntoAValidBasis() {
+    for invalid in ["-100", "\"NaN\"", "\"not-a-number\""] {
+      guard case .found(let product) = decode(fixture(product: """
+        "nutrition":{"input_sets":[{"source":"packaging","preparation":"as_sold","per":"100ml",
+        "per_quantity":\(invalid),"nutrients":{"caffeine":{"value":32,"unit":"mg"}}}]}
+        """)) else { return XCTFail("Expected detached product") }
+      XCTAssertTrue(product.nutrition[0].hasInvalidBasisQuantity)
+      XCTAssertNil(BarcodeNutritionMapper.preview(sets: product.nutrition, selectedSet: 0,
+        confirmedSize: 250, metric: .caffeine).suggestion)
+    }
+  }
+
   func testNotFoundRequires404FailureAndMatchingPublicIdentity() {
     let missing = Data("{\"code\":\"\(code)\",\"status\":\"failure\",\"result\":{\"id\":\"product_not_found\"}}".utf8)
     XCTAssertEqual(decode(missing, status: 404), .notFound)

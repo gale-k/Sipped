@@ -222,7 +222,9 @@ requests detached [Open Food Facts suggestions](docs/OPEN_FOOD_FACTS_LOOKUP.md),
 and separate offline/service recovery. **Review suggested drink** prepares an editable draft after
 you choose a saved brand and confirm any single-can size. **Scan or enter a barcode** in the drink
 editor reviews selected facts while retaining your other edits. See [Reviewed barcode drafts](docs/BARCODE_DRINK_DRAFTS.md);
-reviewed nutrition conversion remains tracked in [the barcode feature](https://github.com/gale-k/sipped/issues/2).
+[Reviewed barcode nutrition](docs/BARCODE_NUTRITION.md) converts explicit units and serving volumes
+for a confirmed single-can size, displays proposed rounding, and keeps provider information separate
+from Edition defaults and missing values. Each amount requires acceptance before ordinary Save.
 
 ### Logging
 Per-can fields include:

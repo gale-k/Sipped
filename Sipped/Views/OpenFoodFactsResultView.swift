@@ -36,6 +36,8 @@ struct OpenFoodFactsResultView: View {
         }
       }
       Link("Open product page", destination: product.sourceURL)
+        // Links retain action contrast when the surrounding lookup applies semantic body text.
+        .foregroundStyle(SippedThemeColor.accentText)
     case .notFound:
       message("No product found in Open Food Facts. You can still enter it manually.")
     case .offline:
@@ -50,6 +52,7 @@ struct OpenFoodFactsResultView: View {
       message("The product response could not be verified. Try again or continue manually.")
     }
     Link("Data from Open Food Facts · ODbL", destination: URL(string: "https://world.openfoodfacts.org/data")!)
+      .foregroundStyle(SippedThemeColor.accentText)
       .font(.caption).accessibilityIdentifier("barcode-online.attribution")
   }
 

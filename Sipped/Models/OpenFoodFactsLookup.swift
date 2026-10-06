@@ -18,6 +18,9 @@ nonisolated struct OpenFoodFactsProduct: Equatable, Sendable {
     let perQuantity: Double?
     let perUnit: String?
     let nutrients: [String: Nutrient]
+    // Keep invalid supplied quantities distinguishable from absent optional 100-ml metadata.
+    // Raw presentation still omits unsafe numbers; conversion must nevertheless fail closed.
+    var hasInvalidBasisQuantity = false
   }
   struct Nutrient: Equatable, Sendable {
     let value: Double?
@@ -189,7 +192,8 @@ nonisolated struct OpenFoodFactsClient: OpenFoodFactsLookingUp {
         per: clean(set.per), perQuantity: valid(set.perQuantity?.value), perUnit: clean(set.perUnit),
         nutrients: (set.nutrients?.selected ?? [:])
           .mapValues { OpenFoodFactsProduct.Nutrient(value: valid($0.value?.value),
-            unit: clean($0.unit), modifier: clean($0.modifier)) })
+            unit: clean($0.unit), modifier: clean($0.modifier)) },
+        hasInvalidBasisQuantity: set.perQuantity != nil && valid(set.perQuantity?.value) == nil)
     }
     return .found(OpenFoodFactsProduct(code: product.code, name: clean(product.productName),
       brands: clean(product.brands), quantity: clean(product.quantity),
