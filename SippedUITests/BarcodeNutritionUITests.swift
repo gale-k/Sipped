@@ -6,6 +6,41 @@ import XCTest
 final class BarcodeNutritionUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
+  func testAcceptedProviderValuesSurviveSaveProcessRelaunchAndExactLookup() {
+    let app = launch()
+    reviewOnline(in: app); chooseBrand(in: app); confirmSize("250", in: app)
+    selectSource(2, in: app)
+    let caffeine = app.switches["barcode-nutrition.caffeine.use"]
+    scrollTo(caffeine, in: app); enable(caffeine)
+    let sugar = app.switches["barcode-nutrition.sugars.use"]
+    scrollTo(sugar, in: app); enable(sugar)
+    app.buttons["barcode-draft.accept"].tap(); waitForForm(in: app)
+    app.navigationBars["New Can"].buttons["Save"].tap()
+    XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 8))
+    // Launch with the same isolated session after terminating the process; no in-memory draft,
+    // provider source or search index can supply the accepted totals on the reopened editor.
+    app.terminate(); app.launch()
+    XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 25))
+    lookup(in: app)
+    XCTAssertTrue(app.staticTexts["Saved match"].waitForExistence(timeout: 8))
+    let row = app.buttons.matching(NSPredicate(format:
+      "identifier BEGINSWITH %@", "barcode-lookup.record.")).firstMatch
+    scrollTo(row, in: app); row.tap()
+    let open = app.buttons["barcode-lookup.open"]
+    scrollTo(open, in: app); open.tap()
+    XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 8))
+    app.buttons["Edit"].tap()
+    XCTAssertTrue(app.navigationBars["Edit Can"].waitForExistence(timeout: 8))
+    expandMetadata(in: app)
+    assertValue("0", field: "can.form.caffeine", in: app)
+    assertValue("0", field: "can.form.sugar", in: app)
+    assertValue("250", field: "can-form.size", in: app)
+    // The source review was transient. The reopened editor presents ordinary saved overrides.
+    XCTAssertFalse(app.staticTexts["can-form.barcode-source"].exists)
+    screenshot("Accepted provider values persisted after process relaunch", app)
+    app.navigationBars["Edit Can"].buttons["Cancel"].tap()
+  }
+
   func testFractionalReviewSizeRecalculationEditorConfirmationAndSave() {
     let app = launch()
     reviewOnline(in: app)

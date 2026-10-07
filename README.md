@@ -225,6 +225,9 @@ editor reviews selected facts while retaining your other edits. See [Reviewed ba
 [Reviewed barcode nutrition](docs/BARCODE_NUTRITION.md) converts explicit units and serving volumes
 for a confirmed single-can size, displays proposed rounding, and keeps provider information separate
 from Edition defaults and missing values. Each amount requires acceptance before ordinary Save.
+Accepted facts reuse existing storage and backup fields; see
+[Barcode persistence, sync and backup](docs/BARCODE_PERSISTENCE.md) for identity, restore and
+concurrent-edit behavior.
 
 ### Logging
 Per-can fields include:
