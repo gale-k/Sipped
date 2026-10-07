@@ -105,6 +105,7 @@ struct FridgeHomeView: View {
           routeBrandIsAvailable: routeBrandIsAvailable,
           detailCans: detailCans,
           openTrackedDrink: openTrackedDrink,
+          presentEditor: presentDetailEditor,
           reportVisibleRecordOrder: { visibleRecordOrder = $0 },
           collectionDerivedRecords: collectionDerivedRecords
         )
@@ -141,7 +142,15 @@ struct FridgeHomeView: View {
       CanFormView(can: request.can, trackingContext: request.context,
         selectableBrandIDs: request.selectableBrandIDs, barcodeAttachment: request.barcode,
         barcodeAssociationTarget: request.target, initialValues: request.initialValues,
-        allowsBrandCreation: request.allowsBrandCreation, onSave: { saveToast = $0 })
+        allowsBrandCreation: request.allowsBrandCreation, onSave: { saveToast = $0 },
+        onSaveCompletion: { _ in request.afterSave?() },
+        onDelete: {
+          // Preserve detail's local Delete behavior using the captured value route, never the
+          // invalidated model. A remote-conflict discard does not invoke this local Delete hook.
+          if let route = request.detailRoute, navigationPath.last == route {
+            navigationPath.removeLast()
+          }
+        }, onDeletePreparation: detailDeletionPreparation(for: request))
     }
     .alert("Barcode destination changed", isPresented: Binding(
       get: { barcodeError != nil }, set: { if !$0 { barcodeError = nil } }
@@ -340,6 +349,32 @@ struct FridgeHomeView: View {
         manageBrands()
       }
     } catch { barcodeError = error.localizedDescription }
+  }
+
+  private func presentDetailEditor(_ can: Can, afterSave: @escaping () -> Void,
+    prepareDeletion: @escaping (@escaping PreparedCanDeletion) -> Void) {
+    guard can.modelContext != nil, !can.isDeleted else { return }
+    // Keep the editor on the stable Fridge owner, which already coordinates barcode forms.
+    // A remote deletion can replace the detail destination without destroying its detached
+    // draft or conflict sheet. This captures context before any model invalidation occurs.
+    barcodeForm = BarcodeFormPresentation(can: can, context: TrackingRecordContext(can: can),
+      selectableBrandIDs: [], barcode: nil, target: nil, afterSave: afterSave,
+      prepareDeletion: prepareDeletion,
+      detailRoute: .drink(brandID: can.resolvedBrandID, backupID: can.backupID))
+  }
+
+  private func detailDeletionPreparation(for request: BarcodeFormPresentation)
+    -> ((@escaping PreparedCanDeletion) -> Void)? {
+    guard let prepareDeletion = request.prepareDeletion else { return nil }
+    return { deletion in
+      prepareDeletion {
+        let error = deletion()
+        // The form has replaced itself with a model-free background. On rollback, dismiss it
+        // so the surviving detail can show its established deletion-error alert and remain usable.
+        if error != nil { barcodeForm = nil }
+        return error
+      }
+    }
   }
 
   private var fridge: some View {
@@ -556,6 +591,9 @@ private struct BarcodeFormPresentation: Identifiable {
   let target: BarcodeAssociationTarget?
   var initialValues: DrinkDraftInitialValues? = nil
   var allowsBrandCreation = false
+  var afterSave: (() -> Void)? = nil
+  var prepareDeletion: ((@escaping PreparedCanDeletion) -> Void)? = nil
+  var detailRoute: AppRoute? = nil
 }
 
 // Keeping the destination switch behind a single concrete View prevents NavigationStack from
@@ -576,6 +614,7 @@ private struct FridgeRouteDestinationView: View {
   let routeBrandIsAvailable: (BrandID) -> Bool
   let detailCans: (BrandID) -> [Can]
   let openTrackedDrink: (Can) -> Void
+  let presentEditor: CanDetailEditorPresenter
   let reportVisibleRecordOrder: ([PersistentIdentifier]) -> Void
   let collectionDerivedRecords: BrandCollectionDerivedRecords
 
@@ -605,7 +644,8 @@ private struct FridgeRouteDestinationView: View {
           allCans: cans.filter { $0.resolvedBrandID == brandID },
           navigationPath: canNavigationPath,
           // Home already owns the typed stack, so a second hero transition could orphan its source.
-          heroNamespace: nil
+          heroNamespace: nil,
+          presentEditor: presentEditor
         )
       } else {
         UnsupportedAppRouteView(

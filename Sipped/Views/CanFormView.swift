@@ -50,7 +50,13 @@ struct CanFormView: View {
     @Query private var packagingLinks: [PackagingVariantLink]
     @Query private var allCans: [Can]
 
-    let can: Can?
+    private let suppliedCan: Can?
+    var can: Can? {
+        // A committed remote deletion invalidates the live model, including array getters.
+        // Keep the detached edit session/draft alive without dereferencing that stale object.
+        guard let suppliedCan, suppliedCan.modelContext != nil, !suppliedCan.isDeleted else { return nil }
+        return suppliedCan
+    }
     // Most entry points keep identity fixed. The Fridge Log action can opt into a short list of
     // user-managed brands, with this local value becoming immutable again when Save begins.
     @State private var trackingContext: TrackingRecordContext
@@ -130,10 +136,10 @@ struct CanFormView: View {
     @State private var stagedPackagingVariant: PackagingVariantCreationDraft? = nil
     @State private var packagingVariantCreationContext: PackagingVariantCreationContext? = nil
     @FocusState private var focusedField: Field?
-    private let originalAliasesText: String
-    private let originalManualBarcodesText: String
-    // This immutable baseline also preserves unusual individual rows when another code is added.
-    private let originalManualBarcodes: [String]?
+    @State private var originalAliasesText: String
+    @State private var originalManualBarcodesText: String
+    // This session baseline also preserves unusual individual rows when another code is added.
+    @State private var originalManualBarcodes: [String]?
     // A barcode association adds draft values only. This guard is checked on every Save/conflict
     // retry so a disabled, deleted or ambiguous target cannot be replaced by another record.
     @State private var barcodeAttachment: RetailBarcode?
@@ -142,13 +148,16 @@ struct CanFormView: View {
     @State private var showingDraftLookup = false
     @State private var reviewedBarcodeValues: DrinkDraftInitialValues?
     @State private var barcodeSources: [BarcodeDraftSource]
-    // Provenance is presentation-only until the separate backup/schema step. These checked
+    // Provenance is presentation-only. These checked
     // values are ordinary editable overrides, and future provider replies cannot assign them.
     @State private var barcodeNutrition: [NutritionMetric: BarcodeNutritionSuggestion]
     // Save dismisses asynchronously to let text input settle. Lock after success so a second tap
     // during that interval cannot insert another physical can.
     @State private var didCompleteSave = false
     @State private var injectedSaveFailure = false
+    #if DEBUG
+    @State private var injectedRemoteChange = false
+    #endif
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -156,7 +165,7 @@ struct CanFormView: View {
     @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
-    private var isEditing: Bool { can != nil }
+    private var isEditing: Bool { editSession != nil }
     private var brandDisplaySettings: BrandDisplaySettings {
         brandPreferencesController.document.displaySettings(for: trackingContext.brandID)
     }
@@ -342,7 +351,7 @@ struct CanFormView: View {
     }
 
     init(
-        can: Can? = nil,
+        can suppliedCan: Can? = nil,
         draft: CanFormDraft? = nil,
         trackingContext: TrackingRecordContext? = nil,
         selectableBrandIDs: [BrandID] = [],
@@ -355,12 +364,17 @@ struct CanFormView: View {
         onDelete: (() -> Void)? = nil,
         onDeletePreparation: ((@escaping PreparedCanDeletion) -> Void)? = nil
     ) {
+        self.suppliedCan = suppliedCan
+        // SwiftUI can reconstruct this value view after an import deletes its selected model.
+        // Initial values are read only from a live model; State retains the original session,
+        // validation baselines and unsaved values across that reconstruction.
+        let can = suppliedCan.flatMap { $0.modelContext != nil && !$0.isDeleted ? $0 : nil }
+        let isNewRecord = suppliedCan == nil
         let resolvedTrackingContext = trackingContext
             ?? can.map(TrackingRecordContext.init(can:))
             ?? draft?.trackingContext
             ?? .monsterUserManaged
-        self.can = can
-        let accepted = can == nil ? initialValues : nil
+        let accepted = isNewRecord ? initialValues : nil
         let barcodeAttachment = barcodeAttachment ?? accepted?.barcode
         _barcodeAttachment = State(initialValue: barcodeAttachment)
         _barcodeSources = State(initialValue: accepted.map { [$0.source] } ?? [])
@@ -373,10 +387,10 @@ struct CanFormView: View {
         _trackingContext = State(initialValue: resolvedTrackingContext)
         // Editing and catalogue forms never permit identity changes. Callers must opt in with a
         // concrete list, and the current context remains available even if a malformed list omits it.
-        _selectableBrandIDs = State(initialValue: can == nil
+        _selectableBrandIDs = State(initialValue: isNewRecord
             ? Self.uniqueBrandIDs([resolvedTrackingContext.brandID] + selectableBrandIDs)
             : [])
-        self.allowsBrandCreation = can == nil && allowsBrandCreation
+        self.allowsBrandCreation = isNewRecord && allowsBrandCreation
         self.onSave = onSave
         self.onSaveCompletion = onSaveCompletion
         self.onDelete = onDelete
@@ -392,9 +406,9 @@ struct CanFormView: View {
         let aliasesValue = can?.aliases ?? resolvedTrackingContext.aliases
         let aliasesText = aliasesValue.joined(separator: "\n")
         let manualBarcodesText = (can?.manuallyStoredBarcodes ?? []).joined(separator: "\n")
-        self.originalAliasesText = aliasesText
-        self.originalManualBarcodesText = manualBarcodesText
-        self.originalManualBarcodes = can?.manuallyStoredBarcodes
+        _originalAliasesText = State(initialValue: aliasesText)
+        _originalManualBarcodesText = State(initialValue: manualBarcodesText)
+        _originalManualBarcodes = State(initialValue: can?.manuallyStoredBarcodes)
         _aliasesText = State(initialValue: aliasesText)
         let stagedCodes = barcodeAttachment.map {
             BarcodeAssociationPolicy.appending($0, to: can?.manuallyStoredBarcodes)
@@ -1865,7 +1879,7 @@ struct CanFormView: View {
     }
 
     private func switchTrackingBrand(to brandID: BrandID) {
-        guard can == nil,
+        guard !isEditing,
               selectableBrandIDs.contains(brandID),
               brandID != trackingContext.brandID
         else { return }
@@ -2049,7 +2063,7 @@ struct CanFormView: View {
     }
 
     private func applyEditionTextureDefaultIfNeeded() {
-        guard can == nil, !hasManuallyChangedTexture else { return }
+        guard !isEditing, !hasManuallyChangedTexture else { return }
         let fallback = brandDisplaySettings.defaultCanHasTexture
         guard let edition = Can.nutritionEdition(from: editionTags) else {
             hasTexture = fallback
@@ -2264,8 +2278,11 @@ struct CanFormView: View {
         guard let editSession else { return }
 
         do {
+            #if DEBUG
+            try injectRemoteChangeIfRequested(syncID: editSession.syncID)
+            #endif
             if let barcodeAssociationTarget {
-                try barcodeAssociationTarget.validate(
+                try barcodeAssociationTarget.validateForSave(
                     current: SavedBarcodeLiveRecords.fetch(in: modelContext),
                     preferences: brandPreferencesController.document
                 )
@@ -2377,6 +2394,7 @@ struct CanFormView: View {
                     in: modelContext
                 )
             }
+            try injectSaveFailureIfRequested()
             try modelContext.saveWithRollback()
             if previousPhotoRevision != current.photoRevision {
                 ThumbnailCache.invalidate(for: current.persistentModelID)
@@ -2460,17 +2478,7 @@ struct CanFormView: View {
                     in: modelContext
                 )
             }
-            // The deterministic UI fixture fails inside the same rollback boundary as a disk save
-            // failure. It is unavailable outside an explicitly isolated Debug UI-test session.
-            #if DEBUG
-            let environment = ProcessInfo.processInfo.environment
-            if !injectedSaveFailure, environment["SIPPED_UI_TESTING"] == "1",
-               environment["SIPPED_TEST_SESSION_ID"] != nil,
-               environment["SIPPED_TEST_CAN_SAVE_FAILURE"] == "once" {
-                injectedSaveFailure = true
-                throw CocoaError(.fileWriteOutOfSpace)
-            }
-            #endif
+            try injectSaveFailureIfRequested()
             try modelContext.saveWithRollback()
         } catch {
             modelContext.rollback()
@@ -2480,6 +2488,44 @@ struct CanFormView: View {
         }
         completeSuccessfulSave(for: newCan, recordsEdit: recordsEdit)
     }
+
+    private func injectSaveFailureIfRequested() throws {
+        // New and existing saves use the same deterministic failure inside their rollback
+        // boundary. It is unavailable outside an explicitly isolated Debug UI-test session.
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if !injectedSaveFailure, environment["SIPPED_UI_TESTING"] == "1",
+           environment["SIPPED_TEST_SESSION_ID"] != nil,
+           environment["SIPPED_TEST_CAN_SAVE_FAILURE"] == "once" {
+            injectedSaveFailure = true
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private func injectRemoteChangeIfRequested(syncID: UUID) throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard !injectedRemoteChange, environment["SIPPED_UI_TESTING"] == "1",
+              environment["SIPPED_TEST_SESSION_ID"] != nil,
+              environment["SIPPED_TEST_BRAND_FIXTURE"] == "barcode-lookup",
+              let change = environment["SIPPED_TEST_CAN_REMOTE_CHANGE"],
+              ["deleted", "overlap"].contains(change),
+              let target = try persistedCan(syncID: syncID) else { return }
+        // Commit a synthetic imported change after capturing the detached draft and before
+        // revalidation. This exercises real conflict sheets without touching a personal store
+        // or claiming actual CloudKit transport. The one-shot flag also covers review retries.
+        injectedRemoteChange = true
+        if change == "deleted" {
+            modelContext.delete(target)
+        } else {
+            target.manuallyStoredBarcodes = ["remote-code"]
+            target.notes = "Remote note survives Keep Mine"
+            target.recordMutation()
+        }
+        try modelContext.saveWithRollback()
+    }
+    #endif
 
     private func completeSuccessfulSave(for savedCan: Can, recordsEdit: Bool) {
         didCompleteSave = true
@@ -2868,6 +2914,8 @@ private struct CanEditConflictReviewView: View {
 
                         Button("Keep Mine", action: onKeepMine)
                             .buttonStyle(.borderedProminent)
+                            // Filled conflict actions use the theme's readable accent foreground.
+                            .foregroundStyle(SippedThemeColor.onAccent)
                             .frame(maxWidth: .infinity)
 
                         Button("Use Remote", action: onUseRemote)
@@ -2883,6 +2931,7 @@ private struct CanEditConflictReviewView: View {
 
                         Button("Recreate as New Can", action: onRecreate)
                             .buttonStyle(.borderedProminent)
+                            .foregroundStyle(SippedThemeColor.onAccent)
                             .frame(maxWidth: .infinity)
 
                         Button("Discard Draft", role: .destructive, action: onUseRemote)

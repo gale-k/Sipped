@@ -149,6 +149,22 @@ actor SavedBarcodeLookupRepository {
 nonisolated struct BarcodeAssociationTarget: Hashable, Sendable {
   let record: BrandCollectionRecordSnapshot
 
+  func validateForSave(current: [SavedBarcodeRecord], preferences: BrandPreferencesDocument) throws {
+    guard preferences.preference(for: record.brandID)?.isEnabled == true else {
+      throw SavedBarcodeLookupError.unavailableScope
+    }
+    guard let physicalID = record.persistentModelID, let syncID = record.syncID else {
+      throw SavedBarcodeLookupError.ambiguousIdentity
+    }
+    // Only a completely absent target falls through to the editor's deleted-record review.
+    // A replacement row with the same sync ID, or a reidentified physical row, still fails the
+    // strict identity check. Lookup selection itself continues to reject every missing target.
+    if !current.contains(where: {
+      $0.snapshot.persistentModelID == physicalID || $0.snapshot.syncID == syncID
+    }) { return }
+    try validate(current: current, preferences: preferences)
+  }
+
   func validate(current: [SavedBarcodeRecord], preferences: BrandPreferencesDocument) throws {
     guard preferences.preference(for: record.brandID)?.isEnabled == true else {
       throw SavedBarcodeLookupError.unavailableScope

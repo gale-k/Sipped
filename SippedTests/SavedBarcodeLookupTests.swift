@@ -291,7 +291,8 @@ final class SavedBarcodeLookupTests: XCTestCase {
   }
 
   func testKnownEightDigitAssociationSurvivesDurableReopenAndDoesNotGuessOtherFormat() async throws {
-    let root = URL(fileURLWithPath: "/private/tmp").appendingPathComponent("sipped-barcode-store-\(UUID())")
+    // Hosted macOS tests inherit the app sandbox; use its writable temporary directory.
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("sipped-barcode-store-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let url = root.appendingPathComponent("records.store")

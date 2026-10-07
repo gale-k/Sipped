@@ -5,6 +5,11 @@ this device**. It is available whether iCloud Sync is off, being set up, active,
 unavailable. CloudKit synchronisation is not a backup and Sipped does not delay an export until
 CloudKit appears idle.
 
+Accepted barcode and product facts reuse the existing can payload. Original manual-code strings,
+nil/empty arrays and optional size/nutrition overrides retain their existing backup semantics.
+Lookup requests, provider cache and unsaved suggestions are excluded; see
+[barcode persistence](BARCODE_PERSISTENCE.md) for round-trip and identity verification boundaries.
+
 The adoption workflow's verified v13 safety backup remains local and frozen. Existing v14–v18 backups
 remain readable, and normal v19 backups do not modify, replace or prune the preserved V3 store or
 that safety archive.

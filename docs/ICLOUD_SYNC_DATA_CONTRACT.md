@@ -218,6 +218,7 @@ metadata and must not enter backups.
 | `tracking-activity-v1.json` | Device-local | Recent activity drives local notification/audit behaviour and is capped at 500 events. |
 | `DrinkThumbnails` cache | Device-local, regenerable | Thumbnails are derived from the synchronised canonical photo and may be recreated after hydration. |
 | In-memory detail, stats, achievement and snapshot caches | Device-local, regenerable | These are performance projections over source records. |
+| Barcode comparison indexes and Open Food Facts response cache | Device-local, in-memory and regenerable | Canonical lookup keys and bounded provider replies are advisory; accepted facts use the existing Can fields. |
 | `sipped-v1-to-v2-ledger.json` and future adoption ledgers | Device-local recovery metadata | They describe one installation's transition and may contain local store evidence. |
 | `sipped-v1-safety-backup-manifest.json` | Device-local recovery metadata | It verifies the automatic local safety archive. |
 | V1 safety ZIP and `recovery/v1-store.json` | Device-local recovery artefact | It preserves the pre-migration local store and is not a normal cloud record or user backup. |
@@ -228,6 +229,9 @@ metadata and must not enter backups.
 Temporary form drafts, filters, selections, search queries, scroll positions, sheets, pending routes
 and animation state remain in memory unless an existing device-local restoration contract explicitly
 persists them. They must never become CloudKit records.
+Barcode camera/request state, unsaved product suggestions, source attribution and calculation context
+are also transient. Accepted barcode, single-can size and nutrition facts reuse existing Can fields;
+see [barcode persistence](BARCODE_PERSISTENCE.md).
 
 ### Derived and reference data
 

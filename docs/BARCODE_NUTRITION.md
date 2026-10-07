@@ -3,7 +3,8 @@
 Implemented for [#301](https://github.com/gale-k/sipped/issues/301). Online nutrition is a suggestion,
 not an automatic edit. It passes through a detached mapper and explicit review before becoming
 ordinary per-can overrides in the drink editor. No new persistent nutrition or provenance fields
-are introduced here; the backup/schema work belongs to [#302](https://github.com/gale-k/sipped/issues/302).
+are introduced here. [Barcode persistence](BARCODE_PERSISTENCE.md) verifies the existing storage,
+sync-copy and ZIP paths without adding a schema migration.
 
 ## Review a suggestion
 

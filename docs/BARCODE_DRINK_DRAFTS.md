@@ -75,6 +75,8 @@ for #301, requires explicit source/size selection and checked unit/basis convers
 amount becomes an ordinary per-can override; missing values preserve the existing default behaviour.
 Attribution is visible while preparing/editing the draft; these steps add no persistent provider/
 provenance schema, backup or sync fields.
+The existing-field round trips and concurrent-delete rules are documented in
+[barcode persistence](BARCODE_PERSISTENCE.md).
 
 ## Local verification
 

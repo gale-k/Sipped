@@ -243,9 +243,10 @@ parent draft just to refresh a sheet identity.
 
 Lookup transports only the submitted product code and necessary provider request metadata. Private
 notes, photos, recordings, history and brand preferences are not part of that request; camera frames
-are not uploaded for product lookup. Keep suggestions and lookup state transient. Step 8 defines
-any durable barcode/provenance representation, iCloud behaviour and backup compatibility. A scanner
-does not bypass the existing save transaction to remember a match.
+are not uploaded for product lookup. Keep suggestions and lookup state transient.
+[Step 8's persistence contract](BARCODE_PERSISTENCE.md) reuses existing barcode, size and nutrition
+fields without durable provenance or a schema change. A scanner does not bypass the existing save
+transaction to remember a match.
 
 ## Platform and accessibility contract
 

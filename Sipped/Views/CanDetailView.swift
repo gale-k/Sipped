@@ -11,6 +11,10 @@ import AppKit
 // A prepared delete returns nil after a successful save, or a displayable persistence error. The
 // parent invokes it only after replacing every view that could still read the deleted model.
 typealias PreparedCanDeletion = @MainActor () -> String?
+// Stable owners retain the editor while detail still coordinates its model-free delete boundary.
+typealias CanDetailEditorPresenter = (
+    Can, @escaping () -> Void, @escaping (@escaping PreparedCanDeletion) -> Void
+) -> Void
 
 // Can Detail consumes a can-only path, while every owning screen stores durable AppRoute values.
 // This shared adapter publishes the complete typed path in one write so NavigationStack never
@@ -51,6 +55,8 @@ struct CanDetailView: View {
     let allCans: [Can]
     @Binding var navigationPath: [Can]
     let heroNamespace: Namespace.ID?
+    // A stable navigation owner can host the editor independently of this live-model detail.
+    let presentEditor: CanDetailEditorPresenter?
     private let readinessScheduler: CanDetailReadinessScheduler
 
     @Environment(\.modelContext) private var modelContext
@@ -98,7 +104,8 @@ struct CanDetailView: View {
         allCans: [Can],
         navigationPath: Binding<[Can]>,
         heroNamespace: Namespace.ID? = nil,
-        readinessScheduler: CanDetailReadinessScheduler = .live
+        readinessScheduler: CanDetailReadinessScheduler = .live,
+        presentEditor: CanDetailEditorPresenter? = nil
     ) {
         self.can = can
         self.cans = cans
@@ -106,6 +113,7 @@ struct CanDetailView: View {
         self._navigationPath = navigationPath
         self.heroNamespace = heroNamespace
         self.readinessScheduler = readinessScheduler
+        self.presentEditor = presentEditor
         let canSyncID = can.syncID
         _voiceNoteAttachments = Query(
             filter: #Predicate<CanVoiceNoteAttachment> { note in
@@ -474,7 +482,22 @@ struct CanDetailView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") {
-                    showingEdit = true
+                    if let presentEditor {
+                        presentEditor(can, {
+                            // Recreation may leave the old detail route unavailable. Refresh only
+                            // a surviving source, preserving gallery/cache updates on ordinary Save.
+                            guard can.modelContext != nil, !can.isDeleted else { return }
+                            refreshSelectedDetailDisplay()
+                            loadPhotoGallery()
+                        }, { deletion in
+                            // A root-hosted form must preserve the same safe local Delete handoff
+                            // as the detail-owned sheet before SwiftData invalidates photo faults.
+                            preparedDeletion = deletion
+                            isPreparingDeletion = true
+                        })
+                    } else {
+                        showingEdit = true
+                    }
                 }
                 .foregroundStyle(SippedThemeColor.accentText)
                 .fontWeight(.semibold)
