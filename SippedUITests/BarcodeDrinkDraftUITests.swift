@@ -56,7 +56,7 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     let brandName = app.textFields["Brand name"]
     brandName.tap(); brandName.typeText("My new brand\n")
     app.navigationBars["Add Brand"].buttons["Save"].tap()
-    XCTAssertTrue(app.navigationBars["Review drink draft"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.navigationBars["Review drink"].waitForExistence(timeout: 8))
     // Anchor the review after the nested presentation; UIKit may restore a different scroll
     // offset after dismissing the keyboard. The same source still owns the preserved values.
     scrollTo(app.staticTexts["can-form.barcode-source"], in: app, upwards: false)
@@ -224,7 +224,7 @@ final class BarcodeDrinkDraftUITests: XCTestCase {
     scrollTo(online, in: app); online.tap()
     let review = app.buttons["barcode-online.review"]
     scrollTo(review, in: app); review.tap()
-    XCTAssertTrue(app.navigationBars["Review drink draft"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.navigationBars["Review drink"].waitForExistence(timeout: 8))
   }
   private func chooseBrand(in app: XCUIApplication) {
     let picker = app.buttons["barcode-draft.brand"]

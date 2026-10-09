@@ -16,8 +16,9 @@ drinks. No drink, packaging relationship or tag is created until the ordinary dr
    Leaving size off keeps the editor’s ordinary brand default; check that default before saving.
 6. Optionally review [nutrition](BARCODE_NUTRITION.md): choose the matching source, inspect its
    per-can totals and select each amount explicitly. Missing values are not zero; rounding is shown.
-7. Choose **Prepare draft**. The normal editor shows accepted fields, source attribution, source
-   page and ODbL link. Every field stays editable. Choose Edition, flavour and packaging yourself.
+7. Choose **Prepare** on **Review drink** (VoiceOver: **Prepare draft**). The normal editor shows
+   accepted fields, source attribution, source page and ODbL link. Every field stays editable.
+   Choose Edition, flavour and packaging yourself.
 8. **Save** uses existing validation and the normal transaction. Cancel creates nothing. A failed
    Save keeps the editable draft and rolls back changes; successful Save locks repeated taps while
    the sheet dismisses, so one action creates one physical can.
@@ -53,8 +54,9 @@ is explicit. A contextual result cannot move the record to the product owner’s
 that owner. Choose **Review product details**, **Review suggested drink**, or **Review barcode only**.
 
 The review displays current name and size. A conflicting nonempty name defaults to Keep; replacing
-name or size requires explicitly selecting that field. **Apply choices** assigns only accepted facts
-into the mounted editor. Other text, notes, photos, ratings, dates, staged tags and packaging choices
+name or size requires explicitly selecting that field. **Apply** (VoiceOver: **Apply choices**)
+assigns only accepted facts into the mounted editor. Other text, notes, photos, ratings, dates,
+staged tags and packaging choices
 remain there. Cancel at either child sheet returns without applying suggestions. New online replies
 cannot assign editor fields directly; cancellation/generation guards remain in the lookup session.
 

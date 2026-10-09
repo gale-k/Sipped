@@ -103,6 +103,8 @@ struct SavedBarcodeLookupView: View {
             .sippedPlainInputTraits()
             .focused($inputFocused)
             .submitLabel(.search)
+            // Keep a stable spoken name when the placeholder is replaced by entered digits.
+            .accessibilityLabel("Printed barcode")
             .accessibilityIdentifier("barcode-lookup.input")
             .onSubmit(submit)
           Picker("Printed format", selection: $format) {
