@@ -588,14 +588,12 @@ final class SippedMigrationTests: XCTestCase {
     let store: URL
     let recovery: URL
     let migration: URL
-    let defaultsSuite: String
     let userDefaults: UserDefaults
 
     func cleanUp() {
-      // Every migration test owns both its files and preferences so the app-host process cannot
-      // race a snapshot comparison and no synthetic defaults leak into another test.
+      // File-backed migration evidence is deleted here. Preference inputs are instance-local
+      // volatile values and disappear with the fixture without touching any persistent domain.
       try? FileManager.default.removeItem(at: root)
-      userDefaults.removePersistentDomain(forName: defaultsSuite)
     }
   }
 
@@ -614,16 +612,12 @@ final class SippedMigrationTests: XCTestCase {
       "sipped-v1-v2-migration-\(UUID().uuidString)",
       isDirectory: true
     )
-    let defaultsSuite = "SippedMigrationTests-\(UUID().uuidString)"
-    guard let userDefaults = UserDefaults(suiteName: defaultsSuite) else {
-      preconditionFailure("Could not create an isolated migration-test defaults suite.")
-    }
+    let userDefaults = InMemoryUserDefaults()
     return FixtureDirectory(
       root: root,
       store: root.appendingPathComponent("fixture.store"),
       recovery: root.appendingPathComponent("Recovery", isDirectory: true),
       migration: root.appendingPathComponent("Migration", isDirectory: true),
-      defaultsSuite: defaultsSuite,
       userDefaults: userDefaults
     )
   }

@@ -5,7 +5,6 @@ import XCTest
 final class DailyAppearanceTests: XCTestCase {
     func testEnablingCreatesStableBundleWithoutOverwritingManualPreferences() throws {
         let fixture = try makeFixture()
-        defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
         fixture.defaults.set(SippedAppTheme.berry.rawValue, forKey: SippedAppTheme.storageKey)
         fixture.defaults.set(
             DrinkDetailHeaderLayout.compact.rawValue,
@@ -30,7 +29,6 @@ final class DailyAppearanceTests: XCTestCase {
 
     func testNewLocalDayAvoidsImmediateRepeatAndRevisitedDayReusesItsBundle() throws {
         let fixture = try makeFixture()
-        defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
         let controller = makeController(defaults: fixture.defaults, now: fixture.firstDay)
         controller.setEnabled(true)
         let firstBundle = try XCTUnwrap(controller.currentBundle)
@@ -45,7 +43,6 @@ final class DailyAppearanceTests: XCTestCase {
 
     func testShuffleChangesTodayButDisablingRestoresManualEffectiveValues() throws {
         let fixture = try makeFixture()
-        defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
         let controller = makeController(defaults: fixture.defaults, now: fixture.firstDay)
         controller.setEnabled(true)
         let original = try XCTUnwrap(controller.currentBundle)
@@ -63,7 +60,6 @@ final class DailyAppearanceTests: XCTestCase {
 
     func testIncreasedContrastOnlyGeneratesAuditedHighContrastTheme() throws {
         let fixture = try makeFixture()
-        defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
         let controller = makeController(defaults: fixture.defaults, now: fixture.firstDay)
 
         controller.setEnabled(
@@ -76,7 +72,6 @@ final class DailyAppearanceTests: XCTestCase {
 
     func testMalformedStoredBundleRegeneratesSafely() throws {
         let fixture = try makeFixture()
-        defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
         let invalid = DailyAppearanceBundle(
             dayKey: DailyAppearanceController.dayKey(
                 for: fixture.firstDay,
@@ -120,18 +115,17 @@ final class DailyAppearanceTests: XCTestCase {
 
     private func makeFixture() throws -> (
         defaults: UserDefaults,
-        suiteName: String,
         calendar: Calendar,
         firstDay: Date,
         secondDay: Date
     ) {
-        let suiteName = "DailyAppearanceTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        // The controller shares this volatile fixture across refreshes without disk writes.
+        let defaults = InMemoryUserDefaults()
         let calendar = fixedCalendar
         let firstDay = try XCTUnwrap(
             calendar.date(from: DateComponents(year: 2026, month: 7, day: 18, hour: 12))
         )
         let secondDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: firstDay))
-        return (defaults, suiteName, calendar, firstDay, secondDay)
+        return (defaults, calendar, firstDay, secondDay)
     }
 }

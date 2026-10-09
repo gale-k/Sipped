@@ -881,9 +881,8 @@ final class SippedCloudAdoptionSafetyTests: XCTestCase {
     let content = try SippedV4VerificationSnapshot.contentSnapshot(from: container)
     let preferences = BrandPreferencesDocument.defaultDocument()
     let layout = FridgeLayoutDocument.defaultDocument(preferences: preferences)
-    let suiteName = "SippedCloudAdoptionSafetyTests-\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    // This fixture exercises preference values without creating a persistent test domain.
+    let defaults = InMemoryUserDefaults()
     let portable = try SippedV4PortablePreferencesSnapshot.capture(
       preferences: preferences,
       layout: layout,

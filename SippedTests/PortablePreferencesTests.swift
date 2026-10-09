@@ -5,6 +5,8 @@ import XCTest
 
 @MainActor
 final class PortablePreferencesTests: XCTestCase {
+  // Each logical source/destination gets its own volatile defaults. Managed preference records
+  // still use real SwiftData containers, so copying, hydration and mutation checks stay intact.
   func testStableIdentitiesAreDeterministicAndScopedByRecordType() {
     let firstBrand = SippedPortablePreferenceIdentity.brand("custom-brand")
     let secondBrand = SippedPortablePreferenceIdentity.brand("custom-brand")
@@ -19,8 +21,7 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testSnapshotIncludesPortableValuesAndExcludesEveryDeviceLocalClass() throws {
-    let (defaults, suiteName) = isolatedDefaults()
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = InMemoryUserDefaults()
     defaults.set("midnight", forKey: SippedAppTheme.storageKey)
     defaults.set(true, forKey: CollectionShelfPreference.storageKey)
     defaults.set("chips", forKey: FlavourTagCloudDisplayStyle.storageKey)
@@ -52,12 +53,8 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testApplyingOnePortableRecordPreservesUnrelatedAndDeviceLocalValues() throws {
-    let (source, sourceSuiteName) = isolatedDefaults()
-    let (target, targetSuiteName) = isolatedDefaults()
-    defer {
-      source.removePersistentDomain(forName: sourceSuiteName)
-      target.removePersistentDomain(forName: targetSuiteName)
-    }
+    let source = InMemoryUserDefaults()
+    let target = InMemoryUserDefaults()
     source.set(true, forKey: CollectionShelfPreference.storageKey)
     source.set("berry", forKey: SippedAppTheme.storageKey)
     target.set("classic", forKey: SippedAppTheme.storageKey)
@@ -76,12 +73,8 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testBrandDefaultsBecomeIndependentRecordsAndMergeOneAtATime() throws {
-    let (source, sourceSuiteName) = isolatedDefaults()
-    let (target, targetSuiteName) = isolatedDefaults()
-    defer {
-      source.removePersistentDomain(forName: sourceSuiteName)
-      target.removePersistentDomain(forName: targetSuiteName)
-    }
+    let source = InMemoryUserDefaults()
+    let target = InMemoryUserDefaults()
     let firstID = BrandID(rawValue: "first-brand")
     let secondID = BrandID(rawValue: "second-brand")
     let editionID = UUID()
@@ -130,12 +123,8 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testV4PortableCopyContainsNoNavigationAndIsIdempotent() throws {
-    let (defaults, suiteName) = isolatedDefaults()
-    let (updatedDefaults, updatedSuiteName) = isolatedDefaults()
-    defer {
-      defaults.removePersistentDomain(forName: suiteName)
-      updatedDefaults.removePersistentDomain(forName: updatedSuiteName)
-    }
+    let defaults = InMemoryUserDefaults()
+    let updatedDefaults = InMemoryUserDefaults()
     defaults.set("berry", forKey: SippedAppTheme.storageKey)
     defaults.set(true, forKey: CollectionShelfPreference.storageKey)
     var preferences = BrandPreferencesDocument.legacySeedDocument()
@@ -198,8 +187,7 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testRefreshingPortableSnapshotPreservesAndAdvancesMutationMetadata() throws {
-    let (defaults, suiteName) = isolatedDefaults()
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = InMemoryUserDefaults()
     let migrationDate = Date(timeIntervalSince1970: 1_800_100_000)
     let changeDate = Date(timeIntervalSince1970: 1_800_100_500)
     defaults.set("berry", forKey: SippedAppTheme.storageKey)
@@ -276,8 +264,7 @@ final class PortablePreferencesTests: XCTestCase {
   }
 
   func testManualThemeEditUpdatesPortableRecordBeforeARefreshReappliesIt() throws {
-    let (defaults, suiteName) = isolatedDefaults()
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let defaults = InMemoryUserDefaults()
     let originalDate = Date(timeIntervalSince1970: 1_800_200_000)
     let editDate = Date(timeIntervalSince1970: 1_800_200_500)
     defaults.set(SippedAppTheme.retroCooler.rawValue, forKey: SippedAppTheme.storageKey)
@@ -338,11 +325,6 @@ final class PortablePreferencesTests: XCTestCase {
     XCTAssertThrowsError(
       try SippedV4PortablePreferencesSnapshot.capture(from: container)
     )
-  }
-
-  private func isolatedDefaults() -> (defaults: UserDefaults, suiteName: String) {
-    let name = "SippedPortablePreferencesTests-\(UUID().uuidString)"
-    return (UserDefaults(suiteName: name)!, name)
   }
 
   private func uuidLessThan(_ lhs: UUID, _ rhs: UUID) -> Bool {

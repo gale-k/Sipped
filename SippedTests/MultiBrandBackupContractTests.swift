@@ -298,9 +298,8 @@ final class MultiBrandBackupContractTests: XCTestCase {
     }
 
     func testBackupAppSettingsNeverSerialisesOrRestoresPerDeviceAppIcon() throws {
-        let suiteName = "MultiBrandBackupContractTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        // This fixture exercises preference values without creating a persistent test domain.
+        let defaults = InMemoryUserDefaults()
 
         defaults.set(AppIconID.violet.rawValue, forKey: AppIconSelectionController.storageKey)
         let settings = BackupAppSettings.snapshot(defaults: defaults)
@@ -344,9 +343,8 @@ final class MultiBrandBackupContractTests: XCTestCase {
     }
 
     func testBackupAppSettingsRoundTripsAndAppliesAllBrandsFridgeStyle() throws {
-        let suiteName = "MultiBrandBackupFridgeStyleTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        // This fixture exercises preference values without creating a persistent test domain.
+        let defaults = InMemoryUserDefaults()
         var settings = makeAppSettings()
         settings.fridgeHomeStyleRaw = FridgeHomeStyle.allBrands.rawValue
 
@@ -388,9 +386,8 @@ final class MultiBrandBackupContractTests: XCTestCase {
     }
 
     func testAchievementNotificationHistoryMergesExactScopesWithoutBroadening() throws {
-        let suiteName = "MultiBrandBackupHistoryTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        // This fixture exercises preference values without creating a persistent test domain.
+        let defaults = InMemoryUserDefaults()
         let history = AchievementNotificationHistory(
             defaults: defaults,
             keyPrefix: "backup-contract"

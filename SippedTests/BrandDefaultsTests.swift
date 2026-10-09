@@ -84,14 +84,9 @@ final class BrandDefaultsTests: XCTestCase {
 
   @MainActor
   func testPortableAppSettingsBackUpAndRestoreBrandDefaults() throws {
-    let sourceSuite = "BrandDefaultsTests.source.\(UUID().uuidString)"
-    let destinationSuite = "BrandDefaultsTests.destination.\(UUID().uuidString)"
-    let source = try XCTUnwrap(UserDefaults(suiteName: sourceSuite))
-    let destination = try XCTUnwrap(UserDefaults(suiteName: destinationSuite))
-    defer {
-      source.removePersistentDomain(forName: sourceSuite)
-      destination.removePersistentDomain(forName: destinationSuite)
-    }
+    // Restoring into a separate volatile store still exercises the production backup codecs.
+    let source = InMemoryUserDefaults()
+    let destination = InMemoryUserDefaults()
 
     var document = BrandDefaultsDocument()
     let editionID = UUID()

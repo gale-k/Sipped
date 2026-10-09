@@ -171,9 +171,8 @@ final class CloudKitAwareBackupTests: XCTestCase {
   }
 
   func testV14ExportsPortablePreferencesButOmitsDeviceLocalState() throws {
-    let suiteName = "CloudKitAwareBackupTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    // This fixture exercises preference values without creating a persistent test domain.
+    let defaults = InMemoryUserDefaults()
     defaults.set("mocha", forKey: SippedAppTheme.storageKey)
     defaults.set("device-only-route", forKey: "lastNavigationRoute")
     defaults.set(true, forKey: AchievementNotificationPreference.normalEnabledKey)

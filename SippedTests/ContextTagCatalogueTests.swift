@@ -30,9 +30,8 @@ final class ContextTagCatalogueTests: XCTestCase {
   }
 
   func testStoreRoundTripsAValidatedCatalogue() throws {
-    let suiteName = "ContextTagCatalogueTests-\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    // This fixture exercises preference values without creating a persistent test domain.
+    let defaults = InMemoryUserDefaults()
     var document = ContextTagCatalogueDocument(presets: [])
     try document.add(name: "Movie night", kind: .occasion)
 
@@ -43,9 +42,8 @@ final class ContextTagCatalogueTests: XCTestCase {
 
   @MainActor
   func testPortableSettingsBackUpAndRestoreTheCatalogueWithoutVersionChange() throws {
-    let suiteName = "ContextTagCatalogueBackupTests-\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+    // This fixture exercises preference values without creating a persistent test domain.
+    let defaults = InMemoryUserDefaults()
     let document = ContextTagCatalogueDocument(
       presets: [ContextTagPreset(kind: .occasion, name: "Cinema")]
     )

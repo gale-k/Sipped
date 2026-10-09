@@ -7,8 +7,13 @@ final class AchievementNotificationHistoryTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        defaults = UserDefaults(suiteName: "AchievementNotificationHistoryTests")
-        defaults.removePersistentDomain(forName: "AchievementNotificationHistoryTests")
+        // Each test owns its history values; reloading a tracker reuses the same memory store.
+        defaults = InMemoryUserDefaults()
+    }
+
+    override func tearDown() {
+        defaults = nil
+        super.tearDown()
     }
 
     func testFirstSnapshotSilentlyBaselinesExistingUnlocks() {

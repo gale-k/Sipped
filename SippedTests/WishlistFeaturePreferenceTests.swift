@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class WishlistFeaturePreferenceTests: XCTestCase {
   func testPreferenceDefaultsOnAndPersistsExplicitValues() throws {
-    let defaults = try isolatedDefaults(named: #function)
+    let defaults = InMemoryUserDefaults()
 
     // An absent key must preserve the pre-feature experience for existing and new installs.
     XCTAssertTrue(WishlistFeaturePreference.isEnabled(in: defaults))
@@ -112,8 +112,9 @@ final class WishlistFeaturePreferenceTests: XCTestCase {
   }
 
   func testBackupSettingsApplyCannotEnableWishlistFeatures() throws {
-    let sourceDefaults = try isolatedDefaults(named: "\(#function).source")
-    let destinationDefaults = try isolatedDefaults(named: "\(#function).destination")
+    // Independent volatile stores preserve source/destination isolation without writing plists.
+    let sourceDefaults = InMemoryUserDefaults()
+    let destinationDefaults = InMemoryUserDefaults()
     sourceDefaults.set(true, forKey: WishlistFeaturePreference.storageKey)
     destinationDefaults.set(false, forKey: WishlistFeaturePreference.storageKey)
 
@@ -125,7 +126,7 @@ final class WishlistFeaturePreferenceTests: XCTestCase {
   }
 
   func testDisabledPreferenceDoesNotMutateOrOmitWishlistCollectionData() throws {
-    let defaults = try isolatedDefaults(named: #function)
+    let defaults = InMemoryUserDefaults()
     let can = Can(
       name: "Preserved Wishlist Drink",
       brandIDRaw: BrandID.monsterEnergy.rawValue,
@@ -169,15 +170,5 @@ final class WishlistFeaturePreferenceTests: XCTestCase {
       systemImage: "star",
       unlockedAt: nil
     )
-  }
-
-  private func isolatedDefaults(named name: String) throws -> UserDefaults {
-    let suiteName = "WishlistFeaturePreferenceTests.\(name).\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defaults.removePersistentDomain(forName: suiteName)
-    addTeardownBlock {
-      defaults.removePersistentDomain(forName: suiteName)
-    }
-    return defaults
   }
 }

@@ -387,7 +387,8 @@ final class SmartShelfTests: XCTestCase {
 
   func testManagedAdoptionVerificationIncludesShelvesAndCopyHydratesThem() async throws {
     let source = try SippedStoreConfiguration.makeV10TestContainer()
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: "smart-shelf-\(UUID())"))
+    // Only the managed SwiftData stores need persistence; preference input stays in memory.
+    let defaults = InMemoryUserDefaults()
     let portable = try SippedV4PortablePreferencesSnapshot.capture(preferences: environment().preferences,
       layout: .defaultDocument(preferences: environment().preferences), defaults: defaults)
     _ = try SippedV4PortablePreferencesCopy.copy(portable, to: source)

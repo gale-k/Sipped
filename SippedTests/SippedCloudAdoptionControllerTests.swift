@@ -20,7 +20,6 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
         isDirectory: true
       )
     defer {
-      fixture.defaults.removePersistentDomain(forName: fixture.defaultsSuiteName)
       try? FileManager.default.removeItem(at: fixture.rootURL)
       try? FileManager.default.removeItem(at: relocatedRoot)
     }
@@ -120,7 +119,6 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
         isDirectory: true
       )
     defer {
-      fixture.defaults.removePersistentDomain(forName: fixture.defaultsSuiteName)
       try? FileManager.default.removeItem(at: fixture.rootURL)
       try? FileManager.default.removeItem(at: relocatedRoot)
     }
@@ -1849,7 +1847,6 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     let adoptionDirectoryURL: URL
     let safetyBackupDirectoryURL: URL
     let defaults: UserDefaults
-    let defaultsSuiteName: String
     let preferencesController: BrandPreferencesController
     let layoutController: FridgeLayoutController
     let configuration: SippedCloudAdoptionConfiguration
@@ -1858,7 +1855,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     let cloudVerification: SippedV4VerificationSnapshot?
 
     func cleanUp() {
-      defaults.removePersistentDomain(forName: defaultsSuiteName)
+      // Preference values live with the fixture; only the owned store files need deletion.
       try? FileManager.default.removeItem(at: rootURL)
     }
   }
@@ -1902,9 +1899,8 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       "LegacyRecovery",
       isDirectory: true
     )
-    let defaultsSuiteName = "SippedCloudAdoptionControllerTests-\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuiteName))
-    defaults.removePersistentDomain(forName: defaultsSuiteName)
+    // Simulated launches reuse this fixture; real migration/adoption stores remain file-backed.
+    let defaults = InMemoryUserDefaults()
     let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
     let operationID = UUID()
 
@@ -2039,7 +2035,6 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       adoptionDirectoryURL: adoptionDirectoryURL,
       safetyBackupDirectoryURL: safetyBackupDirectoryURL,
       defaults: defaults,
-      defaultsSuiteName: defaultsSuiteName,
       preferencesController: preferencesController,
       layoutController: layoutController,
       configuration: configuration,

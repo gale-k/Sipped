@@ -171,18 +171,14 @@ final class AppIconSelectionTests: XCTestCase {
     #endif
 
     private func withDefaults(_ operation: (UserDefaults) -> Void) {
-        let suiteName = "AppIconSelectionTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        operation(defaults)
+        // This test needs same-process preference writes, so no disk domain needs teardown.
+        operation(InMemoryUserDefaults())
     }
 
     @MainActor
     private func withAsyncDefaults(_ operation: (UserDefaults) async -> Void) async {
-        let suiteName = "AppIconSelectionTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        await operation(defaults)
+        // Retain one isolated fixture across suspension without creating a preferences file.
+        await operation(InMemoryUserDefaults())
     }
 }
 
