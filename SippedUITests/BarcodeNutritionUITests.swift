@@ -173,7 +173,7 @@ final class BarcodeNutritionUITests: XCTestCase {
     // is behind the navigation bar. Bring the whole picker into view before its normal tap.
     let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
     let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-    let top = app.navigationBars["Review drink"].frame.maxY + 12
+    let top = app.navigationBars["Review drink draft"].frame.maxY + 12
     let bottom = app.frame.maxY * 0.85
     for _ in 0..<10 {
       if picker.frame.minY < top { upper.press(forDuration: 0.01, thenDragTo: lower) }
@@ -229,7 +229,7 @@ final class BarcodeNutritionUITests: XCTestCase {
     scrollTo(online, in: app); online.tap()
     let review = app.buttons["barcode-online.review"]
     scrollTo(review, in: app); review.tap()
-    XCTAssertTrue(app.navigationBars["Review drink"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.navigationBars["Review drink draft"].waitForExistence(timeout: 8))
   }
   private func chooseBrand(in app: XCUIApplication) {
     let picker = app.buttons["barcode-draft.brand"]

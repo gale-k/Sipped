@@ -114,7 +114,7 @@ final class BarcodePersistenceUITests: XCTestCase {
     contextualInput.tap(); contextualInput.typeText(code + "\n")
     let manual = app.buttons["barcode-lookup.manual"]
     scrollTo(manual, in: app); manual.tap()
-    XCTAssertTrue(app.navigationBars["Review drink"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.navigationBars["Review drink draft"].waitForExistence(timeout: 8))
     app.buttons["barcode-draft.accept"].tap()
     XCTAssertTrue(app.navigationBars["Edit Can"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.navigationBars["Edit Can"].buttons["Save"].isEnabled)
