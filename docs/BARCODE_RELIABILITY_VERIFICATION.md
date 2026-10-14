@@ -788,3 +788,94 @@ the commands. The installed phone app is independent of the deleted build direct
 The 14 October delivery explicitly restores the previously reverted implementation on current
 main, together with the timeout follow-up. Earlier continuation statements describe those dates,
 not the final delivery status.
+
+## 14 October documentation review (#304)
+
+Branch `issue-304-barcode-documentation` starts at verified main
+`78f98e447dc32a6351df43bdeea25fc8888c47a0` (PR #313). This change updates README and the existing
+barcode guides to describe the implemented workflow, rather than the original staged plan. It
+corrects action names/location, camera confirmation, shared-backup-ID recovery, draft acceptance,
+timeout guidance and accepted-field persistence. The
+[compact evidence matrix](BARCODE_SCANNING.md#verification-evidence-and-remaining-limits)
+separates local tests, deployment and user-reported trials, with the remaining limits intact.
+
+The app source, tests, project settings and persistence schema are unchanged. The 14 October
+unit/UI results above therefore remain the app verification evidence; they were not rerun or
+counted again for these documentation edits. Existing comments were checked in
+[RetailBarcode](../Sipped/Models/RetailBarcode.swift),
+[SavedBarcodeLookup](../Sipped/Models/SavedBarcodeLookup.swift),
+[BarcodeCaptureSession](../Sipped/Models/BarcodeCaptureSession.swift),
+[OpenFoodFactsLookupSession](../Sipped/Models/OpenFoodFactsLookupSession.swift),
+[BarcodeDrinkDraft](../Sipped/Models/BarcodeDrinkDraft.swift) and
+[BarcodeNutritionMapper](../Sipped/Models/BarcodeNutritionMapper.swift). They explain the relevant
+normalisation, identity, cancellation, draft and conversion policies; no code edits were needed.
+The separate nutrition, persistence and ordinary-search guides still match the implementation.
+
+Local documentation checks:
+
+```sh
+git diff --check
+git diff --exit-code 78f98e447dc32a6351df43bdeea25fc8888c47a0 -- Sipped SippedTests SippedUITests Sipped.xcodeproj
+python3 /private/tmp/sipped-304-ra_lcxdv/check_docs.py
+```
+
+The temporary Python standard-library checker verifies local Markdown file/heading links in
+changed documents, documentation-only scope, unchanged HEAD and the pre-existing `default.profraw`
+hash. All three commands exited 0. The final checker passed for **six Markdown files and 114 local
+file/anchor links**, with clean diff whitespace, documentation-only scope, unchanged HEAD and
+unchanged `default.profraw`. UI labels, source
+ownership, storage/default semantics and numeric examples were also compared with the live code
+and existing focused tests. The Open Food Facts API introduction and licence page were rechecked;
+their source links and dates are in [provider documentation](OPEN_FOOD_FACTS_LOOKUP.md).
+
+The user-required phone check rebuilt the unchanged app source locally in a new isolated directory:
+
+```sh
+LLVM_PROFILE_FILE=/private/tmp/sipped-304-ra_lcxdv/device-%p.profraw xcodebuild \
+  -project Sipped.xcodeproj -scheme Sipped -configuration Debug \
+  -destination generic/platform=iOS \
+  -derivedDataPath /private/tmp/sipped-304-ra_lcxdv/DeviceDerivedData \
+  build SWIFT_EMIT_LOC_STRINGS=NO \
+  > /private/tmp/sipped-304-ra_lcxdv/device-build.log 2>&1
+
+xcrun devicectl list devices --timeout 20 \
+  --json-output /private/tmp/sipped-304-ra_lcxdv/devices.json
+
+xcrun devicectl device install app --device 00008150-000642141420401C \
+  /private/tmp/sipped-304-ra_lcxdv/DeviceDerivedData/Build/Products/Debug-iphoneos/Sipped.app \
+  --json-output /private/tmp/sipped-304-ra_lcxdv/install.json \
+  > /private/tmp/sipped-304-ra_lcxdv/install.log 2>&1
+
+xcrun devicectl device info lockState --device 00008150-000642141420401C --timeout 20 \
+  --json-output /private/tmp/sipped-304-ra_lcxdv/lock-state.json \
+  > /private/tmp/sipped-304-ra_lcxdv/lock-state.log 2>&1
+
+xcrun devicectl device install app --device 00008150-000642141420401C \
+  /private/tmp/sipped-304-ra_lcxdv/DeviceDerivedData/Build/Products/Debug-iphoneos/Sipped.app \
+  --timeout 45 --json-output /private/tmp/sipped-304-ra_lcxdv/install-retry.json \
+  > /private/tmp/sipped-304-ra_lcxdv/install-retry.log 2>&1
+
+xcrun devicectl device process launch --device 00008150-000642141420401C Kai.Sipped \
+  --timeout 30 --json-output /private/tmp/sipped-304-ra_lcxdv/launch.json \
+  > /private/tmp/sipped-304-ra_lcxdv/launch.log 2>&1
+```
+
+Build: exit 0, **BUILD SUCCEEDED**. Discovery showed the physical iPhone 17 Pro Max (`iPhone18,2`),
+iOS 27.0.1 (24A446), available/paired. The first install exited 1 after a CoreDevice connection reset
+(`CoreDeviceError 4000`, network error 54). A read-only lock-state probe then succeeded and the
+single install retry exited 0: **App installed**, bundle ID `Kai.Sipped`, version 1.0 (2), URL
+`file:///private/var/containers/Bundle/Application/11805D2B-D9C7-45A8-875A-05501FFF3181/Sipped.app/`.
+Launch separately exited 0: **Launched application with Kai.Sipped bundle identifier**. No new
+optical, spoken VoiceOver or live CloudKit trial is claimed by this deployment.
+
+Parent [#2](https://github.com/gale-k/sipped/issues/2) was updated and reread through the GitHub API:
+the nine closed steps #295–#303 are checked, #304 remains pending documentation delivery, and the
+parent remains open. Its dated progress summary links the committed app evidence and preserves
+the untested areas. No GitHub-hosted Actions were triggered, rerun or used for verification.
+
+After final review, removed `/private/tmp/sipped-304-ra_lcxdv`: task-created DerivedData, build/profile
+outputs, device logs/metadata, issue snapshots/update drafts and the temporary link checker. This
+review created no simulator fixtures or test preference files. The pre-existing `default.profraw`
+retains SHA-256 `f769ce7ed25b319f9c0463a7739b045d8d83c96226278feb5022632718168f5b`.
+The six reviewed Markdown files remain uncommitted on `issue-304-barcode-documentation`, ready for
+Git delivery. No app-source changes followed the successful physical launch.

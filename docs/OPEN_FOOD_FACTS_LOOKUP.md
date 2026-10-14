@@ -3,7 +3,9 @@
 Implemented for [#299](https://github.com/gale-k/sipped/issues/299), step 5 of the
 [barcode workflow](BARCODE_SCANNING.md). From Fridge → Barcode, find saved drinks first.
 When the selected scope has no saved match, **Look up online** requests a product suggestion.
-No request occurs at launch, during camera capture, on a local match, or during manual creation.
+No request occurs at launch, during camera capture, on a local match, or merely from typing/opening
+a drink editor. The editor's contextual barcode lookup can also request online suggestions explicitly
+after a local miss.
 
 ## Suggestions and recovery
 
@@ -26,7 +28,7 @@ input sets for a confirmed single-can size. The lookup itself never converts or 
 | Found | Matching product identity verified; display optional suggestions and attribution. |
 | Not found | HTTP 404 with matching code, `status: failure`, `result.id: product_not_found`, no product. Manual entry remains available. |
 | Offline | Connectivity unavailable/interrupted; saved lookup, association and manual entry remain usable. |
-| Timeout | Request exceeded its bound; retry explicitly or continue manually. |
+| Timeout | Request exceeded its bound. The message asks the person to check their internet connection and retry, or continue manually; it does not identify the cause as definitely offline or provider failure. |
 | Rate limited | HTTP 429 or local request budget reached; show wait time, preserve manual entry. |
 | Service unavailable | HTTP 5xx or another transport failure; retry explicitly, never treat as absence. |
 | Invalid response | Invalid identity, malformed/oversized/incompatible JSON, unexpected HTTP status, or incompatible supported schema. No product is accepted. |
@@ -81,8 +83,11 @@ an IP can still cause a provider limit. No request waits in an automatic retry q
 Only the public barcode and necessary request metadata leave the device. Saved records, chosen
 scope/brand, notes, photos, drinking history and collection identifiers never enter a request.
 Raw provider suggestions have no SwiftData context and are not persisted, exported, backed up or synced.
-With #300, only explicitly accepted name/barcode and a manually confirmed size become ordinary
-editable fields and can persist through the editor’s normal Save; source attribution remains transient.
+Explicitly accepted name/barcode, confirmed single-can size and individually accepted converted
+nutrition amounts become ordinary editable fields and can persist through the editor's normal Save.
+Those fields participate in normal backup/restore and sync; raw responses and source attribution
+remain transient. See [reviewed nutrition](BARCODE_NUTRITION.md) and
+[persistence boundaries](BARCODE_PERSISTENCE.md), including the unverified live-sync boundary.
 The bounded cache is memory only and the transport has no disk cache. The provider still sees
 normal connection metadata, including the client's IP address.
 
@@ -90,11 +95,15 @@ Every displayed result/recovery includes **Data from Open Food Facts · ODbL**, 
 provider's data/licence page; found results also link to the verified product's source page.
 The database is under ODbL and individual contents under the Database Contents License. Images
 are CC BY-SA and may include other rights, but this feature does not request, display, cache,
-export or import remote images. Later accepted-field persistence/export work must retain suitable
-provenance/attribution and assess the relevant licence obligations; the transient client does
-not grant permission to silently relicense provider data or mix it into redistributed catalogues.
+export or import remote images. Attribution is shown during lookup/review; the current saved drink
+and backup schema do not retain a durable provider/provenance record. Ordinary backup support is
+not a public provider-catalogue redistribution feature or a claim that such redistribution has been
+assessed against the provider's licence obligations.
 
-Primary references, checked 4 October 2026:
+Primary references were checked during implementation on 4 October 2026. The API introduction
+(v3.6, custom User-Agent and 15 product reads/minute/IP) and data/image licence page were rechecked
+on 14 October for the documentation review; the remaining schema references retain their original
+implementation-check date.
 
 - [API introduction, versions, staging, User-Agent and rate limits](https://openfoodfacts.github.io/openfoodfacts-server/api/)
 - [v3 OpenAPI](https://openfoodfacts.github.io/openfoodfacts-server/api/ref-v3/) and [source schemas](https://github.com/openfoodfacts/openfoodfacts-server/tree/main/docs/api/ref/schemas)
@@ -103,3 +112,5 @@ Primary references, checked 4 October 2026:
 - [Data/image licences](https://openfoodfacts.github.io/openfoodfacts-server/api/tutorials/license-be-on-the-legal-side/)
 
 Verification evidence and exact local commands: [lookup verification](OPEN_FOOD_FACTS_LOOKUP_VERIFICATION.md).
+For the later timeout phone check and final integrated local/device results, see
+[barcode reliability verification](BARCODE_RELIABILITY_VERIFICATION.md).

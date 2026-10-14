@@ -212,7 +212,9 @@ Search indexes are versioned, cancellable, partitioned by brand and memory-only 
 not persisted to a second cache. See [Brand-aware Search](docs/BRAND_SEARCH.md) for ranking,
 normalisation, privacy, filter reconciliation and performance guarantees.
 
-The planned [Barcode scanning workflow](docs/BARCODE_SCANNING.md) defines saved-drink lookup,
+### Barcode scanning
+
+The [Barcode scanning workflow](docs/BARCODE_SCANNING.md) supports saved-drink lookup,
 reviewed new-drink drafts and barcode attachment. Fridge’s **Barcode** action supports offline exact
 saved-drink lookup, explicit match selection, **Add another**, and associations reviewed in the normal
 editor. Supported iPhones can **Scan with camera**, review the captured digits, and pass them to
@@ -228,6 +230,10 @@ from Edition defaults and missing values. Each amount requires acceptance before
 Accepted facts reuse existing storage and backup fields; see
 [Barcode persistence, sync and backup](docs/BARCODE_PERSISTENCE.md) for identity, restore and
 concurrent-edit behavior.
+
+The [verification summary](docs/BARCODE_SCANNING.md#verification-evidence-and-remaining-limits)
+distinguishes local automated checks, physical build/install/launch, and the small real-can trial.
+Spoken VoiceOver, two barcodes together and live two-device iCloud convergence remain unverified.
 
 ### Logging
 Per-can fields include:

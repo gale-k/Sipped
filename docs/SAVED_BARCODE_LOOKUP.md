@@ -49,8 +49,8 @@ opens automatically, even for one match.
   no HTTP request; suggestions never update a saved drink or populate the normal manual form
   automatically. **Review suggested drink** applies only the person's explicitly accepted fields.
   See [Open Food Facts lookup](OPEN_FOOD_FACTS_LOOKUP.md) for response states, cache, privacy,
-  attribution and version assumptions. Step 6 adds explicit [reviewed drink drafts](BARCODE_DRINK_DRAFTS.md)
-  and contextual scanning from the mounted drink editor.
+  attribution and version assumptions. [Reviewed drink drafts](BARCODE_DRINK_DRAFTS.md) also cover
+  contextual scanning from the mounted drink editor.
   A confirmed UPC-E expands to UPC-A for the provider request, avoiding confusion with EAN-8.
 
 ## Associations and stale data
@@ -87,3 +87,5 @@ actual editor cancellation/Save/relaunch, Add another, explicit scope expansion,
 routing, brand-management recovery, invalid input and accessibility text size. Physical build/install/launch are separate
 checks. These checks do not claim native camera reliability or integrated provider behaviour.
 Exact local commands and results are recorded in [Saved barcode lookup verification](SAVED_BARCODE_LOOKUP_VERIFICATION.md).
+The later [integrated verification summary](BARCODE_SCANNING.md#verification-evidence-and-remaining-limits)
+adds provider/review checks and the small user-reported physical camera sample, with their limits.
