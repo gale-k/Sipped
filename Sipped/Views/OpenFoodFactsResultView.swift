@@ -43,7 +43,9 @@ struct OpenFoodFactsResultView: View {
     case .offline:
       message("You appear to be offline. Saved-drink lookup and manual entry are still available.")
     case .timeout:
-      message("Open Food Facts took too long to respond. Try again or continue manually.")
+      // A timeout does not identify whether connectivity or the provider stalled. Give a useful
+      // connection check without attributing the failure to either end of the request.
+      message("Online lookup timed out. Check your internet connection and try again, or continue manually.")
     case .rateLimited(let delay):
       message("Online lookup is temporarily limited. Try again in \(Int(min(delay.rounded(.up), Double(Int.max / 2)))) seconds or continue manually.")
     case .unavailableService:

@@ -137,7 +137,8 @@ struct BarcodeDraftReviewView: View {
       .foregroundStyle(SippedThemeColor.primaryText)
       .scrollContentBackground(.hidden).scrollDismissesKeyboard(.interactively)
       .sippedScreenBackground()
-      .navigationTitle("Review drink draft").sippedInlineNavigationTitle()
+      // The review remains a detached draft; a compact title fits beside both native actions.
+      .navigationTitle("Review drink").sippedInlineNavigationTitle()
       .sippedNavBarStyle()
       // Recalculation never inherits a previous checkbox approval for a different total.
       .onChange(of: sizeText) { nutritionChoices.removeAll() }
@@ -146,7 +147,10 @@ struct BarcodeDraftReviewView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button(target == nil ? "Prepare draft" : "Apply choices", action: accept)
+          // Compact visible actions leave room for the review title at accessibility sizes;
+          // VoiceOver retains the full distinction between preparing a draft and applying choices.
+          Button(target == nil ? "Prepare" : "Apply", action: accept)
+            .accessibilityLabel(target == nil ? "Prepare draft" : "Apply choices")
             .disabled(!canAccept).accessibilityIdentifier("barcode-draft.accept")
         }
       }

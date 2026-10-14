@@ -210,6 +210,8 @@ final class SavedBarcodeLookupUITests: XCTestCase {
       scrollTo(status, in: app)
       XCTAssertTrue(status.exists)
       if fixture == "offline" { keepScreenshot("Online lookup offline recovery", app) }
+      // Keep the rendered timeout wording and surrounding recovery actions for visual review.
+      if fixture == "timeout" { keepScreenshot("Online lookup timeout recovery", app) }
       let associate = app.buttons["barcode-lookup.associate"]
       scrollTo(associate, in: app, upwards: false)
       XCTAssertTrue(associate.isEnabled)
