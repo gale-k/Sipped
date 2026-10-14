@@ -69,3 +69,10 @@ it is not a measured recognition-rate benchmark or a separate capture log for ea
 VisionKit remains the chosen approach; no focus/retry problem requiring a custom session was reported.
 Build/install/launch results, trial boundaries and exact local commands are recorded in
 [camera verification](BARCODE_CAMERA_VERIFICATION.md).
+
+The later 12 October report covers three cans with three attempts each, approximately three seconds
+per capture and no reported failures after adjusting the angle where needed to avoid glare. It does
+not supply per-can digits/formats, counts by lighting condition or individual timings. Two barcodes
+together were not tried. See the [current evidence summary](BARCODE_SCANNING.md#verification-evidence-and-remaining-limits)
+and [full reliability record](BARCODE_RELIABILITY_VERIFICATION.md) for the final local checks,
+separate phone build/install/launch and remaining spoken VoiceOver/live-sync limits.

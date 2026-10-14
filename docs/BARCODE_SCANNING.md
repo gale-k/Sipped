@@ -1,15 +1,22 @@
 # Barcode scanning workflow
 
-This is the implementation contract for [issue #295](https://github.com/gale-k/sipped/issues/295),
-step 1 of [the barcode feature](https://github.com/gale-k/sipped/issues/2), with the validation and
-comparison foundation implemented in [issue #296](https://github.com/gale-k/sipped/issues/296).
-The current app supports validated manual entry and equivalent-format local typed search. Step 3,
-[issue #297](https://github.com/gale-k/sipped/issues/297), adds the Fridge **Barcode** manual lookup,
-saved-record selection, **Add another**, and staged associations. Its shipped behaviour is described
-in [Saved barcode lookup](SAVED_BARCODE_LOOKUP.md). Step 4 adds [native camera capture](BARCODE_CAMERA.md)
-to this lookup. Step 5 adds explicit, detached [Open Food Facts product suggestions](OPEN_FOOD_FACTS_LOOKUP.md)
-after a local miss. Applying reviewed suggestions and contextual form scanning remain planned
-below. See also [Brand-aware Search](BRAND_SEARCH.md).
+This guide describes [the barcode feature](https://github.com/gale-k/sipped/issues/2) implemented
+through [#303 / PR #313](https://github.com/gale-k/sipped/pull/313), reviewed against main revision
+`78f98e447dc32a6351df43bdeea25fc8888c47a0` on 14 October 2026 for
+[#304](https://github.com/gale-k/sipped/issues/304). The original workflow was defined in
+[#295](https://github.com/gale-k/sipped/issues/295).
+
+Fridge **Barcode** finds saved drinks offline from typed or camera-captured digits. A local miss
+can request an optional Open Food Facts suggestion; selected fields become an editable draft.
+**Scan or enter a barcode** at the bottom of the drink editor reviews a code or product fields
+without losing existing edits. Only the normal editor's **Save** writes drink data.
+
+Detailed guides cover [saved lookup](SAVED_BARCODE_LOOKUP.md), [native capture](BARCODE_CAMERA.md),
+[provider requests](OPEN_FOOD_FACTS_LOOKUP.md), [reviewed drafts](BARCODE_DRINK_DRAFTS.md),
+[nutrition](BARCODE_NUTRITION.md), and [persistence/backup](BARCODE_PERSISTENCE.md).
+Ordinary text search has a separate [Brand-aware Search](BRAND_SEARCH.md) guide.
+See [verification evidence and remaining limits](#verification-evidence-and-remaining-limits)
+before interpreting automated checks or the small physical trial as wider reliability evidence.
 
 ## Implemented validation and identity
 
@@ -40,10 +47,14 @@ values remain exact-only even when only one checksum passes. `01234565` is a del
 case: explicit EAN-8 and UPC-E produce different GTINs, while unlabelled search shows every literal
 owner without choosing a format.
 
-The search API's optional `barcodeSymbology` provides strict known-format queries for later scanner
-integration: invalid input returns no barcode match, and names/aliases/notes cannot substitute for
+The dedicated lookup's **Automatic** format accepts 12, 13 or 14 digits. For eight digits, explicitly
+choose the printed **EAN-8** or **UPC-E** format. The exact-only unlabelled eight-digit behaviour
+above belongs to ordinary text search; it does not confirm a format in the dedicated lookup.
+
+The search API's optional `barcodeSymbology` provides strict known-format queries for dedicated
+barcode lookup: invalid input returns no barcode match, and names/aliases/notes cannot substitute for
 barcode identity. An unlabelled saved eight-digit value is not treated as a confirmed match for a
-known-format scanner query; association/review in step 3 must resolve that uncertainty explicitly.
+known-format scanner query; a reviewed association can retain its explicitly chosen identity.
 Catalogue validation requires a supported explicit symbology and checks duplicates across equivalent
 UPC/EAN encodings. The memory-only search index is version 3 and includes symbology in invalidation.
 
@@ -68,27 +79,33 @@ never a unique `Can`, a consumption event or permission to merge records.
 | --- | --- | --- |
 | **Open saved drink** | Open the exact saved record the person selected. | Navigation only; no record, status, date or consumption change. |
 | **Add another** | Prepare a new form using reviewed product details from the selected match. | A new physical record with new identities is created only after **Save** succeeds. |
-| **Attach barcode** | Stage the validated code in the already-open add/edit form. | Only that form's draft changes; an existing record changes only after **Save** succeeds. |
+| **Review barcode only** → **Apply** | Stage the validated code in the already-open add/edit form. | Only that form's draft changes; an existing record changes only after **Save** succeeds. |
+| **Review suggested drink** → **Prepare** | Review a provider suggestion and open the normal new-drink form. | Only explicitly accepted fields enter the draft; **Save** creates the drink. |
 
 A Fridge local miss also offers **Associate with an existing drink**. This selects the editor in
 which to attach the code; it is not a shortcut around that editor's review and Save.
 
 Recognition, validation, local search, online lookup and cancellation must never insert a model,
 save an association, merge a family, enable a brand or mark a drink as Drank. Local lookup works
-without a network connection. Online lookup is an explicit action after local results are shown.
+without a network connection. Online lookup is an explicit action after a local miss. **Add Brand**
+is a separate save: a brand deliberately created during review remains in Settings even if the
+drink draft is later cancelled.
 
 ## Entry points and scope
 
 | Entry | Initial lookup scope | Destination and cancellation |
 | --- | --- | --- |
-| Fridge **Scan barcode** quick action | **All Enabled Brands**, shown as text in the scanner/results. The person can explicitly narrow it to an enabled brand. | Open a selected saved record, prepare a new form or attach through a selected existing editor. Cancel returns to the same Fridge navigation state. |
-| **Scan barcode** beside the manual-barcode field in an add/edit form | The form's captured brand, shown by name. **Search all enabled brands** is an explicit expansion. | Return a reviewed code or product-field selection to this same draft. Cancel returns to the unchanged draft. |
+| Fridge **Barcode** quick action | **All enabled brands**, shown in the lookup and results. The person can explicitly narrow it to an enabled brand. | Open a selected saved record, prepare a new form or associate through a selected existing editor. Cancel returns to the same Fridge navigation state. |
+| **Scan or enter a barcode** in the bottom Barcode card of an add/edit form | The form's captured brand, shown by name. **Search all enabled brands** is an explicit expansion. | Return a reviewed code or product-field selection to this same draft. Cancel returns to the unchanged draft. |
 
-Place the Fridge action after **Log**, retaining the relative order of Log, Timeline and Random.
-Keep the same logical order when the quick actions reflow vertically. This adds no root tab and
-does not reorder the Collection toolbar menu. The existing manual-barcode field remains available.
-Each scanner surface also exposes **Enter barcode manually**, **Continue manually** and **Cancel**;
-manual input must not require camera permission.
+The Fridge action sits after **Log**, before Timeline and Random, including when the actions
+reflow vertically. The editor's Barcode card follows Advanced Metadata and precedes Danger Zone
+when that section is present. The existing manual-barcode field remains available.
+
+**Scan with camera** opens a child capture sheet with **Enter digits manually** and **Cancel**,
+both returning to the lookup. The lookup shows the scope; the camera child does not select one.
+Fridge lookup offers **Continue manually**; contextual lookup offers **Review barcode only** once
+the code is valid, or **Cancel** to return to the mounted editor. Manual input needs no camera permission.
 
 Scope describes where Sipped is looking, not where a new record will be saved:
 
@@ -121,10 +138,11 @@ Scope describes where Sipped is looking, not where a new record will be saved:
 
 ### Find a saved drink from Fridge
 
-1. Choose **Scan barcode**, then scan or enter the printed digits. Validate before searching;
-   preserve leading zeroes and use the shared equivalence policy defined by step 2.
-2. Pause recognition after accepting a candidate. Search locally in the displayed scope and show
-   the result. Even one match requires a choice; scanning never opens it automatically.
+1. Choose **Barcode**, then **Scan with camera** or enter the printed digits and choose
+   **Find saved drinks**. Preserve leading zeroes and select the printed format for eight digits.
+2. The camera freezes the first valid candidate. Check its digits/format, then choose **Use barcode**
+   to search locally in the displayed lookup scope, or **Scan again**. Even one saved match requires
+   a choice; recognition never opens a record automatically.
 3. For several matches, show every matching physical record with its brand, name, size, available
    packaging label, visible status and useful date details. Keep equal names and repeated cans
    separate. Do not infer which physical can is in the person's hand from ranking or recency.
@@ -135,10 +153,11 @@ Scope describes where Sipped is looking, not where a new record will be saved:
    dismisses it, then opens a new draft for review. **Cancel** at any earlier point returns to
    Fridge without changing drinks or the previous navigation scope/path.
 
-An ambiguous legacy `backupID` must not become an invented unique route. Keep those candidates
-visible with an explanation and offer the brand collection for explicit selection using its
-existing record-identity handling. Opening or copying a candidate requires an exact, currently
-resolved physical record. A barcode or a matching name cannot resolve that ambiguity.
+A shared legacy `backupID` alone does not block an explicitly selected can. Its physical store ID
+and unique sync ID must identify the same current row, with unchanged brand and backup ID. This
+selection hint allows the exact can to open without rewriting any identity. A missing physical/sync
+identity, duplicate sync owner or stale selection instead offers recovery. Portable routes without
+that hint remain ambiguous; a barcode or matching name cannot establish physical-record identity.
 
 ### Prepare a new drink
 
@@ -152,10 +171,13 @@ resolved physical record. A barcode or a matching name cannot resolve that ambig
    saving. This supports a known drink whose saved record has no barcode yet.
 2. An online result is an untrusted product suggestion. Show its source, code, available product
    fields and missing information for review. A code that fails the shared equivalence check or an
-   unreadable response is a lookup failure. Invalid optional fields remain unavailable while usable
-   fields can still be reviewed. Never substitute a similarly named product.
-3. Prepare detached form values from the reviewed result. Carry only approved product information,
-   such as name, code, package size and supported nutrition. An **Add another** draft must not copy
+   unreadable response is a lookup failure. Negative/non-finite optional quantities are omitted;
+   incompatible field types or schema fail the response. Never substitute a similarly named product.
+3. Choose **Review suggested drink**. Select an enabled saved brand explicitly, review the name,
+   and enter/confirm a **single-can** size if accepting size or nutrition. A provider's whole-product
+   quantity may describe a multipack and never supplies the can size automatically. Select a supported
+   nutrition source/basis and accept each amount separately. **Prepare** opens the ordinary editor
+   with detached values. An **Add another** draft must not copy
    the source can's identities, Drank/Bought dates, ratings, buy-again choice, price paid, favourites,
    private notes, voice note, personal photos or context. Packaging/family, Edition and flavour-tag
    choices remain explicit; identical codes or similar names do not establish them.
@@ -165,7 +187,8 @@ resolved physical record. A barcode or a matching name cannot resolve that ambig
    changes those values or commits them. Unsupported or missing provider nutrition remains an
    unavailable suggestion; never invent zero. Preserve an explicit provider zero. Any existing
    Edition fallback remains separately labelled as a default, not provider-verified information.
-   Step 7 owns this distinction and any further explicit-unknown storage decision with step 8.
+   [Nutrition review](BARCODE_NUTRITION.md) explains unit conversion, rounding, explicit acceptance
+   and the existing storage distinction between missing, defaults and zero.
 5. **Save** runs the existing form validation and persistence path. Cancel discards the entire new
    draft, including its staged barcode. **Continue manually** uses the same form, retaining a
    validated code only as a staged field. An invalid code is not carried into the draft.
@@ -175,13 +198,15 @@ resolved physical record. A barcode or a matching name cannot resolve that ambig
 1. Capture the live form session and its current draft; open its contextual scanner or manual
    entry without constructing a second editor or changing the existing edit-conflict baseline.
 2. Validate and check local matches. Keep the existing form as the destination even if a match is
-   found elsewhere. Show matching owners as context, then offer **Attach barcode**. A known
+   found elsewhere. **Review barcode only** reviews the code without product fields. A known
    cross-record/cross-brand conflict stays explicit; attachment never merges or removes owners.
-3. If the equivalent code is already in the draft, show **Already added** and return without adding
-   a duplicate. Otherwise, **Attach barcode** appends the reviewed code to staged values only.
-4. Optional product details, whether local or online, require a separate review before applying
-   selected fields. Show differing current/suggested values; keep the person's existing values by
-   default. Attachment alone changes no name, size, nutrition, brand, status, dates or personal data.
+3. Choose **Apply** in **Review drink** to stage the reviewed values. The append policy silently
+   skips a code already represented by the same validated GTIN; it does not add a duplicate or show
+   a separate “Already added” banner. Existing legacy strings remain untouched.
+4. **Review product details** on a saved match or **Review suggested drink** on a provider result
+   opens the field review. A differing non-empty current name is kept by default; contextual size
+   acceptance starts off, and each nutrition amount requires acceptance. Only selected fields change.
+   Barcode-only review changes no name, size, nutrition, brand, status, dates or personal data.
 5. Cancel the scanner or product review to restore the draft as it was before that operation,
    including unsaved text, photos and other work. A previously accepted attachment remains an
    ordinary unsaved form edit. Cancel the parent form to discard all its staged changes. Only the
@@ -189,43 +214,48 @@ resolved physical record. A barcode or a matching name cannot resolve that ambig
 
 ## States and recovery actions
 
-These are behavioural states, not a requirement to use these exact Swift type names. Every
-nonterminal scanner/review state offers **Cancel**. **Continue manually** opens the usual new form
-from Fridge or returns to the current form; it never creates a record by itself.
+These are user-visible states rather than Swift type names. **Cancel** leaves the current child
+without applying its values. **Continue manually** opens the usual new form from Fridge; contextual
+lookup instead offers **Review barcode only** for valid input. Neither creates a record by itself.
 
 | State | What the person sees | Next action and recovery |
 | --- | --- | --- |
-| Camera access not yet decided | Explanation of scanning, with manual entry available. | Request permission only after an explicit camera action; allow scanning, or move to the denied state. Manual entry/Continue manually/Cancel remain available. |
-| Permission denied or restricted | Camera unavailable, with the reason where known. | **Open Settings** when the system permits changing it; Enter barcode manually, Continue manually or Cancel. Returning from Settings rechecks availability. |
-| Unsupported device/platform or unavailable camera | A textual explanation rather than an empty preview. | Enter barcode manually, Continue manually or Cancel; retry camera only when it can become available. |
-| Scanning; no code yet | Instructions, current scope and a visible manual alternative. | Keep scanning, enter manually or continue manually. Do not claim a timed-out camera means the product does not exist. |
-| Several codes in view | A deliberate candidate selection or instruction to frame one code. | Select one or rescan; never accept whichever callback happens to arrive first. |
-| Manual entry | Editable digits and an explicit submit action. | Validate on submit; allow paste, correction, camera when available, or Continue manually. |
-| Invalid or unsupported code | Specific validation feedback beside the original input. | Correct the code, rescan or Continue manually without carrying the invalid code. No local lookup, network request or attachment occurs. |
-| Local lookup running | Progress with the current code and scope. | Cancel or Continue manually; a scope/input change cancels and replaces the request. A local read failure offers retry and manual recovery, never a false no-match result. |
-| One local match | The identified record and explicit action choices. | Fridge: Open saved drink or Add another. Editor: Attach barcode or review suggested fields. Rescan/manual entry/Continue manually remain available. |
-| Several local matches | All physical candidates with textual distinctions and any barcode-conflict explanation. | Explicitly select before a record-specific action. Never default to the first row. Rescan/manual entry/Continue manually remain available. |
-| No local match | **No saved match in [scope]**, with the code still visible. | Search all enabled brands when narrowed; Associate with an existing drink from Fridge, Look up online, Continue manually, rescan or edit code. An editor can Attach barcode without any provider result. |
+| Camera access not yet decided | System permission request after **Scan with camera**, if hardware is supported. | Allow camera access or use **Enter digits manually** / **Cancel** to return to lookup. |
+| Permission denied or restricted | Camera unavailable, with the reason where known. | **Open Settings** when permitted, or return to manual input. Returning from Settings requires **Resume scanning** or retry to recheck permission and availability. |
+| Unsupported device/platform or unavailable camera | Manual lookup, or a textual unavailable state rather than an empty preview. | Enter digits manually or Cancel; retry only where the camera can become available. |
+| Scanning; no code yet | Instructions to frame one barcode and a visible manual alternative. | Keep scanning or return to manual input. The scope remains in the parent lookup; camera delay does not mean the product is absent. |
+| Several codes in view | The adapter requests one recognized item and freezes the first valid candidate for review. | Check digits before **Use barcode**; **Scan again** and frame one code if needed. No lookup happens before confirmation. Real two-code optical behaviour remains untested. |
+| Manual entry | Editable digits, **Printed format** and **Find saved drinks**. | Validate on submit; paste, correct, or use camera when available. Fridge can continue manually; an editor can review a valid barcode only. |
+| Invalid or unsupported code | Specific validation feedback beside the original input. | Correct or rescan. Fridge can continue manually without the invalid code; contextual barcode-only review stays disabled. No local lookup, network request or attachment occurs for invalid input. |
+| Local lookup running | Progress with the current code and scope. | Cancel or use the available manual path; a scope/input change invalidates old results. A local read failure offers retry and manual recovery, never a false no-match result. |
+| One local match | The identified record and explicit action choices. | Fridge: **Open saved drink** or **Add another**. Editor: **Review product details** or **Review barcode only**. No online lookup action is shown for a saved match, regardless of connectivity. |
+| Several local matches | All physical candidates with textual distinctions and any barcode-conflict explanation. | Explicitly select before a record-specific action. Never default to the first row. Rescan, edit digits or use the manual path. |
+| No local match | **No saved match in [scope]**, with the code still visible. | Search all enabled brands when narrowed; Associate with an existing drink from Fridge, Look up online, Continue manually, rescan or edit code. An editor can Review barcode only without any provider result. |
 | Association target selection | Existing physical records in the displayed scope, with textual search and identifying details. | Explicitly choose and confirm a target to review its editor. Cancel returns to the scoped miss; an empty picker offers scope expansion where applicable or manual creation. |
-| Online lookup running | Provider name and progress. | Cancel lookup returns to the previous local-result state; Continue manually is immediate. Cancel the whole flow returns to the origin. Late responses are ignored. |
+| Online lookup running | Provider name and progress. | Cancel online lookup returns to local results. Fridge can Continue manually; an editor can Review barcode only. Cancel the whole flow returns to the origin. Late responses are ignored. |
 | Product found | Editable/reviewable suggestions, provider attribution and missing fields. | Accept selected details to prepare/update the draft; attach only in an editor, edit the code, Continue manually or Cancel. No save occurs here. |
 | Product not found | Provider has no product for this code, distinct from a connection error. | Continue manually, attach only in an editor, correct/rescan the code, retry deliberately or Cancel. |
 | Offline | Local results remain usable; online lookup needs a connection. | Continue manually, attach only in an editor, retry when connected, edit/rescan or Cancel. No automatic persistence or endless retry. |
-| Service failure, timeout, throttling or malformed response | A recoverable lookup error; no claim that the product is absent. | Respect retry limits/delays; offer retry when appropriate, Continue manually, editor attachment, code correction/rescan or Cancel. |
+| Timeout | **Online lookup timed out. Check your internet connection and try again, or continue manually.** | Retry deliberately or take the manual path. A timeout does not establish whether connectivity or the provider caused the delay. |
+| Service failure, throttling or malformed response | A recoverable lookup error; no claim that the product is absent. | Respect retry limits/delays; offer retry when appropriate, Continue manually, editor barcode review, code correction/rescan or Cancel. |
 | Record or destination brand changed | Explain deletion, disabled brand or unresolved identity. | Refresh local results; explicitly select a valid record/eligible brand, enter manually or cancel. Manage Brands is a separate action, never an automatic enable. |
 | Prepared draft | Editable product fields plus the normal brand, status and personal fields. | Save through the parent form, adjust manually, scan again or cancel the form. A save failure preserves the draft; edit conflicts use existing review/recreate handling. |
 | Cancelled/dismissed | Original Fridge or parent form restored. | Stop recognition and cancel pending work. No late result may reopen a sheet, change a draft or write data. Start a new session only by another user action. |
 
 ## Navigation, lifetime and data ownership
 
-| Existing owner | Contract for the later implementation |
+| Owner | Current responsibility |
 | --- | --- |
 | [FridgeHomeView](../Sipped/Views/FridgeHomeView.swift), `quickActionButtons` and `canLogRequest` | Own the Fridge scan session alongside the current Log entry. Hand prepared values to a new form, or a selected association target to its editor, after scanner dismissal. Keep those targets distinct and do not open competing sheets in the same transition. |
 | [RootView](../Sipped/Views/RootView.swift), root feature/new-drink presentation | Coordinate with startup cover and existing presented flows. Preserve widget/deep-link brand restrictions and pending routing. Scanner state is transient and is never restored as a startup destination. |
-| [NewDrinkPresentation](../Sipped/Models/NewDrinkPresentation.swift) | Reuse eligibility/order policy and captured brand IDs. Evolve the detached presentation payload where needed; do not insert a placeholder `Can` to transport suggestions. |
+| [NewDrinkPresentation](../Sipped/Models/NewDrinkPresentation.swift) | Carry detached reviewed values and captured brand IDs using the existing eligibility/order policy. No placeholder `Can` transports suggestions. |
+| [SavedBarcodeLookupView](../Sipped/Views/SavedBarcodeLookupView.swift) and [SavedBarcodeLookup](../Sipped/Models/SavedBarcodeLookup.swift) | Own submitted code/scope, detached matching results, explicit selection and identity revalidation. Contextual results return to the mounted editor. |
+| [BarcodeCaptureSession](../Sipped/Models/BarcodeCaptureSession.swift) and [BarcodeScannerView / BarcodeScannerSession](../Sipped/Views/BarcodeScannerView.swift) | Own capture permission/availability, one accepted candidate, synchronous camera stop, and explicit resume/retry. |
+| [OpenFoodFactsLookupSession](../Sipped/Models/OpenFoodFactsLookupSession.swift) | Own transient provider presentation requests and invalidate stale completions independently of cached suggestions. |
+| [BarcodeDraftReviewView](../Sipped/Views/BarcodeDraftReviewView.swift) | Review brand/name/single-can size and nutrition; return accepted values through **Prepare** or **Apply**, without saving a drink. |
 | [CanFormView](../Sipped/Views/CanFormView.swift), staged values, `makeEditValues`, `save`, `cancelForm` | Keep the form as draft owner and sole drink-save authority. Scanner child presentation returns values only. Retain untouched legacy arrays and the existing conflict, remote-delete and rollback paths. |
 | [BrandSearch](../Sipped/Models/BrandSearch.swift) and [BrandTracking](../Sipped/Models/BrandTracking.swift) | Share validated/equivalent barcode matching and exact physical-record resolution. Barcode, product and durable-route identity remain separate. Do not use general text relevance as proof of an exact barcode match. |
-| [AppNavigation](../Sipped/Models/AppNavigation.swift) | Open a chosen saved record through validated brand-qualified routes, with the existing collection handling for ambiguous legacy records. Revalidate after scanner dismissal before navigation. |
+| [AppNavigation](../Sipped/Models/AppNavigation.swift) | Open a chosen saved record through a validated brand-qualified route plus the exact physical selection hint. Revalidate after scanner dismissal; offer recovery when identity no longer resolves. |
 
 Keep one active recognition/lookup session per presenting surface. Each asynchronous result belongs
 to a session, submitted code and scope; apply it only if all still match and the owning form still
@@ -248,28 +278,27 @@ are not uploaded for product lookup. Keep suggestions and lookup state transient
 fields without durable provenance or a schema change. A scanner does not bypass the existing save
 transaction to remember a match.
 
-## Platform and accessibility contract
+## Platform and accessibility
 
-- Use native camera scanning on supported iPhone/iPad configurations, with runtime support,
-  availability and permission checks. Step 4 selects and verifies the concrete implementation.
-  macOS, visionOS, simulators and unsupported devices retain manual entry and the same downstream
-  validation, lookup, review and cancellation flow; camera availability is never assumed.
-- Use visible text for actions, scope, brand, status where enabled, conflicts and error recovery.
-  Barcode digits remain selectable/readable text. Colour, animation, haptics or camera outlines
-  cannot be the only indication of success or failure.
-- Preserve at least 44-point targets, Dynamic Type reflow, VoiceOver labels/hints, keyboard access,
-  selected-theme treatment in child views, Reduce Motion and Reduce Transparency conventions.
-  Avoid announcing every camera frame; announce a stable accepted result and meaningful errors.
-- Restore focus to the entry action or manual-barcode field after cancellation. Keep manual entry
-  reachable without aiming a camera. All result actions and recovery paths must be operable using
-  VoiceOver and keyboard navigation.
+- Native capture uses VisionKit on supported iOS devices, excluding Mac Catalyst, with runtime
+  support, availability and permission checks. macOS, Mac Catalyst, simulators and unsupported
+  hardware retain manual entry. Simulator capture fixtures test state transitions, not optics.
+- Actions, scope, brand, conflicts and recovery have visible text. Captured/result digits remain
+  readable/selectable; the typed field has a stable **Printed barcode** accessibility label.
+  **Prepare** and **Apply** expose the fuller labels **Prepare draft** and **Apply choices**.
+- The lookup, capture recovery, review and editor use the selected app theme. Local UI journeys
+  and screenshots cover keyboard entry and selected large-text layouts, including wrapping full
+  digits and the **Review drink** title. Those checks are not an exhaustive theme/platform matrix.
+- Spoken VoiceOver labels, reading order, announcements and focus return have not been tested
+  on the phone. Keep these explicit verification tasks; source labels and simulator assertions
+  do not establish screen-reader usability. Manual entry remains reachable without aiming a camera.
 
 ## Acceptance walkthroughs
 
 These are deterministic contract walkthroughs, **not evidence of a running scanner**. Use synthetic
 records in an isolated fixture; do not query a real provider for these examples. `012345678905`,
-`0012345678905` and `00012345678905` represent equivalent UPC-A/EAN-13/GTIN-14 test forms; step 2
-must prove the exact validation/equivalence policy. `5901234123457` is a valid-format unowned test
+`0012345678905` and `00012345678905` represent equivalent UPC-A/EAN-13/GTIN-14 test forms covered
+by the parser/matching tests. `5901234123457` is a valid-format unowned test
 code in this fixture; `0012345678904` has an invalid check digit.
 
 Fixture: brand A is enabled/visible, B is enabled/hidden and C is disabled. R1 is an A record with
@@ -283,22 +312,22 @@ excluded. Each case starts with an independently reset store and navigation/draf
 | Saved, another can | Select R1 → Add another → review brand/status/product fields → Save. Exactly one new record with fresh identities appears; R1 and its personal history stay unchanged. Cancel the draft creates nothing. |
 | Several physical matches | Add R2/R3; submit any equivalent code → R1/R2/R3 remain distinct and R4 is absent. Require explicit selection; ranking, hidden Fridge visibility and equal names cannot choose a destination. |
 | Narrow scope | Editor for A → lookup finds only A candidates; choose Search all enabled brands → include B. The displayed scope changes while the editor's destination brand and unsaved values stay fixed. |
-| Ambiguous or stale identity | Duplicate an owner's durable backup ID, delete a selected record, or disable its brand before handoff. Do not open a guessed replacement. Explain the problem and offer refresh/collection/manual recovery. |
+| Shared legacy backup ID | Give distinct records the same backup ID but unique sync/store IDs. Explicit selection opens/copies only the chosen current physical record without rewriting identities. |
+| Ambiguous or stale identity | Duplicate a sync ID, delete a selected record, or disable its brand before handoff. Do not open a guessed replacement. Explain the problem and offer refresh/collection/manual recovery. |
 | Unknown, provider found | Enter the unowned code → local miss → Look up online with a stubbed product → review → new draft. No model/association exists until Save. Provider brand text and missing nutrition cannot become invented verified facts. |
 | Unknown, provider unavailable | Repeat with stubbed not-found, offline, timeout, throttling and malformed results. Each follows its distinct recovery row; manual creation/attachment and cancellation remain possible with zero writes before Save. |
 | Known drink without a saved code | From a scoped miss choose Associate with an existing drink → explicitly select a code-less record → confirm → review its editor with the staged code. Save attaches to only that physical record; cancellation creates no association or additional record. |
 | Invalid code | Submit the invalid-check-digit code or an unsupported payload → validation message. Local search and provider are never called, no barcode is attached, and correction/manual creation remain available. |
-| Existing draft | Type unsaved notes and change a photo → scan → cancel child. All prior edits remain. Repeat → Attach barcode → only staged codes change; repeat equivalent code → Already added. Cancel the parent → persisted data remains unchanged. |
-| Cross-brand attachment | A editor finds B owner after expansion → show conflict → explicitly Attach barcode or review selected fields. Keep A's identity/brand and all unapproved fields; do not modify B or merge their records. |
+| Existing draft | Type unsaved notes and change a photo → scan → cancel child. All prior edits remain. Repeat → Review barcode only → Apply → only staged codes change; repeat an equivalent code → no duplicate added. Cancel the parent → persisted data remains unchanged. |
+| Cross-brand attachment | A editor finds B owner after expansion → show conflict → Review barcode only or Review product details → Apply selected values. Keep A's identity/brand and all unapproved fields; do not modify B or merge their records. |
 | Late and repeated results | Cancel/change scope while a stubbed lookup waits; release the result afterwards. It cannot mutate/reopen anything. Repeated camera events during review produce one candidate flow and at most one deliberate lookup. |
-| Camera and accessibility recovery | Deny permission, simulate unavailable hardware, and enter manually on a non-camera platform. Reach the same lookup/draft flow; verify readable scope/errors, keyboard/VoiceOver actions, large text, focus return and child-view theme. |
+| Camera and accessibility recovery | Deny permission, simulate unavailable hardware, and enter manually on a non-camera platform. Reach the same lookup/draft flow; check readable scope/errors, keyboard entry, large text and child-view theme. Spoken VoiceOver/focus return require a separate physical trial and remain unverified. |
 | No eligible brands | Empty/disabled-only preferences → scan or enter → choose new draft → Add a brand first. No placeholder record/brand is inserted. Cancel is harmless; an explicitly saved brand enables a revalidated manual/reviewed draft. |
 | Save conflict or failure | Apply a reviewed code in an edit draft, then simulate a remote edit/delete or failed save. Use the existing conflict/rollback flow; preserve the draft and never resurrect a deleted identity implicitly. |
 
-The six #295 acceptance criteria map to: user journeys (both uses); the action table (three distinct
-intentions); entry/scope rules and duplicate walkthroughs (scope/selection); the state table
-(recovery); persistence/lifetime rules and cancellation walkthroughs (no implicit writes); and this
-shared document plus the ownership table (handoff to subsequent steps).
+The original #295 acceptance criteria map to the user journeys (both uses), explicit actions,
+entry/scope and duplicate rules, recovery states, persistence/lifetime boundaries, and ownership
+table. The evidence below records implementation checks separately from these expected outcomes.
 
 ## Implementation ownership and verification limits
 
@@ -314,10 +343,42 @@ shared document plus the ownership table (handoff to subsequent steps).
 | [9 / #303](https://github.com/gale-k/sipped/issues/303) | Automated state/fixture coverage plus camera reliability, accessibility and device verification. |
 | [10 / #304](https://github.com/gale-k/sipped/issues/304) | Update this contract and user documentation to the shipped behaviour, final local verification and delivery. |
 
-Step 1 is complete when these decisions cover its acceptance criteria and agree with the current
-Fridge/form/navigation ownership. Existing search/navigation tests can substantiate those current
-boundaries. Step 2 adds focused canonical matching, input validation and backup-preservation tests;
-these do not prove scanner reliability, provider parsing or the later draft integration. Subsequent
-steps must turn the remaining walkthroughs into appropriate unit, integration and UI
-checks and record actual device evidence. Keep checks local on the Mac, use isolated DerivedData
-and profiling output under `/private/tmp`, and distinguish build, install and launch results.
+## Verification evidence and remaining limits
+
+Implementation steps #295–#303 are closed; #304 consolidates documentation and delivery evidence.
+The app source below was delivered in [PR #313](https://github.com/gale-k/sipped/pull/313), merge
+`78f98e4` (tree equivalent to tested commit `9eae09e`). Exact commands, suites, success markers,
+device details and cleanup evidence are in the
+[14 October delivery verification](BARCODE_RELIABILITY_VERIFICATION.md#14-october-delivery-verification).
+Earlier step-specific verification files retain their original dates and limitations.
+The [#304 documentation review](BARCODE_RELIABILITY_VERIFICATION.md#14-october-documentation-review-304)
+records the documentation checks and repeated successful build/install/launch of the unchanged app.
+
+| Evidence | Recorded outcome | Boundary |
+| --- | --- | --- |
+| 14 October, local macOS tests, Xcode 27.0 (27A266a) | 19 focused suites: 266 executed, 265 passed, one optional live-provider smoke skipped, zero failures; `TEST SUCCEEDED`. | Fixture/parser/persistence coverage; the skipped live request is not a pass. |
+| 14 October, local iOS resource tests | Four camera-session tests passed; `TEST SUCCEEDED`. | Camera ownership/lifetime with controlled inputs, not optical recognition. |
+| 14 October, iPhone 17 Pro Max simulator, iOS 26.5 | Ten selected UI journeys passed in one run; `TEST SUCCEEDED`, with screenshots inspected. | Earlier 35 distinct UI journeys passed across runs/retests, not one all-35 green run. Injected capture does not prove camera accuracy. |
+| 14 October, physical iPhone 17 Pro Max (`iPhone18,2`), iOS 27.0.1 (24A446) | App 1.0 (2): local `BUILD SUCCEEDED`, separate install succeeded, separate launch succeeded. | Deployment proof for the final app source; no new optical trial on that date. |
+| 12 October, user-reported camera sample on the phone | Three cans, three attempts each: nine captures, no reported failures, roughly three seconds per capture; occasional repositioning to remove glare. Captured digits reported correct. | Per-can digits/formats/sizes, label condition, counts by lighting condition and individual timings were not recorded. This is a small qualitative sample. |
+| 12–13 October, user-reported flow checks | Saved matching/repeat scans, cancel, background/resume, permission/manual entry, large text, provider result review and save/cancel/relaunch reported working. Updated timeout guidance and **Continue manually** confirmed on 13 October. | Provider completeness and whole-flow timing were not measured per product. The camera privacy indicator reportedly remained for about one second after cancel. |
+
+Still unverified: two barcodes together in a real camera view; spoken VoiceOver and focus order;
+broader format/package/lighting coverage; individual provider/whole-flow timings; and live two-device
+CloudKit convergence. Local persistence, backup/restore and remote-edit fixtures run without live
+CloudKit and cannot establish convergence. See [persistence boundaries](BARCODE_PERSISTENCE.md)
+and the [full trial record](BARCODE_RELIABILITY_VERIFICATION.md) before planning additional trials.
+
+Two recovery details from the phone checks matter when repeating them:
+
+- Removing one digit is not necessarily invalid: `5060335635174` is valid EAN-13 and
+  `506033563517` is a different valid UPC-A. Use `123` for an incomplete-code case or
+  `5060335635175` for a bad checksum. Neither should start lookup.
+- A saved match has no **Look up online** button even with a connection. To test online failure,
+  use a valid code with **No saved match**, then request online lookup. A timeout can occur without
+  a specific offline error; its guidance offers retry or **Continue manually** without guessing the cause.
+
+All verification stays local on the Mac, with isolated DerivedData and profiling output under
+`/private/tmp`. Before any later app delivery, record the exact relevant commands/results and
+separate physical build, install and launch evidence. Stage intended paths only, preserve unrelated
+work such as `default.profraw`, and remove task-owned temporary artifacts after recording results.
