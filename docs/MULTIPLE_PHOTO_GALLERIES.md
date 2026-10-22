@@ -62,3 +62,11 @@ The selected page receives a bounded 4096-pixel image before up to two adjacent 
 are warmed. Other pages retain no full-resolution bitmap, and route cancellation stops subsequent
 reads and image work. Missing assets show an unavailable state; legacy primary-only records keep
 the established fallback. Form editing and backup continue to read complete gallery values.
+
+The pager and every page keep the same viewport dimensions while loading indicators, previews,
+full-resolution images and unavailable labels replace one another. Each page clips its own content;
+zoom and pan transform the image inside that fixed container. Loading a previously unseen image
+therefore cannot resize the page and leave its neighbour visible after a swipe settles. The viewport
+updates with supported window or orientation changes without changing the selected photo identity.
+See [Gallery alignment verification](PHOTO_GALLERY_ALIGNMENT_VERIFICATION.md) for issue #315's
+pixel regression, matched first/return captures and local verification boundaries.

@@ -112,13 +112,21 @@ struct CanPhotoViewer: View {
             ZStack {
                 TabView(selection: $selectedID) {
                     ForEach(presentation.items) { item in
-                        photoPage(item, viewportSize: proxy.size)
-                            .tag(item.id)
+                        // Keep one viewport-sized page through loading, preview, full-image and
+                        // unavailable states. A placeholder's intrinsic size must never change the
+                        // pager's layout while it is settling onto a newly selected photo.
+                        ZStack {
+                            photoPage(item, viewportSize: proxy.size)
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .tag(item.id)
                     }
                 }
                 #if os(iOS)
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 #endif
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
             .clipped()
             .overlay(alignment: .topTrailing) {
