@@ -412,6 +412,9 @@ struct CanDetailView: View {
 
                 infoSection
 
+                // A separate review owns Health writes; rendering a saved drink never exports it.
+                CaffeineHealthDrinkSection(can: can, catalogueCaffeine: exactVerifiedNutrition?.caffeineMilligrams)
+
                 catalogueFactsSection
 
                 sillyBreakdownSection

@@ -19,6 +19,11 @@
 	<!-- Permission is requested only after Record Voice Note is explicitly activated. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record a private voice note that stays attached to your drink log.</string>
+	<!-- Authorization requests only Dietary Caffeine sharing; ownership checks read Sipped's own entries. -->
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Save the caffeine amount and consumption time you confirm for a drink to Apple Health, and correct or remove that entry when you choose.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Check caffeine entries created by Sipped to avoid duplicate exports and verify your corrections or removals.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Zemke-Hand-ITC-Std-Regular.otf</string>

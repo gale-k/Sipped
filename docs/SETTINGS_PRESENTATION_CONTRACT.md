@@ -8,7 +8,7 @@ views in `Sipped/Views/SettingsComponents.swift` and the Settings tokens in
 ## Participating destinations
 
 The shared contract covers **Brand & Fridge**, **Appearance**, **Defaults**, **Tags**, **Missing
-Data**, **Expeditions**, **Notifications**, and **Data Management**. Historical Drink Tags and
+Data**, **Expeditions**, **Notifications**, **Apple Health**, and **Data Management**. Historical Drink Tags and
 Context Tags routes also use the shared page shell.
 
 Every participating destination must use `SippedSettingsPage`. It supplies:
@@ -76,6 +76,10 @@ eight destinations through their public Settings rows, verifies each shared page
 keeps representative top and lower-page screenshots in the test result bundle. Its
 `…AtLargeDynamicType` companion repeats the same complete route at the largest accessibility text
 size.
+
+`CaffeineHealthUITests` covers the Apple Health destination, its individual and Mass Edit review
+sheets, and the automatic new-can preview, including normal light-theme cards and the largest
+accessibility text size in a dark theme.
 
 Run the journey on an iPhone 17 Pro Max simulator and inspect every attachment at normal and large
 Dynamic Type before changing this contract. Also build macOS and generic iOS so shared SwiftUI code

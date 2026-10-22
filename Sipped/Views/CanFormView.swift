@@ -154,6 +154,12 @@ struct CanFormView: View {
     // Save dismisses asynchronously to let text input settle. Lock after success so a second tap
     // during that interval cannot insert another physical can.
     @State private var didCompleteSave = false
+    @ObservedObject private var healthController = CaffeineHealthController.shared
+    @State private var includeAutomaticHealth = true
+    @State private var healthCatalogueRequestLoaded: CaffeineHealthCatalogueRequest?
+    @State private var healthCatalogueCaffeine: Int?
+    @State private var healthSaveMessage: String?
+    @State private var healthSavedCan: Can?
     @State private var injectedSaveFailure = false
     #if DEBUG
     @State private var injectedRemoteChange = false
@@ -223,6 +229,23 @@ struct CanFormView: View {
     private var isSaveDisabled: Bool {
         // Wait for recorder finalization so Save cannot commit while a replacement is unchecked.
         didCompleteSave || requiredFieldsRemaining > 0 || formValidationMessage != nil || voiceNoteController.isBusy
+    }
+
+    private var healthCatalogueRequest: CaffeineHealthCatalogueRequest {
+        .init(brandID: trackingContext.brandID, drinkID: trackingContext.catalogueDrinkID,
+              size: parsedSizeMilliliters ?? size.volumeMilliliters)
+    }
+
+    private var showsAutomaticHealth: Bool {
+        editSession == nil && status == .drank && healthController.isEnabled
+            && healthController.automaticallyLogsNewCans && healthController.client.isAvailable
+    }
+
+    private var healthSuggestion: CaffeineHealthSuggestion {
+        CaffeineHealthSuggestion.resolve(personal: NutritionMetric.caffeine.parsedInput(customCaffeineText),
+            edition: Can.nutritionEdition(from: editionTags)?.caffeineMilligrams,
+            catalogue: healthCatalogueRequestLoaded == healthCatalogueRequest ? healthCatalogueCaffeine : nil,
+            legacy: trackingContext.brandID == .monsterEnergy ? Tag.defaultCaffeineMilligrams : nil)
     }
 
     private var selectedStoredPackagingVariant: PackagingVariant? {
@@ -689,6 +712,14 @@ struct CanFormView: View {
                         packagingVariantCard
                     }
 
+                    if showsAutomaticHealth {
+                        formCard(title: "Apple Health", systemImage: "heart.text.clipboard") {
+                            CaffeineHealthNewCanFields(included: $includeAutomaticHealth,
+                                amountText: $customCaffeineText, hasDate: $hasDateDrank,
+                                consumedAt: $dateDrank, suggestion: healthSuggestion)
+                        }
+                    }
+
                     if isCompact {
                         formCard(title: "Edition Tags", systemImage: "sparkles") {
                             VStack(alignment: .leading, spacing: 8) {
@@ -778,6 +809,7 @@ struct CanFormView: View {
                     AnyView(barcodeScanCard)
 
                     if isEditing {
+                        CaffeineHealthRetentionNotice()
                         formCard(title: "Danger Zone", systemImage: "trash") {
                             Button(role: .destructive) {
                                 SippedHaptics.notification(.warning)
@@ -796,6 +828,7 @@ struct CanFormView: View {
                 // it keeps enough desktop width for paired controls while remaining fluid below it.
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
+                .disabled(didCompleteSave)
             }
             .sippedScrollableBottomInset(72)
             // Paint the entire form surface so the selected theme shows behind every section.
@@ -814,6 +847,7 @@ struct CanFormView: View {
                     Button("Cancel") {
                         cancelForm()
                     }
+                        .disabled(didCompleteSave)
                         .foregroundStyle(SippedThemeColor.accentText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -858,6 +892,22 @@ struct CanFormView: View {
                 loadPackagingSelectionIfNeeded()
                 loadVoiceNoteIfNeeded()
             }
+            .task(id: healthCatalogueRequest) {
+                let request = healthCatalogueRequest
+                let value = await request.caffeine(preferences: brandPreferencesController.document)
+                guard !Task.isCancelled, request == healthCatalogueRequest else { return }
+                healthCatalogueCaffeine = value
+                healthCatalogueRequestLoaded = request
+            }
+            .interactiveDismissDisabled(didCompleteSave)
+            .overlay {
+                if healthSavedCan != nil && healthSaveMessage == nil {
+                    ProgressView("Saving caffeine to Apple Health…")
+                        .padding()
+                        .foregroundStyle(SippedThemeColor.primaryText)
+                        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
             .onDisappear {
                 // A picker task must not assign an old image after this sheet has gone away.
                 photoLoadTask?.cancel()
@@ -877,7 +927,7 @@ struct CanFormView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently removes the can from your collection.")
+                Text("This permanently removes the can from your collection. Any Apple Health entry is kept. To remove it, manage Health entries on your iPhone.")
             }
             .alert("Could not save can", isPresented: Binding(
                 get: { saveError != nil },
@@ -886,6 +936,13 @@ struct CanFormView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(saveError ?? "Please try again.")
+            }
+            .alert("Can saved; Apple Health needs attention", isPresented: Binding(
+                get: { healthSaveMessage != nil }, set: { if !$0 { finishHealthSave() } }
+            )) {
+                Button("Done") { finishHealthSave() }
+            } message: {
+                Text(healthSaveMessage ?? "Review the Health entry from this can or Settings → Apple Health.")
             }
             .sheet(isPresented: $showingDraftLookup, onDismiss: applyReviewedBarcodeValues) {
                 SavedBarcodeLookupView(derivedRecords: barcodeDerivedRecords,
@@ -2486,7 +2543,35 @@ struct CanFormView: View {
             saveError = error.localizedDescription
             return
         }
-        completeSuccessfulSave(for: newCan, recordsEdit: recordsEdit)
+        // Only a genuinely new, successfully committed Drank form can trigger automatic logging.
+        // Edits, recreated deleted drafts, imports and status changes never enter this path.
+        guard editSession == nil, showsAutomaticHealth, includeAutomaticHealth,
+              let milligrams = healthSuggestion.milligrams, let consumedAt = newCan.dateDrank,
+              consumedAt <= .now else {
+            completeSuccessfulSave(for: newCan, recordsEdit: recordsEdit)
+            return
+        }
+        let request = CaffeineHealthExportRequest(id: newCan.syncID, drinkName: newCan.name,
+            status: newCan.status, milligrams: milligrams, consumedAt: consumedAt,
+            timeZoneIdentifier: TimeZone.current.identifier, source: healthSuggestion.source)
+        didCompleteSave = true
+        healthSavedCan = newCan
+        Task {
+            let result = await healthController.logNewCanIfEnabled(request)
+            if let result, result.needsAttention {
+                healthSaveMessage = "\(result.message) Review this can’s Health entry or Settings → Apple Health. The can is already saved."
+            } else {
+                finishHealthSave()
+            }
+        }
+    }
+
+    private func finishHealthSave() {
+        // Clear the saved hand-off before dismissing so alert callbacks cannot finish it twice.
+        guard let savedCan = healthSavedCan else { return }
+        healthSavedCan = nil
+        healthSaveMessage = nil
+        completeSuccessfulSave(for: savedCan, recordsEdit: false)
     }
 
     private func injectSaveFailureIfRequested() throws {

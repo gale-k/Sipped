@@ -963,7 +963,7 @@ private struct BrandManagementView: View {
     guard let brandID = pendingDeleteBrandID else { return "This cannot be undone." }
     let footprint = footprint(for: brandID)
     if footprint.hasPreservedData {
-      return "This brand contains \(footprint.retainedDataDescription). Move everything to another brand, delete the brand and its associated data, or cancel."
+      return "This brand contains \(footprint.retainedDataDescription). Move everything to another brand, delete the brand and its associated data, or cancel. Apple Health entries are kept and can be removed separately in Settings → Apple Health on your iPhone."
     }
     return "This brand has no associated drink data. Deleting it cannot be undone."
   }

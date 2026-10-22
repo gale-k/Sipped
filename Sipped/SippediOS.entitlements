@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Only the iOS app writes reviewed Dietary Caffeine; no background delivery is enabled. -->
+	<key>com.apple.developer.healthkit</key>
+	<true/>
 	<!-- iOS keeps every existing notification and CloudKit entitlement while adding only the
 	     shared widget snapshot container. Other platforms continue using their current files. -->
 	<key>aps-environment</key>
