@@ -1357,13 +1357,24 @@ enum SippedUITestConfiguration {
             if offset == 0 {
                 // Alpha exercises the v8 gallery while the remaining records retain the legacy
                 // single-primary fixtures used by rapid cross-record navigation tests.
+                let galleryData: [Data]
+                switch ProcessInfo.processInfo.environment["SIPPED_TEST_PHOTO_GALLERY"] {
+                case "eight":
+                    // Exercise the capacity boundary without decoding large personal photos or
+                    // changing the ordinary three-photo fixture used by existing journeys.
+                    galleryData = (0..<8).map { [portraitRed, landscapeBlue, portraitGreen][$0 % 3] }
+                case "unavailable":
+                    // Undecodable persisted bytes take the real loader's unavailable path. The
+                    // surrounding valid photos prove that this page keeps its place in the pager.
+                    galleryData = [portraitRed, Data("unavailable-photo".utf8), portraitGreen]
+                default:
+                    galleryData = [portraitRed, landscapeBlue, portraitGreen]
+                }
                 try? CanPhotoGalleryStore.replaceGallery(
                     for: can,
-                    with: [
-                        CanPhotoDraft(data: portraitRed, isPrimary: true),
-                        CanPhotoDraft(data: landscapeBlue),
-                        CanPhotoDraft(data: portraitGreen),
-                    ],
+                    with: galleryData.enumerated().map {
+                        CanPhotoDraft(data: $0.element, isPrimary: $0.offset == 0)
+                    },
                     in: context
                 )
                 if let audio = try? voiceNoteFixtureData() {

@@ -1,5 +1,6 @@
 #if os(iOS)
 import XCTest
+import UIKit
 
 final class CanDetailPhotoNavigationUITests: XCTestCase {
     private let fixtureBrandID = "11111111-1111-4111-8111-111111111111"
@@ -153,7 +154,7 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         }
     }
 
-    func testPhotoGallerySwipesInOrderAndReturnsToDetail() {
+    func testPhotoGallerySwipesInOrderAndReturnsToDetail() throws {
         let app = launchPhotoFixture(
             routeCanID: "61000000-0000-4000-8000-000000000001"
         )
@@ -169,14 +170,140 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
 
         viewerImage.swipeLeft()
         waitForLabel("Photo 2 of 3", on: position)
+        let firstVisit = app.screenshot()
+        keepScreenshot(named: "Issue 315 - Photo 2 first visit", screenshot: firstVisit)
         app.images["can-photo-viewer.image"].firstMatch.swipeLeft()
         waitForLabel("Photo 3 of 3", on: position)
         app.images["can-photo-viewer.image"].firstMatch.swipeRight()
         waitForLabel("Photo 2 of 3", on: position)
+        let returnVisit = app.screenshot()
+        keepScreenshot(named: "Issue 315 - Photo 2 return visit", screenshot: returnVisit)
+
+        // The position label also passed with a clipped blue photo and a visible green neighbour.
+        // Inspect rendered pixels on both visits so a correct selection cannot hide misalignment.
+        try assertFittedPhotoIsCentred(firstVisit, colour: .blue)
+        try assertFittedPhotoIsCentred(returnVisit, colour: .blue)
 
         app.buttons["can-photo-viewer.close"].tap()
         XCTAssertTrue(photoButton.waitForExistence(timeout: 5))
         XCTAssertFalse(position.exists)
+    }
+
+    func testEightPhotoGalleryStaysCentredInBothDirections() throws {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001",
+            galleryVariant: "eight"
+        )
+        let photo = app.buttons["Photo of Alpha Portrait"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        let position = app.staticTexts["can-photo-viewer.position"]
+        let colours: [FixturePhotoColour] = [.red, .blue, .green]
+
+        // Visit every cold page before reversing. Pixel checks reject neighbouring photos even
+        // when the selected identity and position label are correct, as they were in issue #315.
+        for number in 1...8 {
+            if number > 1 { app.swipeLeft(velocity: .fast) }
+            waitForLabel("Photo \(number) of 8", on: position)
+            try assertFittedPhotoIsCentred(app.screenshot(), colour: colours[(number - 1) % 3])
+        }
+        keepScreenshot(named: "Issue 315 - Eighth photo first visit", from: app)
+        for number in (1...7).reversed() {
+            app.swipeRight(velocity: .fast)
+            waitForLabel("Photo \(number) of 8", on: position)
+            try assertFittedPhotoIsCentred(app.screenshot(), colour: colours[(number - 1) % 3])
+        }
+
+        // Consecutive gestures deliberately omit per-page assertions and artificial pauses.
+        app.swipeLeft(velocity: .fast)
+        app.swipeLeft(velocity: .fast)
+        app.swipeRight(velocity: .fast)
+        waitForLabel("Photo 2 of 8", on: position)
+        let finalImage = app.images["can-photo-viewer.image"].firstMatch
+        waitForValue("Photo 2 of 8, zoom 100 percent", on: finalImage)
+        try assertFittedPhotoIsCentred(app.screenshot(), colour: .blue)
+        app.buttons["can-photo-viewer.close"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    }
+
+    func testUnavailableGalleryPageKeepsItsPositionAndCentredLayout() throws {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001",
+            galleryVariant: "unavailable"
+        )
+        let photo = app.buttons["Photo of Alpha Portrait"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        let position = app.staticTexts["can-photo-viewer.position"]
+        waitForLabel("Photo 1 of 3", on: position)
+        app.swipeLeft()
+        waitForLabel("Photo 2 of 3", on: position)
+        let unavailable = app.descendants(matching: .any)["can-photo-viewer.unavailable"].firstMatch
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        keepScreenshot(named: "Issue 315 - Unavailable photo first visit", from: app)
+        assertUnavailablePhotoIsCentred(in: app)
+
+        app.swipeLeft()
+        waitForLabel("Photo 3 of 3", on: position)
+        try assertFittedPhotoIsCentred(app.screenshot(), colour: .green)
+        app.swipeRight()
+        waitForLabel("Photo 2 of 3", on: position)
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        keepScreenshot(named: "Issue 315 - Unavailable photo return visit", from: app)
+        assertUnavailablePhotoIsCentred(in: app)
+        app.swipeRight()
+        waitForLabel("Photo 1 of 3", on: position)
+        try assertFittedPhotoIsCentred(app.screenshot(), colour: .red)
+        app.buttons["can-photo-viewer.close"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    }
+
+    func testPhotoGalleryKeepsAlignmentAcrossSupportedRotations() throws {
+        // iPhone is intentionally portrait-only; iPad supplies the supported rotation contract.
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchPhotoFixture(routeCanID: "61000000-0000-4000-8000-000000000001")
+        func captureViewport() -> XCUIScreenshot {
+            // Application screenshots can use a stale portrait crop after rotation. Capture the
+            // whole display and reject a mismatched aspect ratio before checking image alignment.
+            let screenshot = XCUIScreen.main.screenshot()
+            let size = uprightImage(from: screenshot).size
+            XCTAssertEqual(size.width / size.height, app.frame.width / app.frame.height, accuracy: 0.01)
+            return screenshot
+        }
+        let photo = app.buttons["Photo of Alpha Portrait"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        let position = app.staticTexts["can-photo-viewer.position"]
+        waitForLabel("Photo 1 of 3", on: position)
+        app.swipeLeft()
+        waitForLabel("Photo 2 of 3", on: position)
+        try assertFittedPhotoIsCentred(captureViewport(), colour: .blue)
+        keepScreenshot(named: "Issue 315 - iPad portrait photo 2", screenshot: captureViewport())
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let rotated = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 5), .completed)
+        waitForLabel("Photo 2 of 3", on: position)
+        keepScreenshot(named: "Issue 315 - iPad landscape photo 2", screenshot: captureViewport())
+        try assertFittedPhotoIsCentred(captureViewport(), colour: .blue)
+        app.swipeLeft()
+        waitForLabel("Photo 3 of 3", on: position)
+        app.swipeRight()
+        waitForLabel("Photo 2 of 3", on: position)
+        try assertFittedPhotoIsCentred(captureViewport(), colour: .blue)
+
+        XCUIDevice.shared.orientation = .portrait
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in app.frame.height > app.frame.width }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        try assertFittedPhotoIsCentred(captureViewport(), colour: .blue)
+        app.buttons["can-photo-viewer.close"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
     }
 
     func testPrivateVoiceNotePlaysPausesRestartsAndExposesScrubber() {
@@ -499,7 +626,7 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         keepScreenshot(named: "Issue 132 - Compact landscape", from: app)
     }
 
-    func testCompactHeaderOpensLandscapeViewer() {
+    func testCompactHeaderOpensLandscapeViewer() throws {
         let app = launchPhotoFixture(
             headerLayout: "compact",
             routeCanID: "61000000-0000-4000-8000-000000000002"
@@ -510,6 +637,9 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(bravoPhoto.waitForExistence(timeout: 5))
         bravoPhoto.tap()
         XCTAssertTrue(app.images["can-photo-viewer.image"].waitForExistence(timeout: 5))
+        // Bravo is the legacy single-photo path: it must fit identically without a gallery counter.
+        XCTAssertFalse(app.staticTexts["can-photo-viewer.position"].exists)
+        try assertFittedPhotoIsCentred(app.screenshot(), colour: .blue)
         keepScreenshot(named: "Issue 133 - Full-screen fitted landscape", from: app)
         app.buttons["can-photo-viewer.close"].tap()
         XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 5))
@@ -787,12 +917,14 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
 
     private func launchPhotoFixture(
         headerLayout: String? = nil,
-        routeCanID: String? = nil
+        routeCanID: String? = nil,
+        galleryVariant: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-132-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "photo-navigation"
+        app.launchEnvironment["SIPPED_TEST_PHOTO_GALLERY"] = galleryVariant
         if let routeCanID {
             app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] =
                 "sipped://v1/brand/\(fixtureBrandID)/drink/\(routeCanID)"
@@ -853,10 +985,105 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
     }
 
     private func keepScreenshot(named name: String, from app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        keepScreenshot(named: name, screenshot: app.screenshot())
+    }
+
+    private func keepScreenshot(named name: String, screenshot: XCUIScreenshot) {
+        // Export the same upright pixels used by the assertions so rotated evidence also displays
+        // correctly outside XCTest, including the complete landscape viewport and Close button.
+        let attachment = XCTAttachment(image: uprightImage(from: screenshot))
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private enum FixturePhotoColour: Int {
+        case red = 0, green = 1, blue = 2
+    }
+
+    private func assertUnavailablePhotoIsCentred(
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        // SwiftUI exposes this Label's icon and text as separate accessibility elements with the
+        // same identifier. Measure their union; the icon alone is correctly left of the centre.
+        let bounds = app.descendants(matching: .any)
+            .matching(identifier: "can-photo-viewer.unavailable")
+            .allElementsBoundByIndex
+            .reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertFalse(bounds.isNull, file: file, line: line)
+        // Symbol optical bounds and pixel rounding can shift the measured union by one point.
+        XCTAssertEqual(bounds.midX, app.frame.midX, accuracy: 2, file: file, line: line)
+    }
+
+    private func assertFittedPhotoIsCentred(
+        _ screenshot: XCUIScreenshot,
+        colour: FixturePhotoColour,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let image = try XCTUnwrap(uprightImage(from: screenshot).cgImage, file: file, line: line)
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            // A fixed RGBA colour space avoids depending on the screenshot's native byte order.
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                    | CGBitmapInfo.byteOrder32Big.rawValue
+            ), file: file, line: line)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        // Portrait fixtures may have intentional side letterboxing on iPad. Check symmetric
+        // coloured bounds there as well as on iPhone, ignoring each image's pale vertical stripe.
+        let row = height / 2
+        var selectedColumns: [Int] = []
+        var neighbourColumns = 0
+        for x in 0..<width {
+            let offset = (row * width + x) * 4
+            let red = Int(pixels[offset])
+            let green = Int(pixels[offset + 1])
+            let blue = Int(pixels[offset + 2])
+            let channels = [red, green, blue]
+            // Broad dominance thresholds tolerate JPEG and colour-management differences while
+            // excluding the subdued theme backdrop and the fixture's white vertical stripe.
+            if let dominant = channels.indices.first(where: { channel in
+                channels[channel] > 150
+                    && channels.indices.filter { $0 != channel }.allSatisfy {
+                        channels[channel] > channels[$0] + 60
+                    }
+            }) {
+                if dominant == colour.rawValue { selectedColumns.append(x) }
+                else { neighbourColumns += 1 }
+            }
+        }
+        let first = try XCTUnwrap(selectedColumns.first, file: file, line: line)
+        let last = try XCTUnwrap(selectedColumns.last, file: file, line: line)
+        XCTAssertEqual(Double(first + last) / 2, Double(width - 1) / 2,
+                       accuracy: 3, "The selected photo is off-centre", file: file, line: line)
+        if colour == .blue {
+            // The landscape fixture fits the full width in both supported iPad orientations and
+            // on portrait iPhone, so its outer pixels also prove neither edge has been clipped.
+            XCTAssertLessThanOrEqual(first, 3, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(last, width - 4, file: file, line: line)
+        }
+        XCTAssertEqual(neighbourColumns, 0, "A neighbouring photo is visible", file: file, line: line)
+    }
+
+    private func uprightImage(from screenshot: XCUIScreenshot) -> UIImage {
+        // Landscape screenshots can carry UIImage orientation metadata. Drawing with UIKit bakes
+        // that orientation into the pixels before the horizontal scan, unlike reading CGImage raw.
+        let source = screenshot.image
+        let size = CGSize(width: source.size.width * source.scale, height: source.size.height * source.scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 
     private func waitForValue(_ value: String, on element: XCUIElement) {
