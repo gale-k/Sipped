@@ -20,6 +20,7 @@ private enum SettingsScreenSection: Int, CaseIterable, Identifiable {
     case missingData
     case expeditions
     case notifications
+    case appleHealth
     // These controls share one discovery card because they all manage the app's stored data.
     case dataManagement
 
@@ -605,7 +606,7 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values.")
+                    Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values. Apple Health entries are kept and can be managed separately in Settings → Apple Health on your iPhone.")
                 }
                 .overlay {
                     if pendingBackupRestore == nil,
@@ -835,7 +836,8 @@ struct SettingsView: View {
     }
 
     private var visibleSettingsSections: [SettingsScreenSection] {
-        SettingsScreenSection.allCases
+        // Keep unsupported platforms' Settings unchanged while ordinary drink logging stays available.
+        SettingsScreenSection.allCases.filter { $0 != .appleHealth || CaffeineHealthController.shared.client.isAvailable }
     }
 
     private func settingsScreenSection(_ section: SettingsScreenSection) -> AnyView {
@@ -860,6 +862,8 @@ struct SettingsView: View {
             return tagsSettingsCard
         case .notifications:
             return notificationsSettingsCard
+        case .appleHealth:
+            return appleHealthSettingsCard
         case .dataManagement:
             return dataManagementSettingsCard
         }
@@ -950,6 +954,18 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.stats-layout.open")
             .accessibilityHint("Opens Stats section order and visibility settings.")
         )
+    }
+
+    private var appleHealthSettingsCard: AnyView {
+        // Health enablement stays on this device, outside the portable Settings document.
+        AnyView(NavigationLink {
+            CaffeineHealthSettingsView()
+        } label: {
+            settingsDestinationCardLabel(title: "Apple Health", subtitle: "Review and log caffeine from consumed drinks",
+                                         systemImage: "heart.text.clipboard")
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.apple-health.open"))
     }
 
     private var missingDataSettingsCard: AnyView {

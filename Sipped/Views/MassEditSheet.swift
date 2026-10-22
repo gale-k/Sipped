@@ -111,6 +111,8 @@ struct MassEditSheet: View {
     @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
 
     @State private var showingDeleteConfirmation = false
+    @State private var showingHealthBatch = false
+    @ObservedObject private var healthController = CaffeineHealthController.shared
     @State private var changeStatus = false
     @State private var newStatus: CanStatus = .drank
 
@@ -192,6 +194,20 @@ struct MassEditSheet: View {
                         .foregroundStyle(SippedThemeColor.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, 4)
+
+                    // Bulk mutations follow the same explicit keep/remove policy as single edits.
+                    CaffeineHealthRetentionNotice()
+
+                    if healthController.client.isAvailable {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button("Log caffeine to Apple Health") { showingHealthBatch = true }
+                                .sippedSecondaryAction()
+                                .accessibilityIdentifier("health.batch.open")
+                            Text("Review the currently saved Drank cans. Apply any staged collection edits first if you want to use those changes.")
+                                .font(.caption)
+                                .foregroundStyle(SippedThemeColor.secondaryText)
+                        }
+                    }
 
                     massEditRow(title: "Status", systemImage: "arrow.triangle.2.circlepath", isOn: $changeStatus) {
                         Picker("Status", selection: $newStatus) {
@@ -329,7 +345,7 @@ struct MassEditSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This cannot be undone.")
+            Text("This cannot be undone. Apple Health entries are kept; manage them separately in Settings → Apple Health on your iPhone.")
         }
         .alert("Could not save changes", isPresented: Binding(
             get: { saveError != nil },
@@ -341,6 +357,17 @@ struct MassEditSheet: View {
         }
         .sippedThemeTint()
         .sippedThemeResponsive()
+        .sheet(isPresented: $showingHealthBatch) {
+            NavigationStack {
+                CaffeineHealthBatchReviewView(cans: selectedCans)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingHealthBatch = false }
+                                .disabled(healthController.isBusy)
+                        }
+                    }
+            }
+        }
         .onChange(of: wishlistFeaturesEnabled, initial: true) { _, isEnabled in
             // A hidden status can never be applied from an already-presented bulk editor.
             if !isEnabled, newStatus == .wishlist {

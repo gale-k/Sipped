@@ -76,6 +76,18 @@ iPad also selects an explicit local store. See
 
 ## Features
 
+### Apple Health caffeine
+
+- Opt in on iPhone, then review a saved Drank drink's total caffeine, source and consumption date/time.
+- Select several cans in **Mass Edit → Log caffeine to Apple Health**, review each amount/time, and export together.
+- Optionally enable **Automatically log new Drank cans** in Apple Health Settings; the new-can form shows the amount/time and a per-can opt-out before Save.
+- Correct its existing Health entry, retry an interrupted operation, or explicitly remove the entry.
+- Keep normal logging independent of Health permissions; enabling the feature never exports history.
+- Manage reviewed entries from Settings even after their Sipped drink is deleted.
+
+See [Apple Health caffeine logging](docs/APPLE_HEALTH_CAFFEINE.md) for permissions, estimate and zero
+semantics, identity, recovery, restore/multiple-device behaviour, and the physical verification checklist.
+
 ### Brand & Fridge
 - Open one dedicated **Brand & Fridge** Settings page for brand management, one fridge
   presentation choice and fridge organisation
