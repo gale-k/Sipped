@@ -110,12 +110,6 @@ nonisolated struct SippedAdditionalLocalDataReview: Equatable, Identifiable, Sen
   let replacesPortablePreferencesOnResume: Bool
   let safetyBackupURL: URL?
 
-  var hasLocalContent: Bool {
-    canCount + tagCount + expeditionPackCount + expeditionItemCount + associationCount
-      + drinkFamilyCount + packagingVariantCount + packagingLinkCount + photoAttachmentCount
-      + voiceNoteCount + smartShelfCount > 0
-  }
-
   var canAddDistinctContent: Bool {
     let hasCollectionContent = canCount + tagCount + expeditionPackCount + expeditionItemCount
       + associationCount + drinkFamilyCount + packagingVariantCount + packagingLinkCount
