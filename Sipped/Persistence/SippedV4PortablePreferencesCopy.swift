@@ -619,6 +619,43 @@ enum SippedV4PortablePreferencesCopy {
     }
   }
 
+  // The fridge is one complete logical arrangement. Update only its deterministic record, leaving
+  // brand/app preferences alone and preserving hidden or unknown placements in the document.
+  static func stageLayoutChange(
+    _ document: FridgeLayoutDocument,
+    in context: ModelContext,
+    now: Date = .now
+  ) throws {
+    let validated = try document.validated()
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let placementsData = try encoder.encode(validated.placements)
+    let bySyncID = try indexedBySyncID(
+      context.fetch(FetchDescriptor<SippedSchemaV4.FridgeLayout>()),
+      entityName: "fridge layout", syncID: \.syncID
+    )
+    let syncID = SippedPortablePreferenceIdentity.fridgeLayout()
+    let model: SippedSchemaV4.FridgeLayout
+    if let existing = bySyncID[syncID] {
+      // Identical values do not advance the reconciliation clock, including repeated saves.
+      guard existing.roleRaw != "primary"
+        || existing.formatVersion != validated.formatVersion
+        || existing.layoutVersion != validated.layoutVersion
+        || existing.placementsData != placementsData
+      else { return }
+      model = existing
+      model.revision = model.revision == Int64.max ? Int64.max : model.revision + 1
+      model.updatedAt = now
+    } else {
+      model = SippedSchemaV4.FridgeLayout(syncID: syncID, createdAt: now, updatedAt: now)
+      context.insert(model)
+    }
+    model.roleRaw = "primary"
+    model.formatVersion = validated.formatVersion
+    model.layoutVersion = validated.layoutVersion
+    model.placementsData = placementsData
+  }
+
   private static func copy(
     _ record: SippedV4PortablePreferencesSnapshot.BrandRecord,
     to model: SippedSchemaV4.PortableBrandPreference

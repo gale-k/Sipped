@@ -54,6 +54,15 @@ the write target when the mounted store changes. Cloud hydration updates the fil
 without echoing those values back as local mutations, and preserves device-local navigation and
 startup preferences. A later import or relaunch therefore retains successfully saved new brands.
 
+Fridge layout saves use the same mounted-store contract. Done writes the complete validated shelf,
+slot and span arrangement to both `fridge-layout-v1.json` and the existing primary `FridgeLayout`
+record, preserving its identity and creation time while advancing its revision. Dragging and
+Cancel remain draft-only. Failed file or managed saves retain the previous visible layout; a
+failed compensating file write blocks further edits until reload/relaunch. The editor compensates
+a provisional layout if its accompanying brand-preference save fails. Hydration applies layouts
+without echoing them into the managed store, and backup restore exempts its own layout save from
+the concurrent-change guard. Unrelated saves still invalidate the restore preview.
+
 ## Exhaustive classification
 
 The normative classification remains

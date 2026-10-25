@@ -335,6 +335,8 @@ final class FridgeLayoutController: ObservableObject {
 
   private let store: FridgeLayoutFileStore?
   private var persistedFileData: Data?
+  // Adoption keeps layout edits on the mounted replica, just like portable brand preferences.
+  var portablePreferencesContainer: ModelContainer?
 
   init(defaultDocument: FridgeLayoutDocument) {
     document = defaultDocument
@@ -379,7 +381,9 @@ final class FridgeLayoutController: ObservableObject {
 
   func commit(
     _ draft: FridgeLayoutDocument,
-    expectedSource: FridgeLayoutDocument? = nil
+    expectedSource: FridgeLayoutDocument? = nil,
+    updatesPortableStore: Bool = true,
+    savePortableChanges: (ModelContext) throws -> Void = { try $0.saveWithRollback() }
   ) throws {
     guard loadErrorMessage == nil else {
       throw FridgeLayoutDocumentError.unresolvedLoadFailure
@@ -388,10 +392,35 @@ final class FridgeLayoutController: ObservableObject {
       throw FridgeLayoutDocumentError.staleWrite
     }
     let validated = try draft.validated()
+    let changesLayout = updatesPortableStore && validated != document
+    let context = changesLayout ? portablePreferencesContainer.map(ModelContext.init) : nil
+    context?.autosaveEnabled = false
+    defer { context?.rollback() }
+    if let context {
+      try SippedV4PortablePreferencesCopy.stageLayoutChange(validated, in: context)
+    }
+    let previousDocument = document
+    var savedFile = false
     if let store {
       persistedFileData = try store.save(validated, replacing: persistedFileData)
+      savedFile = true
     }
-    // Publish only after validation and the exact-byte compare-and-swap have succeeded.
+    do {
+      if let context, context.hasChanges { try savePortableChanges(context) }
+    } catch {
+      // Hydration treats the managed record as authoritative. Restore the file on a failed save
+      // so Done cannot report a durable edit that the next import would silently undo.
+      if savedFile, let store {
+        do {
+          persistedFileData = try store.save(previousDocument, replacing: persistedFileData)
+        } catch {
+          loadErrorMessage = error.localizedDescription
+          throw FridgeLayoutDocumentError.verificationFailed
+        }
+      }
+      throw error
+    }
+    // Keep the previous layout visible until both durable writes have succeeded.
     document = validated
   }
 

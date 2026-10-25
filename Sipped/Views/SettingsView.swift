@@ -2,7 +2,6 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 import Combine
-import os
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -83,36 +82,6 @@ private final class BackupRestoreProgressRelay: ObservableObject {
     nonisolated func reportSaving(operationID: UUID) {
         Task { @MainActor [weak self] in
             self?.update(.saving, for: operationID)
-        }
-    }
-}
-
-// A private restore context can be prepared safely across awaits, but a different context saving
-// the same store would invalidate its preview assumptions. This lock is touched synchronously by
-// NotificationCenter on whichever queue performed the save and read on MainActor before commit.
-private final class BackupRestoreStoreChangeMonitor: @unchecked Sendable {
-    private let observedSave = OSAllocatedUnfairLock(initialState: false)
-    private let notificationCenter: NotificationCenter
-    private var observer: NSObjectProtocol?
-
-    init(notificationCenter: NotificationCenter = .default) {
-        self.notificationCenter = notificationCenter
-        observer = notificationCenter.addObserver(
-            forName: ModelContext.didSave,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            self?.observedSave.withLock { $0 = true }
-        }
-    }
-
-    nonisolated var hasObservedSave: Bool {
-        observedSave.withLock { $0 }
-    }
-
-    deinit {
-        if let observer {
-            notificationCenter.removeObserver(observer)
         }
     }
 }
@@ -2560,14 +2529,24 @@ struct SettingsView: View {
                 if mergedPreferences != previousPreferences {
                     try brandPreferencesController.commit(
                         mergedPreferences,
-                        expectedSource: previousPreferences
+                        expectedSource: previousPreferences,
+                        savePortableChanges: { context in
+                            // This managed save belongs to the confirmed restore. Keep watching
+                            // other contexts so a concurrent edit still rejects its commit plan.
+                            try changeMonitor.saveOwnedChanges(in: context)
+                        }
                     )
                     appliedPreferences = mergedPreferences
                 }
                 if mergedLayout != previousLayout {
                     try fridgeLayoutController.commit(
                         mergedLayout,
-                        expectedSource: previousLayout
+                        expectedSource: previousLayout,
+                        savePortableChanges: { context in
+                            // Layout persistence is part of this restore too; unrelated context
+                            // saves must still invalidate the analysed collection transaction.
+                            try changeMonitor.saveOwnedChanges(in: context)
+                        }
                     )
                     appliedLayout = mergedLayout
                 }

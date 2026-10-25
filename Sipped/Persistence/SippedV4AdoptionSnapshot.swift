@@ -168,7 +168,8 @@ enum SippedV4PortablePreferencesHydrator {
       if layoutDocument != previousLayout {
         try fridgeLayoutController.commit(
           layoutDocument,
-          expectedSource: previousLayout
+          expectedSource: previousLayout,
+          updatesPortableStore: false
         )
         committedLayout = true
       }
@@ -185,7 +186,8 @@ enum SippedV4PortablePreferencesHydrator {
       if committedLayout {
         try? fridgeLayoutController.commit(
           previousLayout,
-          expectedSource: layoutDocument
+          expectedSource: layoutDocument,
+          updatesPortableStore: false
         )
       }
       if committedBrands {

@@ -1,5 +1,6 @@
 import XCTest
 import Synchronization
+import SwiftData
 
 @testable import Sipped
 
@@ -82,6 +83,13 @@ final class FridgeEditingCoordinatorTests: XCTestCase {
       store: failingPreferencesStore
     )
     let layout = FridgeLayoutController(document: originalLayout, store: layoutStore)
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    let portable = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: originalPreferences, layout: originalLayout, defaults: InMemoryUserDefaults()
+    )
+    _ = try SippedV4PortablePreferencesCopy.copy(portable, to: container)
+    preferences.portablePreferencesContainer = container
+    layout.portablePreferencesContainer = container
     var preferencesDraft = originalPreferences
     preferencesDraft.setSelectedThemeRawID("midnight", for: .monsterEnergy)
     let layoutDraft = FridgeLayoutDocument(placements: [
@@ -104,6 +112,13 @@ final class FridgeEditingCoordinatorTests: XCTestCase {
     XCTAssertEqual(layout.document, originalLayout)
     XCTAssertEqual(try workingPreferencesStore.load(), originalPreferences)
     XCTAssertEqual(try layoutStore.load(defaultDocument: originalLayout), originalLayout)
+    // The editor's compensating layout save must restore the managed arrangement too, otherwise
+    // a later hydration would resurrect a draft whose accompanying preferences failed to save.
+    let savedLayout = try XCTUnwrap(try ModelContext(container).fetch(
+      FetchDescriptor<SippedSchemaV4.FridgeLayout>()
+    ).first)
+    XCTAssertEqual(try savedLayout.decodedDocument(), originalLayout)
+    XCTAssertEqual(try SippedV4PortablePreferencesSnapshot.capture(from: container).brands, portable.brands)
   }
 
   func testRollbackFailureRestoresKnownGoodScreenStateAndBlocksFurtherWrites() throws {

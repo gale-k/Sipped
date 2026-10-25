@@ -152,9 +152,10 @@ final class SippedCloudAdoptionController: ObservableObject {
   private var configuration: SippedCloudAdoptionConfiguration?
   private var runtimeContainer: ModelContainer? {
     didSet {
-      // Keep ordinary brand saves on the mounted local/cloud replica across launch, adoption and
+      // Keep brand and layout saves on the mounted local/cloud replica across launch, adoption and
       // account fallback. Clearing the runtime also detaches the previous account's write target.
       brandPreferencesController?.portablePreferencesContainer = runtimeContainer
+      fridgeLayoutController?.portablePreferencesContainer = runtimeContainer
     }
   }
   private var launchPreparation:

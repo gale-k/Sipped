@@ -971,6 +971,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
     XCTAssertEqual(controller.ledger?.accountFingerprint, "account-a")
     XCTAssertFalse(controller.isRefreshingAccount)
     XCTAssertNil(fixture.preferencesController.portablePreferencesContainer)
+    XCTAssertNil(fixture.layoutController.portablePreferencesContainer)
     if source == .userInitiated {
       let history = try XCTUnwrap(controller.lastAccountCheck)
       XCTAssertEqual(history.snapshot, .available(fingerprint: "account-a"))
@@ -1019,6 +1020,7 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       XCTAssertEqual(controller.ledger?.activeStore, .cloudV4)
       XCTAssertNil(controller.ledger?.pauseReason)
       XCTAssertTrue(fixture.preferencesController.portablePreferencesContainer === mountedContainer)
+      XCTAssertTrue(fixture.layoutController.portablePreferencesContainer === mountedContainer)
       XCTAssertEqual(controller.lastAccountCheck?.snapshot, obsolete)
     }
   }
@@ -1522,6 +1524,64 @@ final class SippedCloudAdoptionControllerTests: XCTestCase {
       fixture.preferencesController.document.preference(for: brandID)?.displayName,
       "Saved new brand"
     )
+  }
+
+  func testSavedFridgeOrderSurvivesManagedImportAndCloudRelaunch() async throws {
+    let fixture = try makeFixture(
+      localCans: [], cloudCans: [], ledgerState: .available, activeStore: .cloudV4,
+      accountFingerprint: "account-a"
+    )
+    defer { fixture.cleanUp() }
+    let events = FakeCloudManagedEventObserver()
+    let controller = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .available(fingerprint: "account-a")),
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: events
+    )
+    let launch = try await prepare(controller, fixture: fixture)
+    var preferences = fixture.preferencesController.document
+    preferences.setEnabled(true, for: .redBull)
+    preferences.setVisibleInFridge(true, for: .redBull)
+    try fixture.preferencesController.commit(preferences)
+    let source = fixture.layoutController.document
+    let reordered = FridgeLayoutDocument(placements: [
+      FridgePlacement(brandIDRaw: BrandID.redBull.rawValue, shelf: 0, slot: 0),
+      FridgePlacement(brandIDRaw: BrandID.monsterEnergy.rawValue, shelf: 0, slot: 1),
+    ])
+
+    // A drag changes only the layout. Done must persist it even when the brand draft is unchanged.
+    try FridgeEditingCoordinator.commit(
+      preferencesDraft: preferences, layoutDraft: reordered,
+      expectedPreferences: preferences, expectedLayout: source,
+      preferencesController: fixture.preferencesController, layoutController: fixture.layoutController
+    )
+    let saved = try SippedV4PortablePreferencesSnapshot.capture(from: launch.container)
+    XCTAssertEqual(
+      try JSONDecoder().decode([FridgePlacement].self, from: saved.layout.placementsData),
+      reordered.placements
+    )
+
+    // An unrelated managed import used to hydrate the old layout over the successful local save.
+    let evidence = SippedCloudManagedEventEvidence(
+      type: .import, startedAt: fixture.fixedDate.addingTimeInterval(20),
+      endedAt: fixture.fixedDate.addingTimeInterval(21), succeeded: true,
+      errorDescription: nil
+    )
+    events.emit(evidence)
+    try await waitUntil { controller.ledger?.lastCloudActivityAt == evidence.endedAt }
+    XCTAssertEqual(fixture.layoutController.document, reordered)
+    XCTAssertEqual(try SippedV4PortablePreferencesSnapshot.capture(from: launch.container), saved)
+
+    // Reopen the on-disk replica through cached-cloud launch, then reload the projected JSON.
+    let relaunched = makeController(
+      fixture: fixture,
+      accountProvider: FakeCloudAccountProvider(snapshot: .temporarilyUnavailable),
+      leaseStore: FakeCloudSeedLeaseStore(), eventObserver: FakeCloudManagedEventObserver()
+    )
+    let reopened = try await prepare(relaunched, fixture: fixture)
+    fixture.layoutController.reload(defaultDocument: source)
+    XCTAssertEqual(fixture.layoutController.document, reordered)
+    XCTAssertEqual(try SippedV4PortablePreferencesSnapshot.capture(from: reopened.container), saved)
   }
 
   func testCloudRelaunchRepairsInterruptedPortableProjection() async throws {
