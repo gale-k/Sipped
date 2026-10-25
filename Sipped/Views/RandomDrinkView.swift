@@ -10,7 +10,7 @@ struct RandomDrinkView: View {
     @State private var showingFilters: Bool = false
     @State private var selectedCan: Can?
     @State private var rouletteCan: Can?
-    @State private var selectedOccasion: CanOccasion?
+    @State private var selectedOccasion: String?
     @State private var recommendationEvidence: OccasionRecommendationEvidence?
     @State private var isShuffling = false
     @State private var shuffleTask: Task<Void, Never>?
@@ -79,11 +79,10 @@ struct RandomDrinkView: View {
         filter.apply(to: cans)
     }
 
-    private var availableOccasions: [CanOccasion] {
+    private var availableOccasions: [String] {
         // Only offer contexts the user has actually logged, preserving the personal vocabulary of
         // their collection instead of presenting unused presets as if evidence already existed.
-        let used = Set(cans.flatMap(\.displayOccasionTags).compactMap(CanOccasion.init(rawValue:)))
-        return CanOccasion.allCases.filter(used.contains)
+        OccasionRecommendationEngine.loggedOccasions(in: cans.flatMap(\.displayOccasionTags))
     }
 
     private func matchCountText(for count: Int) -> String {
@@ -278,18 +277,21 @@ struct RandomDrinkView: View {
 
                 if !availableOccasions.isEmpty {
                     Divider()
-                    ForEach(availableOccasions) { occasion in
+                    ForEach(availableOccasions, id: \.self) { occasion in
+                        // A newly arrived case variant still represents the selected context.
+                        let isSelected = selectedOccasion.map(OccasionRecommendationEngine.normalisedOccasion)
+                            == OccasionRecommendationEngine.normalisedOccasion(occasion)
                         Button {
-                            selectedOccasion = occasion
+                            if !isSelected { selectedOccasion = occasion }
                         } label: {
-                            Label(occasion.displayName, systemImage: selectedOccasion == occasion ? "checkmark" : occasionIcon(for: occasion))
+                            Label(occasionDisplayName(occasion), systemImage: isSelected ? "checkmark" : occasionIcon(for: occasion))
                         }
                     }
                 }
             } label: {
                 HStack {
                     Label(
-                        selectedOccasion?.displayName ?? "Any Occasion",
+                        selectedOccasion.map(occasionDisplayName) ?? "Any Occasion",
                         systemImage: selectedOccasion.map(occasionIcon) ?? "shuffle"
                     )
                     Spacer()
@@ -300,7 +302,7 @@ struct RandomDrinkView: View {
             }
             .sippedSecondaryAction()
             .accessibilityLabel("Occasion preference")
-            .accessibilityValue(selectedOccasion?.displayName ?? "Any occasion")
+            .accessibilityValue(selectedOccasion.map(occasionDisplayName) ?? "Any occasion")
 
             Text(availableOccasions.isEmpty
                  ? "Log an occasion on a consumed drink to unlock context-aware picks."
@@ -322,6 +324,7 @@ struct RandomDrinkView: View {
                         .textCase(.uppercase)
                         .foregroundStyle(SippedThemeColor.secondaryText)
                     Text(can.name)
+                        .accessibilityIdentifier("random.result.name")
                         .font(.title3.weight(.heavy))
                         .foregroundStyle(SippedThemeColor.primaryText)
                         .lineLimit(2)
@@ -384,20 +387,21 @@ struct RandomDrinkView: View {
     }
 
     @ViewBuilder
-    private func recommendationReason(for occasion: CanOccasion) -> some View {
+    private func recommendationReason(for occasion: String) -> some View {
+        let name = occasionDisplayName(occasion)
         VStack(alignment: .leading, spacing: 5) {
             Label(
-                recommendationEvidence == nil ? "Occasion: \(occasion.displayName)" : "Recommended for \(occasion.displayName)",
+                recommendationEvidence == nil ? "Occasion: \(name)" : "Recommended for \(name)",
                 systemImage: occasionIcon(for: occasion)
             )
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(occasion.tint)
+                .foregroundStyle(occasionPreset(occasion)?.tint ?? SippedThemeColor.accent)
 
             if let evidence = recommendationEvidence {
-                Text("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1))))★ across \(evidence.ratedLogCount) \(occasion.displayName.lowercased()) logs.")
-                    .accessibilityLabel("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1)))) out of 5 across \(evidence.ratedLogCount) \(occasion.displayName.lowercased()) logs.")
+                Text("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1))))★ across \(evidence.ratedLogCount) \(name.lowercased()) logs.")
+                    .accessibilityLabel("Previously rated \(evidence.averageRating.formatted(.number.precision(.fractionLength(1)))) out of 5 across \(evidence.ratedLogCount) \(name.lowercased()) logs.")
             } else {
-                Text("Not enough \(occasion.displayName) history yet, so this pick uses your normal random settings.")
+                Text("Not enough \(name) history yet, so this pick uses your normal random settings.")
             }
 
             Button("Clear Occasion") {
@@ -413,10 +417,18 @@ struct RandomDrinkView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func occasionIcon(for occasion: CanOccasion) -> String {
-        // Occasion symbols are intentionally scoped to the Random picker so the existing tag
-        // presentation remains unchanged throughout logging, details, filters, and statistics.
-        switch occasion {
+    private func occasionPreset(_ occasion: String) -> CanOccasion? {
+        // Legacy presets supply presentation only; custom names remain selectable without one.
+        CanOccasion(rawValue: OccasionRecommendationEngine.normalisedOccasion(occasion))
+    }
+
+    private func occasionDisplayName(_ occasion: String) -> String {
+        occasionPreset(occasion)?.displayName ?? occasion
+    }
+
+    private func occasionIcon(for occasion: String) -> String {
+        // Preserve familiar preset symbols while giving every custom/historical name a fallback.
+        switch occasionPreset(occasion) {
         case .study: "book.fill"
         case .coding: "chevron.left.forwardslash.chevron.right"
         case .gaming: "gamecontroller.fill"
@@ -427,12 +439,13 @@ struct RandomDrinkView: View {
         case .workout: "figure.run"
         case .social: "person.2.fill"
         case .relaxing: "cup.and.saucer.fill"
+        case nil: "tag.fill"
         }
     }
 
     private func randomResultCaption(for can: Can) -> String {
         if let selectedOccasion, recommendationEvidence != nil {
-            return "recommended for \(selectedOccasion.displayName)"
+            return "recommended for \(occasionDisplayName(selectedOccasion))"
         }
         let captions = [
             "the can oracle has spoken",
@@ -586,13 +599,13 @@ struct RandomDrinkView: View {
         recommendationEvidence = nil
         shuffleTask?.cancel()
 
-        let candidateSnapshots = candidates.map(recommendationSnapshot)
-        let historySnapshots = cans.map(recommendationSnapshot)
+        let candidateSnapshots = candidates.map { OccasionRecommendationDrink(can: $0) }
+        let historySnapshots = cans.map { OccasionRecommendationDrink(can: $0) }
         let result = OccasionRecommendationEngine.pick(
             eligible: candidateSnapshots,
             history: historySnapshots,
             occasion: selectedOccasion,
-            excluding: rouletteCan?.backupID
+            excluding: rouletteCan?.persistentModelID
         )
 
         shuffleTask = Task { @MainActor in
@@ -606,7 +619,8 @@ struct RandomDrinkView: View {
 
             guard !Task.isCancelled else { return }
             selectedCan = result.flatMap { result in
-                candidates.first { $0.backupID == result.drinkID }
+                // Resolve the exact selected row, even when several legacy records share a UUID.
+                candidates.first { $0.persistentModelID == result.drinkID }
             } ?? candidates.randomElement()
             recommendationEvidence = result?.evidence
             rouletteCan = selectedCan
@@ -614,16 +628,6 @@ struct RandomDrinkView: View {
             shuffleTask = nil
             SippedHaptics.notification(.success)
         }
-    }
-
-    private func recommendationSnapshot(for can: Can) -> OccasionRecommendationDrink {
-        // backupID is stable across launches and exports, unlike SwiftData's store-local identifier.
-        OccasionRecommendationDrink(
-            id: can.backupID,
-            name: can.name,
-            occasions: Set(can.displayOccasionTags.compactMap(CanOccasion.init(rawValue:))),
-            rating: can.rating
-        )
     }
 
     private func cancelShuffle(clearingResult: Bool = false) {

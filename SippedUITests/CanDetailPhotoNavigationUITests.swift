@@ -855,6 +855,99 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
     }
 
+    func testOrdinaryRandomRerollsAndOpensDistinctLegacyDuplicateRecords() {
+        assertRandomDuplicateRerolls(occasion: nil)
+    }
+
+    func testContextualRandomRerollsAndOpensDistinctLegacyDuplicateRecords() {
+        assertRandomDuplicateRerolls(occasion: "Gaming")
+    }
+
+    func testRandomOffersCurrentAndCustomOccasionsWithEvidenceFallbackAndClear() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "random-occasions-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "random-string-occasions"
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        app.buttons["Choose a random drink"].tap()
+        XCTAssertTrue(app.navigationBars["Random"].waitForExistence(timeout: 5))
+
+        for occasion in ["Gaming", "Late shift", "First time"] {
+            let picker = app.buttons["Occasion preference"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 5))
+            picker.tap()
+            XCTAssertEqual(app.buttons.matching(identifier: "Gaming").count, 1)
+            XCTAssertTrue(app.buttons["Late shift"].exists)
+            XCTAssertFalse(app.buttons["Workout"].exists, "Unused presets are not logged occasions.")
+            app.buttons[occasion].tap()
+            XCTAssertEqual(picker.value as? String, occasion)
+            app.buttons["Pick a Drink"].tap()
+            XCTAssertTrue(app.buttons["Reroll"].waitForExistence(timeout: 8))
+
+            // Current/custom names receive the same two-log evidence; a single-log occasion
+            // stays selected but must explain its ordinary-random fallback instead.
+            let explanation = occasion == "First time"
+                ? "Not enough First time history yet, so this pick uses your normal random settings."
+                : "Recommended for \(occasion)"
+            let reason = app.staticTexts[explanation]
+            scrollToElement(reason, in: app)
+            XCTAssertTrue(reason.exists)
+            if occasion == "Late shift" {
+                keepScreenshot(named: "Random custom occasion recommendation", from: app)
+            }
+            app.buttons["Clear Occasion"].tap()
+            let resetPicker = app.buttons["Occasion preference"]
+            scrollToElement(resetPicker, in: app)
+            XCTAssertEqual(resetPicker.value as? String, "Any occasion")
+            XCTAssertTrue(app.buttons["Pick a Drink"].exists)
+        }
+    }
+
+    private func assertRandomDuplicateRerolls(occasion: String?) {
+        let app = XCUIApplication()
+        // Every run has an isolated fixture store; no real collection or previously tested row
+        // can widen the two-record pool and hide the original empty-pool crash.
+        app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
+        app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "random-duplicates-\(UUID().uuidString)"
+        app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "random-duplicate-identities"
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        let random = app.buttons["Choose a random drink"]
+        XCTAssertTrue(random.waitForExistence(timeout: 8))
+        random.tap()
+        XCTAssertTrue(app.navigationBars["Random"].waitForExistence(timeout: 5))
+
+        if let occasion {
+            app.buttons["Occasion preference"].tap()
+            app.buttons[occasion].tap()
+        }
+        app.buttons["Pick a Drink"].tap()
+        XCTAssertTrue(app.buttons["Reroll"].waitForExistence(timeout: 8))
+        let name = app.staticTexts["random.result.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(["Random Twin", "RANDOM TWIN"].contains(name.label))
+
+        for _ in 0..<3 {
+            let expectedName = name.label == "Random Twin" ? "RANDOM TWIN" : "Random Twin"
+            app.buttons["Reroll"].tap()
+            // The animation may briefly display either twin. Wait for both the final name and
+            // final actions so a transient roulette frame cannot satisfy the regression check.
+            let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.buttons["Reroll"].exists && name.exists && name.label == expectedName
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 8), .completed)
+            if let occasion {
+                XCTAssertTrue(app.staticTexts["Recommended for \(occasion)"].exists)
+            }
+        }
+
+        let selectedName = name.label
+        app.buttons["Open"].tap()
+        XCTAssertTrue(app.buttons["Previous drink"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[selectedName].exists)
+    }
+
     func testContextInsightsKeepsAdjacentAndSimilarNavigationInsideItsSheet() {
         let app = launchContextInsightsFixture()
         app.tabBars.buttons["Stats"].tap()

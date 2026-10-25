@@ -18,6 +18,13 @@ decodable without making older backup formats restorable.
 
 Renaming or deleting a context preset does not rewrite historical drinks. Add/edit drink forms can select or remove catalogue values, and continue showing an assigned historical value even when its preset no longer exists.
 
+Random's occasion picker uses names saved on drinks in the selected brand scope, including custom
+and historical names whose presets no longer exist. Matching ignores letter case and surrounding
+whitespace, so current `Gaming` and legacy `gaming` logs contribute to the same occasion. Distinct
+renamed values keep separate histories. At least two rated logs are needed for a contextual
+recommendation; otherwise Random keeps the chosen occasion and explains its ordinary fallback.
+Selecting or clearing an occasion never changes the saved tags.
+
 ## Defaults
 
 `Settings → Defaults` requires an explicit enabled-brand choice before showing either group. Overall

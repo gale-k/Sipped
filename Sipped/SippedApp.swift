@@ -386,6 +386,8 @@ enum SippedUITestConfiguration {
                 "packaging-variants",
                 "photo-navigation",
                 "route-owner-navigation",
+                "random-duplicate-identities",
+                "random-string-occasions",
                 "context-insights-navigation",
                 "taste-dna",
                 "rating-prediction",
@@ -556,6 +558,8 @@ enum SippedUITestConfiguration {
             "packaging-variants",
             "photo-navigation",
             "route-owner-navigation",
+            "random-duplicate-identities",
+            "random-string-occasions",
             "context-insights-navigation",
             "taste-dna",
             "rating-prediction",
@@ -672,6 +676,27 @@ enum SippedUITestConfiguration {
         }
         if fixture == "route-owner-navigation" {
             installRouteOwnerNavigationFixture(in: context, brandIDRaw: auroraID)
+            try context.saveWithRollback()
+            return
+        }
+        if ["random-duplicate-identities", "random-string-occasions"].contains(fixture) {
+            // Two legacy records share a backup ID and normalised name. Both qualify for Gaming,
+            // allowing ordinary and weighted rerolls to exercise the same duplicate-ID collection.
+            let backupID = UUID(uuidString: "64000000-0000-4000-8000-000000000001")!
+            for (index, name) in ["Random Twin", "RANDOM TWIN"].enumerated() {
+                // The string fixture mixes current/legacy casing and a custom context. One extra
+                // tag has only one rated log, exercising the honest fallback explanation too.
+                let occasions = fixture == "random-string-occasions"
+                    ? (index == 0 ? ["Gaming", "Late shift", "First time"] : ["gaming", "Late shift"])
+                    : [CanOccasion.gaming.rawValue]
+                context.insert(Can(
+                    backupID: backupID,
+                    name: name,
+                    brandIDRaw: auroraID,
+                    rating: 4,
+                    occasionTags: occasions
+                ))
+            }
             try context.saveWithRollback()
             return
         }
