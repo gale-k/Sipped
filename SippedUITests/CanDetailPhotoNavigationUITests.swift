@@ -535,6 +535,55 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[savedStory].waitForExistence(timeout: 5))
     }
 
+    func testStoryConflictPreservesDraftOnBackAndRequiresExplicitKeepMine() {
+        let app = openStoryConflict()
+        keepScreenshot(named: "can-story-conflict-review", from: app)
+        app.buttons["Back"].tap()
+        let editor = app.textViews["Can story"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, "My unsaved story.")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Review Story Changes"].waitForExistence(timeout: 5))
+        app.buttons["Keep Mine"].tap()
+        XCTAssertTrue(app.navigationBars["Review Story Changes"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["My unsaved story."].waitForExistence(timeout: 5))
+        XCTAssertFalse(editor.exists)
+        XCTAssertTrue(app.staticTexts["can-detail.secondary-content-ready"].exists)
+    }
+
+    func testStoryConflictUseLatestPreservesTheNewerSavedVersion() {
+        let app = openStoryConflict()
+        app.buttons["Use Latest"].tap()
+        XCTAssertTrue(app.navigationBars["Review Story Changes"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["A newer saved story."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textViews["Can story"].exists)
+        XCTAssertFalse(app.staticTexts["My unsaved story."].exists)
+        XCTAssertTrue(app.staticTexts["can-detail.secondary-content-ready"].exists)
+    }
+
+    private func openStoryConflict() -> XCUIApplication {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001",
+            remoteStoryChange: "overlap"
+        )
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+        let emptyStory = app.staticTexts["Add the story printed on the back of this can"]
+        scrollToElement(emptyStory, in: app)
+        emptyStory.tap()
+        let editor = app.textViews["Can story"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        // The fixture commits a newer story immediately before Save evaluates this older draft.
+        editor.tap()
+        editor.typeText("My unsaved story.")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Review Story Changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["My unsaved story."].exists)
+        XCTAssertTrue(app.staticTexts["A newer saved story."].exists)
+        XCTAssertTrue(app.buttons["Keep Mine"].isHittable)
+        XCTAssertTrue(app.buttons["Use Latest"].isHittable)
+        return app
+    }
+
     func testSavedCoreEditImmediatelyReplacesThePublishedDetailSnapshot() {
         let app = launchPhotoFixture(
             routeCanID: "61000000-0000-4000-8000-000000000001"
@@ -918,13 +967,15 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
     private func launchPhotoFixture(
         headerLayout: String? = nil,
         routeCanID: String? = nil,
-        galleryVariant: String? = nil
+        galleryVariant: String? = nil,
+        remoteStoryChange: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
         app.launchEnvironment["SIPPED_TEST_SESSION_ID"] = "issue-132-\(UUID().uuidString)"
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "photo-navigation"
         app.launchEnvironment["SIPPED_TEST_PHOTO_GALLERY"] = galleryVariant
+        app.launchEnvironment["SIPPED_TEST_STORY_REMOTE_CHANGE"] = remoteStoryChange
         if let routeCanID {
             app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] =
                 "sipped://v1/brand/\(fixtureBrandID)/drink/\(routeCanID)"

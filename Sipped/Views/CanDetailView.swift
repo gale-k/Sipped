@@ -620,8 +620,7 @@ struct CanDetailView: View {
         }) {
             CanStoryEditorView(
                 can: can,
-                family: storySharingFamily,
-                packagingLinks: packagingLinks
+                family: storySharingFamily
             )
         }
         .canPhotoViewerPresentation(

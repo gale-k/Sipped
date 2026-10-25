@@ -117,6 +117,28 @@ The form re-fetches before applying **Keep Mine**, so another import that arrive
 sheet is open is included in the final merge. Favourite, shelf and other fields owned by different
 editors are not part of the form snapshot and are never overwritten by a can-form save.
 
+## Can Story editor conflicts
+
+The separate story editor captures the opening text and packaging-sharing choice as detached
+values. An untouched draft stays unchanged even if a newer story arrives. Save reads the current
+record by `syncID` in a fresh context; it compares actual story/sharing values because story edits
+do not advance the Can form's revision. Unrelated changes to notes, ratings or other fields remain
+outside the story write.
+
+Different saved values open **Review Story Changes**, showing **Mine** and **Latest Saved**:
+
+- **Keep Mine** replaces only the exact saved version that was reviewed. Another change while the
+  review is open requires another review.
+- **Use Latest** discards the draft without writing to the saved record.
+- **Back** preserves the draft for further editing.
+
+An equal concurrent value requires no write. A deleted Can is not recreated, and a changed brand
+or packaging family blocks the save until the editor is reopened. Shared-story projections commit
+together in a private context, so a failed save leaves the family and every package unchanged and
+the draft available for retry. Unfinished changes in the observed context must be saved first.
+These checks protect changes already saved in the local store; they do not claim to resolve an
+edit that has not yet arrived from another device through CloudKit.
+
 ## Delete versus edit
 
 Delete wins:

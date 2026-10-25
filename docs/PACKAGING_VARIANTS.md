@@ -45,6 +45,11 @@ variants** for a resolved family; enabling it stores one family story, updates e
 and makes later assignments inherit it. Disabling sharing preserves the last copied story on every
 package so subsequent edits can diverge without erasing text.
 
+The story editor checks the current saved text and sharing choice before committing. Concurrent
+changes require [explicit story review](ICLOUD_SYNC_RECONCILIATION.md#can-story-editor-conflicts),
+and the family plus all package copies commit together. A changed packaging family cannot silently
+redirect an open story draft to a different family.
+
 Each linked `Can` remains a separate physical package and may differ in:
 
 - photo, texture and temperature;
