@@ -2866,56 +2866,35 @@ struct CanFormView: View {
 
     private func deleteCan() {
         endTextInputSession()
-        let deletedActivity = can.map {
-            TrackingActivityEvent(
-                brandID: $0.resolvedBrandID,
-                backupID: $0.backupID,
-                kind: .deleted,
-                drinkNameSnapshot: $0.name,
-                statusRaw: $0.status.rawValue
-            )
-        }
 
         if let onDeletePreparation {
             // The parent mounts a model-free replacement before invoking this operation. Keeping
             // the actual delete synchronous makes its success or failure unambiguous to that parent.
             isPreparingExternalDeletion = true
             onDeletePreparation {
-                performCanDeletion(deletedActivity: deletedActivity)
+                performCanDeletion()
             }
             return
         }
 
-        if let errorMessage = performCanDeletion(deletedActivity: deletedActivity) {
+        if let errorMessage = performCanDeletion() {
             saveError = errorMessage
         }
     }
 
-    private func performCanDeletion(deletedActivity: TrackingActivityEvent?) -> String? {
+    private func performCanDeletion() -> String? {
+        let deletionEvents: [TrackingActivityEvent]
         do {
-            // A local delete intentionally wins over a remote edit. Fetching by immutable syncID
-            // ensures the latest merged row is deleted, while an already-remote-deleted row stays
-            // absent and is never recreated from the form's stale model reference.
-            let current = try editSession.flatMap { try persistedCan(syncID: $0.syncID) }
-            if let current {
-                ThumbnailCache.invalidate(for: current.persistentModelID)
-                try ExpeditionStore.invalidateAssociations(targeting: [current], context: modelContext)
-                // The inactive assignment remains as a CloudKit tombstone while the physical can
-                // deletion continues to use its established independent identity path.
-                PackagingVariantStore.unassign(can: current, links: packagingLinks)
-                try CanPhotoGalleryStore.removeGallery(
-                    for: current.syncID,
-                    in: modelContext
-                )
-                try CanVoiceNoteStore.removeRows(for: current.syncID, in: modelContext)
-                modelContext.delete(current)
-            }
-            try modelContext.saveWithRollback()
+            // The opening session retains identity even after remote deletion. The shared store
+            // fetches current values and returns activity only for records it actually deletes.
+            deletionEvents = try CanDeletionStore.delete(
+                .records(editSession.map { [$0.syncID] } ?? []), in: modelContext
+            )
         } catch {
             return error.localizedDescription
         }
-        if let deletedActivity {
-            Task { try? await TrackingActivityStore.shared.record(deletedActivity) }
+        for event in deletionEvents {
+            Task { try? await TrackingActivityStore.shared.record(event) }
         }
         dismissAfterTextInputSettles {
             onDelete?()

@@ -547,36 +547,6 @@ struct SettingsView: View {
                         )
                     }
                 }
-                .confirmationDialog(
-                    "Delete your whole collection?",
-                    isPresented: $showingCollectionDeleteWarning,
-                    titleVisibility: .visible
-                ) {
-                    Button("Export ZIP Backup First") {
-                        exportCollectionBeforeDeletion()
-                    }
-                    Button("Continue to Delete", role: .destructive) {
-                        showingCollectionDeleteFinalConfirmation = true
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This will remove \(collectionDeleteSummary). Export first if there is any chance you might want this collection back.")
-                }
-                .confirmationDialog(
-                    "Final warning",
-                    isPresented: $showingCollectionDeleteFinalConfirmation,
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete Entire Collection", role: .destructive) {
-                        deleteEntireCollection()
-                    }
-                    Button("Export ZIP Backup First") {
-                        exportCollectionBeforeDeletion()
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values. Apple Health entries are kept and can be managed separately in Settings → Apple Health on your iPhone.")
-                }
                 .overlay {
                     if pendingBackupRestore == nil,
                        let progress = backupRestoreProgressRelay.progress {
@@ -1510,7 +1480,8 @@ struct SettingsView: View {
 
                 SippedSettingsSection(
                     title: "Issue",
-                    subtitle: "The most recent backup action needs attention"
+                    // This card also reports a rolled-back collection deletion.
+                    subtitle: "The most recent data action needs attention"
                 ) {
                     SippedSettingsContentCard {
                         exportErrorSettingsContent
@@ -1528,6 +1499,38 @@ struct SettingsView: View {
                 // direct hierarchy because its only operation permanently deletes stored data.
                 dangerZoneCard
             }
+        }
+        // Present from the visible destination. A confirmation attached to the Settings root
+        // cannot appear while Data Management is pushed above that root in the navigation stack.
+        .confirmationDialog(
+            "Delete your whole collection?",
+            isPresented: $showingCollectionDeleteWarning,
+            titleVisibility: .visible
+        ) {
+            Button("Export ZIP Backup First") {
+                exportCollectionBeforeDeletion()
+            }
+            Button("Continue to Delete", role: .destructive) {
+                showingCollectionDeleteFinalConfirmation = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This will remove \(collectionDeleteSummary). Export first if there is any chance you might want this collection back.")
+        }
+        .confirmationDialog(
+            "Final warning",
+            isPresented: $showingCollectionDeleteFinalConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Entire Collection", role: .destructive) {
+                deleteEntireCollection()
+            }
+            Button("Export ZIP Backup First") {
+                exportCollectionBeforeDeletion()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This cannot be undone inside Sipped. It deletes every drink and tag currently in the app, including photos, ratings, dates, notes, shelves, contexts, and custom values. Apple Health entries are kept and can be managed separately in Settings → Apple Health on your iPhone.")
         }
     }
 
@@ -2072,32 +2075,9 @@ struct SettingsView: View {
 
     private func deleteEntireCollection() {
         do {
-            let cansToDelete = try modelContext.fetch(FetchDescriptor<Can>())
-            let tagsToDelete = try modelContext.fetch(FetchDescriptor<Tag>())
-            try ExpeditionStore.invalidateAssociations(
-                targeting: cansToDelete,
-                context: modelContext
-            )
-
-            for can in cansToDelete {
-                resolveCanFaults(can)
-                // The persisted thumbnail cache mirrors photoData, so collection wipes remove cached image files too.
-                ThumbnailCache.invalidate(for: can.persistentModelID)
-                _ = can.replacePhotoData(with: nil)
-                can.flavourTags.removeAll()
-                can.editionTags.removeAll()
-                can.specialTags.removeAll()
-            }
-
-            for can in cansToDelete {
-                try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
-                try CanVoiceNoteStore.removeRows(for: can.syncID, in: modelContext)
-                modelContext.delete(can)
-            }
-            for tag in tagsToDelete {
-                modelContext.delete(tag)
-            }
-            try modelContext.saveWithRollback()
+            // The entire drink/tag graph commits once. Never clear live photos or relationships
+            // before a later attachment fetch has had a chance to fail.
+            try CanDeletionStore.delete(.entireCollection, in: modelContext)
             exportURL = nil
             exportDocument = nil
             selectedEditionID = nil
@@ -2105,27 +2085,6 @@ struct SettingsView: View {
         } catch {
             exportError = error.localizedDescription
         }
-    }
-
-    private func resolveCanFaults(_ can: Can) {
-        _ = can.name
-        _ = can.status
-        _ = can.notes
-        _ = can.rating
-        _ = can.tasteRating
-        _ = can.canDesignRating
-        _ = can.chaosRating
-        _ = can.emotionalAttachmentRating
-        _ = can.dateAdded
-        _ = can.dateBought
-        _ = can.dateDrank
-        _ = can.customPrice
-        _ = can.customSugarGrams
-        _ = can.shelfNames
-        _ = can.contextTags
-        _ = can.temperature
-        _ = can.size
-        _ = can.buyAgain
     }
 
     private func generateExport(

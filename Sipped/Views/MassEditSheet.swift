@@ -517,24 +517,13 @@ struct MassEditSheet: View {
     }
 
     private func deleteSelectedCans() {
-        let deletionEvents = selectedCans.map {
-            TrackingActivityEvent(
-                brandID: $0.resolvedBrandID,
-                backupID: $0.backupID,
-                kind: .deleted,
-                drinkNameSnapshot: $0.name,
-                statusRaw: $0.status.rawValue
-            )
-        }
+        let deletionEvents: [TrackingActivityEvent]
         do {
-            try ExpeditionStore.invalidateAssociations(targeting: selectedCans, context: modelContext)
-            for can in selectedCans {
-                ThumbnailCache.invalidate(for: can.persistentModelID)
-                try CanPhotoGalleryStore.removeGallery(for: can.syncID, in: modelContext)
-                try CanVoiceNoteStore.removeRows(for: can.syncID, in: modelContext)
-                modelContext.delete(can)
-            }
-            try modelContext.saveWithRollback()
+            // Resolve these exact physical identities in a private transaction; failed attachment
+            // reads leave the selected models and unrelated edits untouched for a safe retry.
+            deletionEvents = try CanDeletionStore.delete(
+                .records(selectedCans.map(\.syncID)), in: modelContext
+            )
         } catch {
             saveError = error.localizedDescription
             return
