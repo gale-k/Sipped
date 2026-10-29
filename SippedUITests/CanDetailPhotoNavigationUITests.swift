@@ -661,6 +661,165 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func testFailedDeletionKeepsPhotoAcrossRelaunchAndAllowsRetry() {
+        let app = launchPhotoFixture(
+            routeCanID: "61000000-0000-4000-8000-000000000001",
+            deleteFailureOnce: true
+        )
+        func confirmDeletion() {
+            let edit = app.buttons["Edit"]
+            XCTAssertTrue(edit.waitForExistence(timeout: 8))
+            edit.tap()
+            let delete = app.buttons["Delete Can"]
+            scrollToElement(delete, in: app)
+            delete.tap()
+            let confirmation = app.alerts["Delete this can?"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Delete Can"].tap()
+        }
+
+        // The injected error occurs after the actual transaction has staged attachment and can
+        // deletion. The real parent/detail error handoff must restore a usable surviving screen.
+        confirmDeletion()
+        let failure = app.alerts["Could not save changes"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 8))
+        XCTAssertTrue(failure.staticTexts[
+            "The deletion could not finish. No drinks were deleted. Please try again."
+        ].exists)
+        keepScreenshot(named: "Issue 322 - Deletion failed safely", from: app)
+        failure.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["Photo of Alpha Portrait"].waitForExistence(timeout: 8))
+
+        // Relaunch the same isolated store so a surviving in-memory model cannot hide a partial
+        // persisted deletion. Opening the gallery also proves the original image bytes survived.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.otherElements["sipped.ready"].waitForExistence(timeout: 20))
+        let photo = app.buttons["Photo of Alpha Portrait"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        XCTAssertTrue(app.images["can-photo-viewer.image"].firstMatch.waitForExistence(timeout: 8))
+        keepScreenshot(named: "Issue 322 - Preserved photo after relaunch", from: app)
+        app.buttons["can-photo-viewer.close"].tap()
+
+        confirmDeletion()
+        XCTAssertTrue(app.staticTexts["Bravo Landscape"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Alpha Portrait"].exists)
+        XCTAssertEqual(app.state, .runningForeground)
+        keepScreenshot(named: "Issue 322 - Successful deletion retry", from: app)
+    }
+
+    func testBulkDeletionFailureKeepsSelectionAndAllowsRetry() {
+        let app = launchPhotoFixture(deleteFailureOnce: true)
+        // Selection actions appear only after the collection's derived records have loaded.
+        XCTAssertTrue(app.staticTexts["Alpha Portrait"].waitForExistence(timeout: 8))
+        let overflow = app.buttons["collection-toolbar.overflow"]
+        XCTAssertTrue(overflow.waitForExistence(timeout: 8))
+        overflow.tap()
+        let selectDrinks = app.buttons["Select Drinks"]
+        XCTAssertTrue(selectDrinks.waitForExistence(timeout: 5))
+        selectDrinks.tap()
+        for (suffix, name) in [("001", "Alpha Portrait"), ("002", "Bravo Landscape")] {
+            let card = app.buttons["brand-collection.record.61000000-0000-4000-8000-000000000\(suffix)"]
+            scrollToElement(card, in: app)
+            card.staticTexts[name].tap()
+        }
+        app.buttons["Mass Edit"].tap()
+        let delete = app.buttons["Delete Selected Cans"]
+        scrollToElement(delete, in: app)
+        delete.tap()
+        app.buttons["Delete Permanently"].tap()
+
+        // A failure must keep the batch editor and its selection available for the same retry.
+        let failure = app.alerts["Could not save changes"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 8))
+        keepScreenshot(named: "Issue 322 - Bulk deletion failed safely", from: app)
+        failure.buttons["OK"].tap()
+        XCTAssertTrue(app.navigationBars["Mass Edit"].exists)
+        delete.tap()
+        app.buttons["Delete Permanently"].tap()
+
+        // The collection observes the private context's commit and drops both selected records.
+        XCTAssertTrue(app.staticTexts["Charlie Portrait"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Alpha Portrait"].exists)
+        XCTAssertFalse(app.staticTexts["Bravo Landscape"].exists)
+        keepScreenshot(named: "Issue 322 - Bulk deletion retry refreshed collection", from: app)
+    }
+
+    func testEntireCollectionDeletionFailureKeepsRecordsAndAllowsRetry() {
+        let app = launchPhotoFixture(deleteFailureOnce: true)
+        app.buttons["Settings"].firstMatch.tap()
+        let dataManagement = app.buttons["settings.data-management.open"]
+        scrollToElement(dataManagement, in: app)
+        dataManagement.tap()
+        let dangerZone = app.buttons["Danger Zone"]
+        scrollToElement(dangerZone, in: app)
+        dangerZone.tap()
+        // Settings combines the action title and live collection count into its accessible label.
+        let delete = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Delete Entire Collection,")
+        ).firstMatch
+
+        func confirmDeletion() {
+            scrollToElement(delete, in: app)
+            delete.tap()
+            let firstConfirmation = app.sheets["Delete your whole collection?"]
+            XCTAssertTrue(firstConfirmation.waitForExistence(timeout: 5))
+            firstConfirmation.buttons["Continue to Delete"].tap()
+            // The confirmation dialog and underlying Settings button share a title.
+            let finalConfirmation = app.sheets["Final warning"]
+            XCTAssertTrue(finalConfirmation.waitForExistence(timeout: 5))
+            finalConfirmation.buttons["Delete Entire Collection"].tap()
+            XCTAssertTrue(finalConfirmation.waitForNonExistence(timeout: 5))
+        }
+        confirmDeletion()
+        let failure = app.staticTexts[
+            "The deletion could not finish. No drinks were deleted. Please try again."
+        ]
+        XCTAssertTrue(failure.waitForExistence(timeout: 8))
+        XCTAssertTrue(delete.isEnabled)
+        XCTAssertTrue(app.staticTexts["4 drinks and 0 tags"].exists)
+        keepScreenshot(named: "Issue 322 - Collection deletion failed safely", from: app)
+
+        confirmDeletion()
+        // A live disabled action and zero count prove Settings refreshed after the private save.
+        XCTAssertTrue(app.staticTexts["0 drinks and 0 tags"].waitForExistence(timeout: 8))
+        XCTAssertFalse(delete.isEnabled)
+        XCTAssertFalse(failure.exists)
+        keepScreenshot(named: "Issue 322 - Collection deletion retry refreshed Settings", from: app)
+    }
+
+    func testCollectionDeletionBackupFirstCanBeCancelledWithoutDeleting() {
+        let app = launchPhotoFixture()
+        app.buttons["Settings"].firstMatch.tap()
+        let dataManagement = app.buttons["settings.data-management.open"]
+        scrollToElement(dataManagement, in: app)
+        dataManagement.tap()
+        let dangerZone = app.buttons["Danger Zone"]
+        scrollToElement(dangerZone, in: app)
+        dangerZone.tap()
+        let delete = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Delete Entire Collection,")
+        ).firstMatch
+        scrollToElement(delete, in: app)
+        delete.tap()
+        let confirmation = app.sheets["Delete your whole collection?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Export ZIP Backup First"].tap()
+
+        // The relocated warning must still offer a usable system save panel. Cancelling that
+        // panel must return to the unchanged collection instead of advancing to deletion.
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.sheets["Final warning"].exists)
+        keepScreenshot(named: "Issue 322 - Backup first save panel", from: app)
+        // The iOS 26 Files exporter uses interactive dismissal instead of a Cancel button.
+        app.navigationBars.containing(.button, identifier: "Save").firstMatch.swipeDown()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["4 drinks and 0 tags"].waitForExistence(timeout: 8))
+        XCTAssertTrue(delete.isEnabled)
+    }
+
     func testCompactHeaderFitsPhotosAndClearsOldIdentity() {
         let app = launchPhotoFixture(headerLayout: "compact")
         let alphaCard = app.staticTexts["Alpha Portrait"]
@@ -1061,7 +1220,8 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         headerLayout: String? = nil,
         routeCanID: String? = nil,
         galleryVariant: String? = nil,
-        remoteStoryChange: String? = nil
+        remoteStoryChange: String? = nil,
+        deleteFailureOnce: Bool = false
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SIPPED_UI_TESTING"] = "1"
@@ -1069,6 +1229,9 @@ final class CanDetailPhotoNavigationUITests: XCTestCase {
         app.launchEnvironment["SIPPED_TEST_BRAND_FIXTURE"] = "photo-navigation"
         app.launchEnvironment["SIPPED_TEST_PHOTO_GALLERY"] = galleryVariant
         app.launchEnvironment["SIPPED_TEST_STORY_REMOTE_CHANGE"] = remoteStoryChange
+        if deleteFailureOnce {
+            app.launchEnvironment["SIPPED_TEST_CAN_DELETE_FAILURE"] = "once"
+        }
         if let routeCanID {
             app.launchEnvironment["SIPPED_TEST_ROUTE_URL"] =
                 "sipped://v1/brand/\(fixtureBrandID)/drink/\(routeCanID)"

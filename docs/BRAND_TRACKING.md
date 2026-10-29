@@ -82,7 +82,9 @@ Status changes remain reversible and do not destroy historical metadata.
 - Unknown brands use their preserved raw identifier rather than a guessed display name.
 - Catalogue or activity-file failure never changes the SwiftData record.
 - Duplicate stable IDs never select an arbitrary record for navigation, edit, replacement or delete.
-- Deleting a record invalidates expedition links by stable backup ID before the save commits.
+- Deleting a record invalidates expedition links by physical `Can.syncID` in the same
+  transaction as its media and record deletion. Failed deletions preserve the whole graph;
+  see [Drink deletion transactions](DELETION_TRANSACTIONS.md).
 
 ## Verification
 
