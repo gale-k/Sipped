@@ -30,6 +30,10 @@ nonisolated struct AppNavigationRequest: Codable, Equatable, Hashable, Sendable 
 
   static let fridge = AppNavigationRequest(selectedTab: .home, scope: .allEnabled)
 
+  static func smartShelf(_ id: UUID) -> AppNavigationRequest {
+    AppNavigationRequest(selectedTab: .home, scope: .allEnabled, path: [.smartShelf(id)])
+  }
+
   static func collection(_ brandID: BrandID) -> AppNavigationRequest {
     AppNavigationRequest(
       selectedTab: .home,
@@ -347,7 +351,9 @@ nonisolated enum AppRouteValidator {
       return tab == .home ? nil : .unsupportedDestination
     case .wishlist:
       return tab == .home ? nil : .unsupportedDestination
-    case .allEnabledCollection:
+    case .allEnabledCollection, .smartShelf:
+      // Shelf availability is observed by its destination, so a cold-launch hydration gap can
+      // recover in place instead of being acknowledged as a permanently missing entity.
       return tab == .home ? nil : .unsupportedDestination
     case .catalogueDrink(let key):
       return tab == .home && inventory.catalogueDrinks.contains(key)
@@ -490,6 +496,13 @@ nonisolated enum AppRouteValidator {
           switch route {
           case .drink, .catalogueDrink: return true
           default: return false
+          }
+        }
+      case (.smartShelf, .allEnabled):
+        return path.dropFirst().allSatisfy { route in
+          switch route {
+          case .drink, .catalogueDrink: true
+          default: false
           }
         }
       case (.wishlist(let rootBrandID), .brand(let scopeBrandID))
@@ -770,6 +783,10 @@ nonisolated enum AppRouteURLCodec {
         path: [.allEnabledCollection]
       )
     }
+    if destination.count == 2, destination[0] == "smart-shelf" {
+      guard let id = UUID(uuidString: destination[1]) else { throw AppRouteURLCodecError.invalidIdentifier }
+      return .smartShelf(id)
+    }
     if destination == ["settings"] {
       return AppNavigationRequest(selectedTab: .settings, scope: .allEnabled)
     }
@@ -948,6 +965,10 @@ nonisolated enum AppRouteURLCodec {
     }
 
     if request.scope == .allEnabled {
+      if request.selectedTab == .home, request.path.count == 1,
+         case .smartShelf(let id) = request.path[0] {
+        return ["global", "smart-shelf", id.uuidString.lowercased()]
+      }
       if request.path.isEmpty {
         switch request.selectedTab {
         case .home: return ["global", "home"]

@@ -291,7 +291,7 @@ final class SmartShelfTests: XCTestCase {
 
   func testFutureDefinitionsRetainOpaquePayloadAndCannotApply() throws {
     var shelf = try definition()
-    shelf.criteriaData = Data("{\"version\":2,\"newRules\":[\"opaque\"]}".utf8)
+    shelf.criteriaData = Data("{\"version\":\(SmartShelfCriteria.currentVersion + 1),\"newRules\":[\"opaque\"]}".utf8)
     let mutation = try row(shelf)
     XCTAssertNil(mutation.definition?.criteria)
     let container = try SippedStoreConfiguration.makeV10TestContainer()
@@ -307,7 +307,7 @@ final class SmartShelfTests: XCTestCase {
   func testBackupReimportIntoOriginalStorePreservesEventIdentityAndFutureBytes() async throws {
     let container = try SippedStoreConfiguration.makeV10TestContainer()
     var shelf = try definition()
-    shelf.criteriaData = Data("{\"version\":2,\"newRules\":[\"retain exactly\"]}".utf8)
+    shelf.criteriaData = Data("{\"version\":\(SmartShelfCriteria.currentVersion + 1),\"newRules\":[\"retain exactly\"]}".utf8)
     try SmartShelfStore.save(shelf, in: container.mainContext)
     shelf.name = "Renamed future recipe"
     try SmartShelfStore.save(shelf, in: container.mainContext)
@@ -372,7 +372,9 @@ final class SmartShelfTests: XCTestCase {
       old.mainContext.insert(can)
       try old.mainContext.save()
     }
-    let shelf = try definition()
+    var shelf = try definition()
+    // Pin metadata shares the opaque definition across migration and a real store relaunch.
+    shelf.fridgePinOrder = 0
     do {
       let migrated = try SippedStoreConfiguration.makeV10LocalApplicationContainer(at: url)
       XCTAssertEqual(try migrated.mainContext.fetch(FetchDescriptor<Can>()).map(\.syncID), [canID])
@@ -393,7 +395,9 @@ final class SmartShelfTests: XCTestCase {
       layout: .defaultDocument(preferences: environment().preferences), defaults: defaults)
     _ = try SippedV4PortablePreferencesCopy.copy(portable, to: source)
     let before = try SippedV4VerificationSnapshot.capture(from: source)
-    let shelf = try definition()
+    var shelf = try definition()
+    // Managed copy/verification must retain portable pin metadata as well as criteria bytes.
+    shelf.fridgePinOrder = 1
     try SmartShelfStore.save(shelf, in: source.mainContext)
     let snapshot = try await SippedV4AdoptionSnapshot.captureForLaunch(from: source)
     XCTAssertNotEqual(before.combinedHash, snapshot.verification.combinedHash)
@@ -412,6 +416,8 @@ final class SmartShelfTests: XCTestCase {
     source.mainContext.insert(tag)
     try source.mainContext.save()
     var shelf = try definition(scope: .brand(.monsterEnergy))
+    // Exercise actual ZIP merge/replace with a pin, including legacy archives without shelf intent.
+    shelf.fridgePinOrder = 2
     shelf.criteriaData = try environment().capture(scope: .brand(.monsterEnergy), query: "",
       filter: .init(flavourTokens: [.init(brandID: .monsterEnergy, name: "Citrus")])).encoded()
     try SmartShelfStore.save(shelf, in: source.mainContext)

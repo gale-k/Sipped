@@ -16,7 +16,7 @@ nonisolated struct SmartShelfPackagingReference: Codable, Hashable, Sendable {
 }
 
 nonisolated struct SmartShelfCriteria: Codable, Equatable, Sendable {
-  static let currentVersion = 1
+  static let currentVersion = 2
   var version = currentVersion
   var scope: BrandScope
   var query: String
@@ -28,6 +28,8 @@ nonisolated struct SmartShelfCriteria: Codable, Equatable, Sendable {
   var minimumRating: Double = 0
   var dateDrankAfter: Date?
   var dateDrankBefore: Date?
+  // Absent on v1 recipes; their inclusive After/whole-day Before semantics remain unchanged.
+  var rollingDateRule: SmartShelfDateRule?
   var favouritesOnly = false
   var missingDataOnly = false
   var texture = "any"
@@ -39,7 +41,7 @@ nonisolated struct SmartShelfCriteria: Codable, Equatable, Sendable {
   var sortDirection = CollectionSortDirection.descending.rawValue
 
   func validated() throws -> Self {
-    guard version == Self.currentVersion else {
+    guard (1...Self.currentVersion).contains(version) else {
       throw SmartShelfError.invalid("This shelf needs a newer version of Sipped. Its saved definition is retained.")
     }
     guard scope != .allIncludingDisabled,
@@ -53,6 +55,10 @@ nonisolated struct SmartShelfCriteria: Codable, Equatable, Sendable {
           CollectionSortDirection(rawValue: sortDirection) != nil,
           [texture, story, packaging].allSatisfy({ Self.presence($0) != nil }) else {
       throw SmartShelfError.invalid("This shelf contains unsupported criteria. Review its saved definition before using it.")
+    }
+    guard (version >= 2 || rollingDateRule == nil),
+          rollingDateRule == nil || (dateDrankAfter == nil && dateDrankBefore == nil) else {
+      throw SmartShelfError.invalid("Choose either rolling dates or custom dates for this shelf.")
     }
     guard !scalarFilter.hasInvalidDateRange else {
       throw SmartShelfError.invalid("The After date must be on or before the Before date.")
@@ -79,6 +85,7 @@ nonisolated struct SmartShelfCriteria: Codable, Equatable, Sendable {
       availabilities: Set(availabilities.compactMap(DrinkAvailability.init(rawValue:))),
       buyAgainRaw: buyAgain, minimumRating: minimumRating,
       dateDrankAfter: dateDrankAfter, dateDrankBefore: dateDrankBefore,
+      rollingDateRule: rollingDateRule,
       favouritesOnly: favouritesOnly, missingDataOnly: missingDataOnly,
       textureFilter: Self.presence(texture) ?? .any, storyFilter: Self.presence(story) ?? .any,
       packagingVariantFilter: Self.presence(packaging) ?? .any,
@@ -121,6 +128,7 @@ nonisolated struct SmartShelfReferenceEnvironment: Sendable {
     recipe.minimumRating = filter.minimumRating
     recipe.dateDrankAfter = filter.dateDrankAfter
     recipe.dateDrankBefore = filter.dateDrankBefore
+    recipe.rollingDateRule = filter.rollingDateRule
     recipe.favouritesOnly = filter.favouritesOnly
     recipe.missingDataOnly = filter.missingDataOnly
     recipe.texture = SmartShelfCriteria.presenceName(filter.textureFilter)
@@ -258,7 +266,7 @@ nonisolated struct SmartShelfReferenceEnvironment: Sendable {
     }
   }
 
-  func summary(_ recipe: SmartShelfCriteria) -> String {
+  func summary(_ recipe: SmartShelfCriteria, dates: SmartShelfDateContext = .init()) -> String {
     let resolution = resolve(recipe)
     var parts = recipe.query.isEmpty ? [] : ["Search: \(recipe.query)"]
     if !recipe.brandIDs.isEmpty { parts.append("Brands: " + recipe.brandIDs.map { scopeName(.brand($0)) }.joined(separator: ", ")) }
@@ -272,8 +280,14 @@ nonisolated struct SmartShelfReferenceEnvironment: Sendable {
     }
     if recipe.exactPackaging != nil { parts.append("Exact packaging variant") }
     if !recipe.includesUntracked { parts.append("Tracked drinks only") }
-    if let date = recipe.dateDrankAfter { parts.append("After \(date.formatted(date: .abbreviated, time: .omitted))") }
-    if let date = recipe.dateDrankBefore { parts.append("Through \(date.formatted(date: .abbreviated, time: .omitted))") }
+    if let rule = recipe.rollingDateRule {
+      parts.append(dates.summary(for: rule))
+    } else {
+      // Name every mode in the review, including the deliberate removal of all date restrictions.
+      parts.append(recipe.dateDrankAfter != nil || recipe.dateDrankBefore != nil ? "Custom dates" : "Any time")
+      if let date = recipe.dateDrankAfter { parts.append("After \(date.formatted(date: .abbreviated, time: .omitted))") }
+      if let date = recipe.dateDrankBefore { parts.append("Through \(date.formatted(date: .abbreviated, time: .omitted))") }
+    }
     parts.append("\(CollectionSortField(rawValue: recipe.sortField)?.displayName ?? recipe.sortField), \(recipe.sortDirection)")
     return parts.joined(separator: " • ")
   }

@@ -3,6 +3,22 @@ import XCTest
 @testable import Sipped
 
 final class AppInboundNavigationTests: XCTestCase {
+  func testSmartShelfURLAndSavedRouteRetainOnlyStableIdentityDuringHydration() throws {
+    let id = UUID()
+    let request = AppNavigationRequest.smartShelf(id)
+    let url = try AppRouteURLCodec.url(for: request)
+    XCTAssertEqual(url.absoluteString, "sipped://v1/global/smart-shelf/\(id.uuidString.lowercased())")
+    XCTAssertEqual(try AppRouteURLCodec.request(from: url), request)
+    XCTAssertEqual(try JSONDecoder().decode(AppNavigationRequest.self, from: JSONEncoder().encode(request)), request)
+    // No inventory lookup or display-name substitution is required before the destination mounts.
+    XCTAssertEqual(AppRouteValidator.validate(request, preferences: .legacySeedDocument(), inventory: .init()), .ready(request))
+    XCTAssertThrowsError(try AppRouteURLCodec.request(from: XCTUnwrap(URL(string: "sipped://v1/global/smart-shelf/not-a-uuid"))))
+    let malformed = AppNavigationRequest(selectedTab: .home, scope: .brand(.monsterEnergy), path: [.smartShelf(id)])
+    if case .ready = AppRouteValidator.validate(malformed, preferences: .legacySeedDocument(), inventory: .init()) {
+      XCTFail("A shelf must resolve its own scope, rather than trust a supplied brand")
+    }
+  }
+
   func testDocumentedDrinkAndGlobalStatsURLsRoundTripExactly() throws {
     let backupID = UUID(uuidString: "CB3D1E3E-C011-45A6-8C2D-137D13A1EACB")!
     let drinkRequest = AppNavigationRequest(

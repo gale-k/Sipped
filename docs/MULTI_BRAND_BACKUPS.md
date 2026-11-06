@@ -76,6 +76,13 @@ exports include only wholly single-brand recipes, while complete/preferences-onl
 all shelves. Unsupported future criteria remain opaque and unavailable until supported. See
 [Saved Smart Shelves](SAVED_SMART_SHELVES.md) for identity, scope, date and conflict rules.
 
+Rolling date criteria (v2) and optional `fridgePinOrder` live in the existing opaque definition
+payload. No new backup or SwiftData schema version is required. V1 absolute recipes retain their
+semantics; absent pin metadata is unpinned. Scope projection carries pins with their selected shelf
+definitions, with the same effective-event/tombstone policy. Older apps retain future criteria as
+unavailable; an older app that edits a definition can omit pin metadata it does not understand.
+See [Rolling dates and Fridge pins](ROLLING_PINNED_SMART_SHELVES.md).
+
 ## Can records
 
 Every restorable record requires a durable UUID `id`, non-empty `brandIDRaw`, `name`, `status`, and

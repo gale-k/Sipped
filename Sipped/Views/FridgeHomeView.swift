@@ -37,6 +37,8 @@ struct FridgeHomeView: View {
   let manageBrands: () -> Void
   let openTimeline: () -> Void
   let openRandom: () -> Void
+  var openSmartShelf: (UUID) -> Void = { _ in }
+  var smartShelfInvocationID: UUID? = nil
 
   @StateObject private var snapshotCache = FridgeHomeSnapshotCache()
 
@@ -74,6 +76,7 @@ struct FridgeHomeView: View {
           VStack(spacing: SippedPrimaryContentLayout.sectionSpacing) {
             homeIntroduction
             quickActions
+            PinnedSmartShelvesView(open: openSmartShelf)
             brandContent
           }
           .sippedPrimaryContentLayout(topPadding: 8)
@@ -93,6 +96,7 @@ struct FridgeHomeView: View {
         // is therefore evaluated only after a push, rather than while the root stack first mounts.
         FridgeRouteDestinationView(
           route: route,
+          smartShelfInvocationID: smartShelfInvocationID,
           navigationPath: $navigationPath,
           activeScope: activeScope,
           selectScope: selectScope,
@@ -236,17 +240,20 @@ struct FridgeHomeView: View {
       if dynamicTypeSize.isAccessibilitySize {
         // Accessibility sizes reflow instead of shrinking labels, preserving the same logical order
         // and full text exposed by the ordinary horizontal magnet row.
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
           quickActionButtons
         }
       } else {
-        // Four actions need more room than the former three-button row. Reflow by available width
-        // so their labels stay intact on iPhone while wider screens can retain a single row.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
+        // A fixed number of flexible columns divides the whole width equally. An adaptive grid
+        // can reserve unused columns on wider screens and leave the four actions bunched together.
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6),
+          count: dynamicTypeSize >= .xxLarge ? 2 : 4)
+        LazyVGrid(columns: columns, spacing: 6) {
           quickActionButtons
         }
       }
     }
+    .frame(maxWidth: .infinity)
     .accessibilityElement(children: .contain)
   }
 
@@ -602,6 +609,7 @@ private struct BarcodeFormPresentation: Identifiable {
 private struct FridgeRouteDestinationView: View {
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   let route: AppRoute
+  let smartShelfInvocationID: UUID?
   @Binding var navigationPath: [AppRoute]
   let activeScope: BrandScope
   let selectScope: (BrandScope) -> Void
@@ -624,6 +632,9 @@ private struct FridgeRouteDestinationView: View {
       collection(scope: .brand(brandID))
     case .allEnabledCollection:
       collection(scope: .allEnabled)
+    case .smartShelf(let id):
+      collection(scope: .allEnabled, initialShelfID: id)
+        .id(smartShelfInvocationID)
     case .wishlist(let brandID) where routeBrandIsAvailable(brandID):
       // A saved/deep-linked Wishlist route remains valid, but opens the unfiltered collection when
       // the feature is hidden so the route cannot resurrect a wishlist-only presentation.
@@ -689,7 +700,8 @@ private struct FridgeRouteDestinationView: View {
 
   private func collection(
     scope: BrandScope,
-    initialStatus: CanStatus? = nil
+    initialStatus: CanStatus? = nil,
+    initialShelfID: UUID? = nil
   ) -> some View {
     BrandCollectionHostView(
       scope: scope,
@@ -703,7 +715,8 @@ private struct FridgeRouteDestinationView: View {
       allCans: cans,
       expeditionPacks: expeditionPacks,
       expeditionAssociations: expeditionAssociations,
-      initialStatus: initialStatus
+      initialStatus: initialStatus,
+      initialShelfID: initialShelfID
     )
   }
 }
@@ -717,10 +730,15 @@ private struct FridgeQuickAction: View {
 
   var body: some View {
     Button(action: action) {
-      Label(title, systemImage: systemImage)
-        .font(.subheadline.weight(.semibold))
+      // Stacking the small icon above its title keeps all four words intact in the compact row;
+      // the native horizontal Label otherwise spends the available text width on its icon.
+      VStack(spacing: 2) {
+        Image(systemName: systemImage).imageScale(.small).accessibilityHidden(true)
+        Text(title).fixedSize(horizontal: true, vertical: true)
+      }
+        .font(.caption.weight(.semibold))
         // Let the action grow vertically instead of reducing its text below the chosen size.
-        .lineLimit(2)
+        .lineLimit(1)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         // The label itself supplies the complete tap target; avoiding extra vertical padding keeps

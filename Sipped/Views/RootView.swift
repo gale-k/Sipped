@@ -60,6 +60,9 @@ struct RootView: View {
     @State private var routeRecoveryError: String?
     @State private var opensBrandManagementAfterRouteRecovery = false
     @State private var achievementRoutePresentationID = UUID()
+    // A fresh invocation of the same shelf reloads its authoritative recipe, while ordinary
+    // drink-detail returns retain the current unsaved working variation.
+    @State private var smartShelfInvocationID = UUID()
     @State private var lastSettingsBrandID: BrandID?
     @State private var isSettingsBrandEditorPresented = false
     // Coalescing path and scope callbacks avoids writing the same final navigation snapshot once
@@ -583,7 +586,13 @@ struct RootView: View {
                     // the Fridge exposes it under the clearer Timeline action without rewriting
                     // restoration snapshots or external links.
                     openTimeline: { presentFridgeFeature(.log) },
-                    openRandom: { presentFridgeFeature(.random) }
+                    openRandom: { presentFridgeFeature(.random) },
+                    openSmartShelf: { id in
+                        // Pins and inbound links use the same stable route. The destination owns
+                        // recipe resolution and preserves the ordinary detail/back stack.
+                        homeRouter.apply(scope: .allEnabled, path: [.smartShelf(id)])
+                    },
+                    smartShelfInvocationID: smartShelfInvocationID
                 )
                 .overlay(alignment: .topLeading) {
                     SippedTransitionDestinationProbe(
@@ -831,7 +840,7 @@ struct RootView: View {
         switch removedRoute {
         case .drink:
             SippedTransitionPerformance.begin(.detailPop)
-        case .brandCollection, .allEnabledCollection, .wishlist:
+        case .brandCollection, .allEnabledCollection, .smartShelf, .wishlist:
             SippedTransitionPerformance.begin(.collectionPop)
         default:
             break
@@ -1188,6 +1197,9 @@ struct RootView: View {
             // A second tap on the same notification keeps the same stable route but still needs a
             // fresh presentation event so a previously dismissed detail sheet reopens.
             achievementRoutePresentationID = UUID()
+        }
+        if request.path.contains(where: { if case .smartShelf = $0 { true } else { false } }) {
+            smartShelfInvocationID = UUID()
         }
         if result.replaysStatsTimeline {
             statsTimelineReplayID = UUID()

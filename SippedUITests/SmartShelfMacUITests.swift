@@ -28,6 +28,10 @@ final class SmartShelfMacUITests: XCTestCase {
     let row = app.buttons["smart-shelf.open.Keyboard shelf"]
     XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
     XCTAssertTrue(row.isHittable)
+    // Pinning updates the same managed definition without replacing the keyboard-saved recipe.
+    app.buttons["Actions for Keyboard shelf"].click()
+    app.menuItems["Pin to Fridge"].click()
+    XCTAssertTrue(app.staticTexts["Pinned to Fridge"].waitForExistence(timeout: 5))
     // Flexible List content previously collapsed on macOS despite the sheet's title appearing.
     XCTAssertGreaterThan(app.sheets.firstMatch.frame.height, 400)
     let screenshot = XCTAttachment(screenshot: app.screenshot())
