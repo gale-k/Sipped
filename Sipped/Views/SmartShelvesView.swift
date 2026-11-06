@@ -9,12 +9,14 @@ import SwiftUI
   var working: SmartShelfCriteria?
   var captureError: String?
   var scopeOverride: BrandScope?
+  var requestedShelfID: UUID?
   var generation = 0
 
-  var isActive: Bool { source != nil }
+  var isActive: Bool { source != nil || requestedShelfID != nil }
   var isModified: Bool { captureError != nil || working != source?.definition?.criteria }
 
   func apply(_ row: SmartShelfMutationValue) {
+    requestedShelfID = nil
     source = row
     working = row.definition?.criteria
     scopeOverride = working?.scope
@@ -23,6 +25,7 @@ import SwiftUI
   }
 
   func clear() {
+    requestedShelfID = nil
     source = nil
     working = nil
     captureError = nil
@@ -42,7 +45,9 @@ import SwiftUI
   }
 
   func issues(environment: SmartShelfReferenceEnvironment, rows: [SmartShelfMutationValue]) -> [String] {
-    guard let source else { return [] }
+    guard let source else {
+      return requestedShelfID == nil ? [] : ["This Smart Shelf is unavailable or waiting for its saved definition. No broader collection is shown."]
+    }
     if SmartShelfMerge.winners(rows).first(where: { $0.shelfID == source.shelfID })?.isDeleted == true {
       return ["This Smart Shelf was deleted. Save as New to keep the working recipe, or clear this view."]
     }
@@ -131,6 +136,7 @@ struct SmartShelvesLibraryView: View {
   @State private var renaming: RenameDraft?
   @State private var deleting: SmartShelfDefinition?
   @State private var error: String?
+  @State private var dates = SmartShelfDateContext()
 
   private var rows: [SmartShelfMutationValue] { mutations.map(SmartShelfStore.value) }
   private var shelves: [SmartShelfDefinition] { SmartShelfMerge.shelves(rows) }
@@ -159,9 +165,13 @@ struct SmartShelvesLibraryView: View {
             } label: {
               VStack(alignment: .leading, spacing: 5) {
                 Text(shelf.name).font(.headline)
+                if shelves.filter({ $0.name == shelf.name }).count > 1 {
+                  Text("Shelf \(shelf.id.uuidString.prefix(8))").font(.caption)
+                }
                 if let recipe = shelf.criteria {
                   Text(environment.scopeName(recipe.scope)).font(.subheadline)
-                  Text(environment.summary(recipe)).font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+                  Text(environment.summary(recipe, dates: dates)).font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+                  if shelf.fridgePinOrder != nil { Label("Pinned to Fridge", systemImage: "pin.fill").font(.caption) }
                   if !environment.resolve(recipe).issues.isEmpty {
                     Label("Needs review / Waiting for data", systemImage: "exclamationmark.circle")
                       .font(.caption).foregroundStyle(SippedThemeColor.warningText)
@@ -176,6 +186,10 @@ struct SmartShelvesLibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("smart-shelf.open.\(shelf.name)")
             Menu {
+              Button(shelf.fridgePinOrder == nil ? "Pin to Fridge" : "Unpin", systemImage: "pin") {
+                do { try SmartShelfStore.setPinned(shelf.fridgePinOrder == nil, shelfID: shelf.id, in: modelContext) }
+                catch { self.error = error.localizedDescription }
+              }
               Button("Rename", systemImage: "pencil") {
                 if let row = SmartShelfMerge.winners(rows).first(where: { $0.shelfID == shelf.id }),
                    let definition = row.definition {
@@ -224,7 +238,7 @@ struct SmartShelvesLibraryView: View {
         let shelf = draft.definition
         SmartShelfNameSheet(title: "Rename Smart Shelf",
           scopeName: shelf.criteria.map { environment.scopeName($0.scope) } ?? "Saved scope",
-          summary: shelf.criteria.map(environment.summary) ?? "Definition retained for a newer app.",
+          summary: shelf.criteria.map { environment.summary($0, dates: dates) } ?? "Definition retained for a newer app.",
           save: { name in
             var updated = shelf
             updated.name = name
@@ -247,6 +261,7 @@ struct SmartShelvesLibraryView: View {
       )) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
     }
     .sippedThemeTint()
+    .smartShelfDateClock($dates)
     .sippedThemeResponsive()
     .presentationBackground(SippedThemeColor.background.opacity(0.86))
     #if os(macOS)

@@ -53,7 +53,10 @@ Drank, one consumption log.
   **Mini Fridge** keeps every brand shelf visible and fills it from that brand's drank count.
 - A no-visible-brand state explains that data is safe and directs configuration to Brand & Fridge
   in Settings without exposing another management entry point.
-- Fridge quick actions open Log and Random; layout editing lives only in Brand & Fridge settings.
+- Log, Barcode, Timeline and Random use compact caption-sized buttons in four equal flexible
+  columns, filling the available width. XX Large and XXX Large text use two equal columns;
+  accessibility sizes use a full-width vertical stack. All retain at least 44-point tap targets. Layout
+  editing lives only in Brand & Fridge settings.
 - Switching tabs preserves each navigation path. Identical framework selection callbacks are
   ignored so initial tab mounting never resets a stack in the same rendered frame.
 

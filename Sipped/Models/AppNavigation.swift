@@ -79,6 +79,8 @@ nonisolated enum AppRoute: Hashable, Sendable {
   case brandCollection(BrandID)
   case wishlist(BrandID)
   case allEnabledCollection
+  // Scope and criteria are resolved from the current definition after the store has hydrated.
+  case smartShelf(UUID)
   case catalogueDrink(DrinkKey)
   case drink(brandID: BrandID, backupID: UUID)
   case expeditions(BrandID)
@@ -115,7 +117,7 @@ nonisolated enum AppRoute: Hashable, Sendable {
       brandID
     case .missingData(let brandID, _):
       brandID
-    case .allEnabledCollection, .expeditionSettings, .missingDataSettings, .brandManagement,
+    case .allEnabledCollection, .smartShelf, .expeditionSettings, .missingDataSettings, .brandManagement,
       .appearanceSettings, .tagsSettings, .drinkTagsSettings, .contextTagsSettings,
       .defaultsSettings, .overallDefaultsSettings, .editionDefaultsSettings,
       .notificationSettings, .dataManagementSettings:
@@ -164,12 +166,14 @@ extension AppRoute: Codable {
     case scope
     case achievementID
     case achievementScope
+    case shelfID
   }
 
   private enum Kind: String, Codable {
     case brandCollection = "brand-collection"
     case wishlist
     case allEnabledCollection = "all-enabled-collection"
+    case smartShelf = "smart-shelf"
     case catalogueDrink = "catalogue-drink"
     case drink
     case expeditions
@@ -204,6 +208,8 @@ extension AppRoute: Codable {
       self = .wishlist(try container.decode(BrandID.self, forKey: .brandID))
     case .allEnabledCollection:
       self = .allEnabledCollection
+    case .smartShelf:
+      self = .smartShelf(try container.decode(UUID.self, forKey: .shelfID))
     case .catalogueDrink:
       self = .catalogueDrink(
         DrinkKey(
@@ -283,6 +289,9 @@ extension AppRoute: Codable {
       try container.encode(brandID, forKey: .brandID)
     case .allEnabledCollection:
       try container.encode(Kind.allEnabledCollection, forKey: .kind)
+    case .smartShelf(let id):
+      try container.encode(Kind.smartShelf, forKey: .kind)
+      try container.encode(id, forKey: .shelfID)
     case .catalogueDrink(let key):
       try container.encode(Kind.catalogueDrink, forKey: .kind)
       try container.encode(key.brandID, forKey: .brandID)
@@ -502,10 +511,11 @@ enum AppRouteApplicationCoordinator {
     // A presentation is an event, not durable router state. Repeated widget taps must reach Root
     // even when Home and its scope already match the requested destination exactly.
     guard request.presentation == nil else { return false }
-    // Exact achievement requests are presentation events as well as durable paths. They must pass
-    // through even when their stored route matches so a dismissed detail sheet can reopen.
+    // Exact achievement and shelf requests are invocations as well as durable paths. They must
+    // pass through when the route matches to reopen detail or reload the latest saved recipe.
     guard !request.path.contains(where: {
       if case .achievement = $0 { return true }
+      if case .smartShelf = $0 { return true }
       return false
     }) else { return false }
 

@@ -32,6 +32,8 @@ nonisolated struct SmartShelfDefinition: Codable, Equatable, Identifiable, Senda
   var name: String
   var order: Double
   var criteriaData: Data
+  // Nil is the v19/legacy default. Pin ordering is independent of library and brand order.
+  var fridgePinOrder: Double?
 
   var criteria: SmartShelfCriteria? { try? SmartShelfCriteria.decode(criteriaData) }
 
@@ -42,7 +44,8 @@ nonisolated struct SmartShelfDefinition: Codable, Equatable, Identifiable, Senda
   }
 
   func encoded() throws -> Data {
-    guard name == (try Self.validatedName(name)), order.isFinite, !criteriaData.isEmpty else {
+    guard name == (try Self.validatedName(name)), order.isFinite,
+          fridgePinOrder?.isFinite != false, !criteriaData.isEmpty else {
       throw SmartShelfError.invalid("The Smart Shelf definition is incomplete.")
     }
     let encoder = JSONEncoder()
@@ -71,7 +74,7 @@ nonisolated struct SmartShelfMutationValue: Codable, Equatable, Identifiable, Se
     // Future criteria bytes deliberately remain opaque. Current criteria must be fully valid.
     let header = try JSONDecoder().decode(SmartShelfVersionHeader.self, from: definition.criteriaData)
     guard header.version > 0 else { throw SmartShelfError.invalid("Invalid Smart Shelf criteria version.") }
-    if header.version == SmartShelfCriteria.currentVersion { _ = try SmartShelfCriteria.decode(definition.criteriaData) }
+    if header.version <= SmartShelfCriteria.currentVersion { _ = try SmartShelfCriteria.decode(definition.criteriaData) }
     return self
   }
 }
@@ -98,9 +101,19 @@ nonisolated enum SmartShelfMerge {
       $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order
     }
   }
+
+  static func pinnedShelves(_ rows: [SmartShelfMutationValue]) -> [SmartShelfDefinition] {
+    // Do not truncate reconciled pins: concurrent offline additions may temporarily exceed the
+    // local creation limit, and every surviving identity must remain visible and manageable.
+    shelves(rows).filter { $0.fridgePinOrder != nil }.sorted {
+      $0.fridgePinOrder == $1.fridgePinOrder
+        ? $0.id.uuidString < $1.id.uuidString : $0.fridgePinOrder! < $1.fridgePinOrder!
+    }
+  }
 }
 
 nonisolated enum SmartShelfStore {
+  static let maximumLocalPins = 6
   static func supports(_ context: ModelContext) -> Bool {
     context.container.schema.entitiesByName["SmartShelfMutation"] != nil
   }
@@ -179,6 +192,44 @@ nonisolated enum SmartShelfStore {
       mutations.append(try SmartShelfMutationValue(shelfID: latest.id, generation: next.partialValue,
         definitionData: latest.encoded()).validated())
     }
+    do { try insert(mutations, in: transaction); try transaction.saveWithRollback() }
+    catch { transaction.rollback(); throw error }
+  }
+
+  @MainActor
+  static func setPinned(_ pinned: Bool, shelfID: UUID, in context: ModelContext) throws {
+    // Fetch the authoritative definition at the action boundary, retaining remote renames/edits.
+    let rows = try rows(in: ModelContext(context.container))
+    guard let current = SmartShelfMerge.winners(rows).first(where: { $0.shelfID == shelfID }),
+          !current.isDeleted, var definition = current.definition else {
+      throw SmartShelfError.invalid("This shelf is unavailable or was deleted. Wait for its saved definition.")
+    }
+    guard (definition.fridgePinOrder != nil) != pinned else { return }
+    let pins = SmartShelfMerge.pinnedShelves(rows)
+    guard !pinned || pins.count < maximumLocalPins else {
+      throw SmartShelfError.invalid("You can pin up to six Smart Shelves. Unpin one before adding another.")
+    }
+    definition.fridgePinOrder = pinned ? (pins.compactMap(\.fridgePinOrder).max() ?? -1) + 1 : nil
+    try save(definition, expectedEventID: current.id, in: context)
+  }
+
+  @MainActor
+  static func reorderPins(_ ids: [UUID], in context: ModelContext) throws {
+    let transaction = ModelContext(context.container)
+    transaction.autosaveEnabled = false
+    let winners = SmartShelfMerge.winners(try rows(in: transaction))
+    var mutations: [SmartShelfMutationValue] = []
+    for (index, id) in ids.enumerated() {
+      guard let current = winners.first(where: { $0.shelfID == id }), !current.isDeleted,
+            var definition = current.definition, definition.fridgePinOrder != nil else { continue }
+      guard definition.fridgePinOrder != Double(index) else { continue }
+      definition.fridgePinOrder = Double(index)
+      let next = current.generation.addingReportingOverflow(1)
+      guard !next.overflow else { throw SmartShelfError.invalid("This shelf's mutation counter is exhausted.") }
+      mutations.append(try SmartShelfMutationValue(shelfID: id, generation: next.partialValue,
+        definitionData: definition.encoded()).validated())
+    }
+    // A reorder is one local transaction; concurrent whole-definition edits follow shelf LWW.
     do { try insert(mutations, in: transaction); try transaction.saveWithRollback() }
     catch { transaction.rollback(); throw error }
   }

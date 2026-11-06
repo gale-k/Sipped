@@ -21,6 +21,7 @@ struct BrandCollectionHostView: View {
   let expeditionPacks: [ExpeditionPack]
   let expeditionAssociations: [GlobalDrinkAssociation]
   let initialStatus: CanStatus?
+  let initialShelfID: UUID?
 
   init(
     scope: BrandScope,
@@ -34,7 +35,8 @@ struct BrandCollectionHostView: View {
     allCans: [Can],
     expeditionPacks: [ExpeditionPack],
     expeditionAssociations: [GlobalDrinkAssociation],
-    initialStatus: CanStatus? = nil
+    initialStatus: CanStatus? = nil,
+    initialShelfID: UUID? = nil
   ) {
     self.scope = scope
     _navigationPath = navigationPath
@@ -48,6 +50,7 @@ struct BrandCollectionHostView: View {
     self.expeditionPacks = expeditionPacks
     self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
+    self.initialShelfID = initialShelfID
   }
 
   var body: some View {
@@ -64,8 +67,9 @@ struct BrandCollectionHostView: View {
       expeditionPacks: expeditionPacks,
       expeditionAssociations: expeditionAssociations,
       initialStatus: initialStatus,
+      initialShelfID: initialShelfID,
       packagingFamilies: packagingFamilies, packagingVariants: packagingVariants, packagingLinks: packagingLinks,
-      initialPresentation: initialStatus == nil ? derivedRecords.initialPresentation(
+      initialPresentation: initialStatus == nil && initialShelfID == nil ? derivedRecords.initialPresentation(
         scope: scope,
         cans: allCans,
         preferences: brandPreferencesController.document,
@@ -107,6 +111,7 @@ private struct UnifiedBrandCollectionView: View {
   @State private var showingSmartShelves = false
   @State private var smartShelfSaveDraft: SmartShelfSaveDraft?
   @State private var showingSmartShelfRepair = false
+  @State private var shelfDates = SmartShelfDateContext()
   @EnvironmentObject private var brandPreferencesController: BrandPreferencesController
   @Environment(\.dailyAppearance) private var dailyAppearance
   @Environment(\.colorScheme) private var colorScheme
@@ -170,6 +175,7 @@ private struct UnifiedBrandCollectionView: View {
   let expeditionPacks: [ExpeditionPack]
   let expeditionAssociations: [GlobalDrinkAssociation]
   let initialStatus: CanStatus?
+  let initialShelfID: UUID?
   private let transitionID: UUID?
 
   private let registry = BrandRegistry.supported
@@ -206,6 +212,7 @@ private struct UnifiedBrandCollectionView: View {
     expeditionPacks: [ExpeditionPack],
     expeditionAssociations: [GlobalDrinkAssociation],
     initialStatus: CanStatus? = nil,
+    initialShelfID: UUID? = nil,
     packagingFamilies: [DrinkFamily],
     packagingVariants: [PackagingVariant],
     packagingLinks: [PackagingVariantLink],
@@ -224,6 +231,11 @@ private struct UnifiedBrandCollectionView: View {
     self.expeditionPacks = expeditionPacks
     self.expeditionAssociations = expeditionAssociations
     self.initialStatus = initialStatus
+    self.initialShelfID = initialShelfID
+    // Block the destination before its first render; hydration must never flash a broad collection.
+    let shelfSession = SmartShelfSession()
+    shelfSession.requestedShelfID = initialShelfID
+    _smartShelfSession = State(initialValue: shelfSession)
     self.packagingFamilies = packagingFamilies
     self.packagingVariants = packagingVariants
     self.packagingLinks = packagingLinks
@@ -369,6 +381,8 @@ private struct UnifiedBrandCollectionView: View {
     var hasher = Hasher()
     hasher.combine(loadIdentity)
     hasher.combine(filter)
+    hasher.combine(filter.rollingDateRule.flatMap { shelfDates.window(for: $0) })
+    if filter.dateDrankBefore != nil { hasher.combine(shelfDates.calendar) }
     hasher.combine(smartShelfSession.generation)
     hasher.combine(smartShelfReferenceRevision)
     hasher.combine(smartShelfIssues)
@@ -520,6 +534,8 @@ private struct UnifiedBrandCollectionView: View {
     .sheet(isPresented: $showingSmartShelves) {
       SmartShelvesLibraryView(environment: smartShelfEnvironment, apply: applySmartShelf)
     }
+    .smartShelfDateClock($shelfDates)
+    .task(id: initialShelfID) { refreshSmartShelfReferences() }
     .sheet(item: $smartShelfSaveDraft) { draft in
       SmartShelfNameSheet(title: "Save as Smart Shelf",
         scopeName: smartShelfEnvironment.scopeName(draft.criteria.scope),
@@ -835,6 +851,10 @@ private struct UnifiedBrandCollectionView: View {
 
   @ViewBuilder
   private var smartShelfBanner: some View {
+    if smartShelfSession.requestedShelfID != nil {
+      Button("Clear unavailable shelf", action: clearSmartShelfView)
+        .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+    }
     if let source = smartShelfSession.source {
       VStack(alignment: .leading, spacing: 10) {
         Label(source.definition?.name ?? "Smart Shelf", systemImage: "books.vertical.fill")
@@ -850,7 +870,7 @@ private struct UnifiedBrandCollectionView: View {
           .accessibilityIdentifier("smart-shelf.state")
         if let recipe = smartShelfSession.working {
           Text(smartShelfEnvironment.scopeName(recipe.scope))
-          Text(smartShelfEnvironment.summary(recipe)).font(.caption)
+          Text(smartShelfEnvironment.summary(recipe, dates: shelfDates)).font(.caption)
         }
         if smartShelfIssues.isEmpty {
           Text(visibleEntries.isEmpty ? "No drinks match this view." : "\(visibleEntries.count) matching \(visibleEntries.count == 1 ? "drink" : "drinks")")
@@ -901,6 +921,10 @@ private struct UnifiedBrandCollectionView: View {
   }
 
   private func refreshSmartShelfReferences() {
+    if let id = smartShelfSession.requestedShelfID,
+       let current = SmartShelfMerge.winners(smartShelfRows).first(where: { $0.shelfID == id }) {
+      applySmartShelf(current)
+    }
     guard let recipe = smartShelfSession.working, smartShelfSession.captureError == nil else { return }
     let resolution = smartShelfEnvironment.resolve(recipe)
     // A transient hydration gap blocks results; it never replaces the saved or working recipe.
@@ -962,11 +986,17 @@ private struct UnifiedBrandCollectionView: View {
   }
 
   private func clearSmartShelfView() {
+    let clearedScope = scope
     smartShelfSession.clear()
     smartShelfSession.scopeOverride = nil
     filter = BrandCollectionFilter()
     searchText = ""
     debouncedSearchText = ""
+    if initialShelfID != nil {
+      // Clearing an ID-routed shelf also leaves its durable route, otherwise Last Destination
+      // would unexpectedly reopen that shelf after the person explicitly cleared it.
+      selectScope(clearedScope)
+    }
   }
 
   private var selectedBrandID: BrandID? {
@@ -1635,7 +1665,8 @@ private struct UnifiedBrandCollectionView: View {
       searchText: requestedSearch,
       wishlistFeaturesEnabled: wishlistFeaturesEnabled,
       preferencesRevision: resultsPreferencesRevision,
-      preservesCriteria: smartShelfSession.isActive
+      preservesCriteria: smartShelfSession.isActive,
+      dates: shelfDates
     )
     CollectionPerformanceTrace.endResultsCalculation(trace, cacheHit: result.wasCacheHit)
     guard !Task.isCancelled, requestedGeneration == smartShelfSession.generation, smartShelfIssues.isEmpty else { return }
@@ -2349,6 +2380,7 @@ private struct CompactBrandCollectionFilterSheet: View {
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
   @Environment(\.dismiss) private var dismiss
   @Binding var filter: BrandCollectionFilter
+  @State private var dates = SmartShelfDateContext()
   let scope: BrandScope
   let brandIDs: Set<BrandID>
   let flavourOptions: [BrandCollectionTagToken]
@@ -2391,6 +2423,7 @@ private struct CompactBrandCollectionFilterSheet: View {
       #endif
       .sippedScreenBackground()
       .navigationTitle("Filter & Sort")
+      .smartShelfDateClock($dates)
       .sippedInlineNavigationTitle()
       #if os(macOS)
       .toolbar {
@@ -2531,20 +2564,51 @@ private struct CompactBrandCollectionFilterSheet: View {
   private var datesCard: some View {
     card(title: "Dates", systemImage: "calendar") {
       VStack(alignment: .leading, spacing: 10) {
-        dateRow(
-          "Drank after",
-          keyPath: \BrandCollectionFilter.dateDrankAfter,
-          defaultValue: .now.addingTimeInterval(-31_536_000)
-        )
-        Divider().opacity(0.4)
-        dateRow("Drank before", keyPath: \BrandCollectionFilter.dateDrankBefore, defaultValue: .now)
-        if filter.hasInvalidDateRange {
-          Label("After must be on or before Before.", systemImage: "exclamationmark.triangle.fill")
-            .font(.footnote)
-            .foregroundStyle(SippedThemeColor.dangerText)
+        // Switching modes explicitly clears the other representation; rolling rules never get
+        // captured as today's absolute timestamps when a shelf is saved or repaired.
+        Picker("Consumption dates", selection: dateMode) {
+          Text("Any time").tag("any")
+          Text("Custom dates").tag("custom")
+          ForEach(SmartShelfDateRule.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+        }
+        .accessibilityIdentifier("smart-shelf.date-mode")
+        if let rule = filter.rollingDateRule {
+          Text(dates.summary(for: rule))
+            .font(.footnote).foregroundStyle(SippedThemeColor.secondaryText)
+        } else if dateMode.wrappedValue == "custom" {
+          dateRow(
+            "Drank after",
+            keyPath: \BrandCollectionFilter.dateDrankAfter,
+            defaultValue: .now.addingTimeInterval(-31_536_000)
+          )
+          Divider().opacity(0.4)
+          dateRow("Drank before", keyPath: \BrandCollectionFilter.dateDrankBefore, defaultValue: .now)
+          if filter.hasInvalidDateRange {
+            Label("After must be on or before Before.", systemImage: "exclamationmark.triangle.fill")
+              .font(.footnote)
+              .foregroundStyle(SippedThemeColor.dangerText)
+          }
         }
       }
     }
+  }
+
+  private var dateMode: Binding<String> {
+    Binding(get: {
+      filter.rollingDateRule?.rawValue ?? (filter.dateDrankAfter != nil || filter.dateDrankBefore != nil ? "custom" : "any")
+    }, set: { value in
+      var updated = filter
+      updated.rollingDateRule = SmartShelfDateRule(rawValue: value)
+      if value == "custom" {
+        if updated.dateDrankAfter == nil && updated.dateDrankBefore == nil {
+          updated.dateDrankAfter = Calendar.current.startOfDay(for: .now)
+        }
+      } else {
+        updated.dateDrankAfter = nil
+        updated.dateDrankBefore = nil
+      }
+      filter = updated
+    })
   }
 
   private var canAttributesCard: some View {

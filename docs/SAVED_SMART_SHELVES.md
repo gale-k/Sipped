@@ -47,7 +47,12 @@ cached result pipeline as ordinary collections. Search retains its existing rele
 without a query the explicit sort controls order. Durable selections are resolved before execution
 and are not intersected away merely because they currently match zero records.
 
-Dates are absolute Foundation `Date` instants encoded in the criteria payload, never rolling periods.
+Choose Any time, Custom dates, Today, This month or Last 30 days in Filter & Sort. Rolling rules
+resolve from one current device calendar/time-zone snapshot per evaluation, use an exclusive end,
+and match only `dateDrank`. See [Rolling dates and Fridge pins](ROLLING_PINNED_SMART_SHELVES.md)
+for boundaries, clock invalidation and pin management.
+
+Custom dates remain absolute Foundation `Date` instants encoded in the criteria payload.
 After is the existing inclusive instant comparison. Before includes the full day containing that
 instant in `Calendar.current` and its current time zone (comparison is strictly before the next
 calendar day). Changing the device calendar/time zone can therefore change the calendar day used
@@ -63,7 +68,7 @@ CloudKit store.
 
 Each explicit edit appends a new event UUID with immutable shelf UUID, generation, timestamp,
 tombstone flag, and one encoded definition. A definition has name, deterministic numeric order and
-versioned criteria bytes. Independent devices' newly created shelves remain separate even when named
+versioned criteria bytes and optional independent `fridgePinOrder`. Independent devices' newly created shelves remain separate even when named
 identically. Unrelated shelves are never replaced by a whole-library snapshot.
 
 For each shelf, deletion wins permanently over any edit for that UUID. Otherwise the greatest
@@ -95,7 +100,10 @@ and shelf UUIDs, mutation metadata and opaque definition bytes survive round tri
 Both Merge and Replace backup scope union shelf events using the same conflict policy. Shelf absence
 is never deletion, including during scope replacement; only explicit archived tombstones remove
 definitions. The collection retains its existing merge/replacement semantics. V13–V18 remain
-readable and contain no shelf intent. Unsupported future criteria are retained byte-for-byte, shown
+readable and contain no shelf intent. Criteria v1 absolute recipes remain unchanged; v2 adds an
+optional rolling rule. Absent pin fields mean unpinned. The v19 envelope and V10 SwiftData schema
+remain unchanged because both extensions live inside existing opaque definition bytes.
+Unsupported future criteria are retained byte-for-byte, shown
 as unavailable and never decoded as an unrestricted filter. Their outer names/order can still be
 edited and they can be exported or deleted. Malformed identities and conflicting bytes for one
 event UUID reject import before shelf mutation.
@@ -107,8 +115,8 @@ backups. Ordinary unsaved queries and active working variations remain transient
 analytics or network lookup receives these values. Results, counts, model objects, thumbnails,
 search indexes and media are never stored in a shelf.
 
-The initial version has no relative dates, alerts, widgets, public sharing, manual membership or
-additional fridge-layout controls. Local integration tests prove store copy/hydration and conflict
+Shelves have no alerts, widgets, public sharing or manual membership. Pin order is independent of
+brand-cabinet layout. Local integration tests prove store copy/hydration and conflict
 behavior; they do not establish live two-device CloudKit transport or Production schema rollout.
 
 See [implementation verification](SAVED_SMART_SHELVES_VERIFICATION.md) for exact local commands,

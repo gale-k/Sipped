@@ -15,6 +15,7 @@ forms are:
 | Fridge Home | `sipped://v1/global/home` |
 | Global Log, Random or Stats | `sipped://v1/global/log`, `/random`, `/stats` |
 | Search all enabled collections | `sipped://v1/global/search` |
+| Exact Smart Shelf | `sipped://v1/global/smart-shelf/<shelfUUID>` |
 | Global Settings | `sipped://v1/global/settings` |
 | Achievement overview | `sipped://v1/global/achievements` |
 | Exact global achievement | `sipped://v1/global/achievement/<achievementID>` |
@@ -44,6 +45,16 @@ paths.
 `sipped://v1/global/search` opens the searchable all-enabled collection surface. Issue #52 preserves
 that public route while its cancellable, versioned per-brand index returns exact stable drink routes;
 equal names and conflicting barcodes never change destination identity.
+
+The Smart Shelf route carries only the immutable shelf UUID, with neutral All Enabled routing
+context. The destination resolves the current managed definition and its own saved scope, search,
+filters and order. Missing or delayed definitions remain visibly unavailable and can hydrate in
+place. Unsupported recipes and missing references use the existing shelf review flow, never an
+unrestricted collection. Deletion tombstones remain authoritative. A new invocation reloads the
+latest definition even if the same shelf route is already open; ordinary detail/back navigation
+preserves an unsaved working variation. Fridge pins use this same route, which is reusable by
+future App Shortcuts without publishing collection content. See
+[Rolling dates and Fridge pins](ROLLING_PINNED_SMART_SHELVES.md).
 
 ## Central validation and recovery
 

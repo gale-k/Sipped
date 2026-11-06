@@ -519,6 +519,9 @@ actor BrandCollectionResultsRepository {
     let searchText: String
     let wishlistFeaturesEnabled: Bool
     let preservesCriteria: Bool
+    // A daily rule reuses results within its window, then invalidates at the local boundary.
+    let dateWindow: SmartShelfDateWindow?
+    let dateCalendar: Calendar?
   }
 
   private var components: [ComponentKey: BrandCollectionOverlay] = [:]
@@ -536,7 +539,8 @@ actor BrandCollectionResultsRepository {
     searchText: String,
     wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue,
     preferencesRevision: Int = 0,
-    preservesCriteria: Bool = false
+    preservesCriteria: Bool = false,
+    dates: SmartShelfDateContext = .init()
   ) async -> BrandCollectionComputedResults {
     let startedAt = CFAbsoluteTimeGetCurrent()
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
@@ -565,7 +569,9 @@ actor BrandCollectionResultsRepository {
       filter: filter,
       searchText: searchText,
       wishlistFeaturesEnabled: wishlistFeaturesEnabled,
-      preservesCriteria: preservesCriteria
+      preservesCriteria: preservesCriteria,
+      dateWindow: filter.rollingDateRule.flatMap { dates.window(for: $0) },
+      dateCalendar: filter.dateDrankBefore != nil ? dates.calendar : nil
     )
     if let cached = resultCache[resultsKey] {
       touchResultCacheKey(resultsKey)
@@ -668,7 +674,7 @@ actor BrandCollectionResultsRepository {
     )
     // Filters run independently from relevance. With no query the existing explicit sort remains
     // authoritative; with a query the search index ranks the already-eligible stable identities.
-    let filtered = reconciled.apply(to: entries)
+    let filtered = reconciled.apply(to: entries, dates: dates)
     let activeBrandID: BrandID? = if case .brand(let brandID) = scope { brandID } else { nil }
     let searchResponse: BrandSearchResponse
     let visible: [BrandCollectionEntry]
@@ -778,6 +784,7 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
   var minimumRating: Double = 0
   var dateDrankAfter: Date?
   var dateDrankBefore: Date?
+  var rollingDateRule: SmartShelfDateRule?
   var favouritesOnly = false
   var missingDataOnly = false
   var textureFilter: BrandCollectionPresenceFilter = .any
@@ -794,7 +801,7 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     !brandIDs.isEmpty || !statuses.isEmpty || !availabilities.isEmpty || buyAgainRaw != nil
       || !flavourTokens.isEmpty || !editionTokens.isEmpty || !specialTagNames.isEmpty
       || !contextTagNames.isEmpty
-      || minimumRating > 0 || dateDrankAfter != nil || dateDrankBefore != nil || favouritesOnly
+      || minimumRating > 0 || dateDrankAfter != nil || dateDrankBefore != nil || rollingDateRule != nil || favouritesOnly
       || missingDataOnly || textureFilter != .any || storyFilter != .any
       || packagingVariantFilter != .any || exactPackagingVariantID != nil || !includesUntracked
   }
@@ -812,6 +819,7 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     if minimumRating > 0 { count += 1 }
     if dateDrankAfter != nil { count += 1 }
     if dateDrankBefore != nil { count += 1 }
+    if rollingDateRule != nil { count += 1 }
     if favouritesOnly { count += 1 }
     if missingDataOnly { count += 1 }
     if textureFilter != .any { count += 1 }
@@ -868,7 +876,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     return copy
   }
 
-  func apply(to entries: [BrandCollectionEntry]) -> [BrandCollectionEntry] {
+  func apply(to entries: [BrandCollectionEntry], dates: SmartShelfDateContext = .init()) -> [BrandCollectionEntry] {
+    // Resolve once, outside the record loop. A failed rolling window matches nothing.
+    let window = rollingDateRule.flatMap { dates.window(for: $0) }
     let filtered = entries.filter { entry in
       if !brandIDs.isEmpty, !brandIDs.contains(entry.brandID) { return false }
       if !includesUntracked, entry.record == nil { return false }
@@ -926,12 +936,15 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
         return false
       }
       if minimumRating > 0, entry.rating < minimumRating { return false }
+      if rollingDateRule != nil {
+        guard let window, let drank = entry.record?.dateDrank, window.contains(drank) else { return false }
+      }
       if let dateDrankAfter {
         guard let drank = entry.record?.dateDrank, drank >= dateDrankAfter else { return false }
       }
       if let dateDrankBefore {
-        let startOfDay = Calendar.current.startOfDay(for: dateDrankBefore)
-        let exclusiveEnd = Calendar.current.date(byAdding: .day, value: 1, to: startOfDay)
+        let startOfDay = dates.calendar.startOfDay(for: dateDrankBefore)
+        let exclusiveEnd = dates.calendar.date(byAdding: .day, value: 1, to: startOfDay)
           ?? dateDrankBefore
         guard let drank = entry.record?.dateDrank, drank < exclusiveEnd else { return false }
       }

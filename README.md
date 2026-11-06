@@ -156,6 +156,9 @@ See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for the complete data and rou
 - Save named **Smart Shelves** with reusable search, filters, ordering and brand scope; reopen,
   update, revert, rename and organise them without changing any drinks. Definitions use private
   managed storage and v19 backups. See [Saved Smart Shelves](docs/SAVED_SMART_SHELVES.md).
+- Choose **Today**, **This month** or **Last 30 days** for a shelf that follows the local calendar,
+  and pin up to six shelves to every Fridge presentation with independent ordering. See
+  [Rolling dates and Fridge pins](docs/ROLLING_PINNED_SMART_SHELVES.md).
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Hide wishlist-specific controls, filters, labels, summaries, statistics, achievements and
   expedition states from **Settings → Appearance** without deleting or rewriting wishlist records
