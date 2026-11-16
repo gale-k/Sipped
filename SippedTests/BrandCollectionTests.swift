@@ -530,6 +530,37 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertEqual(reconciled.storyFilter, .any)
   }
 
+  func testFilterNamesCombineCapitalisationVariantsAndMatchAllRecords() {
+    // Variants from different records must produce one choice without rewriting either record.
+    XCTAssertEqual(BrandCollectionFilterNames.options(["calm", "Calm", "Relaxing", "relaxing"]), ["Calm", "Relaxing"])
+    let records = ["calm", "Calm"].map { name in
+      BrandCollectionRecordSnapshot(
+        brandID: .redBull, backupID: UUID(), name: name, status: .drank,
+        occasionNames: [name], flavourNames: [name], editionNames: [name], specialTagNames: [name]
+      )
+    }
+    let entries = records.map { record in
+      BrandCollectionEntry(id: .record(brandID: record.brandID, backupID: record.backupID),
+        brandID: record.brandID, definition: nil, record: record,
+        isAdditionalRecordForCatalogueDrink: false)
+    }
+    var filter = BrandCollectionFilter()
+    filter.contextTagNames = ["Calm"]
+    filter.specialTagNames = ["Calm"]
+    filter.flavourTokens = [.init(brandID: .redBull, name: "Calm")]
+    filter.editionTokens = [.init(brandID: .redBull, name: "Calm")]
+    XCTAssertEqual(Set(filter.apply(to: entries).map(\.displayName)), ["Calm", "calm"])
+    XCTAssertEqual(Set([BrandCollectionTagToken(brandID: .redBull, name: "Calm"),
+                        BrandCollectionTagToken(brandID: .redBull, name: "calm")]).count, 1)
+    let reconciled = filter.reconciled(scope: .brand(.redBull), availableBrandIDs: [.redBull],
+      availableFlavourTokens: [.init(brandID: .redBull, name: "calm")],
+      availableEditionTokens: [.init(brandID: .redBull, name: "calm")],
+      availableContextTagNames: ["calm"])
+    XCTAssertEqual(reconciled.contextTagNames, ["Calm"])
+    XCTAssertEqual(reconciled.flavourTokens.count, 1)
+    XCTAssertEqual(reconciled.editionTokens.count, 1)
+  }
+
   func testEqualFlavourNamesRemainBrandQualifiedInCombinedFilters() {
     let monsterRecord = BrandCollectionRecordSnapshot(
       brandID: .monsterEnergy,

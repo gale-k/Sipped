@@ -139,30 +139,42 @@ nonisolated struct SmartShelfReferenceEnvironment: Sendable {
     recipe.sortDirection = filter.sortDirection.rawValue
     for (kind, tokens) in [("flavour", filter.flavourTokens), ("edition", filter.editionTokens)] {
       for token in tokens.sorted(by: { $0.id < $1.id }) {
-        let matches = tags.filter { $0.kind == kind && $0.brandID == token.brandID && $0.name == token.name }
+        // Resolve the displayed spelling against equivalent saved names without guessing when
+        // more than one durable tag identity could represent the combined filter choice.
+        let matches = tags.filter {
+          $0.kind == kind && $0.brandID == token.brandID
+            && BrandCollectionFilterNames.key($0.name) == BrandCollectionFilterNames.key(token.name)
+        }
         guard matches.count <= 1 else {
           throw SmartShelfError.invalid("The \(kind) “\(token.name)” has ambiguous identities. Resolve its duplicate tags before saving.")
         }
         if let match = matches.first {
           recipe.references.append(match)
         } else {
-          let fact = SmartShelfReference(kind: "catalogue-\(kind)", brandID: token.brandID, name: token.name)
-          guard catalogueFacts.contains(fact) else {
+          let facts = catalogueFacts.filter {
+            $0.kind == "catalogue-\(kind)" && $0.brandID == token.brandID
+              && BrandCollectionFilterNames.key($0.name) == BrandCollectionFilterNames.key(token.name)
+          }
+          guard facts.count == 1, let fact = facts.first else {
             throw SmartShelfError.invalid("“\(token.name)” has no durable tag or catalogue identity. It cannot be saved yet.")
           }
           recipe.references.append(fact)
         }
       }
     }
-    for name in filter.specialTagNames.sorted() {
-      let matches = tags.filter { $0.kind == "special" && $0.brandID == nil && $0.name == name }
+    for name in BrandCollectionFilterNames.options(Array(filter.specialTagNames)) {
+      let matches = tags.filter {
+        $0.kind == "special" && $0.brandID == nil
+          && BrandCollectionFilterNames.key($0.name) == BrandCollectionFilterNames.key(name)
+      }
       guard matches.count == 1, let match = matches.first else {
         throw SmartShelfError.invalid("The special tag “\(name)” cannot be identified safely. Review it before saving.")
       }
       recipe.references.append(match)
     }
-    for name in filter.contextTagNames.sorted() {
-      let matches = contexts.filter { $0.name == name }
+    for name in BrandCollectionFilterNames.options(Array(filter.contextTagNames)) {
+      // A single filter choice can represent case variants across saved context presets.
+      let matches = contexts.filter { BrandCollectionFilterNames.key($0.name) == BrandCollectionFilterNames.key(name) }
       guard !matches.isEmpty else {
         throw SmartShelfError.invalid("“\(name)” is a historical context value without a saved Mood or Occasion identity. Remove that criterion before saving.")
       }

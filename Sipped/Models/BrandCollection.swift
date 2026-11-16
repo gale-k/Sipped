@@ -318,7 +318,42 @@ nonisolated struct BrandCollectionTagToken: Hashable, Sendable, Identifiable {
   let brandID: BrandID
   let name: String
 
-  var id: String { "\(brandID.rawValue):\(name)" }
+  // Equal names are one choice within a brand, even when stored capitalisation differs.
+  var id: String { "\(brandID.rawValue):\(BrandCollectionFilterNames.key(name))" }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.brandID == rhs.brandID && BrandCollectionFilterNames.key(lhs.name) == BrandCollectionFilterNames.key(rhs.name)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(brandID)
+    hasher.combine(BrandCollectionFilterNames.key(name))
+  }
+}
+
+// Use the same name equivalence for displayed choices, selection and matching. Keep the
+// original spelling in storage and choose a deterministic existing spelling for the UI.
+nonisolated enum BrandCollectionFilterNames {
+  static func key(_ name: String) -> String {
+    name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+  }
+
+  static func options(_ names: [String]) -> [String] {
+    var seen: Set<String> = []
+    return names.sorted {
+      let comparison = $0.localizedCaseInsensitiveCompare($1)
+      return comparison == .orderedSame ? $0 < $1 : comparison == .orderedAscending
+    }.filter { seen.insert(key($0)).inserted }
+  }
+
+  static func contains(_ names: Set<String>, _ name: String) -> Bool {
+    names.contains { key($0) == key(name) }
+  }
+
+  static func matches(_ selected: Set<String>, _ names: [String]) -> Bool {
+    let keys = Set(selected.map(key))
+    return names.contains { keys.contains(key($0)) }
+  }
 }
 
 nonisolated struct BrandCollectionOverlay: Equatable, Sendable {
@@ -860,7 +895,9 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
     copy.editionTokens = copy.editionTokens.filter { availableBrandIDs.contains($0.brandID) }
     if let availableFlavourTokens { copy.flavourTokens.formIntersection(availableFlavourTokens) }
     if let availableEditionTokens { copy.editionTokens.formIntersection(availableEditionTokens) }
-    if let availableContextTagNames { copy.contextTagNames.formIntersection(availableContextTagNames) }
+    if let availableContextTagNames {
+      copy.contextTagNames = copy.contextTagNames.filter { BrandCollectionFilterNames.contains(availableContextTagNames, $0) }
+    }
     if let availableAvailabilities { copy.availabilities.formIntersection(availableAvailabilities) }
     if supportsTextureFilter == false { copy.textureFilter = .any }
     if supportsStoryFilter == false { copy.storyFilter = .any }
@@ -898,10 +935,10 @@ nonisolated struct BrandCollectionFilter: Hashable, Sendable {
       }
       if !flavourTokens.isEmpty, flavourTokens.isDisjoint(with: entryFlavours) { return false }
       if !editionTokens.isEmpty, editionTokens.isDisjoint(with: entryEditions) { return false }
-      if !specialTagNames.isEmpty, specialTagNames.isDisjoint(with: entry.specialTagNames) {
+      if !specialTagNames.isEmpty, !BrandCollectionFilterNames.matches(specialTagNames, entry.specialTagNames) {
         return false
       }
-      if !contextTagNames.isEmpty, contextTagNames.isDisjoint(with: entry.contextTagNames) {
+      if !contextTagNames.isEmpty, !BrandCollectionFilterNames.matches(contextTagNames, entry.contextTagNames) {
         return false
       }
       // Texture choices apply only to tracked cans because catalogue-only entries do not have

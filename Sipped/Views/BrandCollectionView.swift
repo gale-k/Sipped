@@ -1717,23 +1717,27 @@ private struct UnifiedBrandCollectionView: View {
   private func collectionOptions(
     _ keyPath: KeyPath<BrandCollectionEntry, [String]>
   ) -> [String] {
-    Set(overlay.entries.flatMap { $0[keyPath: keyPath] })
-      .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    BrandCollectionFilterNames.options(overlay.entries.flatMap { $0[keyPath: keyPath] })
   }
 
   private func collectionTagOptions(
     _ keyPath: KeyPath<BrandCollectionEntry, [String]>
   ) -> [BrandCollectionTagToken] {
-    Set(overlay.entries.flatMap { entry in
+    let tokens = overlay.entries.flatMap { entry in
       entry[keyPath: keyPath].map {
         BrandCollectionTagToken(brandID: entry.brandID, name: $0)
       }
-    }).sorted {
+    }.sorted {
+      let comparison = $0.name.localizedCaseInsensitiveCompare($1.name)
+      if comparison != .orderedSame { return comparison == .orderedAscending }
       if $0.name != $1.name {
-        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        return $0.name < $1.name
       }
       return $0.brandID.rawValue < $1.brandID.rawValue
     }
+    // Retain one stable spelling per brand and equivalent name.
+    var seen: Set<BrandCollectionTagToken> = []
+    return tokens.filter { seen.insert($0).inserted }
   }
 
   private func catalogueNotice(for brandID: BrandID) -> String? {
@@ -2716,8 +2720,8 @@ private struct CompactBrandCollectionFilterSheet: View {
         ForEach(contextTagOptions, id: \.self) { option in
           BrandCollectionFilterChip(
             label: option,
-            isSelected: filter.contextTagNames.contains(option)
-          ) { toggle(option, in: \BrandCollectionFilter.contextTagNames) }
+            isSelected: BrandCollectionFilterNames.contains(filter.contextTagNames, option)
+          ) { toggleName(option, in: \BrandCollectionFilter.contextTagNames) }
         }
       }
     }
@@ -2827,6 +2831,18 @@ private struct CompactBrandCollectionFilterSheet: View {
     else { filter[keyPath: keyPath].insert(element) }
   }
 
+  // Remove every equivalent spelling when deselecting a restored or saved filter.
+  private func toggleName(_ name: String, in keyPath: WritableKeyPath<BrandCollectionFilter, Set<String>>) {
+    SippedHaptics.selection()
+    if BrandCollectionFilterNames.contains(filter[keyPath: keyPath], name) {
+      filter[keyPath: keyPath] = filter[keyPath: keyPath].filter {
+        BrandCollectionFilterNames.key($0) != BrandCollectionFilterNames.key(name)
+      }
+    } else {
+      filter[keyPath: keyPath].insert(name)
+    }
+  }
+
   @ViewBuilder
   private func tokenDisclosure(
     _ title: String,
@@ -2860,8 +2876,8 @@ private struct CompactBrandCollectionFilterSheet: View {
           ForEach(options, id: \.self) { option in
             BrandCollectionFilterChip(
               label: option,
-              isSelected: filter[keyPath: keyPath].contains(option)
-            ) { toggle(option, in: keyPath) }
+              isSelected: BrandCollectionFilterNames.contains(filter[keyPath: keyPath], option)
+            ) { toggleName(option, in: keyPath) }
           }
         }
         .padding(.top, 8)
@@ -2870,7 +2886,7 @@ private struct CompactBrandCollectionFilterSheet: View {
   }
 
   private func tokenLabel(_ token: BrandCollectionTagToken) -> String {
-    guard scope == .allEnabled else { return token.name }
+    guard scope == .allEnabled || scope == .allIncludingDisabled else { return token.name }
     let brand = BrandScopePresentation.displayName(for: .brand(token.brandID), registry: .supported)
     return "\(token.name) — \(brand)"
   }

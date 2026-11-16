@@ -130,6 +130,29 @@ final class SmartShelfTests: XCTestCase {
       flavourTokens: [.init(brandID: .monsterEnergy, name: "Citrus")])))
   }
 
+  func testContextCapitalisationVariantsKeepTheirSavedIdentities() throws {
+    var environment = environment()
+    // One visible choice must retain both preset identities across a saved shelf round trip.
+    environment.contexts[1].name = "focus"
+    let recipe = try environment.capture(scope: .allEnabled, query: "", filter: .init(contextTagNames: ["FOCUS"]))
+    XCTAssertEqual(Set(recipe.references.compactMap(\.id)), [moodID, occasionID])
+    XCTAssertTrue(environment.resolve(recipe).issues.isEmpty)
+    let restored = environment.resolve(recipe).filter
+    XCTAssertTrue(BrandCollectionFilterNames.contains(restored.contextTagNames, "Focus"))
+    XCTAssertEqual(try environment.capture(scope: .allEnabled, query: "", filter: restored).references.count, 2)
+  }
+
+  func testTagCapitalisationVariantsResolveWithoutGuessingIdentities() throws {
+    var environment = environment()
+    // Display spelling can differ from the durable tag spelling; ambiguous identities still fail.
+    let filter = BrandCollectionFilter(flavourTokens: [.init(brandID: .monsterEnergy, name: "citrus")],
+      specialTagNames: ["gift"])
+    let recipe = try environment.capture(scope: .allEnabled, query: "", filter: filter)
+    XCTAssertEqual(Set(recipe.references.compactMap(\.id)), [citrusID, specialID])
+    environment.tags.append(.init(kind: "flavour", id: UUID(), brandID: .monsterEnergy, name: "citrus"))
+    XCTAssertThrowsError(try environment.capture(scope: .allEnabled, query: "", filter: filter))
+  }
+
   func testCataloguePredicatesRemainTypedBrandFactsAndMissingFactsBlock() throws {
     var environment = environment()
     let fact = SmartShelfReference(kind: "catalogue-flavour", brandID: .redBull, name: "Pear")
