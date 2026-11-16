@@ -852,8 +852,15 @@ private struct UnifiedBrandCollectionView: View {
   @ViewBuilder
   private var smartShelfBanner: some View {
     if smartShelfSession.requestedShelfID != nil {
-      Button("Clear unavailable shelf", action: clearSmartShelfView)
-        .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+      Button(action: clearSmartShelfView) {
+        // Unavailable shortcut destinations must keep their recovery action inside its button
+        // even when accessibility text wraps onto several lines.
+        Text("Clear unavailable shelf")
+          .fixedSize(horizontal: false, vertical: true)
+          .multilineTextAlignment(.center)
+      }
+      .buttonStyle(SippedCapsuleButtonStyle(kind: .secondary))
+      .accessibilityIdentifier("smart-shelf.clear-unavailable")
     }
     if let source = smartShelfSession.source {
       VStack(alignment: .leading, spacing: 10) {

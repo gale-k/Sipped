@@ -519,6 +519,166 @@
     "%lld★" : {
 
     },
+    "All Enabled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Enabled"
+          }
+        }
+      }
+    },
+    "Camera scanning is available on supported iPhone and iPad devices. Enter a barcode manually." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera scanning is available on supported iPhone and iPad devices. Enter a barcode manually."
+          }
+        }
+      }
+    },
+    "Log a Drink" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log a Drink"
+          }
+        }
+      }
+    },
+    "Open Sipped to review" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Sipped to review"
+          }
+        }
+      }
+    },
+    "Open Sipped's barcode scanner. Review the result or enter digits manually." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Sipped's barcode scanner. Review the result or enter digits manually."
+          }
+        }
+      }
+    },
+    "Open Smart Shelf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Smart Shelf"
+          }
+        }
+      }
+    },
+    "Open an editable new drink in Sipped. Only Save creates a drink." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open an editable new drink in Sipped. Only Save creates a drink."
+          }
+        }
+      }
+    },
+    "Open the latest saved Smart Shelf in Sipped. Unavailable shelves keep their identity for review." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the latest saved Smart Shelf in Sipped. Unavailable shelves keep their identity for review."
+          }
+        }
+      }
+    },
+    "Optional enabled brand. Leave empty for All Enabled." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional enabled brand. Leave empty for All Enabled."
+          }
+        }
+      }
+    },
+    "Scan a Barcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a Barcode"
+          }
+        }
+      }
+    },
+    "Smart Shelf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smart Shelf"
+          }
+        }
+      }
+    },
+    "Unavailable brand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable brand"
+          }
+        }
+      }
+    },
+    "Unavailable brand — review in Sipped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable brand — review in Sipped"
+          }
+        }
+      }
+    },
+    "Unavailable shelf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable shelf"
+          }
+        }
+      }
+    },
+    "Unavailable — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable — %@"
+          }
+        }
+      }
+    },
+    "Which Smart Shelf would you like to open?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which Smart Shelf would you like to open?"
+          }
+        }
+      }
+    },
     "• %@" : {
 
     },
@@ -871,7 +1031,14 @@
 
     },
     "Brand" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brand"
+          }
+        }
+      }
     },
     "Brand comparison" : {
 

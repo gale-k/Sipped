@@ -219,7 +219,9 @@ struct BarcodeScannerView: View {
     }
     .sippedThemeTint()
     .sippedThemeResponsive()
-    .onAppear { session.start() }
+    // App Shortcuts may bring a scene forward while presentation is settling. Camera permission
+    // and capture stay behind the same active-scene gate used by the explicit scanner button.
+    .onAppear { if scenePhase == .active { session.start() } else { session.pause() } }
     .onDisappear { session.close() }
     .onChange(of: scenePhase) { _, phase in
       // Remove the native controller on inactivity and require an explicit resume on return. This

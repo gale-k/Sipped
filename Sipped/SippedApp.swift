@@ -18,9 +18,21 @@ struct SippedApp: App {
     @StateObject private var cloudAdoptionController: SippedCloudAdoptionController
 
     init() {
+        #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+        // A Settings visit during isolated UI automation must not ask the unsigned simulator
+        // process to open the developer's real CloudKit account. Production uses the live provider.
+        if SippedUITestConfiguration.isActive {
+            _cloudAdoptionController = StateObject(wrappedValue: SippedCloudAdoptionController(
+                accountMonitor: SippedCloudAccountMonitor(provider: SippedUITestCloudAccountProvider())
+            ))
+        } else {
+            _cloudAdoptionController = StateObject(wrappedValue: SippedCloudAdoptionController())
+        }
+        #else
         _cloudAdoptionController = StateObject(
             wrappedValue: SippedCloudAdoptionController()
         )
+        #endif
         #if DEBUG
         #if !os(visionOS)
         do {
@@ -234,6 +246,7 @@ struct SippedApp: App {
     #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
     @MainActor
     private func enqueueRouteUITestOverrideIfRequested() {
+        SippedShortcutUITestTransport.enqueueLaunchOverrides()
         let environment = ProcessInfo.processInfo.environment
         guard environment["SIPPED_UI_TESTING"] == "1",
               let rawURL = environment["SIPPED_TEST_ROUTE_URL"],
@@ -265,6 +278,13 @@ struct SippedApp: App {
     }
     #endif
 }
+
+#if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+// This deterministic provider is used only with the existing isolated UI-test data/session gate.
+nonisolated private struct SippedUITestCloudAccountProvider: SippedCloudAccountProviding {
+    func snapshot() async -> SippedCloudAccountSnapshot { .noAccount }
+}
+#endif
 
 #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
 private struct SippedUITestAccessibilityEnvironmentModifier: ViewModifier {

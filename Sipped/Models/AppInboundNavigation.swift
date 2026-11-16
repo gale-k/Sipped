@@ -5,6 +5,7 @@ import Foundation
 // The new-drink case opens the existing form and never performs a data mutation on route receipt.
 nonisolated enum AppPresentation: String, Codable, Equatable, Hashable, Sendable {
   case newDrink = "new-drink"
+  case scanBarcode = "scan-barcode"
 }
 
 // An inbound request describes the complete destination selected by a URL or notification. Log
@@ -223,6 +224,10 @@ nonisolated enum AppRouteValidator {
   private static func presentationHasValidGrammar(_ request: AppNavigationRequest) -> Bool {
     guard let presentation = request.presentation else { return true }
     switch presentation {
+    case .scanBarcode:
+      // Scanning has no inherited collection filter or brand parameter. The existing lookup owns
+      // scope selection, manual recovery and the explicit online-lookup decision.
+      return request.selectedTab == .home && request.path.isEmpty && request.scope == .allEnabled
     case .newDrink:
       // Quick Log is a Home presentation over an empty durable stack. Include-disabled can never
       // be supplied by a URL/widget because a new record requires an enabled destination brand.
@@ -767,6 +772,9 @@ nonisolated enum AppRouteURLCodec {
         presentation: .newDrink
       )
     }
+    if destination == ["scan-barcode"] {
+      return AppNavigationRequest(selectedTab: .home, scope: .allEnabled, presentation: .scanBarcode)
+    }
     if destination == ["log"] {
       return AppNavigationRequest(selectedTab: .log, scope: .allEnabled)
     }
@@ -960,6 +968,10 @@ nonisolated enum AppRouteURLCodec {
         throw AppRouteURLCodecError.unsupportedDestination
       }
     }
+    if request.presentation == .scanBarcode, request.selectedTab == .home,
+       request.scope == .allEnabled, request.path.isEmpty {
+      return ["global", "scan-barcode"]
+    }
     guard request.presentation == nil else {
       throw AppRouteURLCodecError.unsupportedDestination
     }
@@ -1087,6 +1099,7 @@ nonisolated enum AppRouteURLCodec {
 nonisolated enum AppInboundRouteSource: Equatable, Sendable {
   case url(String)
   case notification
+  case appShortcut(UUID)
   #if os(macOS)
   // Native application commands are macOS-only and remain distinguishable from external URLs
   // and achievement notifications while they use the same focused-window delivery queue.
@@ -1097,6 +1110,7 @@ nonisolated enum AppInboundRouteSource: Equatable, Sendable {
     switch self {
     case .url(let rawURL): rawURL
     case .notification: "achievement notification"
+    case .appShortcut: "App Shortcut"
     #if os(macOS)
     case .appCommand: "application command"
     #endif
@@ -1138,6 +1152,9 @@ final class AppRouteInbox: ObservableObject {
   private var activeConsumerOrder: [UUID] = []
   private var explicitlyFocusedConsumerID: UUID?
   private var claimsByEnvelopeID: [UUID: (token: UUID, consumerID: UUID)] = [:]
+  // Invocation identity, rather than route equality, separates a redelivery from a new user tap.
+  // Only opaque UUIDs are retained for this process lifetime; no private parameters are persisted.
+  private var receivedShortcutIDs: Set<UUID> = []
   private let maximumCount: Int
 
   init(maximumCount: Int = 32) {
@@ -1178,6 +1195,14 @@ final class AppRouteInbox: ObservableObject {
 
   func enqueueNotification(_ request: AppNavigationRequest) {
     enqueue(.request(request), source: .notification, targetConsumerID: nil)
+  }
+
+  @discardableResult
+  func enqueueShortcut(_ request: AppNavigationRequest, invocationID: UUID = UUID()) -> Bool {
+    guard receivedShortcutIDs.insert(invocationID).inserted else { return false }
+    enqueue(.request(request), source: .appShortcut(invocationID), targetConsumerID: nil,
+      envelopeID: invocationID)
+    return true
   }
 
   #if os(macOS)
@@ -1327,7 +1352,8 @@ final class AppRouteInbox: ObservableObject {
   private func enqueue(
     _ payload: AppInboundRoutePayload,
     source: AppInboundRouteSource,
-    targetConsumerID: UUID?
+    targetConsumerID: UUID?,
+    envelopeID: UUID = UUID()
   ) {
     if queue.count >= maximumCount {
       // Active claims are never invalidated merely to enforce the bound. If every retained item is
@@ -1341,7 +1367,7 @@ final class AppRouteInbox: ObservableObject {
     }
     queue.append(
       AppInboundRouteEnvelope(
-        id: UUID(),
+        id: envelopeID,
         source: source,
         payload: payload,
         targetConsumerID: targetConsumerID

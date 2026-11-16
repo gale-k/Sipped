@@ -1,0 +1,38 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Add a drink to ${applicationName}" : {
+      "comment" : "Siri phrase for opening the editable new-drink form.",
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Add a drink to ${applicationName}"] } }
+      }
+    },
+    "Log a drink in ${applicationName}" : {
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Log a drink in ${applicationName}"] } }
+      }
+    },
+    "Open ${shelf} in ${applicationName}" : {
+      "comment" : "The shelf placeholder is a stable Smart Shelf entity, disambiguated by scope and ID.",
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Open ${shelf} in ${applicationName}"] } }
+      }
+    },
+    "Open a Smart Shelf in ${applicationName}" : {
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Open a Smart Shelf in ${applicationName}"] } }
+      }
+    },
+    "Scan a barcode with ${applicationName}" : {
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Scan a barcode with ${applicationName}"] } }
+      }
+    },
+    "Scan a drink in ${applicationName}" : {
+      "localizations" : {
+        "en" : { "stringSet" : { "state" : "translated", "values" : ["Scan a drink in ${applicationName}"] } }
+      }
+    }
+  },
+  "version" : "1.1"
+}

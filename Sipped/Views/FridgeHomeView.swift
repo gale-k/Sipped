@@ -39,6 +39,10 @@ struct FridgeHomeView: View {
   let openRandom: () -> Void
   var openSmartShelf: (UUID) -> Void = { _ in }
   var smartShelfInvocationID: UUID? = nil
+  var scanBarcodeRequestID: UUID? = nil
+  var scanBarcodeDidFinish: () -> Void = {}
+  @State private var handledScanBarcodeRequestID: UUID?
+  @State private var startsBarcodeScanner = false
 
   @StateObject private var snapshotCache = FridgeHomeSnapshotCache()
 
@@ -138,7 +142,7 @@ struct FridgeHomeView: View {
     .saveToast($saveToast)
     .sheet(isPresented: $showingBarcodeLookup, onDismiss: completeBarcodeHandoff) {
       SavedBarcodeLookupView(derivedRecords: collectionDerivedRecords, initialBarcode: resumeBarcode,
-        initialScope: resumeBarcodeScope) {
+        initialScope: resumeBarcodeScope, startsWithScanner: startsBarcodeScanner) {
         barcodeHandoff = $0
       }
     }
@@ -169,6 +173,24 @@ struct FridgeHomeView: View {
         resumeBarcode = resume.barcode
         resumeBarcodeScope = resume.scope
         showingBarcodeLookup = true
+      }
+    }
+    .task(id: scanBarcodeRequestID) {
+      guard let id = scanBarcodeRequestID, handledScanBarcodeRequestID != id else { return }
+      handledScanBarcodeRequestID = id
+      resumeBarcode = nil
+      resumeBarcodeScope = .allEnabled
+      barcodeHandoff = nil
+      startsBarcodeScanner = true
+      showingBarcodeLookup = true
+    }
+    // Retain the invocation across lookup dismissal until its staged handoff becomes a form or
+    // recovery alert. Otherwise another queued action could claim the gap between those sheets.
+    .onChange(of: showingBarcodeLookup || barcodeHandoff != nil || barcodeForm != nil
+      || barcodeError != nil || canLogRequest != nil) { _, isPresented in
+      if !isPresented {
+        startsBarcodeScanner = false
+        if scanBarcodeRequestID != nil { scanBarcodeDidFinish() }
       }
     }
   }
@@ -271,6 +293,7 @@ struct FridgeHomeView: View {
       accessibilityLabel: "Find a saved drink by barcode",
       accessibilityHint: "Enter a printed barcode to find saved drinks offline",
       action: {
+        startsBarcodeScanner = false
         resumeBarcode = nil
         resumeBarcodeScope = .allEnabled
         barcodeHandoff = nil
