@@ -21,6 +21,7 @@ struct SavedBarcodeLookupResume {
 }
 
 struct SavedBarcodeLookupView: View {
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
   @Environment(\.modelContext) private var modelContext
   @Environment(\.wishlistFeaturesEnabled) private var wishlistFeaturesEnabled
@@ -32,6 +33,8 @@ struct SavedBarcodeLookupView: View {
   @ObservedObject var derivedRecords: BrandCollectionDerivedRecords
   let onHandoff: (SavedBarcodeHandoff) -> Void
   let draftTarget: BarcodeDraftTarget?
+  let startsWithScanner: Bool
+  @State private var hasRequestedInitialScanner = false
   @State private var draftReview: BarcodeDraftProposal?
   @State private var reviewedRequest: NewDrinkPresentationRequest?
   @State private var input: String
@@ -60,10 +63,12 @@ struct SavedBarcodeLookupView: View {
   @FocusState private var inputFocused: Bool
 
   init(derivedRecords: BrandCollectionDerivedRecords, initialBarcode: RetailBarcode? = nil,
-    initialScope: BrandScope = .allEnabled, draftTarget: BarcodeDraftTarget? = nil, onHandoff: @escaping (SavedBarcodeHandoff) -> Void) {
+    initialScope: BrandScope = .allEnabled, draftTarget: BarcodeDraftTarget? = nil,
+    startsWithScanner: Bool = false, onHandoff: @escaping (SavedBarcodeHandoff) -> Void) {
     self.derivedRecords = derivedRecords
     self.onHandoff = onHandoff
     self.draftTarget = draftTarget
+    self.startsWithScanner = startsWithScanner
     _input = State(initialValue: initialBarcode?.digits ?? "")
     _format = State(initialValue: initialBarcode?.digits.count == 8 ? initialBarcode?.symbology : nil)
     _barcode = State(initialValue: initialBarcode)
@@ -97,6 +102,11 @@ struct SavedBarcodeLookupView: View {
           Button("Scan with camera") { online.reset(); inputFocused = false; showingScanner = true }
             .foregroundStyle(SippedThemeColor.accentText)
             .accessibilityIdentifier("barcode-lookup.scan")
+          #else
+          if startsWithScanner {
+            Text("Camera scanning is available on supported iPhone and iPad devices. Enter a barcode manually.")
+              .font(.caption).foregroundStyle(SippedThemeColor.secondaryText)
+          }
           #endif
           TextField("Printed barcode", text: $input,
             prompt: Text("Printed barcode").foregroundStyle(SippedThemeColor.secondaryText))
@@ -206,6 +216,15 @@ struct SavedBarcodeLookupView: View {
       BarcodeDraftReviewView(proposal: proposal, target: draftTarget) { reviewedRequest = $0 }
     }
     .task(id: taskID) { await lookup() }
+    .task(id: scenePhase) {
+      #if os(iOS) && !targetEnvironment(macCatalyst)
+      guard startsWithScanner, !hasRequestedInitialScanner, scenePhase == .active else { return }
+      // The ordinary lookup mounts first; only its foreground presentation opens the scanner.
+      // Returning from permission/background changes does not automatically restart the camera.
+      hasRequestedInitialScanner = true
+      showingScanner = true
+      #endif
+    }
     .onChange(of: input) { _, _ in resetInput() }
     .onChange(of: format) { _, _ in resetInput() }
     .onChange(of: scope) { _, _ in selectedID = nil }

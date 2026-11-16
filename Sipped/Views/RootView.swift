@@ -48,6 +48,8 @@ struct RootView: View {
     // root session. It is deliberately absent from durable navigation snapshots and backups.
     @State private var pendingBarcodeManagementResume: SavedBarcodeLookupResume?
     @State private var newDrinkRequest: NewDrinkPresentationRequest?
+    @State private var scanBarcodeRequestID: UUID?
+    @State private var shortcutPresentationGate = SippedRoutePresentationGate()
     @State private var showingMissingNewDrinkBrandAlert = false
     @State private var newDrinkSaveToast: SaveToastPayload?
     @State private var hasRestoredStartup = false
@@ -120,6 +122,7 @@ struct RootView: View {
             // This structured task is cancelled when the root/container is replaced. Background
             // warming cannot extend the opaque launch cover or outlive its owning model context.
             guard !isStartupCovered, hasRestoredStartup else { return }
+            routeInbox.wakeConsumer(routeConsumerID)
             await collectionDerivedRecords.warmDeferredThumbnails()
         }
         .task {
@@ -173,6 +176,7 @@ struct RootView: View {
         }
 
         presentingRouteRecovery(lifecycleContent)
+        .background { SippedRoutePresentationProbe(gate: shortcutPresentationGate).frame(width: 0, height: 0) }
         // Keeping the root container themed prevents the default system background from peeking through transitions.
         .sippedScreenBackground()
         .sippedThemeTint()
@@ -466,6 +470,7 @@ struct RootView: View {
             // invisible and does not add another SwiftData query to the tab shell's render inputs.
             SippedWidgetSnapshotObserver()
             #endif
+            SippedShortcutCatalogObserver()
         }
         .sheet(item: presentedFridgeFeatureBinding) { feature in
             fridgeFeatureSheet(feature)
@@ -592,7 +597,9 @@ struct RootView: View {
                         // recipe resolution and preserves the ordinary detail/back stack.
                         homeRouter.apply(scope: .allEnabled, path: [.smartShelf(id)])
                     },
-                    smartShelfInvocationID: smartShelfInvocationID
+                    smartShelfInvocationID: smartShelfInvocationID,
+                    scanBarcodeRequestID: isStartupCovered ? nil : scanBarcodeRequestID,
+                    scanBarcodeDidFinish: { scanBarcodeRequestID = nil }
                 )
                 .overlay(alignment: .topLeading) {
                     SippedTransitionDestinationProbe(
@@ -600,8 +607,13 @@ struct RootView: View {
                         marksFirstFrameAndInteractive: true
                     )
                 }
-                .onAppear {
-                    navigationTransitionCoordinator.acknowledgeMounted(.home)
+                .background {
+                    // onAppear precedes NavigationStack's committed first frame, particularly at
+                    // accessibility sizes. A cold shortcut must wait for that frame before pushing.
+                    SippedRenderedFrameProbe {
+                        navigationTransitionCoordinator.acknowledgeMounted(.home)
+                    }
+                    .frame(width: 0, height: 0).accessibilityHidden(true)
                 }
             } else {
                 Color.clear.accessibilityHidden(true)
@@ -995,6 +1007,23 @@ struct RootView: View {
         while routeRecovery == nil,
               let claim = routeInbox.claimNext(for: routeConsumerID) {
             let envelope = claim.envelope
+            if case .appShortcut = envelope.source {
+                // Wait only while an invocation is pending. Native scene-local presentation state
+                // covers nested editors owned by other views; logical Root state closes the gap
+                // before SwiftUI mounts a newly requested sheet. No unsaved screen is dismissed.
+                do {
+                    while scenePhase != .active || !shortcutPresentationGate.isReady
+                        || newDrinkRequest != nil || scanBarcodeRequestID != nil
+                        || presentedFridgeFeature != nil || isSettingsBrandEditorPresented
+                        || showingMissingNewDrinkBrandAlert {
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    try Task.checkCancellation()
+                } catch {
+                    routeInbox.releaseClaim(claim)
+                    return
+                }
+            }
             switch envelope.payload {
             case .rejectedURL(let rawURL, let error, let brandID):
                 guard routeInbox.acknowledge(claim) else { return }
@@ -1045,6 +1074,10 @@ struct RootView: View {
                     routeRecovery = recovery
                 }
             }
+            // Resolve the first cold invocation under the same launch cover as ordinary URLs.
+            // Sheet bindings already defer presentation until uncovering; leave later invocations
+            // queued so an awaited modal cannot prevent startupDidRestore from removing the cover.
+            if isStartupCovered, case .appShortcut = envelope.source { return }
         }
     }
 
@@ -1215,6 +1248,10 @@ struct RootView: View {
             // Resolve eligibility again at presentation time. A brand can be disabled or removed
             // after WidgetKit rendered its snapshot but before the app consumes the queued URL.
             presentNewDrink(for: request.scope)
+        } else if result.presentation == .scanBarcode {
+            // Fridge owns the existing barcode handoff and staged-form flow. A fresh value event
+            // opens it only after this scene is foreground, and remains pending through dismissal.
+            scanBarcodeRequestID = UUID()
         }
         scheduleNavigationSnapshot()
     }

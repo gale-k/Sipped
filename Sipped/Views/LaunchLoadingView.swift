@@ -124,6 +124,9 @@ struct LaunchLoadingView: View {
             await prepareApp()
         }
         .onOpenURL { url in
+            #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+            if SippedShortcutUITestTransport.receive(url) { return }
+            #endif
             // This handler remains mounted during loading and normal app use. Targeting the scene
             // prevents a background iPad/macOS window from stealing an active window's URL.
             AppRouteInbox.shared.receive(url, targetConsumerID: routeConsumerID)

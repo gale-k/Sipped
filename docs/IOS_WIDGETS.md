@@ -78,6 +78,11 @@ validator rechecks brand existence and enablement when the app receives the URL,
 cannot bypass current preferences. The presentation is deliberately excluded from saved navigation
 snapshots.
 
+App Shortcuts reuse this same new-drink presentation and `NewDrinkBrandPolicy`, adding optional
+brand selection alongside Scan a Barcode and Open Smart Shelf. Their intent code and disposable
+entity projection live only in the main app; the widget extension's read-only snapshot and store
+boundary are unchanged. See [App Shortcuts](APP_SHORTCUTS.md).
+
 ## Provisioning and verification
 
 The iOS app and `SippedWidgets` extension both require the `group.Kai.Sipped` App Group. The iOS app

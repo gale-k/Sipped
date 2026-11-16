@@ -159,6 +159,9 @@ See [iOS Home Screen widgets](docs/IOS_WIDGETS.md) for the complete data and rou
 - Choose **Today**, **This month** or **Last 30 days** for a shelf that follows the local calendar,
   and pin up to six shelves to every Fridge presentation with independent ordering. See
   [Rolling dates and Fridge pins](docs/ROLLING_PINNED_SMART_SHELVES.md).
+- Use **Scan a Barcode**, **Log a Drink** and **Open Smart Shelf** from Shortcuts, including the
+  Action button on supported iPhones. Actions open the existing review and Save workflows. See
+  [App Shortcuts](docs/APP_SHORTCUTS.md).
 - Track cans across three statuses: **Drank**, **Bought**, and **Wishlist**
 - Hide wishlist-specific controls, filters, labels, summaries, statistics, achievements and
   expedition states from **Settings → Appearance** without deleting or rewriting wishlist records

@@ -13,6 +13,7 @@ forms are:
 | Destination | URL form |
 | --- | --- |
 | Fridge Home | `sipped://v1/global/home` |
+| New drink / barcode scanner | `sipped://v1/global/new-drink`, `/scan-barcode` |
 | Global Log, Random or Stats | `sipped://v1/global/log`, `/random`, `/stats` |
 | Search all enabled collections | `sipped://v1/global/search` |
 | Exact Smart Shelf | `sipped://v1/global/smart-shelf/<shelfUUID>` |
@@ -53,7 +54,7 @@ place. Unsupported recipes and missing references use the existing shelf review 
 unrestricted collection. Deletion tombstones remain authoritative. A new invocation reloads the
 latest definition even if the same shelf route is already open; ordinary detail/back navigation
 preserves an unsaved working variation. Fridge pins use this same route, which is reusable by
-future App Shortcuts without publishing collection content. See
+App Shortcuts without publishing collection content. See
 [Rolling dates and Fridge pins](ROLLING_PINNED_SMART_SHELVES.md).
 
 ## Central validation and recovery
@@ -90,6 +91,14 @@ claim, and unregistering a scene safely makes its unopened URL available to anot
 one at a time. Every delivery uses an opaque claim token, so an expired task cannot acknowledge a
 newer retry of the same envelope. View reconstruction cannot erase an unacknowledged item, and a
 slow or inactive scene never blocks an eligible request for another scene.
+
+App Shortcuts enqueue the same value requests with a fresh invocation UUID. Duplicate deliveries
+of that UUID are ignored for the process lifetime, while a new execution of the same configured
+shortcut remains a new event. Shortcuts wait for existing scene-local sheets and defer modal
+presentation until the launch cover ends, preserving unsaved editors and FIFO order. The scanner presentation
+uses an empty All Enabled Home stack; Log shares the widget's validated new-drink presentation,
+and shelves use the stable shelf route above. See [App Shortcuts](APP_SHORTCUTS.md) for the entity
+projection, staleness, scene selection, camera gates and platform contract.
 
 Applying a request changes only the selected tab’s router. The other four router paths remain
 untouched, and a route to the already selected tab does not trigger the user-facing reselect/pop
