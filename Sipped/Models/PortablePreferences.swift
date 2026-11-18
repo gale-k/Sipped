@@ -348,7 +348,27 @@ enum PortableAppPreferenceStore {
     guard PortableAppPreferenceKey.scalarKeys.contains(keyRaw) else {
       throw PortablePreferenceError.invalidValue
     }
-    let seed = try PortableAppPreferenceSeed(keyRaw: keyRaw, value: .text(value))
+    try setValue(.text(value), forKey: keyRaw, in: container, at: date)
+  }
+
+  static func setBrandDefaults(
+    _ values: BrandDefaultValues,
+    for brandID: BrandID,
+    in container: ModelContainer,
+    at date: Date = .now
+  ) throws {
+    // Each brand owns one portable row, including its Edition texture overrides.
+    let keyRaw = PortableAppPreferenceKey.brandDefault(brandIDRaw: brandID.rawValue)
+    try setValue(.brandDefault(values), forKey: keyRaw, in: container, at: date)
+  }
+
+  private static func setValue(
+    _ value: PortablePreferenceValueDocument,
+    forKey keyRaw: String,
+    in container: ModelContainer,
+    at date: Date
+  ) throws {
+    let seed = try PortableAppPreferenceSeed(keyRaw: keyRaw, value: value)
     let context = ModelContext(container)
     context.autosaveEnabled = false
     let records = try context.fetch(
@@ -370,7 +390,7 @@ enum PortableAppPreferenceStore {
       }
       guard record.keyRaw != keyRaw || record.valueData != seed.valueData else { return }
       record.keyRaw = keyRaw
-      try record.setValue(.text(value), at: date)
+      try record.setValue(value, at: date)
     } else {
       // New local-only installations may not have captured this optional key yet. Inserting its
       // deterministic record makes the first explicit choice portable without duplicating it.

@@ -308,6 +308,54 @@ final class PortablePreferencesTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: SippedAppTheme.storageKey), "ocean")
   }
 
+  func testManualBrandDefaultsSurviveManagedHydration() throws {
+    let defaults = InMemoryUserDefaults()
+    let otherBrand = BrandID(rawValue: "another-brand")
+    let otherValues = BrandDefaultValues(estimatedPrice: 3, sizeRaw: CanSize.ml500.rawValue)
+    var document = BrandDefaultsDocument()
+    try document.setValues(otherValues, for: otherBrand)
+    defaults.set(try BrandDefaultsStore.encode(document), forKey: BrandDefaultsStore.storageKey)
+    let preferences = BrandPreferencesController(document: .legacySeedDocument())
+    let layout = FridgeLayoutController(document: .defaultDocument(preferences: preferences.document))
+    let initial = try SippedV4PortablePreferencesSnapshot.capture(
+      preferences: preferences.document,
+      layout: layout.document,
+      defaults: defaults
+    )
+    let container = try SippedStoreConfiguration.makeV4TestContainer()
+    _ = try SippedV4PortablePreferencesCopy.copy(initial, to: container)
+
+    let editionID = UUID()
+    var edited = BrandDefaultValues(estimatedPrice: 2.75, sizeRaw: CanSize.ml250.rawValue)
+    edited.setCanTextureDefault(false, forEditionSyncID: editionID)
+    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container)
+    let firstEdit = try SippedV4PortablePreferencesSnapshot.capture(from: container)
+
+    // Removing the texture override must update the same row without losing price or size.
+    edited.setCanTextureDefault(nil, forEditionSyncID: editionID)
+    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container)
+    let lastEdit = try SippedV4PortablePreferencesSnapshot.capture(from: container)
+    let key = PortableAppPreferenceKey.brandDefault(brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let original = try XCTUnwrap(firstEdit.appPreferences.first { $0.keyRaw == key })
+    let updated = try XCTUnwrap(lastEdit.appPreferences.first { $0.keyRaw == key })
+    let firstValues = try XCTUnwrap(PortablePreferenceValueDocument.decode(original.valueData).brandDefaultValue)
+    XCTAssertFalse(firstValues.canTextureDefault(forEditionSyncID: editionID, fallback: true))
+    XCTAssertEqual(updated.syncID, original.syncID)
+    XCTAssertEqual(updated.createdAt, original.createdAt)
+    XCTAssertEqual(updated.revision, original.revision + 1)
+    XCTAssertEqual(lastEdit.appPreferences.filter { $0.keyRaw != key }, initial.appPreferences)
+
+    // Hydration replaces the stale local projection just as launch and imports do.
+    try SippedV4PortablePreferencesHydrator.apply(
+      lastEdit,
+      brandPreferencesController: preferences,
+      fridgeLayoutController: layout,
+      defaults: defaults
+    )
+    XCTAssertEqual(BrandDefaultsStore.values(for: .monsterEnergy, defaults: defaults), edited)
+    XCTAssertEqual(BrandDefaultsStore.values(for: otherBrand, defaults: defaults), otherValues)
+  }
+
   func testV4PortableCaptureRejectsInvalidHydratedLayout() throws {
     let container = try SippedStoreConfiguration.makeV4TestContainer()
     let context = container.mainContext

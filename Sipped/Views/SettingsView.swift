@@ -1225,11 +1225,21 @@ struct SettingsView: View {
         value: Value
     ) {
         do {
-            var document = try BrandDefaultsStore.decode(brandDefaultsData)
-            var values = defaultValues(for: brandID)
+            // Read the latest projection so a managed import or another Settings window cannot
+            // leave this edit based on the view's previous AppStorage snapshot.
+            let defaults = SippedProcessDefaults.current
+            var document = try BrandDefaultsStore.decode(defaults.data(forKey: BrandDefaultsStore.storageKey))
+            var values = document.values(
+                for: brandID,
+                legacyMonsterValues: BrandDefaultsStore.legacyMonsterValues(defaults: defaults)
+            )
             mutation(&values, value)
             try document.setValues(values, for: brandID)
-            brandDefaultsData = try BrandDefaultsStore.encode(document)
+            let data = try BrandDefaultsStore.encode(document)
+            // Launch and managed imports rebuild AppStorage from this store. Save it first so
+            // hydration keeps the edit and a failed save leaves the visible choices untouched.
+            try PortableAppPreferenceStore.setBrandDefaults(values, for: brandID, in: modelContext.container)
+            brandDefaultsData = data
             brandDefaultsError = nil
         } catch {
             // Keep the last verified bytes untouched and explain the failed save beside the controls.

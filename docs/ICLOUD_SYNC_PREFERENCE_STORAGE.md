@@ -40,6 +40,10 @@ reserved for delayed/partial hydration. Per-brand values from the legacy `brandD
 document become separate records keyed by brand ID, so updating one brand’s starting price or size
 does not overwrite another brand’s setting.
 
+Settings saves price, size, and Edition texture changes to the selected brand’s record in the
+mounted SwiftData store before publishing `brandDefaults.v1` to UserDefaults. Cloud launch and
+managed imports rebuild the local defaults from those records.
+
 The preference capture and V4 writer are value-only and idempotent. They deliberately omit all
 device-local fields. Issue #150 invokes this bridge first for the verified local V4 copy and then
 for the explicitly authorised private-cloud seed. Tests and staging continue to use role-specific
