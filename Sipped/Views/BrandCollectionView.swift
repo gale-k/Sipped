@@ -387,6 +387,10 @@ private struct UnifiedBrandCollectionView: View {
     hasher.combine(smartShelfReferenceRevision)
     hasher.combine(smartShelfIssues)
     hasher.combine(debouncedSearchText)
+    // Active searches use saved names without making a rename rebuild the record overlay.
+    if !debouncedSearchText.isEmpty {
+      hasher.combine(preferences.brands.map(\.displayName))
+    }
     hasher.combine(wishlistFeaturesEnabled)
     hasher.combine(recordSnapshotRevision)
     hasher.combine(resultsPreferencesRevision)
@@ -565,6 +569,7 @@ private struct UnifiedBrandCollectionView: View {
       CompactBrandCollectionFilterSheet(
         filter: $filter,
         scope: scope,
+        preferences: preferences,
         brandIDs: availableBrandIDs,
         flavourOptions: collectionTagOptions(\.flavourNames),
         editionOptions: collectionTagOptions(\.editionNames),
@@ -2393,6 +2398,7 @@ private struct CompactBrandCollectionFilterSheet: View {
   @Binding var filter: BrandCollectionFilter
   @State private var dates = SmartShelfDateContext()
   let scope: BrandScope
+  let preferences: BrandPreferencesDocument
   let brandIDs: Set<BrandID>
   let flavourOptions: [BrandCollectionTagToken]
   let editionOptions: [BrandCollectionTagToken]
@@ -2478,7 +2484,8 @@ private struct CompactBrandCollectionFilterSheet: View {
       FlowLayout(spacing: 6, lineSpacing: 6) {
         ForEach(brandIDs.sorted { $0.rawValue < $1.rawValue }, id: \.self) { brandID in
           BrandCollectionFilterChip(
-            label: BrandScopePresentation.displayName(for: .brand(brandID), registry: .supported),
+            // Resolve labels through the same saved names as the scope switcher.
+            label: preferences.displayName(for: brandID),
             isSelected: filter.brandIDs.contains(brandID)
           ) { toggle(brandID, in: \BrandCollectionFilter.brandIDs) }
         }
@@ -2887,7 +2894,7 @@ private struct CompactBrandCollectionFilterSheet: View {
 
   private func tokenLabel(_ token: BrandCollectionTagToken) -> String {
     guard scope == .allEnabled || scope == .allIncludingDisabled else { return token.name }
-    let brand = BrandScopePresentation.displayName(for: .brand(token.brandID), registry: .supported)
+    let brand = preferences.displayName(for: token.brandID)
     return "\(token.name) — \(brand)"
   }
 
@@ -2940,6 +2947,7 @@ private struct BrandCollectionFilterChip: View {
       .overlay(Capsule().stroke(isSelected ? accent.opacity(0.5) : SippedThemeColor.strongSurfaceStroke))
     }
     .buttonStyle(.plain)
+    .accessibilityLabel(label)
   }
 }
 

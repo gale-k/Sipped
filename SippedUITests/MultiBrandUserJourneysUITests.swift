@@ -1379,6 +1379,94 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         keepScreenshot(named: "Issue 100 - Largest Dynamic Type toolbar", from: app)
     }
 
+    func testCombinedCollectionChipsUseSavedNamesAndFilterByStableBrand() {
+        let app = launchApp(
+            routeURL: "sipped://v1/global/search",
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "collection-brand-and-edit-fields"]
+        )
+        let lime = app.buttons["brand-collection.record.33333333-3333-4333-8333-333333333333"]
+        let cherry = app.buttons["brand-collection.record.66666666-6666-4666-8666-666666666666"]
+        XCTAssertTrue(lime.waitForExistence(timeout: 10))
+        XCTAssertTrue(cherry.waitForExistence(timeout: 10))
+
+        func select(_ label: String, disclosure: String? = nil) {
+            app.buttons["collection-toolbar.overflow"].tap()
+            app.buttons["Filter and Sort"].tap()
+            let reset = app.buttons["Reset"]
+            XCTAssertTrue(reset.waitForExistence(timeout: 5))
+            if reset.isEnabled { reset.tap() }
+            if let disclosure {
+                let group = app.buttons[disclosure]
+                scrollToElement(group, in: app)
+                group.tap()
+            }
+            let chip = app.buttons[label]
+            scrollToElement(chip, in: app)
+            XCTAssertEqual(chip.label, label)
+            chip.tap()
+            app.buttons["Done"].tap()
+        }
+
+        // Equal names in the two brands still target distinct filters and drink detail routes.
+        select("Summit Charge")
+        XCTAssertTrue(cherry.waitForExistence(timeout: 8))
+        XCTAssertTrue(lime.waitForNonExistence(timeout: 8))
+        select("Aurora Energy")
+        XCTAssertTrue(lime.waitForExistence(timeout: 8))
+        XCTAssertTrue(cherry.waitForNonExistence(timeout: 8))
+        select("Citrus — Aurora Energy", disclosure: "Flavours")
+        XCTAssertTrue(lime.waitForExistence(timeout: 8))
+        XCTAssertFalse(cherry.exists)
+        lime.tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Lime Soda"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        select("Reserve — Summit Charge", disclosure: "Editions")
+        XCTAssertTrue(cherry.waitForExistence(timeout: 8))
+        XCTAssertTrue(lime.waitForNonExistence(timeout: 8))
+        cherry.tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Cherry Fizz"].exists)
+    }
+
+    func testNotesOnlyEditKeepsUnfamiliarTemperatureUntilExplicitSelection() {
+        let app = launchApp(
+            routeURL: "sipped://v1/brand/\(summitBrandID)/drink/66666666-6666-4666-8666-666666666666",
+            additionalLaunchArguments: ["-AppleLanguages", "(en)", "-AppleLocale", "de_DE"],
+            additionalLaunchEnvironment: ["SIPPED_TEST_BRAND_FIXTURE": "collection-brand-and-edit-fields"]
+        )
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        edit.tap()
+        let editor = app.navigationBars["Edit Can"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let temperature = app.buttons["can-form.temperature"]
+        scrollToElement(temperature, in: app)
+        XCTAssertTrue("\(temperature.label) \(temperature.value ?? "")".contains("Unknown (saved value)"))
+        let notes = app.descendants(matching: .any).matching(identifier: "can-form.notes").firstMatch
+        scrollToElement(notes, in: app)
+        notes.tap()
+        notes.typeText("Tried after lunch")
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+
+        // Reopening picks up the persisted draft, including the unfamiliar temperature choice.
+        edit.tap()
+        scrollToElement(temperature, in: app)
+        XCTAssertTrue("\(temperature.label) \(temperature.value ?? "")".contains("Unknown (saved value)"))
+        temperature.tap()
+        app.buttons["Iced"].tap()
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        // Detail reads the committed temperature after the editor is gone.
+        let saved = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ AND value == %@", "Temp", "Iced"
+        )).firstMatch
+        scrollToElement(saved, in: app)
+    }
+
     func testBrandMoveRefreshesPackagingRecordsWithoutRelaunch() {
         let app = launchApp(
             routeURL: "sipped://v1/brand/\(auroraBrandID)/collection",
@@ -2133,6 +2221,130 @@ final class MultiBrandUserJourneysUITests: XCTestCase {
         // state; otherwise the screenshot can retain the source fridge marquee over the destination.
         Thread.sleep(forTimeInterval: 0.5)
         keepScreenshot(named: "Issue 126 - Empty collection CTA at Accessibility XXXL", from: app)
+    }
+
+    func testSavedRecoveryRestoresCollectionAfterProcessRelaunch() {
+        let session = UUID().uuidString
+        var app = launchApp(backupRestorePreview: true, usesUserCreatedBrandFixture: true, sessionID: session)
+        openTab("Settings", in: app)
+        XCTAssertTrue(app.navigationBars["Restore Preview"].waitForExistence(timeout: 15))
+        app.buttons["Replace backup scope"].tap()
+        app.buttons["backup.restore.confirm"].tap()
+        app.alerts.buttons["Replace Synced Data"].tap()
+        XCTAssertTrue(app.alerts["Restore complete"].waitForExistence(timeout: 20))
+        app.terminate()
+
+        // Reopen the same store without reseeding its deleted drinks or injecting a restore URL.
+        app = launchApp(sessionID: session)
+        openTab("Settings", in: app)
+        let destination = app.buttons["settings.data-management.open"]
+        scrollToElement(destination, in: app)
+        destination.tap()
+        let checkpoint = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "backup.recovery.preview.")).firstMatch
+        scrollToElement(checkpoint, in: app)
+        checkpoint.tap()
+        XCTAssertTrue(app.navigationBars["Restore Preview"].waitForExistence(timeout: 15))
+        app.buttons["backup.restore.confirm"].tap()
+        let success = app.alerts["Restore complete"]
+        XCTAssertTrue(success.waitForExistence(timeout: 20))
+        XCTAssertTrue(success.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Added [1-9][0-9]* new cans?\\..*")).firstMatch.exists)
+    }
+
+    func testAppearanceControlsExposeNamesAndValuesAtLargestTextSize() {
+        let app = launchApp(preferredContentSizeCategory: "UICTContentSizeCategoryAccessibilityXXXL")
+        openTab("Settings", in: app)
+        let destination = app.buttons["settings.appearance.open"]
+        scrollToElement(destination, in: app)
+        destination.tap()
+
+        // Query by spoken title and native role in screen order; every switch retains its state.
+        for label in ["Random Appearance Each Day", "Collection shelf view", "Show Wishlist Features",
+                      "Tint images with theme colour", "Reduce motion"] {
+            let control = app.switches.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            for _ in 0..<30 where !control.isHittable { app.swipeUp() }
+            XCTAssertTrue(control.isHittable, label)
+            XCTAssertTrue(["0", "1"].contains(control.value as? String ?? ""), label)
+            XCTAssertTrue(app.frame.contains(control.frame), label)
+            if label == "Tint images with theme colour" {
+                if control.value as? String == "0" { control.tap() }
+                let slider = app.sliders["Intensity"]
+                scrollToElement(slider, in: app)
+                XCTAssertEqual(slider.value as? String, "25%")
+                slider.adjust(toNormalizedSliderPosition: 0.75)
+                XCTAssertNotEqual(slider.value as? String, "25%")
+                XCTAssertTrue((slider.value as? String)?.contains("%") == true)
+                keepScreenshot(named: "Image tint at accessibility XXXL", from: app)
+            }
+        }
+    }
+
+    @MainActor
+    func testAppearanceVoiceOverSpeaksNamedControlsAndValues() throws {
+        #if targetEnvironment(simulator) && compiler(>=6.4)
+        guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver speech capture requires iOS 27.") }
+        let voiceOver = XCUIDevice.shared.voiceOverService
+        let wasEnabled = voiceOver.isEnabled
+        var speech: [String] = []
+        defer {
+            if !speech.isEmpty {
+                let transcript = XCTAttachment(string: speech.joined(separator: "\n"))
+                transcript.name = "Appearance VoiceOver utterances"
+                transcript.lifetime = .keepAlways
+                add(transcript)
+            }
+            if voiceOver.isEnabled != wasEnabled {
+                XCTAssertNoThrow(try wasEnabled ? voiceOver.enable() : voiceOver.disable())
+            }
+        }
+        if wasEnabled { try voiceOver.disable() }
+
+        let app = launchApp()
+        openTab("Settings", in: app)
+        let appearance = app.buttons["settings.appearance.open"]
+        scrollToElement(appearance, in: app)
+        appearance.tap()
+
+        // Enable tint before starting VoiceOver so its adjustable control is in the traversal.
+        let tint = app.switches["Tint images with theme colour"]
+        scrollToElement(tint, in: app)
+        if tint.value as? String == "0" { tint.tap() }
+        XCTAssertEqual(tint.value as? String, "1")
+        let daily = app.switches["appearance.daily.toggle"]
+        for _ in 0..<8 where !daily.isHittable { app.swipeDown() }
+        XCTAssertTrue(daily.isHittable)
+        try voiceOver.enable()
+
+        let switches = [
+            "Random Appearance Each Day": "off",
+            "Collection shelf view": "off",
+            "Show Wishlist Features": "on",
+            "Tint images with theme colour": "on",
+            "Reduce motion": "off",
+        ]
+        var heard: Set<String> = []
+        func capture(_ utterance: String) {
+            speech.append(utterance)
+            let phrase = utterance.lowercased()
+            let words = phrase.split(whereSeparator: { !$0.isLetter })
+            for (title, state) in switches where phrase.contains(title.lowercased()) && words.contains(Substring(state)) {
+                heard.insert(title)
+            }
+            if phrase.contains("intensity"), phrase.contains("25%") || phrase.contains("25 percent") {
+                heard.insert("Intensity")
+            }
+        }
+
+        // Walk VoiceOver's own focus order. A visual heading with the same words cannot satisfy
+        // a switch assertion without its spoken state or the slider's spoken percentage.
+        if let initialSpeech = try? voiceOver.currentSpeech() { capture(initialSpeech.utterance) }
+        let expected = Set(switches.keys).union(["Intensity"])
+        for _ in 0..<96 where heard != expected {
+            capture(try voiceOver.moveForward().utterance)
+        }
+        XCTAssertEqual(heard, expected, "Missing VoiceOver output for \(expected.subtracting(heard).sorted())")
+        #else
+        throw XCTSkip("VoiceOver automation requires a supported simulator and Xcode SDK.")
+        #endif
     }
 
     func testAppearancePolishExposesCompleteThreeByThreeChoices() {

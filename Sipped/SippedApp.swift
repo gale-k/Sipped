@@ -402,6 +402,7 @@ enum SippedUITestConfiguration {
             if [
                 "user-created-brands",
                 "user-created-populated",
+                "collection-brand-and-edit-fields",
                 "barcode-lookup",
                 "packaging-variants",
                 "photo-navigation",
@@ -574,6 +575,7 @@ enum SippedUITestConfiguration {
         )
         guard realisticSpecification != nil || [
             "user-created-populated",
+            "collection-brand-and-edit-fields",
             "barcode-lookup",
             "packaging-variants",
             "photo-navigation",
@@ -598,6 +600,25 @@ enum SippedUITestConfiguration {
         let context = container.mainContext
         guard try context.fetchCount(FetchDescriptor<Can>()) == 0 else { return }
         let auroraID = "11111111-1111-4111-8111-111111111111"
+
+        if fixture == "collection-brand-and-edit-fields" {
+            // Neither drink contains its brand name. Both use equal tag names on distinct tags,
+            // and the imported-style price and temperature exercise untouched editor values.
+            let drinks = [
+                ("33333333-3333-4333-8333-333333333333", auroraID, "Lime Soda"),
+                ("66666666-6666-4666-8666-666666666666", "22222222-2222-4222-8222-222222222222", "Cherry Fizz"),
+            ]
+            for (id, brandID, name) in drinks {
+                let can = Can(backupID: UUID(uuidString: id)!, name: name, brandIDRaw: brandID,
+                    status: .drank, customPrice: 2.4917,
+                    flavourTags: [Tag(name: "Citrus", kind: .flavour, brandIDRaw: brandID)],
+                    editionTags: [Tag(name: "Reserve", kind: .edition, brandIDRaw: brandID)])
+                if brandID != auroraID { can.temperatureRaw = "Legacy chilled" }
+                context.insert(can)
+            }
+            try context.saveWithRollback()
+            return
+        }
 
         if fixture == "barcode-lookup" {
             // Only the opt-in isolated UI-test store receives these synthetic owners. Shared

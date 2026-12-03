@@ -7,8 +7,9 @@ import XCTest
 @MainActor
 final class AppShortcutTests: XCTestCase {
   private func store() throws -> SippedShortcutCatalogStore {
-    let directory = URL(fileURLWithPath: "/private/tmp/sipped-issue-320/test-fixtures", isDirectory: true)
-      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    // The hosted test uses its app sandbox on iOS and its own temporary directory on macOS.
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Sipped-Shortcut-Tests-\(UUID().uuidString)", isDirectory: true)
     addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
     return SippedShortcutCatalogStore(fileURL: directory.appendingPathComponent("catalog.json"))
   }

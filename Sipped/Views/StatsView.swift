@@ -9,6 +9,7 @@ struct StatsView: View, Equatable {
     // Extensions that own the value-only statistics pipeline need these shared query inputs. They
     // remain internal to the app target and are not passed further down the view hierarchy.
     @EnvironmentObject var brandPreferencesController: BrandPreferencesController
+    @Environment(\.modelContext) var modelContext
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.calendar) var environmentCalendar
     @Environment(\.timeZone) var environmentTimeZone
@@ -42,6 +43,7 @@ struct StatsView: View, Equatable {
     @State var showsAllContextRows = false
     @State var selectedContextDrinks: ContextDrinkSelection?
     @State var showingFlavourTagCloudMenu = false
+    @State var flavourCloudStyleSaveError: String?
     // RootView owns this store so cached value results and the lazily mounted Stats presentation
     // both survive a tab switch without moving analytical ownership into the navigation shell.
     @ObservedObject var derivedStats: StatsDerivedResults
@@ -347,11 +349,11 @@ struct StatsView: View, Equatable {
             // iPhone sheets keep system-owned rounded side edges; full-screen presentation lets
             // the flavour cloud's animated theme background reach the actual screen edges.
             .fullScreenCover(isPresented: $showingFlavourTagCloudMenu) {
-                flavourTagCloudMenu
+                flavourTagCloudMenu.portablePreferenceSaveAlert($flavourCloudStyleSaveError)
             }
             #else
             .popover(isPresented: $showingFlavourTagCloudMenu) {
-                flavourTagCloudMenu
+                flavourTagCloudMenu.portablePreferenceSaveAlert($flavourCloudStyleSaveError)
             }
             #endif
             .navigationDestination(for: AppRoute.self) { route in

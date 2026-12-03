@@ -45,6 +45,10 @@ Catalogue-backed families encode their brand in an immutable identity, so moving
 rejected before any data or preferences change. Incomplete, conflicting, or unreconciled duplicate
 packaging graphs also require resolution before a move.
 
+If both brands have the same Edition name with different nutrition or completion overrides,
+rename one tag in **Settings → Tags** before moving. Each drink then keeps its assigned Edition
+and its defaults through backup restore and iCloud reconciliation.
+
 Brand moves and deletions stage one private SwiftData transaction. Preference publication is
 preflighted and compensated if the data save fails. An empty-brand deletion rechecks the live data
 before committing so newly arrived records cannot be deleted without review. Deletion removes

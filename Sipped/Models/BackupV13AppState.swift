@@ -308,6 +308,47 @@ nonisolated struct BackupAppSettings: Codable, Equatable, Sendable {
   }
 
   @MainActor
+  fileprivate func portableSeeds() throws -> [PortableAppPreferenceSeed] {
+    // Version 13 stored a mix of portable and device-local settings in one document. Convert only
+    // the portable subset into the same logical records used by current backups.
+    let value = try validated()
+    var values: [String: PortablePreferenceValueDocument] = [
+      Can.defaultEstimatedPriceKey: .decimal(value.defaultEstimatedPrice),
+      Can.defaultSizeKey: .text(value.defaultSizeRaw),
+      SippedAppTheme.storageKey: .text(value.globalThemeRaw),
+      SippedThemeMode.storageKey: .text(value.themeModeRaw),
+      FridgeHomeStyle.storageKey: .text(value.fridgeHomeStyleRaw),
+      SippedImageTintPreference.enabledStorageKey: .boolean(value.imageTintEnabled),
+      SippedImageTintPreference.intensityStorageKey: .decimal(value.imageTintIntensity),
+      CollectionShelfPreference.storageKey: .boolean(value.collectionShelfViewEnabled),
+      CollectionShelfFavouriteColour.storageKey: .text(value.collectionShelfFavouriteColourRaw),
+      FlavourTagCloudPreference.storageKey: .boolean(value.showFlavourTagCloud),
+      ExpeditionHomeBasePreference.storageKey: .text(value.homeBaseLocationID),
+      DailyAppearanceController.enabledStorageKey: .boolean(value.dailyAppearanceEnabled),
+    ]
+    values[ContextTagCatalogueStore.storageKey] = value.contextTagCatalogueData.map(PortablePreferenceValueDocument.binary)
+    for entry in try BrandDefaultsStore.decode(value.brandDefaultsData).entries {
+      values[PortableAppPreferenceKey.brandDefault(brandIDRaw: entry.brandIDRaw)] = .brandDefault(entry.values)
+    }
+    return try values.map { try PortableAppPreferenceSeed(keyRaw: $0.key, value: $0.value) }
+  }
+
+  @MainActor
+  func publishDeviceLocalValues(to defaults: UserDefaults) {
+    // Legacy restore can republish these values on this device. They never enter a managed row.
+    defaults.set(appearanceModeRaw, forKey: SippedAppearanceMode.storageKey)
+    defaults.set(detailHeaderLayoutRaw, forKey: DrinkDetailHeaderLayout.storageKey)
+    defaults.set(reduceBackgroundMotion, forKey: SippedBackgroundMotionPreference.storageKey)
+    defaults.set(normalAchievementNotificationsEnabled, forKey: AchievementNotificationPreference.normalEnabledKey)
+    defaults.set(sillyAchievementNotificationsEnabled, forKey: AchievementNotificationPreference.sillyEnabledKey)
+    if let dailyAppearanceStateData {
+      defaults.set(dailyAppearanceStateData, forKey: DailyAppearanceController.stateStorageKey)
+    } else {
+      defaults.removeObject(forKey: DailyAppearanceController.stateStorageKey)
+    }
+  }
+
+  @MainActor
   func apply(to defaults: UserDefaults = .standard) throws {
     let value = try validated()
     defaults.set(value.defaultEstimatedPrice, forKey: Can.defaultEstimatedPriceKey)
@@ -431,11 +472,22 @@ nonisolated struct BackupPersonalisation: Codable, Equatable, Sendable {
   }
 
   @MainActor
-  func applyPortableAppPreferences(to defaults: UserDefaults = .standard) throws {
-    guard let portableAppPreferences else { return }
-    for preference in portableAppPreferences {
-      try PortableAppPreferences.apply(try preference.seed, to: defaults)
+  func preparePortableAppPreferences(
+    replacingMissing: Bool,
+    defaults: UserDefaults
+  ) throws -> PortableAppPreferenceProjection? {
+    guard appSettings != nil || portableAppPreferences != nil else { return nil }
+    let incoming = try (portableAppPreferences ?? []).map { try $0.seed }
+    if replacingMissing, portableAppPreferences != nil {
+      return try PortableAppPreferences.prepare(incoming,
+        removingScalarKeys: PortableAppPreferenceKey.scalarKeys, replacesBrandDefaults: true,
+        defaults: defaults)
     }
+    let incomingKeys = Set(incoming.map(\.keyRaw))
+    let legacySeeds = try (appSettings?.portableSeeds() ?? []).filter { !incomingKeys.contains($0.keyRaw) }
+    let removedKeys: Set<String> = appSettings == nil ? [] : [ContextTagCatalogueStore.storageKey]
+    return try PortableAppPreferences.prepare(legacySeeds + incoming,
+      removingScalarKeys: removedKeys, replacesBrandDefaults: appSettings != nil, defaults: defaults)
   }
 
   func mergingBrandPreferences(

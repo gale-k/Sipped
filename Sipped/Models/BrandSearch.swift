@@ -378,6 +378,7 @@ extension BrandSearchDocument {
   nonisolated init(
     entry: BrandCollectionEntry,
     registry: BrandRegistry = .supported,
+    savedBrandName: String? = nil,
     wishlistFeaturesEnabled: Bool = WishlistFeaturePreference.defaultValue
   ) {
     let identity: BrandSearchIdentity
@@ -410,9 +411,9 @@ extension BrandSearchDocument {
     } else {
       status = []
     }
-    // Named arrays keep the search-document initialiser inexpensive for Swift's type checker while
-    // preserving the exact term order used by index equality and tests.
-    let brandTerms = [entry.brandID.rawValue, brand?.displayName, brand?.shortDisplayName]
+    // User-created names live in preferences. Keep compatibility registry terms for callers that
+    // explicitly supply a registry, while preferring the saved display name when available.
+    let brandTerms = [entry.brandID.rawValue, savedBrandName ?? brand?.displayName, brand?.shortDisplayName]
       .compactMap { $0 } + (brand?.aliases ?? [])
     var detailTerms: [String] = entry.flavourNames
     detailTerms.append(contentsOf: entry.editionNames)

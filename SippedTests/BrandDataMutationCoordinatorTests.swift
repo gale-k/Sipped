@@ -125,6 +125,83 @@ final class BrandDataMutationCoordinatorTests: XCTestCase {
     XCTAssertTrue(links[0].isLinked)
   }
 
+  func testConflictingEditionRequiresRenameBeforeMoveBackupAndReconciliation() async throws {
+    let source = try SippedStoreConfiguration.makeV10TestContainer()
+    let context = source.mainContext
+    let preferences = BrandPreferencesDocument.legacySeedDocument()
+    let controller = BrandPreferencesController(document: preferences)
+    let from = BrandID.monsterEnergy
+    let to = BrandID.redBull
+    let movedTag = Tag(name: "Original", kind: .edition, brandIDRaw: from.rawValue,
+                       caffeineMilligrams: 85, taurineMilligrams: 900, sugarGrams: 0)
+    let otherTag = Tag(name: "original", kind: .edition, brandIDRaw: to.rawValue,
+                       caffeineMilligrams: 145, taurineMilligrams: 1_600, sugarGrams: 30)
+    let moved = Can(name: "Moved", brandIDRaw: from.rawValue)
+    let other = Can(name: "Existing", brandIDRaw: to.rawValue)
+    for tag in [movedTag, otherTag] { context.insert(tag) }
+    for can in [moved, other] { context.insert(can) }
+    moved.editionTags = [movedTag]
+    other.editionTags = [otherTag]
+    try context.save()
+
+    let originalDocument = controller.document
+    var draft = originalDocument
+    draft.removeBrand(from)
+    func move() throws {
+      try BrandDataMutationCoordinator.apply(
+        .move(to: to), sourceID: from, preferencesDraft: draft,
+        expectedPreferences: originalDocument, controller: controller, container: source
+      )
+    }
+    // Case differences must not bypass the identity used by CloudKit and backup restore.
+    XCTAssertThrowsError(try move()) { error in
+      guard case .some(.conflictingEditionTag("Original")) = error as? BrandDataMutationCoordinator.MutationError else {
+        return XCTFail("Expected a conflicting Edition tag, got \(error)")
+      }
+    }
+    XCTAssertEqual(controller.document, originalDocument)
+    XCTAssertEqual(moved.resolvedBrandID, from)
+    XCTAssertEqual(movedTag.resolvedBrandID, from)
+    XCTAssertEqual(other.resolvedBrandID, to)
+    XCTAssertEqual(other.caffeineMilligrams, 145)
+
+    // Rename one tag, as prompted by the move error, then verify both paths that used to collapse it.
+    movedTag.name = "Original Monster"
+    try context.save()
+    try move()
+    XCTAssertNil(controller.document.preference(for: from))
+    XCTAssertEqual(try SippedV4Reconciler.reconcile(in: source, scope: .completeGraph).mergedTags, 0)
+    let readContext = ModelContext(source)
+    let movedCans = try readContext.fetch(FetchDescriptor<Can>())
+    let movedTags = try readContext.fetch(FetchDescriptor<Tag>())
+    let expectedCaffeine = [moved.syncID: 85, other.syncID: 145]
+    let expectedTaurine = [moved.syncID: 900, other.syncID: 1_600]
+    let expectedSugar = [moved.syncID: 0, other.syncID: 30]
+    let expectedTags = [moved.syncID: movedTag.syncID, other.syncID: otherTag.syncID]
+    func assertPreserved(_ cans: [Can]) {
+      XCTAssertEqual(cans.count, 2)
+      for can in cans {
+        XCTAssertEqual(can.resolvedBrandID, to)
+        XCTAssertEqual(can.editionTags.first?.syncID, expectedTags[can.syncID])
+        XCTAssertEqual(can.caffeineMilligrams, expectedCaffeine[can.syncID])
+        XCTAssertEqual(can.taurineMilligrams, expectedTaurine[can.syncID])
+        XCTAssertEqual(can.sugarGrams, expectedSugar[can.syncID])
+      }
+    }
+    assertPreserved(movedCans)
+
+    let snapshot = CollectionExporter.makeSnapshot(from: movedCans, tags: movedTags, selection: .selectedBrand(to))
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("sipped-edition-move-\(UUID()).zip")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try CollectionExporter.makeZipData(snapshot: snapshot).write(to: url, options: .atomic)
+    let restored = try SippedStoreConfiguration.makeV10TestContainer()
+    let analysis = try BackupRestorer.analyze(at: url, existingCans: [])
+    let plan = try analysis.makeCommitPlan(replacingIDs: [], replacingExpeditionPackIDs: [], mode: .merge)
+    _ = try await BackupRestorer.commitInBackground(plan, container: restored)
+    XCTAssertEqual(try SippedV4Reconciler.reconcile(in: restored, scope: .completeGraph).mergedTags, 0)
+    assertPreserved(try ModelContext(restored).fetch(FetchDescriptor<Can>()))
+  }
+
   func testSuccessfulMoveRefreshesAlreadyObservedMainContextRecords() throws {
     let fixture = try makeFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }

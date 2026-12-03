@@ -152,6 +152,81 @@ final class CloudKitAwareBackupTests: XCTestCase {
     }
   }
 
+  func testRecoveryCaptureStopsWhenPortablePreferencesCannotBeRead() async throws {
+    let defaults = InMemoryUserDefaults()
+    defaults.set(Data([0xff]), forKey: BrandDefaultsStore.storageKey)
+    do {
+      _ = try await CollectionExporter.makeSnapshotResponsively(from: [], tags: [], defaults: defaults)
+      XCTFail("A complete recovery snapshot cannot omit unreadable preferences")
+    } catch SippedBackupRecoveryCheckpointError.unrestorable { }
+    // The original preference bytes must survive the failed preflight.
+    XCTAssertEqual(defaults.data(forKey: BrandDefaultsStore.storageKey), Data([0xff]))
+  }
+
+  func testRecoveryPreflightRejectsMissingAudioAndOverlappingPhotoRows() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let service = SippedBackupRecoveryCheckpoint(directoryURL: root)
+    let can = Can(name: "Original", brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let missingAudio = CanVoiceNoteAttachment(syncID: CanVoiceNotePolicy.stableIdentity(canSyncID: can.syncID),
+      ownerCanSyncID: can.syncID, audioData: nil, durationMilliseconds: 1_200)
+    let photos = [true, false].map { primary in
+      CanPhotoAttachment(ownerCanSyncID: can.syncID, photoData: Data([1]), order: 0, isPrimary: primary)
+    }
+    // Both inputs serialize to ZIP. A copy becomes eligible only if its contents are restorable.
+    for (snapshot, expectedReason) in [
+      (CollectionExporter.makeSnapshot(from: [can], tags: [], voiceNoteAttachments: [missingAudio]), "no readable audio data"),
+      (CollectionExporter.makeSnapshot(from: [can], tags: [], photoAttachments: photos), "invalid ordering")
+    ] {
+      XCTAssertNoThrow(try CollectionExporter.makeZipData(snapshot: snapshot))
+      XCTAssertThrowsError(try service.create(snapshot: snapshot)) { error in
+        guard case .unrestorable(let reason) = error as? SippedBackupRecoveryCheckpointError else {
+          return XCTFail("Expected a restore-reader failure, got \(error)")
+        }
+        XCTAssertTrue(reason.contains(expectedReason), reason)
+      }
+      XCTAssertTrue(try service.savedCheckpoints().isEmpty)
+      XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+  }
+
+  func testCommittedReplaceCanBeRecoveredFromDiskInFreshStoreSession() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = root.appendingPathComponent("collection.store")
+    let directory = root.appendingPathComponent("recovery")
+    let original = UUID()
+    do {
+      let container = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+      let context = container.mainContext
+      let can = Can(syncID: original, name: "Original", brandIDRaw: BrandID.monsterEnergy.rawValue)
+      context.insert(can)
+      try context.save()
+      _ = try SippedBackupRecoveryCheckpoint(directoryURL: directory)
+        .create(snapshot: CollectionExporter.makeSnapshot(from: [can], tags: []))
+      let replacement = try writeArchive(CollectionExporter.makeSnapshot(from: [], tags: []))
+      defer { try? FileManager.default.removeItem(at: replacement) }
+      let preview = try BackupRestorer.analyze(at: replacement, existingCans: [can])
+      _ = try BackupRestorer.restore(preview, replacingIDs: [], mode: .replace, context: context, existingTags: [])
+      try context.save()
+    }
+    // Reopen the persistent store and discover the ZIP without any URL or state from Settings.
+    let container = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+    let context = container.mainContext
+    XCTAssertTrue(try context.fetch(FetchDescriptor<Can>()).isEmpty)
+    let copies = try SippedBackupRecoveryCheckpoint(directoryURL: directory).savedCheckpoints()
+    let copy = try XCTUnwrap(copies.first)
+    try SippedBackupRecoveryCheckpoint.verifySavedArchive(copy)
+    let preview = try BackupRestorer.analyze(at: copy.backupURL, existingCans: [])
+    _ = try BackupRestorer.restore(preview, replacingIDs: [], context: context, existingTags: [])
+    try context.save()
+    XCTAssertEqual(try context.fetch(FetchDescriptor<Can>()).map(\.syncID), [original])
+    // A later modification to a published ZIP must be detected before preview or restore.
+    try Data([0]).write(to: copy.backupURL)
+    XCTAssertThrowsError(try SippedBackupRecoveryCheckpoint.verifySavedArchive(copy))
+  }
+
   func testCancelledRecoveryCheckpointLeavesNoPublishedFiles() async throws {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("sipped-checkpoint-cancel-\(UUID())", isDirectory: true)

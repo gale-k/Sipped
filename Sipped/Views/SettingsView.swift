@@ -114,6 +114,8 @@ struct SettingsView: View {
     @Query private var voiceNoteAttachments: [CanVoiceNoteAttachment]
     @Query private var smartShelfMutations: [SmartShelfMutation]
 
+    @State private var savedRecoveryCheckpoints: [SippedBackupRecoveryCheckpoint.Result] = []
+    @State private var recoveryListError: String?
     @State private var exportURL: URL?
     @State private var exportDocument: ZipExportDocument?
     @State private var exportFilename: String = "sipped-backup.zip"
@@ -154,8 +156,8 @@ struct SettingsView: View {
     // backup UUID; the persisted route itself remains durable and value-only.
     @State private var trackingSelectionHint: TrackingRouteSelectionHint?
     @State var showingAppearanceResetConfirmation: Bool = false
-    // Theme persistence failures stay on the Appearance page so the user is never told an
-    // uncommitted preview was applied successfully.
+    // Portable appearance changes report their failed save on this page and retain the last
+    // committed setting.
     @State var appearanceErrorMessage: String?
     @State private var dangerZoneExpanded: Bool = false
     @State private var achievementNotificationsExpanded: Bool = true
@@ -230,14 +232,14 @@ struct SettingsView: View {
     var selectedTheme: Binding<SippedAppTheme> {
         Binding(
             get: { SippedAppTheme(rawValue: appThemeRaw) ?? .classic },
-            set: { appThemeRaw = $0.rawValue }
+            set: { _ = saveAppearancePreferences([SippedAppTheme.storageKey: .text($0.rawValue)]) }
         )
     }
 
     var selectedThemeMode: Binding<SippedThemeMode> {
         Binding(
             get: { SippedThemeMode(rawValue: themeModeRaw) ?? .constant },
-            set: { themeModeRaw = $0.rawValue }
+            set: { _ = saveAppearancePreferences([SippedThemeMode.storageKey: .text($0.rawValue)]) }
         )
     }
 
@@ -270,7 +272,7 @@ struct SettingsView: View {
     var selectedCollectionShelfFavouriteColour: Binding<CollectionShelfFavouriteColour> {
         Binding(
             get: { CollectionShelfFavouriteColour.resolve(collectionShelfFavouriteColourRaw) },
-            set: { collectionShelfFavouriteColourRaw = $0.rawValue }
+            set: { _ = saveAppearancePreferences([CollectionShelfFavouriteColour.storageKey: .text($0.rawValue)]) }
         )
     }
 
@@ -511,6 +513,7 @@ struct SettingsView: View {
                             replacingIDs,
                             replacingExpeditionPackIDs,
                             replacingPackagingConflictIDs,
+                            replacingTagConflictIDs,
                             restoresPersonalisation,
                             restoreMode in
                             startBackupRestore(
@@ -518,6 +521,7 @@ struct SettingsView: View {
                                 replacingIDs: replacingIDs,
                                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
                                 replacingPackagingConflictIDs: replacingPackagingConflictIDs,
+                                replacingTagConflictIDs: replacingTagConflictIDs,
                                 restoresPersonalisation: restoresPersonalisation,
                                 mode: restoreMode
                             )
@@ -698,7 +702,7 @@ struct SettingsView: View {
                 Text("This restores the default theme, icon, drink header, collection presentation, image effects and motion. Your drinks, favourites, logs and other settings are not changed.")
             }
             .alert(
-                "Couldn’t Apply Theme",
+                "Couldn’t Save Appearance",
                 isPresented: Binding(
                     get: { appearanceErrorMessage != nil },
                     set: { if !$0 { appearanceErrorMessage = nil } }
@@ -708,7 +712,7 @@ struct SettingsView: View {
                     appearanceErrorMessage = nil
                 }
             } message: {
-                Text(appearanceErrorMessage ?? "Sipped could not save this theme.")
+                Text(appearanceErrorMessage ?? "Sipped could not save this appearance setting.")
             }
         case .brandManagement:
             // The stable route opens the canonical combined destination. Its Manage Brands row
@@ -1228,18 +1232,15 @@ struct SettingsView: View {
             // Read the latest projection so a managed import or another Settings window cannot
             // leave this edit based on the view's previous AppStorage snapshot.
             let defaults = SippedProcessDefaults.current
-            var document = try BrandDefaultsStore.decode(defaults.data(forKey: BrandDefaultsStore.storageKey))
+            let document = try BrandDefaultsStore.decode(defaults.data(forKey: BrandDefaultsStore.storageKey))
             var values = document.values(
                 for: brandID,
                 legacyMonsterValues: BrandDefaultsStore.legacyMonsterValues(defaults: defaults)
             )
             mutation(&values, value)
-            try document.setValues(values, for: brandID)
-            let data = try BrandDefaultsStore.encode(document)
             // Launch and managed imports rebuild AppStorage from this store. Save it first so
             // hydration keeps the edit and a failed save leaves the visible choices untouched.
             try PortableAppPreferenceStore.setBrandDefaults(values, for: brandID, in: modelContext.container)
-            brandDefaultsData = data
             brandDefaultsError = nil
         } catch {
             // Keep the last verified bytes untouched and explain the failed save beside the controls.
@@ -1583,12 +1584,45 @@ struct SettingsView: View {
             } label: {
                 SettingsActionLabel(
                     title: "Restore Backup",
-                    subtitle: "Select a Sipped v13, v14, v15 or v16 ZIP backup from Files.",
+                    subtitle: "Select a Sipped backup ZIP from Files.",
                     systemImage: "square.and.arrow.down"
                 )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("backup.restore.open-picker")
+
+            if !savedRecoveryCheckpoints.isEmpty {
+                Text("Recovery backups")
+                    .font(.headline)
+                ForEach(savedRecoveryCheckpoints, id: \.operationID) { checkpoint in
+                    Button {
+                        startBackupAnalysis(at: checkpoint.backupURL, usesSecurityScope: false, checkpoint: checkpoint)
+                    } label: {
+                        SettingsActionLabel(
+                            title: checkpoint.createdAt.formatted(date: .abbreviated, time: .standard),
+                            subtitle: "Preview the collection saved before replacement.",
+                            systemImage: "clock.arrow.circlepath"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("backup.recovery.preview.\(checkpoint.operationID)")
+                }
+            }
+            if let recoveryListError {
+                Text(recoveryListError).font(.caption)
+            }
+        }
+        .task(id: exportURL) {
+            // Reload the durable list whenever this page opens or a replacement publishes a copy.
+            let service = SippedBackupRecoveryCheckpoint()
+            do {
+                let saved = try await Task.detached { try service.savedCheckpoints() }.value
+                try Task.checkCancellation()
+                savedRecoveryCheckpoints = saved
+                recoveryListError = nil
+            } catch {
+                if !Task.isCancelled { recoveryListError = error.localizedDescription }
+            }
         }
     }
 
@@ -2171,7 +2205,8 @@ struct SettingsView: View {
     private func startBackupAnalysis(
         at url: URL,
         usesSecurityScope: Bool,
-        removesFileWhenFinished: Bool = false
+        removesFileWhenFinished: Bool = false,
+        checkpoint: SippedBackupRecoveryCheckpoint.Result? = nil
     ) {
         backupAnalysisTask?.cancel()
         let operationID = UUID()
@@ -2212,7 +2247,8 @@ struct SettingsView: View {
                 // automatically inherit cancellation from the Settings operation task.
                 let progressRelay = backupRestoreProgressRelay
                 let worker = Task.detached(priority: .userInitiated) {
-                    try BackupRestorer.prepareAnalysis(
+                    if let checkpoint { try SippedBackupRecoveryCheckpoint.verifySavedArchive(checkpoint) }
+                    return try BackupRestorer.prepareAnalysis(
                         at: url,
                         input: session.input,
                         progress: { progress in
@@ -2311,6 +2347,7 @@ struct SettingsView: View {
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
         replacingPackagingConflictIDs: Set<String>,
+        replacingTagConflictIDs: Set<String>,
         restoresPersonalisation: Bool,
         mode: BackupRestoreMode
     ) {
@@ -2323,6 +2360,7 @@ struct SettingsView: View {
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
                 replacingPackagingConflictIDs: replacingPackagingConflictIDs,
+                replacingTagConflictIDs: replacingTagConflictIDs,
                 restoresPersonalisation: restoresPersonalisation,
                 mode: mode,
                 operationID: operationID
@@ -2335,34 +2373,24 @@ struct SettingsView: View {
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
         replacingPackagingConflictIDs: Set<String>,
+        replacingTagConflictIDs: Set<String>,
         restoresPersonalisation: Bool,
         mode: BackupRestoreMode,
         operationID: UUID
     ) async {
         let previousPreferences = brandPreferencesController.document
         let previousLayout = fridgeLayoutController.document
-        let previousSettings = BackupAppSettings.snapshot()
         let history = AchievementNotificationHistory()
         let previousHistory = history.backupDocument
         var appliedPreferences: BrandPreferencesDocument?
         var appliedLayout: FridgeLayoutDocument?
-        var appliedSettings = false
-        var appliedPortablePreferences = false
         var appliedHistory = false
         var recoveryCheckpoint: SippedBackupRecoveryCheckpoint.Result?
         var storeChangeMonitor: BackupRestoreStoreChangeMonitor?
         let checkpointService = SippedBackupRecoveryCheckpoint()
-        var previousPortablePreferences: [PortableAppPreferenceSeed]?
+        let defaults = SippedProcessDefaults.current
 
         do {
-            if restoresPersonalisation,
-               analysis.export.personalisation?.portableAppPreferences != nil {
-                // A partial defaults write is recoverable only when the exact prior allow-list
-                // was captured successfully. Fail before any restore mutation if it is unreadable.
-                previousPortablePreferences = try PortableAppPreferences.snapshot(
-                    defaults: SippedProcessDefaults.current
-                )
-            }
             try Task.checkCancellation()
             try await analysis.validateCurrentStoreResponsively(
                 cans: cans,
@@ -2448,6 +2476,7 @@ struct SettingsView: View {
                 replacingIDs: replacingIDs,
                 replacingExpeditionPackIDs: replacingExpeditionPackIDs,
                 replacingPackagingConflictIDs: replacingPackagingConflictIDs,
+                replacingTagConflictIDs: replacingTagConflictIDs,
                 mode: mode
             )
             // Reject undecodable or mismatched staged audio off MainActor before preference,
@@ -2457,11 +2486,17 @@ struct SettingsView: View {
             guard !changeMonitor.hasObservedSave, !modelContext.hasChanges else {
                 throw BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis
             }
+            let personalisation = restoresPersonalisation ? analysis.export.personalisation : nil
+            let portablePreferences = try personalisation?.preparePortableAppPreferences(
+                replacingMissing: mode == .replace && analysis.scope.kind != .selectedBrand,
+                defaults: defaults
+            )
+            let legacyLocalSettings = try personalisation?.appSettings?.validated()
 
             // This MainActor transition is the exact cancellation boundary. The detached worker
             // below owns its context through the final atomic save and is never cancelled midway.
             backupRestoreProgressRelay.update(.applying, for: operationID)
-            if restoresPersonalisation, let personalisation = analysis.export.personalisation {
+            if let personalisation {
                 let mergedPreferences: BrandPreferencesDocument
                 if mode == .replace,
                    analysis.scope.kind != .selectedBrand,
@@ -2519,31 +2554,6 @@ struct SettingsView: View {
                     )
                     appliedLayout = mergedLayout
                 }
-                if let appSettings = personalisation.appSettings {
-                    // apply() verifies after writing. Mark compensation as required first so a
-                    // failed read-back cannot leave partially restored defaults behind.
-                    appliedSettings = true
-                    try appSettings.apply()
-                    dailyAppearanceController.reloadFromDefaults(
-                        profile: DailyAppearanceAccessibilityProfile(
-                            increasedContrast: effectiveColorSchemeContrast == .increased
-                        )
-                    )
-                }
-                appliedPortablePreferences = personalisation.portableAppPreferences != nil
-                if mode == .replace,
-                   analysis.scope.kind != .selectedBrand,
-                   personalisation.portableAppPreferences != nil {
-                    for key in PortableAppPreferenceKey.scalarKeys {
-                        SippedProcessDefaults.current.removeObject(forKey: key)
-                    }
-                    SippedProcessDefaults.current.removeObject(
-                        forKey: BrandDefaultsStore.storageKey
-                    )
-                }
-                try personalisation.applyPortableAppPreferences(
-                    to: SippedProcessDefaults.current
-                )
             }
             if let restoredHistory = analysis.export.achievementNotificationHistory {
                 // History publication also verifies after writing, so recovery must be armed
@@ -2556,6 +2566,7 @@ struct SettingsView: View {
             _ = try await BackupRestorer.commitInBackground(
                 commitPlan,
                 container: modelContext.container,
+                portablePreferences: portablePreferences?.changes,
                 progress: { completed, total in
                     progressRelay.reportCommit(
                         completed: completed,
@@ -2570,6 +2581,15 @@ struct SettingsView: View {
                     changeMonitor.hasObservedSave
                 }
             )
+            // The prepared defaults projection cannot fail. Deferring it until the shared save
+            // means cancellation and rollback leave both the prior local and managed values intact.
+            portablePreferences?.publish(to: defaults)
+            legacyLocalSettings?.publishDeviceLocalValues(to: defaults)
+            if portablePreferences != nil || legacyLocalSettings != nil {
+                dailyAppearanceController.reloadFromDefaults(
+                    profile: .init(increasedContrast: effectiveColorSchemeContrast == .increased)
+                )
+            }
             modelContext.processPendingChanges()
             settingsTaxonomyIndex.invalidateAfterExternalStoreCommit()
             achievementNotificationService.suppressNextTransitionForExternalDataChange()
@@ -2582,9 +2602,9 @@ struct SettingsView: View {
             }
             let replacedConflictCount = mode == .replace
                 ? analysis.duplicates.count + analysis.expeditionPackConflicts.count
-                    + analysis.packagingConflicts.count
+                    + analysis.packagingConflicts.count + analysis.tagConflicts.count
                 : replacingIDs.count + replacingExpeditionPackIDs.count
-                    + replacingPackagingConflictIDs.count
+                    + replacingPackagingConflictIDs.count + replacingTagConflictIDs.count
             let skippedConflictCount = mode == .replace
                 ? 0
                 : analysis.duplicates.count - replacingIDs.count
@@ -2592,6 +2612,7 @@ struct SettingsView: View {
                     - replacingExpeditionPackIDs.count
                     + analysis.packagingConflicts.count
                     - replacingPackagingConflictIDs.count
+                    + analysis.tagConflicts.count - replacingTagConflictIDs.count
             deferredBackupRestoreMessage = .success(
                 added: analysis.newCans.count,
                 replaced: replacedConflictCount,
@@ -2619,38 +2640,9 @@ struct SettingsView: View {
                 checkpointService.discard(recoveryCheckpoint)
             }
             var recoveryFailures: [String] = []
-            if appliedPortablePreferences, let previousPortablePreferences {
-                do {
-                    for key in PortableAppPreferenceKey.scalarKeys {
-                        SippedProcessDefaults.current.removeObject(forKey: key)
-                    }
-                    SippedProcessDefaults.current.removeObject(
-                        forKey: BrandDefaultsStore.storageKey
-                    )
-                    for preference in previousPortablePreferences {
-                        try PortableAppPreferences.apply(
-                            preference,
-                            to: SippedProcessDefaults.current
-                        )
-                    }
-                } catch {
-                    recoveryFailures.append("portable preferences")
-                }
-            }
             if appliedHistory {
                 do { try history.replaceWithBackupDocument(previousHistory) }
                 catch { recoveryFailures.append("notification history") }
-            }
-            if appliedSettings {
-                do {
-                    try previousSettings.apply()
-                    dailyAppearanceController.reloadFromDefaults(
-                        profile: DailyAppearanceAccessibilityProfile(
-                            increasedContrast: effectiveColorSchemeContrast == .increased
-                        )
-                    )
-                }
-                catch { recoveryFailures.append("app settings") }
             }
             if let appliedLayout {
                 do {

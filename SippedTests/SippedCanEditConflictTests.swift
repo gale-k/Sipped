@@ -3,6 +3,32 @@ import XCTest
 @testable import Sipped
 
 final class SippedCanEditConflictTests: XCTestCase {
+  func testLocalizedPriceDraftPreservesPrecisionAndParsesExplicitCommaDecimals() {
+    for identifier in ["de_DE", "fr_FR"] {
+      // The displayed amount is rounded, but an unchanged field does not stage a price edit.
+      var draft = CanFormPriceDraft(savedValue: 2.4917, locale: Locale(identifier: identifier))
+      XCTAssertEqual(draft.text, "2,49", identifier)
+      XCTAssertEqual(draft.value, 2.4917, identifier)
+      XCTAssertFalse(draft.isInvalid, identifier)
+
+      draft.text = "3,75"
+      XCTAssertEqual(draft.value, 3.75, identifier)
+      XCTAssertFalse(draft.isInvalid, identifier)
+
+      draft.text = "-3,75"
+      XCTAssertTrue(draft.isInvalid, identifier)
+      draft.text = "3,75oops"
+      XCTAssertNil(draft.value, identifier)
+      XCTAssertTrue(draft.isInvalid, identifier)
+      draft.text = "3.75"
+      XCTAssertNil(draft.value, identifier)
+      XCTAssertTrue(draft.isInvalid, identifier)
+      draft.text = ""
+      XCTAssertNil(draft.value, identifier)
+      XCTAssertFalse(draft.isInvalid, identifier)
+    }
+  }
+
   @MainActor
   func testDelayedRemoteImportCreatesNotesOnlyPatchThatPreservesServerName() throws {
     let base = makeValues(name: "Absolutely Zero", notes: "")

@@ -106,6 +106,29 @@ final class AppShortcutsUITests: XCTestCase {
     keep("Queued unknown shelf retains recovery", app)
   }
 
+  func testColdQuickLogURLThenShortcutWaitsForDraftDismissal() {
+    // A URL opens Quick Log under the launch cover. The next request is a separate intent, with
+    // the duplicate payload modelling redelivery of that same invocation.
+    let scan = delivery("sipped://v1/global/scan-barcode")
+    let app = launch(UUID().uuidString, deliveries: [
+      delivery("sipped://v1/global/new-drink", source: "url"), scan, scan,
+    ])
+    XCTAssertTrue(app.navigationBars["New Can"].waitForExistence(timeout: 10), app.debugDescription)
+    let name = app.textFields["can-form.name"]
+    name.tap()
+    name.typeText("Unsaved URL draft")
+    XCTAssertEqual(name.value as? String, "Unsaved URL draft")
+    XCTAssertFalse(app.staticTexts["barcode-scanner.unavailable"].exists)
+
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(app.staticTexts["barcode-scanner.unavailable"].waitForExistence(timeout: 10), app.debugDescription)
+    app.buttons["barcode-scanner.manual"].tap()
+    XCTAssertTrue(app.textFields["barcode-lookup.input"].waitForExistence(timeout: 5))
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(app.navigationBars["Your fridge"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["barcode-scanner.unavailable"].waitForExistence(timeout: 2))
+  }
+
   func testShortcutCameraRecoveryRetainsManualEntryForEveryUnavailableState() {
     for state in ["denied", "restricted", "unsupported", "startup-failure"] {
       let app = launch(UUID().uuidString, deliveries: [delivery("sipped://v1/global/scan-barcode")], scanner: state)
@@ -204,8 +227,9 @@ final class AppShortcutsUITests: XCTestCase {
     return app
   }
 
-  private func delivery(_ url: String, id: String = UUID().uuidString) -> [String: String] {
-    ["id": id, "url": url]
+  private func delivery(_ url: String, id: String = UUID().uuidString,
+                        source: String = "shortcut") -> [String: String] {
+    ["id": id, "url": url, "source": source]
   }
 
   private func invoke(_ route: String, id: String = UUID().uuidString, session: String, in app: XCUIApplication) {

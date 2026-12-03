@@ -37,6 +37,7 @@ private enum FridgeSettingsOption: String, CaseIterable, Identifiable {
 // to its own page, while the unified picker writes the exact AppStorage keys already read by Home.
 struct BrandAndFridgeSettingsView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.modelContext) private var modelContext
   @AppStorage(FridgeHomeStyle.storageKey) private var fridgeHomeStyleRaw =
     FridgeHomeStyle.defaultValue.rawValue
   @AppStorage(FridgeHomePresentation.storageKey) private var fridgeHomePresentationRaw =
@@ -48,6 +49,7 @@ struct BrandAndFridgeSettingsView: View {
   let editFridge: () -> Void
 
   @State private var startupSaveErrorMessage: String?
+  @State private var fridgeStyleSaveError: String?
 
   private var selectedFridgeOption: Binding<FridgeSettingsOption> {
     Binding(
@@ -68,7 +70,7 @@ struct BrandAndFridgeSettingsView: View {
       set: { option in
         if let style = option.fridgeStyle {
           // Choosing any visual layout exits List while preserving the established style raw value.
-          fridgeHomeStyleRaw = style.rawValue
+          guard saveFridgeStyle(style) else { return }
           fridgeHomePresentationRaw = FridgeHomePresentation.fridge.rawValue
         } else {
           // List is an alternative presentation; the last visual style remains saved for return.
@@ -76,6 +78,17 @@ struct BrandAndFridgeSettingsView: View {
         }
       }
     )
+  }
+
+  private func saveFridgeStyle(_ style: FridgeHomeStyle) -> Bool {
+    do {
+      // Only the visual layout syncs. The List/Fridge form-factor choice stays on this device.
+      try PortableAppPreferenceStore.save([FridgeHomeStyle.storageKey: .text(style.rawValue)], in: modelContext.container)
+      return true
+    } catch {
+      fridgeStyleSaveError = error.localizedDescription
+      return false
+    }
   }
 
   private var selectedFridgeOptionExplanation: String {
@@ -202,8 +215,7 @@ struct BrandAndFridgeSettingsView: View {
             ) {
               // Reset keeps the established AppStorage key and intentionally leaves the separate
               // List/Fridge presentation choice untouched, matching the previous behaviour.
-              fridgeHomeStyleRaw = FridgeHomeStyle.defaultValue.rawValue
-              SippedHaptics.selection()
+              if saveFridgeStyle(.defaultValue) { SippedHaptics.selection() }
             }
             .accessibilityIdentifier("brand-fridge.style.reset")
           }
@@ -230,6 +242,7 @@ struct BrandAndFridgeSettingsView: View {
         .accessibilityIdentifier("brand-fridge.organisation.edit")
       }
     }
+    .portablePreferenceSaveAlert($fridgeStyleSaveError)
     .alert("Couldn’t save startup preference", isPresented: startupSaveErrorBinding) {
       Button("OK", role: .cancel) { startupSaveErrorMessage = nil }
     } message: {

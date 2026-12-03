@@ -169,15 +169,12 @@ extension SettingsView {
     }
 
     private var dailyAppearanceToggle: some View {
-        // The helper owns the original binding unchanged while allowing the surrounding layout to
-        // choose a horizontal or stacked presentation for the current Dynamic Type category.
-        Toggle("", isOn: Binding(
+        // The native title stays available to VoiceOver when the separate visual heading reflows.
+        Toggle("Random Appearance Each Day", isOn: Binding(
             get: { dailyAppearanceController.isEnabled },
             set: { enabled in
-                dailyAppearanceController.setEnabled(
-                    enabled,
-                    profile: dailyAccessibilityProfile
-                )
+                guard saveAppearancePreferences([DailyAppearanceController.enabledStorageKey: .boolean(enabled)]) else { return }
+                dailyAppearanceController.reloadFromDefaults(profile: dailyAccessibilityProfile)
                 SippedHaptics.selection()
             }
         ))
@@ -260,9 +257,8 @@ extension SettingsView {
                 }
 
                 appearanceResetButton("Reset Theme") {
+                    guard saveAppearancePreferences(themeDefaults) else { return }
                     appearanceModeRaw = SippedAppearanceMode.system.rawValue
-                    themeModeRaw = SippedThemeMode.constant.rawValue
-                    appThemeRaw = SippedAppTheme.classic.rawValue
                     draftThemeRaw = SippedAppTheme.classic.rawValue
                 }
             })
@@ -291,7 +287,7 @@ extension SettingsView {
 
                     Spacer(minLength: 0)
 
-                    Toggle("", isOn: $imageTintEnabled)
+                    Toggle("Tint images with theme colour", isOn: portableAppearanceToggle(imageTintEnabled, key: SippedImageTintPreference.enabledStorageKey))
                         .labelsHidden()
                         .sippedThemeTint()
                 }
@@ -314,18 +310,25 @@ extension SettingsView {
                     Slider(
                         value: Binding(
                             get: { imageTintIntensity },
-                            set: { imageTintIntensity = SippedImageTintPreference.snappedIntensity(for: $0) }
+                            set: { rawValue in
+                                let intensity = SippedImageTintPreference.snappedIntensity(for: rawValue)
+                                guard intensity != imageTintIntensity else { return }
+                                _ = saveAppearancePreferences([SippedImageTintPreference.intensityStorageKey: .decimal(intensity)])
+                            }
                         ),
                         in: 0...1
-                    )
+                    ) {
+                        Text("Intensity")
+                    }
+                    .labelsHidden()
+                    .accessibilityValue(Text(imageTintIntensity, format: .percent.precision(.fractionLength(0))))
                     .sippedThemeTint()
                     .disabled(!imageTintEnabled)
                     .opacity(imageTintEnabled ? 1 : 0.45)
                 }
 
                 appearanceResetButton("Reset Image Tint") {
-                    imageTintEnabled = false
-                    imageTintIntensity = 0.25
+                    _ = saveAppearancePreferences(imageTintDefaults)
                 }
             }
             .padding(12)
@@ -355,7 +358,7 @@ extension SettingsView {
 
                     Spacer(minLength: 0)
 
-                    Toggle("", isOn: $reduceBackgroundMotion)
+                    Toggle("Reduce motion", isOn: $reduceBackgroundMotion)
                         .labelsHidden()
                         .sippedThemeTint()
                 }
@@ -392,7 +395,7 @@ extension SettingsView {
 
                 Spacer(minLength: 0)
 
-                Toggle("", isOn: $wishlistFeaturesEnabled)
+                Toggle("Show Wishlist Features", isOn: portableAppearanceToggle(wishlistFeaturesEnabled, key: WishlistFeaturePreference.storageKey))
                     .labelsHidden()
                     .sippedThemeTint()
                     .accessibilityIdentifier("appearance.wishlist-features.toggle")
@@ -400,7 +403,7 @@ extension SettingsView {
 
             appearanceResetButton("Reset Wishlist Features") {
                 // Reset restores the compatibility default without touching any stored statuses.
-                wishlistFeaturesEnabled = WishlistFeaturePreference.defaultValue
+                _ = saveAppearancePreferences([WishlistFeaturePreference.storageKey: .boolean(WishlistFeaturePreference.defaultValue)])
             }
         }
         .padding(12)
@@ -428,7 +431,7 @@ extension SettingsView {
 
                 Spacer(minLength: 0)
 
-                Toggle("", isOn: $collectionShelfViewEnabled)
+                Toggle("Collection shelf view", isOn: portableAppearanceToggle(collectionShelfViewEnabled, key: CollectionShelfPreference.storageKey))
                     .labelsHidden()
                     .sippedThemeTint()
                     .accessibilityIdentifier("appearance.collection-shelf.toggle")
@@ -468,8 +471,7 @@ extension SettingsView {
             }
 
             appearanceResetButton("Reset Collection Appearance") {
-                collectionShelfViewEnabled = false
-                collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
+                _ = saveAppearancePreferences(collectionDefaults)
             }
         }
         .padding(12)
@@ -645,40 +647,58 @@ extension SettingsView {
     }
 
     func applyDraftTheme() {
-        let theme = previewTheme
+        let saved = withAnimation(.easeInOut(duration: 0.28)) {
+            saveAppearancePreferences([SippedAppTheme.storageKey: .text(previewTheme.rawValue)])
+        }
+        if saved { SippedHaptics.notification(.success) }
+    }
+
+    // Commit the managed source before publishing AppStorage, so a failed save leaves the last
+    // selection visible and a later hydration cannot undo a successful one.
+    func saveAppearancePreferences(_ values: [String: PortablePreferenceValueDocument]) -> Bool {
         do {
-            // Persist the CloudKit-backed source before changing AppStorage. Managed iCloud imports
-            // can then re-project this same choice instead of restoring the previous theme.
-            try PortableAppPreferenceStore.setText(
-                theme.rawValue,
-                forKey: SippedAppTheme.storageKey,
-                in: modelContext.container
-            )
-            withAnimation(.easeInOut(duration: 0.28)) {
-                // AppStorage remains the live UI projection and rebuilds the full app palette.
-                selectedTheme.wrappedValue = theme
-            }
-            SippedHaptics.notification(.success)
+            try PortableAppPreferenceStore.save(values, in: modelContext.container)
+            appearanceErrorMessage = nil
+            return true
         } catch {
             appearanceErrorMessage = error.localizedDescription
+            return false
         }
     }
 
+    private func portableAppearanceToggle(_ current: Bool, key: String) -> Binding<Bool> {
+        Binding(get: { current }, set: { _ = saveAppearancePreferences([key: .boolean($0)]) })
+    }
+
+    private var themeDefaults: [String: PortablePreferenceValueDocument] {
+        [SippedAppTheme.storageKey: .text(SippedAppTheme.classic.rawValue),
+         SippedThemeMode.storageKey: .text(SippedThemeMode.constant.rawValue)]
+    }
+
+    private var collectionDefaults: [String: PortablePreferenceValueDocument] {
+        [CollectionShelfPreference.storageKey: .boolean(false),
+         CollectionShelfFavouriteColour.storageKey: .text(CollectionShelfFavouriteColour.defaultValue.rawValue)]
+    }
+
+    private var imageTintDefaults: [String: PortablePreferenceValueDocument] {
+        [SippedImageTintPreference.enabledStorageKey: .boolean(false),
+         SippedImageTintPreference.intensityStorageKey: .decimal(0.25)]
+    }
+
     func resetAllAppearanceSettings() {
-        // Keep every established manual storage key intact. Only appearance values are restored;
-        // collection records, brand data, logs and notification choices are never touched.
-        dailyAppearanceController.reset()
+        var portableDefaults = themeDefaults
+        portableDefaults.merge(collectionDefaults) { _, reset in reset }
+        portableDefaults.merge(imageTintDefaults) { _, reset in reset }
+        portableDefaults[DailyAppearanceController.enabledStorageKey] = .boolean(false)
+        portableDefaults[WishlistFeaturePreference.storageKey] = .boolean(WishlistFeaturePreference.defaultValue)
+        guard saveAppearancePreferences(portableDefaults) else { return }
+        // Local appearance controls and the generated bundle reset only after the grouped
+        // portable write succeeds, without adding their keys to iCloud.
+        dailyAppearanceController.resetGeneratedState()
         appearanceModeRaw = SippedAppearanceMode.system.rawValue
-        themeModeRaw = SippedThemeMode.constant.rawValue
-        appThemeRaw = SippedAppTheme.classic.rawValue
         draftThemeRaw = SippedAppTheme.classic.rawValue
         detailHeaderLayoutRaw = DrinkDetailHeaderLayout.fullHero.rawValue
-        collectionShelfViewEnabled = false
-        collectionShelfFavouriteColourRaw = CollectionShelfFavouriteColour.defaultValue.rawValue
-        imageTintEnabled = false
-        imageTintIntensity = 0.25
         reduceBackgroundMotion = false
-        wishlistFeaturesEnabled = WishlistFeaturePreference.defaultValue
 
         if let defaultIcon = AppIconCatalogue.definition(for: .defaultIcon) {
             Task { await appIconController.select(defaultIcon) }

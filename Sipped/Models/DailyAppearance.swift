@@ -276,10 +276,16 @@ final class DailyAppearanceController: ObservableObject {
     }
 
     func reset() {
+        defaults.removeObject(forKey: Self.enabledStorageKey)
+        resetGeneratedState()
+    }
+
+    func resetGeneratedState() {
+        // The settings reset has already committed the portable enablement choice, while cached
+        // daily bundles belong only to this device.
         if isEnabled { isEnabled = false }
         if currentBundle != nil { currentBundle = nil }
         recentBundles = []
-        defaults.removeObject(forKey: Self.enabledStorageKey)
         defaults.removeObject(forKey: Self.stateStorageKey)
     }
 

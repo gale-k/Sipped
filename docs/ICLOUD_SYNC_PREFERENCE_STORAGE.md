@@ -44,6 +44,18 @@ Settings saves price, size, and Edition texture changes to the selected brand’
 mounted SwiftData store before publishing `brandDefaults.v1` to UserDefaults. Cloud launch and
 managed imports rebuild the local defaults from those records.
 
+The same write order applies to portable appearance changes, fridge style, the Stats flavour
+cloud, Home Base and the context-tag catalogue. A grouped appearance reset saves its portable
+defaults together before applying local appearance settings or clearing the generated daily cache.
+Daily appearance enablement is portable and the generated daily choices stay on each device.
+
+With personalisation selected, a Preferences or complete backup restore stages its portable
+app-preference records in the collection restore transaction. Merge applies the included keys.
+Whole-scope Replace also clears known keys omitted from the backup and retains unrecognised rows
+already in the store. The local projection updates only after the managed save succeeds, so a
+cancelled or failed restore leaves the previous portable values intact. A legacy backup’s local
+settings remain local to the restoring device.
+
 The preference capture and V4 writer are value-only and idempotent. They deliberately omit all
 device-local fields. Issue #150 invokes this bridge first for the verified local V4 copy and then
 for the explicitly authorised private-cloud seed. Tests and staging continue to use role-specific

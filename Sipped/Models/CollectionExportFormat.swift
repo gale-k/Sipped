@@ -84,6 +84,21 @@ nonisolated struct TagNutritionExport: Codable, Equatable, Sendable {
     var completionTotal: Int?
     // V13 stores the stable raw identifier and deliberately permits nil for global tag scopes.
     var brandIDRaw: String? = nil
+
+    // The prefix keeps legacy name-based choices distinct from choices attached to a sync ID.
+    var restoreID: String { syncID.map { "sync|\($0.uuidString)" } ?? "legacy|\(restoreKey)" }
+    var restoreKey: String {
+        SippedV4IdentityCanonicalizer.tagKey(kindRaw: kind, brandIDRaw: brandIDRaw, name: name)
+    }
+
+    func hasSameDefinition(as other: Self) -> Bool {
+        // ZIPs round timestamps to whole seconds. Compare editable values without mutation metadata
+        // so an exact re-import leaves the local clock intact.
+        name == other.name && kind == other.kind && brandIDRaw == other.brandIDRaw
+            && caffeineMilligrams == other.caffeineMilligrams
+            && taurineMilligrams == other.taurineMilligrams && sugarGrams == other.sugarGrams
+            && completionTotal == other.completionTotal
+    }
 }
 
 nonisolated struct CanExport: Codable, Equatable, Sendable {
@@ -757,14 +772,25 @@ enum CollectionExporter {
             expeditionAssociations: expeditionAssociations,
             selection: selection
         )
+        // A complete recovery copy must include the original portable values or stop Replace.
+        // A selected-brand archive deliberately excludes these app-wide preferences.
+        let portablePreferences: [BackupPortableAppPreference]?
+        if selection.selectedBrandID != nil {
+            portablePreferences = nil
+        } else {
+            do {
+                portablePreferences = try PortableAppPreferences.snapshot(defaults: defaults)
+                    .map(BackupPortableAppPreference.init)
+            } catch {
+                throw SippedBackupRecoveryCheckpointError.unrestorable(error.localizedDescription)
+            }
+        }
         let personalisation = projectedPersonalisation(
             selection: selection,
             brandPreferences: brandPreferences,
             fridgeLayout: fridgeLayout,
             appSettings: appSettings,
-            portableAppPreferences: (try? PortableAppPreferences.snapshot(
-                defaults: defaults
-            ))?.map(BackupPortableAppPreference.init)
+            portableAppPreferences: portablePreferences
         )
         // Notification delivery history remains device-local in V4. Keep consuming this legacy
         // argument so responsive recovery snapshots have exactly the same contract as makeSnapshot.
@@ -1400,6 +1426,14 @@ struct ExpeditionPackRestoreConflict: Identifiable {
     let incoming: ExpeditionPackBackup
 }
 
+// Tag previews need only the editable definition. The commit checks the matched owner again
+// against a fresh context before applying any changes.
+nonisolated struct BackupRestoreTagConflict: Identifiable, Sendable {
+    let existing: TagNutritionExport
+    let incoming: TagNutritionExport
+    var id: String { incoming.restoreID }
+}
+
 // Archive parsing must never carry SwiftData models across actors. These snapshots keep the
 // worker input value-only, while an opaque token lets the main actor reconnect preview conflicts
 // to the exact live model after analysis finishes.
@@ -1415,17 +1449,20 @@ nonisolated struct BackupRestoreExistingExpeditionPackSnapshot: Sendable {
 
 nonisolated struct BackupRestoreAnalysisInput: Sendable {
     let cans: [BackupRestoreExistingCanSnapshot]
+    let tags: [TagNutritionExport]
     let expeditionPacks: [BackupRestoreExistingExpeditionPackSnapshot]
     let expeditionAssociations: [ExpeditionAssociationBackup]
     let packagingVariants: PackagingVariantBackupPayload
 
     init(
         cans: [BackupRestoreExistingCanSnapshot],
+        tags: [TagNutritionExport] = [],
         expeditionPacks: [BackupRestoreExistingExpeditionPackSnapshot],
         expeditionAssociations: [ExpeditionAssociationBackup],
         packagingVariants: PackagingVariantBackupPayload = .empty
     ) {
         self.cans = cans
+        self.tags = tags
         self.expeditionPacks = expeditionPacks
         self.expeditionAssociations = expeditionAssociations
         self.packagingVariants = packagingVariants
@@ -1549,6 +1586,7 @@ nonisolated struct PreparedBackupRestoreAnalysis: Sendable {
     let newCans: [PreparedBackupRestoreCan]
     let duplicates: [PreparedBackupRestoreConflict]
     let exactDuplicateCount: Int
+    let tagConflicts: [BackupRestoreTagConflict]
     let expeditionPackConflicts: [PreparedExpeditionPackRestoreConflict]
     let exactExpeditionPackIDs: Set<UUID>
     let packagingConflicts: [PackagingRestoreConflict]
@@ -1575,6 +1613,7 @@ nonisolated struct BackupRestoreCommitPlan: Sendable {
     let replacingPackagingConflictIDs: Set<String>
     let photoGalleriesByCanID: [UUID: [PreparedCanPhotoAttachment]]
     let voiceNotesByCanID: [UUID: CanVoiceNoteValue]
+    var replacingTagConflictIDs: Set<String> = []
 }
 
 nonisolated struct BackupRestoreAnalysisProgress: Equatable, Sendable {
@@ -1604,6 +1643,7 @@ struct BackupRestoreAnalysis: Identifiable {
     let newCans: [(CanExport, Data?)]
     let duplicates: [BackupRestoreConflictItem]
     let exactDuplicateCount: Int
+    let tagConflicts: [BackupRestoreTagConflict]
     let expeditionPackConflicts: [ExpeditionPackRestoreConflict]
     let exactExpeditionPackIDs: Set<UUID>
     let packagingConflicts: [PackagingRestoreConflict]
@@ -1622,6 +1662,7 @@ struct BackupRestoreAnalysis: Identifiable {
         newCans: [(CanExport, Data?)],
         duplicates: [BackupRestoreConflictItem],
         exactDuplicateCount: Int = 0,
+        tagConflicts: [BackupRestoreTagConflict] = [],
         expeditionPackConflicts: [ExpeditionPackRestoreConflict] = [],
         exactExpeditionPackIDs: Set<UUID> = [],
         packagingConflicts: [PackagingRestoreConflict] = [],
@@ -1635,6 +1676,7 @@ struct BackupRestoreAnalysis: Identifiable {
         self.newCans = newCans
         self.duplicates = duplicates
         self.exactDuplicateCount = exactDuplicateCount
+        self.tagConflicts = tagConflicts
         self.expeditionPackConflicts = expeditionPackConflicts
         self.exactExpeditionPackIDs = exactExpeditionPackIDs
         self.packagingConflicts = packagingConflicts
@@ -1711,6 +1753,7 @@ struct BackupRestoreAnalysis: Identifiable {
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID>,
         replacingPackagingConflictIDs: Set<String> = [],
+        replacingTagConflictIDs: Set<String> = [],
         mode: BackupRestoreMode
     ) throws -> BackupRestoreCommitPlan {
         if mode == .replace, export.version < 14 {
@@ -1774,7 +1817,8 @@ struct BackupRestoreAnalysis: Identifiable {
                 ? Set(packagingConflicts.map(\.id))
                 : replacingPackagingConflictIDs,
             photoGalleriesByCanID: photoGalleriesByCanID,
-            voiceNotesByCanID: voiceNotesByCanID
+            voiceNotesByCanID: voiceNotesByCanID,
+            replacingTagConflictIDs: replacingTagConflictIDs
         )
     }
 }
@@ -1836,8 +1880,10 @@ struct BackupRestoreAnalysisSession {
             packPersistentIDs[token] = pack.persistentModelID
         }
 
+        let tagFingerprints = existingTags.map(Self.fingerprint(for:))
         input = BackupRestoreAnalysisInput(
             cans: canSnapshots,
+            tags: tagFingerprints.map(\.value),
             expeditionPacks: packSnapshots,
             expeditionAssociations: Self.sortedAssociationSnapshots(
                 expeditionBackup.associations
@@ -1856,7 +1902,7 @@ struct BackupRestoreAnalysisSession {
             cans: canFingerprints,
             photos: existingPhotoAttachments.map(Self.fingerprint(for:)),
             voiceNotes: existingVoiceNoteAttachments.map(Self.fingerprint(for:)),
-            tags: existingTags.map(Self.fingerprint(for:)),
+            tags: tagFingerprints,
             expeditionPacks: zip(existingExpeditionPacks, expeditionBackup.packs).map {
                 Self.fingerprint(for: $0.0, backup: $0.1)
             },
@@ -1941,6 +1987,7 @@ struct BackupRestoreAnalysisSession {
         return BackupRestoreAnalysisSession(
             input: BackupRestoreAnalysisInput(
                 cans: canSnapshots,
+                tags: tagFingerprints.map(\.value),
                 expeditionPacks: packSnapshots,
                 expeditionAssociations: sortedAssociationSnapshots(
                     expeditionBackup.associations
@@ -2377,6 +2424,7 @@ struct BackupRestoreAnalysisSession {
             newCans: prepared.newCans.map { ($0.incoming, $0.photoData) },
             duplicates: duplicates,
             exactDuplicateCount: prepared.exactDuplicateCount,
+            tagConflicts: prepared.tagConflicts,
             expeditionPackConflicts: expeditionConflicts,
             exactExpeditionPackIDs: prepared.exactExpeditionPackIDs,
             packagingConflicts: prepared.packagingConflicts,
@@ -2522,12 +2570,6 @@ struct BackupRestoreAnalysisSession {
 }
 
 nonisolated enum BackupRestorer {
-    private struct TagRestoreKey: Hashable {
-        let kindRaw: String
-        let brandIDRaw: String?
-        let normalisedName: String
-    }
-
     enum BackupRestoreError: LocalizedError {
         case unreadableFile
         case unsupportedBackup(String)
@@ -2547,108 +2589,68 @@ nonisolated enum BackupRestorer {
         }
     }
 
-    @MainActor
-    private final class TagRestoreState {
-        private let context: ModelContext
-        private var tagCache: [TagRestoreKey: Tag] = [:]
-        private var tagsBySyncID: [UUID: Tag]
+    private static func analyseTagConflicts(
+        incoming: [TagNutritionExport], existing: [TagNutritionExport], scope: BackupExportScope
+    ) throws -> [BackupRestoreTagConflict] {
+        let existingByID = Dictionary(grouping: existing, by: \.syncID)
+        let existingByKey = Dictionary(grouping: existing, by: \.restoreKey)
+        var seen: [String: TagNutritionExport] = [:]
+        var conflicts: [BackupRestoreTagConflict] = []
 
-        init(context: ModelContext, existingTags: [Tag]) {
-            self.context = context
-            tagsBySyncID = Dictionary(uniqueKeysWithValues: existingTags.map { ($0.syncID, $0) })
-            for tag in existingTags {
-                let key = TagRestoreKey(
-                    kindRaw: tag.kind.rawValue,
-                    brandIDRaw: tag.brandIDRaw,
-                    normalisedName: BackupRestorer.tagKey(tag.name)
-                )
-                tagCache[key] = tagCache[key] ?? tag
-            }
-        }
-
-        func findOrCreate(name: String, kind: TagKind, brandIDRaw: String?) -> Tag {
-            let key = TagRestoreKey(
-                kindRaw: kind.rawValue,
-                brandIDRaw: brandIDRaw,
-                normalisedName: BackupRestorer.tagKey(name)
-            )
-            if let existing = tagCache[key] { return existing }
-            let tag = Tag(
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                kind: kind,
-                brandIDRaw: brandIDRaw
-            )
-            context.insert(tag)
-            tagCache[key] = tag
-            return tag
-        }
-
-        func apply(_ exportedTag: TagNutritionExport) throws {
-            let kind = try BackupRestorer.tagKind(from: exportedTag.kind)
-            let key = TagRestoreKey(
-                kindRaw: kind.rawValue,
-                brandIDRaw: exportedTag.brandIDRaw,
-                normalisedName: BackupRestorer.tagKey(exportedTag.name)
-            )
-            let tag: Tag
-            if let syncID = exportedTag.syncID {
-                tag = tagsBySyncID[syncID] ?? Tag(
-                    syncID: syncID,
-                    createdAt: exportedTag.createdAt ?? .now,
-                    updatedAt: exportedTag.updatedAt ?? .now,
-                    revision: exportedTag.revision ?? 0,
-                    name: exportedTag.name.trimmingCharacters(in: .whitespacesAndNewlines),
-                    kind: kind,
-                    brandIDRaw: exportedTag.brandIDRaw
-                )
-                if tagsBySyncID[syncID] == nil {
-                    context.insert(tag)
-                    tagsBySyncID[syncID] = tag
+        for archived in incoming {
+            if scope.kind == .selectedBrand {
+                let expectedOwner = archived.kind == TagKind.special.rawValue ? nil : scope.selectedBrandIDRaw
+                guard archived.brandIDRaw == expectedOwner else {
+                    throw BackupRestoreError.invalidFormat("A selected-brand backup contains an invalid tag scope.")
                 }
-                tagCache[key] = tag
-            } else {
-                tag = findOrCreate(
-                    name: exportedTag.name,
-                    kind: kind,
-                    brandIDRaw: exportedTag.brandIDRaw
+            }
+            if let previous = seen[archived.restoreID] {
+                guard previous.hasSameDefinition(as: archived) else {
+                    throw BackupRestoreError.invalidFormat("The backup has conflicting definitions for one tag.")
+                }
+                continue
+            }
+            seen[archived.restoreID] = archived
+            let candidates = archived.syncID == nil
+                ? existingByKey[archived.restoreKey] ?? [] : existingByID[archived.syncID] ?? []
+            // A tag can keep its ID when moved to another brand. Validate the matched row's
+            // current owner too, before presenting the preview or mutating either brand.
+            guard scope.kind != .selectedBrand || candidates.allSatisfy({ $0.brandIDRaw == archived.brandIDRaw }) else {
+                throw BackupRestoreError.invalidFormat(
+                    "A tag named \(archived.name) now belongs to another brand. This backup cannot change that tag."
                 )
             }
-            tag.name = exportedTag.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            tag.kind = kind
-            tag.brandIDRaw = exportedTag.brandIDRaw
-            tag.caffeineMilligrams = exportedTag.caffeineMilligrams
-            tag.taurineMilligrams = exportedTag.taurineMilligrams
-            tag.sugarGrams = exportedTag.sugarGrams
-            tag.completionTotal = exportedTag.completionTotal
-            if let createdAt = exportedTag.createdAt { tag.createdAt = createdAt }
-            if let updatedAt = exportedTag.updatedAt { tag.updatedAt = updatedAt }
-            if let revision = exportedTag.revision { tag.revision = revision }
+            guard candidates.count <= 1 else {
+                throw BackupRestoreError.invalidFormat("A saved tag has an ambiguous identity. Resolve duplicate tags before restoring.")
+            }
+            if let local = candidates.first, !local.hasSameDefinition(as: archived) {
+                conflicts.append(BackupRestoreTagConflict(existing: local, incoming: archived))
+            }
         }
+        return conflicts
     }
 
-    nonisolated private final class BackgroundTagRestoreState {
+    nonisolated private final class TagRestoreState {
         private let context: ModelContext
-        private var tagCache: [TagRestoreKey: Tag] = [:]
-        private var tagsBySyncID: [UUID: Tag]
+        private var tagCache: [String: Tag] = [:]
+        private var tagsBySyncID: [UUID: Tag] = [:]
 
         init(context: ModelContext, existingTags: [Tag]) {
             self.context = context
-            tagsBySyncID = Dictionary(uniqueKeysWithValues: existingTags.map { ($0.syncID, $0) })
             for tag in existingTags {
-                let key = TagRestoreKey(
-                    kindRaw: tag.kindRaw,
-                    brandIDRaw: tag.brandIDRaw,
-                    normalisedName: BackupRestorer.tagKey(tag.name)
+                let key = SippedV4IdentityCanonicalizer.tagKey(
+                    kindRaw: tag.kindRaw, brandIDRaw: tag.brandIDRaw, name: tag.name
                 )
                 tagCache[key] = tagCache[key] ?? tag
+                // Preflight rejects ambiguous matched identities. Unrelated duplicates must not
+                // make an otherwise valid selected-brand restore trap while indexing the store.
+                tagsBySyncID[tag.syncID] = tagsBySyncID[tag.syncID] ?? tag
             }
         }
 
         func findOrCreate(name: String, kindRaw: String, brandIDRaw: String?) -> Tag {
-            let key = TagRestoreKey(
-                kindRaw: kindRaw,
-                brandIDRaw: brandIDRaw,
-                normalisedName: BackupRestorer.tagKey(name)
+            let key = SippedV4IdentityCanonicalizer.tagKey(
+                kindRaw: kindRaw, brandIDRaw: brandIDRaw, name: name
             )
             if let existing = tagCache[key] { return existing }
             let tag = Tag(
@@ -2661,16 +2663,26 @@ nonisolated enum BackupRestorer {
             return tag
         }
 
-        func apply(_ exportedTag: TagNutritionExport) {
-            let key = TagRestoreKey(
-                kindRaw: exportedTag.kind,
-                brandIDRaw: exportedTag.brandIDRaw,
-                normalisedName: BackupRestorer.tagKey(exportedTag.name)
-            )
+        func apply(_ exportedTag: TagNutritionExport, replacesExisting: Bool) {
+            let key = exportedTag.restoreKey
+            let existing = exportedTag.syncID == nil
+                ? tagCache[key] : exportedTag.syncID.flatMap { tagsBySyncID[$0] }
             let tag: Tag
-            if let syncID = exportedTag.syncID {
-                tag = tagsBySyncID[syncID] ?? Tag(
-                    syncID: syncID,
+            if let existing {
+                // A skipped rename of a tag in this scope still connects incoming drinks to the
+                // retained local tag. A skipped owner or kind change cannot create that alias.
+                if existing.brandIDRaw == exportedTag.brandIDRaw && existing.kindRaw == exportedTag.kind {
+                    tagCache[key] = existing
+                }
+                guard replacesExisting,
+                      !exportedTag.hasSameDefinition(as: CollectionExporter.storeFingerprintTagSnapshot(for: existing)) else {
+                    return
+                }
+                tag = existing
+                tagCache[key] = tag
+            } else {
+                tag = Tag(
+                    syncID: exportedTag.syncID ?? UUID(),
                     createdAt: exportedTag.createdAt ?? .now,
                     updatedAt: exportedTag.updatedAt ?? .now,
                     revision: exportedTag.revision ?? 0,
@@ -2678,17 +2690,9 @@ nonisolated enum BackupRestorer {
                     kindRaw: exportedTag.kind,
                     brandIDRaw: exportedTag.brandIDRaw
                 )
-                if tagsBySyncID[syncID] == nil {
-                    context.insert(tag)
-                    tagsBySyncID[syncID] = tag
-                }
+                context.insert(tag)
+                tagsBySyncID[tag.syncID] = tag
                 tagCache[key] = tag
-            } else {
-                tag = findOrCreate(
-                    name: exportedTag.name,
-                    kindRaw: exportedTag.kind,
-                    brandIDRaw: exportedTag.brandIDRaw
-                )
             }
             tag.name = exportedTag.name.trimmingCharacters(in: .whitespacesAndNewlines)
             tag.kindRaw = exportedTag.kind
@@ -3016,6 +3020,9 @@ nonisolated enum BackupRestorer {
 
         try Task.checkCancellation()
         try validateScopeConsistency(export: export, scope: scope)
+        let tagConflicts = try analyseTagConflicts(
+            incoming: export.tagNutrition, existing: input.tags, scope: scope
+        )
         progress(BackupRestoreAnalysisProgress(
             phase: .matchingExpeditions,
             completed: 0,
@@ -3043,6 +3050,7 @@ nonisolated enum BackupRestorer {
             newCans: newCans,
             duplicates: duplicates,
             exactDuplicateCount: exactDuplicateCount,
+            tagConflicts: tagConflicts,
             expeditionPackConflicts: expeditionAnalysis.conflicts,
             exactExpeditionPackIDs: expeditionAnalysis.exactIDs,
             packagingConflicts: packagingConflicts,
@@ -3272,9 +3280,10 @@ nonisolated enum BackupRestorer {
         replacingIDs: Set<UUID>,
         replacingExpeditionPackIDs: Set<UUID> = [],
         replacingPackagingConflictIDs: Set<String> = [],
+        replacingTagConflictIDs: Set<String> = [],
         mode: BackupRestoreMode = .merge,
         context: ModelContext,
-        existingTags: [Tag]
+        existingTags _: [Tag]
     ) throws -> Int {
         if mode == .replace, analysis.export.version < 14 {
             // Reject a legacy destructive request before inspecting its destination context. This
@@ -3289,7 +3298,15 @@ nonisolated enum BackupRestorer {
         for can in analysis.export.cans + analysis.newCans.map(\.0) + analysis.duplicates.map(\.incoming) {
             try validateNutrition(can)
         }
-        for tag in analysis.export.tagNutrition { try validateNutrition(tag) }
+        for tag in analysis.export.tagNutrition { try validate(tag, backupVersion: analysis.export.version) }
+        // The compatibility entry point shares the worker's owner preflight even for callers
+        // that constructed an analysis themselves or omitted tags at preview time.
+        let currentTags = try context.fetch(FetchDescriptor<Tag>())
+        _ = try analyseTagConflicts(
+            incoming: analysis.export.tagNutrition,
+            existing: currentTags.map(CollectionExporter.storeFingerprintTagSnapshot(for:)),
+            scope: analysis.scope
+        )
         // The synchronous compatibility API also rejects forged analyses before touching tags or
         // deleting records. The app's Settings flow uses the detached preflight below instead.
         try validateVoiceNotes(
@@ -3323,10 +3340,13 @@ nonisolated enum BackupRestorer {
         if mode == .replace {
             try deleteRecordsAbsentFromReplacement(analysis, context: context)
         }
-        let tagState = TagRestoreState(context: context, existingTags: existingTags)
+        let tagState = TagRestoreState(context: context, existingTags: currentTags)
         // The archive carries every tag, including ones which are not currently attached to a can.
         for exportedTag in analysis.export.tagNutrition {
-            try tagState.apply(exportedTag)
+            tagState.apply(
+                exportedTag,
+                replacesExisting: mode == .replace || replacingTagConflictIDs.contains(exportedTag.restoreID)
+            )
         }
 
         var count = 0
@@ -3334,7 +3354,7 @@ nonisolated enum BackupRestorer {
             let restoredCan = try buildCan(
                 canExport,
                 photoData: photoData,
-                tagResolver: tagState.findOrCreate
+                tagResolver: { tagState.findOrCreate(name: $0, kindRaw: $1.rawValue, brandIDRaw: $2) }
             )
             context.insert(restoredCan)
             let identity = canExport.syncID ?? canExport.id
@@ -3359,7 +3379,7 @@ nonisolated enum BackupRestorer {
                 item.incoming,
                 photoData: item.photoData,
                 to: item.existing,
-                tagResolver: tagState.findOrCreate
+                tagResolver: { tagState.findOrCreate(name: $0, kindRaw: $1.rawValue, brandIDRaw: $2) }
             )
             let identity = item.incoming.syncID ?? item.incoming.id
             if let identity, let gallery = analysis.photoGalleriesByCanID[identity] {
@@ -3479,6 +3499,7 @@ nonisolated enum BackupRestorer {
     static func commitInBackground(
         _ plan: BackupRestoreCommitPlan,
         container: ModelContainer,
+        portablePreferences: PortableAppPreferenceChanges? = nil,
         batchSize: Int = 32,
         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in },
         willSave: @escaping @Sendable () -> Void = {},
@@ -3490,6 +3511,7 @@ nonisolated enum BackupRestorer {
             try commit(
                 plan,
                 container: container,
+                portablePreferences: portablePreferences,
                 batchSize: batchSize,
                 progress: progress,
                 willSave: willSave,
@@ -3502,6 +3524,7 @@ nonisolated enum BackupRestorer {
     nonisolated private static func commit(
         _ plan: BackupRestoreCommitPlan,
         container: ModelContainer,
+        portablePreferences: PortableAppPreferenceChanges?,
         batchSize: Int,
         progress: @escaping @Sendable (Int, Int) -> Void,
         willSave: @escaping @Sendable () -> Void,
@@ -3523,6 +3546,11 @@ nonisolated enum BackupRestorer {
                 ($0.persistentModelID, $0)
             })
             let existingTags = try context.fetch(FetchDescriptor<Tag>())
+            _ = try analyseTagConflicts(
+                incoming: plan.export.tagNutrition,
+                existing: existingTags.map(CollectionExporter.storeFingerprintTagSnapshot(for:)),
+                scope: plan.scope
+            )
             let supportsPackaging = contextSupportsPackaging(context)
             let existingFamilies = supportsPackaging
                 ? try context.fetch(FetchDescriptor<DrinkFamily>()) : []
@@ -3618,12 +3646,15 @@ nonisolated enum BackupRestorer {
                 reportMutation()
             }
 
-            let tagState = BackgroundTagRestoreState(
+            let tagState = TagRestoreState(
                 context: context,
                 existingTags: existingTags
             )
             for exportedTag in plan.export.tagNutrition {
-                tagState.apply(exportedTag)
+                tagState.apply(
+                    exportedTag,
+                    replacesExisting: plan.mode == .replace || plan.replacingTagConflictIDs.contains(exportedTag.restoreID)
+                )
                 reportMutation()
             }
             for incoming in plan.newCans {
@@ -3700,6 +3731,9 @@ nonisolated enum BackupRestorer {
                 throw BackupRestoreError.dataChangedDuringAnalysis
             }
             try SmartShelfBackup.restore(plan.export.smartShelves, in: context)
+            // Portability and collection restore share one durable save. Failed or rejected
+            // restores never publish a provisional managed preference that iCloud could import.
+            try portablePreferences?.stage(in: context)
             willSave()
             guard !shouldAbort() else {
                 throw BackupRestoreError.dataChangedDuringAnalysis
@@ -4484,7 +4518,7 @@ nonisolated enum BackupRestorer {
     nonisolated private static func buildBackgroundCan(
         _ export: CanExport,
         photoData: Data?,
-        tagState: BackgroundTagRestoreState
+        tagState: TagRestoreState
     ) throws -> Can {
         guard let brandIDRaw = export.brandIDRaw else {
             throw BackupRestoreError.invalidFormat("A can is missing its stable brand ID.")
@@ -4521,7 +4555,7 @@ nonisolated enum BackupRestorer {
         _ export: CanExport,
         photoData: Data?,
         to can: Can,
-        tagState: BackgroundTagRestoreState,
+        tagState: TagRestoreState,
         invalidatesThumbnail: Bool
     ) throws {
         guard let brandIDRaw = export.brandIDRaw else {
@@ -5888,10 +5922,6 @@ nonisolated enum BackupRestorer {
             durationMilliseconds: note.isRemoved ? 0 : note.durationMilliseconds,
             isRemoved: note.isRemoved
         )
-    }
-
-    private static func tagKey(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
     }
 
     private static func status(from rawValue: String) throws -> CanStatus {

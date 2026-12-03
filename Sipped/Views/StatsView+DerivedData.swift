@@ -289,7 +289,14 @@ extension StatsView {
     var selectedFlavourTagCloudDisplayStyle: Binding<FlavourTagCloudDisplayStyle> {
         Binding(
             get: { FlavourTagCloudDisplayStyle(rawValue: flavourTagCloudDisplayStyleRaw) ?? .wordCloud },
-            set: { flavourTagCloudDisplayStyleRaw = $0.rawValue }
+            set: { style in
+                // Keep the existing style if the managed preference cannot be saved.
+                do {
+                    try PortableAppPreferenceStore.save(
+                        [FlavourTagCloudDisplayStyle.storageKey: .text(style.rawValue)], in: modelContext.container
+                    )
+                } catch { flavourCloudStyleSaveError = error.localizedDescription }
+            }
         )
     }
 

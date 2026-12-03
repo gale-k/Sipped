@@ -1,10 +1,13 @@
 import SwiftUI
+import SwiftData
 
 struct StatsLayoutSettingsView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.modelContext) private var modelContext
   @AppStorage(StatsSectionLayoutDocument.storageKey) private var storedLayout = Data()
   // Reuse the existing preference key so moving the control preserves saved and synced choices.
   @AppStorage(FlavourTagCloudPreference.storageKey) private var showFlavourTagCloud = true
+  @State private var saveError: String?
 
   private var layout: StatsSectionLayoutDocument {
     StatsSectionLayoutDocument.decode(storedLayout)
@@ -72,13 +75,14 @@ struct StatsLayoutSettingsView: View {
     .navigationTitle("Stats Layout")
     .sippedInlineNavigationTitle()
     .accessibilityIdentifier("settings.page.stats-layout")
+    .portablePreferenceSaveAlert($saveError)
   }
 
   private var flavourTagCloudSettings: some View {
     SippedSettingsContentCard {
       VStack(alignment: .leading, spacing: 8) {
         // A labelled toggle keeps the title available to VoiceOver and lets large text wrap.
-        Toggle(isOn: $showFlavourTagCloud) {
+        Toggle(isOn: Binding(get: { showFlavourTagCloud }, set: saveFlavourCloudVisibility)) {
           Label {
             VStack(alignment: .leading, spacing: 2) {
               Text("Show flavour tag cloud")
@@ -103,12 +107,21 @@ struct StatsLayoutSettingsView: View {
           kind: .reset
         ) {
           // Reset only toolbar visibility; the independent section order and visibility stay saved.
-          showFlavourTagCloud = true
-          SippedHaptics.selection()
+          saveFlavourCloudVisibility(true)
         }
         .accessibilityIdentifier("settings.stats-layout.flavour-cloud.reset")
       }
     }
+  }
+
+  private func saveFlavourCloudVisibility(_ isVisible: Bool) {
+    // Toolbar visibility is portable, while this page's section order lives in device defaults.
+    do {
+      try PortableAppPreferenceStore.save(
+        [FlavourTagCloudPreference.storageKey: .boolean(isVisible)], in: modelContext.container
+      )
+      SippedHaptics.selection()
+    } catch { saveError = error.localizedDescription }
   }
 
   @ViewBuilder

@@ -3,6 +3,40 @@ import XCTest
 @testable import Sipped
 
 final class AppInboundNavigationTests: XCTestCase {
+  @MainActor
+  func testColdModalURLLeavesFollowingShortcutQueuedUntilStartupUncovers() throws {
+    let inbox = AppRouteInbox()
+    let consumer = UUID()
+    let url = try XCTUnwrap(URL(string: "sipped://v1/global/new-drink"))
+    let shortcut = AppNavigationRequest(selectedTab: .home, scope: .allEnabled, presentation: .scanBarcode)
+    let invocation = UUID()
+    inbox.receive(url)
+    inbox.enqueueShortcut(shortcut, invocationID: invocation)
+    inbox.registerConsumer(consumer, isActive: true)
+
+    let first = try XCTUnwrap(inbox.claimNext(for: consumer))
+    XCTAssertEqual(first.envelope.source, .url(url.absoluteString))
+    XCTAssertTrue(inbox.acknowledge(first))
+
+    // Applying the first route stages a modal whose binding is unavailable under the cover.
+    XCTAssertTrue(AppRouteApplicationCoordinator.shouldPauseInboundDrain(
+      isStartupCovered: true, after: first.envelope.source, hasPendingPresentation: true
+    ))
+    XCTAssertFalse(AppRouteApplicationCoordinator.shouldPauseInboundDrain(
+      isStartupCovered: true, after: first.envelope.source, hasPendingPresentation: false
+    ))
+    XCTAssertEqual(inbox.pendingCount, 1)
+
+    // Once the cover and modal are gone, the original shortcut can be claimed and consumed once.
+    let second = try XCTUnwrap(inbox.claimNext(for: consumer))
+    XCTAssertEqual(second.envelope.source, .appShortcut(invocation))
+    XCTAssertFalse(AppRouteApplicationCoordinator.shouldPauseInboundDrain(
+      isStartupCovered: false, after: second.envelope.source, hasPendingPresentation: false
+    ))
+    XCTAssertTrue(inbox.acknowledge(second))
+    XCTAssertNil(inbox.claimNext(for: consumer))
+  }
+
   func testSmartShelfURLAndSavedRouteRetainOnlyStableIdentityDuringHydration() throws {
     let id = UUID()
     let request = AppNavigationRequest.smartShelf(id)

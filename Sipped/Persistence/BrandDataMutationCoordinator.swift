@@ -12,6 +12,7 @@ enum BrandDataMutationCoordinator {
 
   enum MutationError: LocalizedError {
     case invalidDestination
+    case conflictingEditionTag(String)
     case catalogueFamily
     case inconsistentPackaging
     case brandNowContainsData
@@ -23,6 +24,8 @@ enum BrandDataMutationCoordinator {
       switch self {
       case .invalidDestination:
         "Choose another saved brand before moving these records."
+      case .conflictingEditionTag(let name):
+        "The brands have different defaults for the Edition tag \(name). Rename one in Settings → Tags, then try the move again."
       case .catalogueFamily:
         "This brand contains catalogue-linked packaging with a fixed brand identity. Its data has not been moved."
       case .inconsistentPackaging:
@@ -138,6 +141,22 @@ enum BrandDataMutationCoordinator {
     }
 
     func validateMove(from sourceID: BrandID, to destinationID: BrandID) throws {
+      // Restore and iCloud collapse Edition tags that share the destination reconciliation key.
+      // Require a rename only when that would discard distinct nutrition or completion overrides.
+      let destinationEditions = Dictionary(grouping: tags.filter {
+        $0.kind == .edition && $0.resolvedBrandID == destinationID
+      }, by: \.reconciliationKey)
+      for tag in tags where tag.kind == .edition && tag.resolvedBrandID == sourceID {
+        let movedKey = SippedV4IdentityCanonicalizer.tagKey(
+          kindRaw: tag.kindRaw, brandIDRaw: destinationID.rawValue, name: tag.name
+        )
+        if destinationEditions[movedKey]?.contains(where: {
+          $0.caffeineMilligrams != tag.caffeineMilligrams || $0.taurineMilligrams != tag.taurineMilligrams
+            || $0.sugarGrams != tag.sugarGrams || $0.completionTotal != tag.completionTotal
+        }) == true {
+          throw MutationError.conflictingEditionTag(tag.name)
+        }
+      }
       try ExpeditionStore.validateBrandMove(
         from: sourceID, to: destinationID, packs: packs, associations: associations
       )

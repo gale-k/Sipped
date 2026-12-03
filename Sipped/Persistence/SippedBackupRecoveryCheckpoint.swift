@@ -38,9 +38,18 @@ nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
   }
 
   init(directoryURL: URL? = nil, now: @escaping @Sendable () -> Date = Date.init) {
-    self.directoryURL =
-      directoryURL
-      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    // A relaunched UI test should see only the recovery copies belonging to its isolated store.
+    #if DEBUG || SIPPED_PERFORMANCE_VALIDATION
+      if directoryURL == nil, ProcessInfo.processInfo.environment["SIPPED_UI_TESTING"] == "1" {
+        self.directoryURL = FileManager.default.temporaryDirectory
+          .appendingPathComponent("Sipped-UI-Tests", isDirectory: true)
+          .appendingPathComponent(SippedProcessDefaults.uiTestSessionID, isDirectory: true)
+          .appendingPathComponent("BackupRecovery", isDirectory: true)
+        self.now = now
+        return
+      }
+    #endif
+    self.directoryURL = directoryURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Sipped/BackupRecovery", isDirectory: true)
     self.now = now
   }
@@ -78,6 +87,19 @@ nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
       let published = try Data(contentsOf: publishedBackupURL)
       guard published == archive else {
         throw SippedBackupRecoveryCheckpointError.verificationFailed
+      }
+
+      // Byte equality cannot prove restorability. Exercise the normal reader against a fresh
+      // destination, including its photo, audio and relationship validation, before publication.
+      do {
+        _ = try BackupRestorer.prepareAnalysis(
+          at: publishedBackupURL,
+          input: BackupRestoreAnalysisInput(cans: [], expeditionPacks: [], expeditionAssociations: [])
+        )
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        throw SippedBackupRecoveryCheckpointError.unrestorable(error.localizedDescription)
       }
 
       let manifest = Manifest(
@@ -118,6 +140,41 @@ nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
     }
   }
 
+  func savedCheckpoints() throws -> [Result] {
+    let files: [URL]
+    do {
+      files = try FileManager.default.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      return []
+    }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    // Enumerate small manifests after relaunch; hash only the archive the user actually opens.
+    return files.compactMap { file -> Result? in
+      guard file.pathExtension == "json",
+            let data = try? Data(contentsOf: file),
+            let manifest = try? decoder.decode(Manifest.self, from: data),
+            manifest.formatVersion == Manifest.currentFormatVersion else { return nil }
+      let stem = "sipped-recovery-\(manifest.operationID.uuidString.lowercased())"
+      guard file.lastPathComponent == stem + ".json", manifest.sha256.count == 64,
+            manifest.sha256.allSatisfy(\.isHexDigit),
+            manifest.backupFilename == "\(stem)-\(manifest.sha256.prefix(12)).zip" else { return nil }
+      let url = directoryURL.appendingPathComponent(manifest.backupFilename)
+      guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+      return Result(operationID: manifest.operationID, backupURL: url, sha256: manifest.sha256,
+                    createdAt: manifest.createdAt)
+    }.sorted {
+      ($0.createdAt, $0.backupURL.lastPathComponent) > ($1.createdAt, $1.backupURL.lastPathComponent)
+    }
+  }
+
+  static func verifySavedArchive(_ checkpoint: Result) throws {
+    let data = try Data(contentsOf: checkpoint.backupURL, options: .mappedIfSafe)
+    guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == checkpoint.sha256 else {
+      throw SippedBackupRecoveryCheckpointError.savedCopyChanged
+    }
+  }
+
   func discard(_ result: Result) {
     let manifestURL = directoryURL.appendingPathComponent(
       "sipped-recovery-\(result.operationID.uuidString.lowercased()).json"
@@ -129,8 +186,17 @@ nonisolated struct SippedBackupRecoveryCheckpoint: Sendable {
 
 nonisolated enum SippedBackupRecoveryCheckpointError: LocalizedError, Equatable {
   case verificationFailed
+  case unrestorable(String)
+  case savedCopyChanged
 
   var errorDescription: String? {
-    "Sipped could not verify the local recovery backup, so no data was replaced."
+    switch self {
+    case .verificationFailed:
+      "Sipped could not verify the local recovery backup, so no data was replaced."
+    case .unrestorable(let reason):
+      "Sipped could not restore a recovery copy of your current collection. No data was replaced. \(reason)"
+    case .savedCopyChanged:
+      "This recovery backup has changed since it was saved. Choose another recovery copy."
+    }
   }
 }

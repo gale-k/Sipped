@@ -2,6 +2,21 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
+extension View {
+    // Immediate settings actions share a save error presentation so a failed managed write never
+    // looks like a choice the user made successfully.
+    func portablePreferenceSaveAlert(_ error: Binding<String?>) -> some View {
+        alert("Couldn’t Save Setting", isPresented: Binding(
+            get: { error.wrappedValue != nil },
+            set: { if !$0 { error.wrappedValue = nil } }
+        )) {
+            Button("OK", role: .cancel) { error.wrappedValue = nil }
+        } message: {
+            Text(error.wrappedValue ?? "Please try again.")
+        }
+    }
+}
+
 // Reusable settings and restore views are separate so SettingsView focuses on app state and actions.
 struct SippedSettingsPage<Content: View>: View {
     let title: String
@@ -1064,30 +1079,31 @@ struct BackupRestorePreviewView: View {
     let analysis: BackupRestoreAnalysis
     let progress: BackupRestoreOperationProgress?
     let onCancel: () -> Void
-    let onRestore: (Set<UUID>, Set<UUID>, Set<String>, Bool, BackupRestoreMode) -> Void
+    let onRestore: (Set<UUID>, Set<UUID>, Set<String>, Set<String>, Bool, BackupRestoreMode) -> Void
 
     @State private var replacingIDs: Set<UUID> = []
     @State private var replacingExpeditionPackIDs: Set<UUID> = []
     @State private var replacingPackagingConflictIDs: Set<String> = []
+    @State private var replacingTagConflictIDs: Set<String> = []
     @State private var restoresPersonalisation: Bool
     @State private var restoreMode: BackupRestoreMode = .merge
     @State private var showingReplaceConfirmation = false
 
     private var replacementCount: Int {
         replacingIDs.count + replacingExpeditionPackIDs.count
-            + replacingPackagingConflictIDs.count
+            + replacingPackagingConflictIDs.count + replacingTagConflictIDs.count
     }
 
     private var skippedCount: Int {
         analysis.duplicates.count + analysis.expeditionPackConflicts.count
-            + analysis.packagingConflicts.count - replacementCount
+            + analysis.packagingConflicts.count + analysis.tagConflicts.count - replacementCount
     }
 
     init(
         analysis: BackupRestoreAnalysis,
         progress: BackupRestoreOperationProgress? = nil,
         onCancel: @escaping () -> Void,
-        onRestore: @escaping (Set<UUID>, Set<UUID>, Set<String>, Bool, BackupRestoreMode) -> Void
+        onRestore: @escaping (Set<UUID>, Set<UUID>, Set<String>, Set<String>, Bool, BackupRestoreMode) -> Void
     ) {
         self.analysis = analysis
         self.progress = progress
@@ -1133,6 +1149,9 @@ struct BackupRestorePreviewView: View {
                         )
                         BackupRestorePreviewMetric(label: "Drink conflicts", value: analysis.duplicates.count)
                         BackupRestorePreviewMetric(label: "Tags", value: analysis.export.tagNutrition.count)
+                        if !analysis.tagConflicts.isEmpty {
+                            BackupRestorePreviewMetric(label: "Tag conflicts", value: analysis.tagConflicts.count)
+                        }
                         BackupRestorePreviewMetric(
                             label: "Expedition packs",
                             value: analysis.export.expeditions?.packs.count ?? 0
@@ -1215,8 +1234,8 @@ struct BackupRestorePreviewView: View {
 
                     if !analysis.duplicates.isEmpty
                         || !analysis.expeditionPackConflicts.isEmpty
-                        || !analysis.packagingConflicts.isEmpty {
-                        Text("Changed records with the same stable ID")
+                        || !analysis.packagingConflicts.isEmpty || !analysis.tagConflicts.isEmpty {
+                        Text("Changed matching records")
                             .font(.headline)
 
                         ViewThatFits(in: .horizontal) {
@@ -1256,6 +1275,15 @@ struct BackupRestorePreviewView: View {
                                 conflict: conflict,
                                 decision: packagingConflictDecision(for: conflict)
                             )
+                        }
+                        ForEach(analysis.tagConflicts) { conflict in
+                            TagRestoreConflictRow(
+                                conflict: conflict,
+                                existingOwner: tagOwnerName(for: conflict.existing),
+                                incomingOwner: tagOwnerName(for: conflict.incoming),
+                                decision: tagConflictDecision(for: conflict)
+                            )
+                            .disabled(restoreMode == .replace)
                         }
                     }
                 }
@@ -1316,6 +1344,7 @@ struct BackupRestorePreviewView: View {
             replacingIDs,
             replacingExpeditionPackIDs,
             replacingPackagingConflictIDs,
+            replacingTagConflictIDs,
             restoresPersonalisation,
             restoreMode
         )
@@ -1335,12 +1364,14 @@ struct BackupRestorePreviewView: View {
                 replacingIDs.removeAll()
                 replacingExpeditionPackIDs.removeAll()
                 replacingPackagingConflictIDs.removeAll()
+                replacingTagConflictIDs.removeAll()
             }
                 .buttonStyle(.bordered)
             Button("Replace All Conflicts") {
                 replacingIDs = Set(analysis.duplicates.map(\.id))
                 replacingExpeditionPackIDs = Set(analysis.expeditionPackConflicts.map(\.id))
                 replacingPackagingConflictIDs = Set(analysis.packagingConflicts.map(\.id))
+                replacingTagConflictIDs = Set(analysis.tagConflicts.map(\.id))
             }
             .buttonStyle(.bordered)
         }
@@ -1401,6 +1432,68 @@ struct BackupRestorePreviewView: View {
                 }
             }
         )
+    }
+
+    private func tagOwnerName(for tag: TagNutritionExport) -> String {
+        tag.brandIDRaw.map { displayName(for: $0) } ?? String(localized: "Global")
+    }
+
+    private func tagConflictDecision(for conflict: BackupRestoreTagConflict) -> Binding<BackupRestoreConflictDecision> {
+        // Replace mode already requires a separate confirmation for the whole scope.
+        if restoreMode == .replace { return .constant(.replace) }
+        return Binding(
+            get: { replacingTagConflictIDs.contains(conflict.id) ? .replace : .skip },
+            set: { decision in
+                switch decision {
+                case .skip: replacingTagConflictIDs.remove(conflict.id)
+                case .replace: replacingTagConflictIDs.insert(conflict.id)
+                }
+            }
+        )
+    }
+}
+
+private struct TagRestoreConflictRow: View {
+    let conflict: BackupRestoreTagConflict
+    let existingOwner: String
+    let incomingOwner: String
+    @Binding var decision: BackupRestoreConflictDecision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Tag conflict")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            Text(conflict.incoming.name).font(.headline)
+            details("On this device", tag: conflict.existing, owner: existingOwner)
+            details("In backup", tag: conflict.incoming, owner: incomingOwner)
+            Text("Skipping keeps the current tag and its values on linked drinks.")
+                .font(.caption)
+                .foregroundStyle(SippedThemeColor.secondaryText)
+            Picker("Tag action", selection: $decision) {
+                Text("Skip").tag(BackupRestoreConflictDecision.skip)
+                Text("Replace").tag(BackupRestoreConflictDecision.replace)
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(14)
+        .background(SippedThemeColor.card, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+    }
+
+    // Show raw overrides because a missing value and an explicit zero have different meanings.
+    private func details(_ title: LocalizedStringKey, tag: TagNutritionExport, owner: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold))
+            Text("\(tag.name) · \(TagKind(rawValue: tag.kind)?.displayName ?? tag.kind) · \(owner)")
+            if tag.kind == TagKind.edition.rawValue {
+                LabeledContent("Caffeine", value: tag.caffeineMilligrams.map { String(localized: "\($0) mg") } ?? String(localized: "Default"))
+                LabeledContent("Taurine", value: tag.taurineMilligrams.map { String(localized: "\($0) mg") } ?? String(localized: "Default"))
+                LabeledContent("Sugar", value: tag.sugarGrams.map { String(localized: "\($0) g") } ?? String(localized: "Default"))
+                LabeledContent("Completion total", value: tag.completionTotal?.formatted() ?? String(localized: "Automatic"))
+            }
+        }
+        .font(.subheadline)
     }
 }
 

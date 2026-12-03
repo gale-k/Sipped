@@ -57,6 +57,11 @@ V14 remains readable through its original stable-ID path. V13 remains readable t
 merge-only path; a duplicate `backupID` is never guessed when it could identify more than one local
 record.
 
+Changed tag definitions also appear as conflicts. **Skip** keeps the current tag name and overrides,
+including on incoming drinks linked to that tag. **Replace** applies the backed-up definition.
+If a selected-brand backup refers to a tag that now belongs to a different brand, both restore modes
+stop before changing the collection.
+
 Family metadata, variant metadata and physical-record assignments are matched independently by
 stable identity. Changed values appear as explicit **Skip** or **Replace** conflicts. V13–v15 carry
 no packaging graph, so newly restored physical records remain unassigned; a legacy scope
@@ -93,9 +98,10 @@ backup-specific hidden merge.
 
 ## Recovery and partial data
 
-The success message names the recovery ZIP created for a destructive replacement, and the ordinary
-export-success card makes the same verified file available to copy into Files. Restoring that ZIP
-is the recovery route if a replacement was unwanted or interrupted after commit.
+Before Replace, Sipped opens the saved recovery ZIP with the normal restore reader. If a photo,
+voice note or other record cannot be restored, Replace stops and reports the reason. After a
+successful replacement you can copy the ZIP to Files or reopen it later from **Settings → Data
+Management → Recovery backups**. Choose a dated copy to verify its checksum and preview the restore.
 
 Exports and imports are offline operations and never require CloudKit account access. Missing photo
 assets or relationships can remain absent while CloudKit hydration is delayed; the export wording

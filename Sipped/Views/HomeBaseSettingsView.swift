@@ -1,9 +1,12 @@
 import SwiftUI
+import SwiftData
 
 struct HomeBaseSettingsView: View {
     let packs: [ExpeditionPack]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.modelContext) private var modelContext
     @AppStorage(ExpeditionHomeBasePreference.storageKey) private var homeBaseIdentifier = ""
+    @State private var saveError: String?
 
     private var choices: [ExpeditionLocation] {
         ExpeditionLocationCatalogue.selectableLocations(
@@ -73,6 +76,7 @@ struct HomeBaseSettingsView: View {
                 .accessibilityHint("Returns expedition wording to its neutral state.")
             }
         }
+        .portablePreferenceSaveAlert($saveError)
     }
 
     @ViewBuilder
@@ -122,8 +126,12 @@ struct HomeBaseSettingsView: View {
     }
 
     private func select(_ identifier: String) {
-        // Preference changes intentionally update presentation only; no model context is involved.
-        SippedHaptics.selection()
-        homeBaseIdentifier = identifier
+        // An empty identifier is an explicit portable choice, so clearing it survives hydration.
+        do {
+            try PortableAppPreferenceStore.save(
+                [ExpeditionHomeBasePreference.storageKey: .text(identifier)], in: modelContext.container
+            )
+            SippedHaptics.selection()
+        } catch { saveError = error.localizedDescription }
     }
 }

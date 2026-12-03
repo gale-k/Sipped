@@ -639,6 +639,36 @@ final class BrandCollectionTests: XCTestCase {
     XCTAssertEqual(redBullBuildCount, 2)
   }
 
+  func testCombinedSearchUsesSavedCustomBrandNameAndInvalidatesAfterRename() async throws {
+    let repository = BrandCollectionResultsRepository()
+    var preferences = BrandPreferencesDocument.newInstallDocument()
+    let aurora = try preferences.addBrand(.init(name: "Aurora Energy"))
+    let summit = try preferences.addBrand(.init(name: "Summit Charge"))
+    let lime = record(brandID: aurora, name: "Lime Soda", status: .drank)
+    let cherry = record(brandID: summit, name: "Cherry Fizz", status: .drank)
+
+    func search(_ query: String, in current: BrandPreferencesDocument) async -> BrandCollectionComputedResults {
+      await repository.results(scope: .allEnabled, preferences: current, records: [lime, cherry],
+        cataloguePacks: [:], catalogueErrorsByBrand: [:], filter: .init(), searchText: query)
+    }
+
+    // Prime both the old-name hit and the future-name miss for the same stable drink.
+    let oldName = await search("Aurora Energy", in: preferences)
+    let newNameBeforeRename = await search("Northern Lights", in: preferences)
+    let otherBrand = await search("Summit Charge", in: preferences)
+    XCTAssertEqual(oldName.visibleEntries.map(\.id), [.record(brandID: aurora, backupID: lime.backupID)])
+    XCTAssertTrue(newNameBeforeRename.visibleEntries.isEmpty)
+    XCTAssertEqual(otherBrand.visibleEntries.map(\.id), [.record(brandID: summit, backupID: cherry.backupID)])
+
+    try preferences.updateBrand(aurora, with: .init(name: "Northern Lights"))
+    let oldNameAfterRename = await search("Aurora Energy", in: preferences)
+    let newName = await search("Northern Lights", in: preferences)
+    XCTAssertTrue(oldNameAfterRename.visibleEntries.isEmpty)
+    XCTAssertEqual(newName.visibleEntries.map(\.id), oldName.visibleEntries.map(\.id))
+    let unchangedOverlayBuildCount = await repository.buildCount(for: aurora)
+    XCTAssertEqual(unchangedOverlayBuildCount, 1)
+  }
+
   func testBeforeDateIncludesTheWholeSelectedCalendarDay() {
     let calendar = Calendar(identifier: .gregorian)
     let selectedDay = Date(timeIntervalSince1970: 1_750_032_000)

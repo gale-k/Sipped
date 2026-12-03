@@ -5,8 +5,10 @@ import Foundation
 // Production builds never accept this URL host; the session match confines it to synthetic data.
 @MainActor enum SippedShortcutUITestTransport {
   private struct Delivery: Decodable {
+    enum Source: String, Decodable { case url, shortcut }
     let id: UUID
     let url: URL
+    let source: Source?
   }
 
   static func enqueueLaunchOverrides() {
@@ -31,7 +33,10 @@ import Foundation
   private static func enqueue(_ data: Data) {
     guard let deliveries = try? JSONDecoder().decode([Delivery].self, from: data) else { return }
     for delivery in deliveries {
-      if let request = try? AppRouteURLCodec.request(from: delivery.url) {
+      // Mixed-source fixtures enter the same parser and queue as a real launch URL and intent.
+      if delivery.source == .url {
+        AppRouteInbox.shared.receive(delivery.url)
+      } else if let request = try? AppRouteURLCodec.request(from: delivery.url) {
         AppRouteInbox.shared.enqueueShortcut(request, invocationID: delivery.id)
       }
     }

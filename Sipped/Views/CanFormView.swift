@@ -25,6 +25,55 @@ struct CanFormDraft {
     }
 }
 
+// The displayed price can be rounded for readability. Keep the captured value and input locale
+// alongside it so saving another field does not reinterpret or round the stored price.
+nonisolated struct CanFormPriceDraft {
+    var text: String
+    private let initialText: String
+    private let savedValue: Double?
+    private let locale: Locale
+
+    init(savedValue: Double?, locale: Locale = .current) {
+        let formatted = savedValue.map { String(format: "%.2f", locale: locale, $0) } ?? ""
+        text = formatted
+        initialText = formatted
+        self.savedValue = savedValue
+        self.locale = locale
+    }
+
+    func formatted(_ value: Double) -> String {
+        String(format: "%.2f", locale: locale, value)
+    }
+
+    var value: Double? {
+        guard text != initialText else { return savedValue }
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("£") {
+            trimmed = trimmed.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if trimmed.hasSuffix("£") {
+            trimmed = trimmed.dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // Decimal's initializer accepts a valid prefix. Check the entire amount first so another
+        // locale's separator or trailing text cannot silently save a different price.
+        let unsigned = trimmed.hasPrefix("+") ? String(trimmed.dropFirst()) : trimmed
+        let parts = unsigned.components(separatedBy: locale.decimalSeparator ?? ".")
+        guard parts.count <= 2, !parts.allSatisfy(\.isEmpty),
+              parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) })
+        else { return nil }
+        let canonical = parts.map { $0.compactMap(\.wholeNumberValue).map(String.init).joined() }
+            .joined(separator: ".")
+        return Decimal(string: canonical, locale: Locale(identifier: "en_US_POSIX"))
+            .map { NSDecimalNumber(decimal: $0).doubleValue }
+    }
+
+    var isInvalid: Bool {
+        guard text != initialText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        return value.map { !$0.isFinite || $0 < 0 } ?? true
+    }
+}
+
 // The review sheet owns only detached values. It never keeps a stale SwiftData model alive after a
 // remote delete and therefore cannot accidentally resurrect the original stable sync identity.
 private struct CanEditConflictReview: Identifiable {
@@ -78,7 +127,7 @@ struct CanFormView: View {
     @State private var notes: String
     @State private var aliasesText: String
     @State private var manualBarcodesText: String
-    @State private var customPriceText: String
+    @State private var customPrice: CanFormPriceDraft
     @State private var customCaffeineText: String
     @State private var customTaurineText: String
     @State private var customSugarText: String
@@ -113,7 +162,7 @@ struct CanFormView: View {
     @State private var specialTags: [Tag] = []
     @State private var occasionTags: Set<String> = []
     @State private var moodTags: Set<String> = []
-    @State private var temperature: DrinkTemperature = .cold
+    @State private var temperatureRaw: String?
     @State private var size: CanSize = Can.defaultSize
     @State private var dateAdded: Date = .now
     @State private var dateBought: Date = .now
@@ -327,7 +376,7 @@ struct CanFormView: View {
     // Blank advanced values intentionally mean "use the default". Non-empty invalid values must
     // never be converted into nil and overwrite a previously saved custom value.
     private var numericValidationMessage: String? {
-        if hasInvalidPrice { return "Enter a valid non-negative price." }
+        if customPrice.isInvalid { return "Enter a valid non-negative price." }
         if hasInvalidCaffeine { return NutritionMetric.caffeine.inputMessage }
         if hasInvalidTaurine { return NutritionMetric.taurine.inputMessage }
         if hasInvalidSugar { return NutritionMetric.sugar.inputMessage }
@@ -335,9 +384,6 @@ struct CanFormView: View {
         return nil
     }
 
-    private var hasInvalidPrice: Bool {
-        hasNonEmptyInput(customPriceText) && (parsedPrice == nil || (parsedPrice ?? 0) < 0)
-    }
     private var hasInvalidCaffeine: Bool {
         // Forms and backup restore share the same bounds, including explicit zero and blank input.
         !NutritionMetric.caffeine.isValidInput(customCaffeineText)
@@ -437,7 +483,7 @@ struct CanFormView: View {
             BarcodeAssociationPolicy.appending($0, to: can?.manuallyStoredBarcodes)
         }
         _manualBarcodesText = State(initialValue: stagedCodes?.joined(separator: "\n") ?? manualBarcodesText)
-        _customPriceText = State(initialValue: can?.customPrice.map { String(format: "%.2f", $0) } ?? "")
+        _customPrice = State(initialValue: CanFormPriceDraft(savedValue: can?.customPrice))
         _customCaffeineText = State(initialValue: can?.customCaffeineMilligrams.map(String.init)
             ?? accepted?.nutritionValue(.caffeine).map(String.init) ?? "")
         _customTaurineText = State(initialValue: can?.customTaurineMilligrams.map(String.init)
@@ -495,7 +541,8 @@ struct CanFormView: View {
         _specialTags = State(initialValue: (can?.specialTags ?? []).filter { $0.brandIDRaw == nil })
         _occasionTags = State(initialValue: Set(can?.displayOccasionTags ?? []))
         _moodTags = State(initialValue: Set(can?.displayMoodTags ?? []))
-        _temperature = State(initialValue: can?.temperature ?? .cold)
+        // Existing records can have an absent or unfamiliar temperature. Only new forms get Cold.
+        _temperatureRaw = State(initialValue: can == nil ? DrinkTemperature.cold.rawValue : can?.temperatureRaw)
         _size = State(
             initialValue: can?.displaySize
                 ?? preferredPreset
@@ -694,13 +741,7 @@ struct CanFormView: View {
                                     .pickerStyle(.segmented)
                                 }
 
-                                HStack(spacing: 14) {
-                                    labeledMenu("Temp", selection: $temperature) {
-                                        ForEach(DrinkTemperature.allCases) { temperature in
-                                            Text(temperature.rawValue).tag(temperature)
-                                        }
-                                    }
-                                }
+                                temperaturePicker
                             }
                         }
                     })
@@ -1251,19 +1292,24 @@ struct CanFormView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func labeledMenu<Selection: Hashable, Content: View>(
-        _ title: String,
-        selection: Binding<Selection>,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+    private var temperaturePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
+            Text("Temp")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(SippedThemeColor.secondaryText)
-            Picker(title, selection: selection) {
-                content()
+            Picker("Temp", selection: $temperatureRaw) {
+                Text("Not specified").tag(nil as String?)
+                // An unfamiliar saved value is distinct from deliberately clearing the choice.
+                if let saved = editSession?.baseValues.temperatureRaw,
+                   DrinkTemperature(rawValue: saved) == nil {
+                    Text("Unknown (saved value)").tag(Optional(saved))
+                }
+                ForEach(DrinkTemperature.allCases) { temperature in
+                    Text(temperature.rawValue).tag(Optional(temperature.rawValue))
+                }
             }
             .pickerStyle(.menu)
+            .accessibilityIdentifier("can-form.temperature")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1652,17 +1698,17 @@ struct CanFormView: View {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(
                     usesBrandDefaults
-                        ? "Default £\(String(format: "%.2f", Can.defaultEstimatedPrice(for: trackingContext.brandID)))"
+                        ? "Default £\(customPrice.formatted(Can.defaultEstimatedPrice(for: trackingContext.brandID)))"
                         : "Optional personal price",
-                    text: $customPriceText
+                    text: $customPrice.text
                 )
                 .sippedTextFieldStyle()
                 .sippedDecimalKeyboard()
                 .sippedNumericInputTraits()
                 .focused($focusedField, equals: .customPrice)
 
-                if hasInvalidPrice {
-                    numericValidationLabel("Use a non-negative number, for example 2.50.")
+                if customPrice.isInvalid {
+                    numericValidationLabel("Use a non-negative number, for example \(customPrice.formatted(2.5)).")
                 }
             }
         }
@@ -2511,13 +2557,14 @@ struct CanFormView: View {
             customSizeMilliliters: values.customSizeMilliliters,
             occasionTags: values.occasionTags,
             moodTags: values.moodTags,
-            temperature: values.temperatureRaw.flatMap(DrinkTemperature.init(rawValue:)),
             size: values.sizeRaw.flatMap(CanSize.init(rawValue:)) ?? .ml500,
             buyAgain: values.buyAgainRaw.flatMap(BuyAgain.init(rawValue:)),
             flavourTags: resolvedTags(values.flavourTagSyncIDs, from: tagsBySyncID),
             editionTags: resolvedTags(values.editionTagSyncIDs, from: tagsBySyncID),
             specialTags: resolvedTags(values.specialTagSyncIDs, from: tagsBySyncID)
         )
+        // Save as New after a remote deletion also preserves an untouched historical raw value.
+        newCan.temperatureRaw = values.temperatureRaw
         newCan.normalizeForStatus()
         newCan.recordMutation()
         modelContext.insert(newCan)
@@ -2722,7 +2769,7 @@ struct CanFormView: View {
             dateBought: showsBoughtFields ? dateBought : base?.dateBought,
             dateDrank:
                 showsConsumedFields ? (hasDateDrank ? dateDrank : nil) : base?.dateDrank,
-            customPrice: parsedPrice,
+            customPrice: customPrice.value,
             customCaffeineMilligrams: parsedCaffeineMilligrams,
             customTaurineMilligrams: parsedTaurineMilligrams,
             customSugarGrams: parsedSugarGrams,
@@ -2730,7 +2777,7 @@ struct CanFormView: View {
             occasionTags:
                 showsConsumedFields ? Array(occasionTags).sorted() : base?.occasionTags,
             moodTags: showsConsumedFields ? Array(moodTags).sorted() : base?.moodTags,
-            temperatureRaw: showsConsumedFields ? temperature.rawValue : base?.temperatureRaw,
+            temperatureRaw: showsConsumedFields ? temperatureRaw : base?.temperatureRaw,
             sizeRaw: size.rawValue,
             buyAgainRaw: showsConsumedFields ? buyAgain.rawValue : base?.buyAgainRaw,
             flavourTagSyncIDs: flavourTags.map(\.syncID),
@@ -2779,14 +2826,6 @@ struct CanFormView: View {
     private func discardRemoteConflictDraft() {
         discardStagedTags()
         dismissAfterTextInputSettles()
-    }
-
-    private var parsedPrice: Double? {
-        let trimmed = customPriceText
-            .replacingOccurrences(of: "£", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return Decimal(string: trimmed, locale: .current).map { NSDecimalNumber(decimal: $0).doubleValue }
     }
 
     private var parsedCaffeineMilligrams: Int? {

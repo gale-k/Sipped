@@ -1,4 +1,5 @@
 import SwiftData
+import Synchronization
 import XCTest
 
 @testable import Sipped
@@ -280,10 +281,10 @@ final class PortablePreferencesTests: XCTestCase {
     _ = try SippedV4PortablePreferencesCopy.copy(initial, to: container)
 
     // The manual edit advances the same deterministic cloud record that a later import hydrates.
-    try PortableAppPreferenceStore.setText(
-      SippedAppTheme.ocean.rawValue,
-      forKey: SippedAppTheme.storageKey,
+    try PortableAppPreferenceStore.save(
+      [SippedAppTheme.storageKey: .text(SippedAppTheme.ocean.rawValue)],
       in: container,
+      defaults: defaults,
       at: editDate
     )
     let snapshot = try SippedV4PortablePreferencesSnapshot.capture(from: container)
@@ -328,12 +329,12 @@ final class PortablePreferencesTests: XCTestCase {
     let editionID = UUID()
     var edited = BrandDefaultValues(estimatedPrice: 2.75, sizeRaw: CanSize.ml250.rawValue)
     edited.setCanTextureDefault(false, forEditionSyncID: editionID)
-    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container)
+    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container, defaults: defaults)
     let firstEdit = try SippedV4PortablePreferencesSnapshot.capture(from: container)
 
     // Removing the texture override must update the same row without losing price or size.
     edited.setCanTextureDefault(nil, forEditionSyncID: editionID)
-    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container)
+    try PortableAppPreferenceStore.setBrandDefaults(edited, for: .monsterEnergy, in: container, defaults: defaults)
     let lastEdit = try SippedV4PortablePreferencesSnapshot.capture(from: container)
     let key = PortableAppPreferenceKey.brandDefault(brandIDRaw: BrandID.monsterEnergy.rawValue)
     let original = try XCTUnwrap(firstEdit.appPreferences.first { $0.keyRaw == key })
@@ -354,6 +355,148 @@ final class PortablePreferencesTests: XCTestCase {
     )
     XCTAssertEqual(BrandDefaultsStore.values(for: .monsterEnergy, defaults: defaults), edited)
     XCTAssertEqual(BrandDefaultsStore.values(for: otherBrand, defaults: defaults), otherValues)
+  }
+
+  func testPortableTogglesAndGroupedResetSurviveHydrationAndStoreReopen() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sipped-portable-toggle-\(UUID())")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = directory.appendingPathComponent("preferences.store")
+    let defaults = InMemoryUserDefaults()
+    let destinationDefaults = InMemoryUserDefaults()
+    let preferences = BrandPreferencesController(document: .legacySeedDocument())
+    let layout = FridgeLayoutController(document: .defaultDocument(preferences: preferences.document))
+    destinationDefaults.set(true, forKey: SippedBackgroundMotionPreference.storageKey)
+
+    do {
+      let container = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+      _ = try SippedV4PortablePreferencesCopy.copy(
+        SippedV4PortablePreferencesSnapshot.capture(preferences: preferences.document,
+          layout: layout.document, defaults: defaults), to: container
+      )
+      try PortableAppPreferenceStore.save([
+        SippedThemeMode.storageKey: .text(SippedThemeMode.perBrand.rawValue),
+        SippedImageTintPreference.enabledStorageKey: .boolean(true),
+        SippedImageTintPreference.intensityStorageKey: .decimal(0.75),
+        WishlistFeaturePreference.storageKey: .boolean(!WishlistFeaturePreference.defaultValue),
+        DailyAppearanceController.enabledStorageKey: .boolean(true),
+      ], in: container, defaults: defaults)
+      XCTAssertTrue(defaults.bool(forKey: SippedImageTintPreference.enabledStorageKey))
+    }
+
+    let reopened = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+    func hydrate() throws -> SippedV4PortablePreferencesSnapshot {
+      let snapshot = try SippedV4PortablePreferencesSnapshot.capture(from: reopened)
+      try SippedV4PortablePreferencesHydrator.apply(snapshot, brandPreferencesController: preferences,
+        fridgeLayoutController: layout, defaults: destinationDefaults)
+      return snapshot
+    }
+    let beforeReset = try hydrate()
+    XCTAssertEqual(destinationDefaults.string(forKey: SippedThemeMode.storageKey), SippedThemeMode.perBrand.rawValue)
+    XCTAssertTrue(destinationDefaults.bool(forKey: SippedImageTintPreference.enabledStorageKey))
+    XCTAssertEqual(destinationDefaults.double(forKey: SippedImageTintPreference.intensityStorageKey), 0.75)
+    XCTAssertEqual(destinationDefaults.bool(forKey: WishlistFeaturePreference.storageKey), !WishlistFeaturePreference.defaultValue)
+    XCTAssertTrue(DailyAppearanceController(defaults: destinationDefaults).isEnabled)
+
+    try PortableAppPreferenceStore.save([
+      SippedThemeMode.storageKey: .text(SippedThemeMode.constant.rawValue),
+      SippedImageTintPreference.enabledStorageKey: .boolean(false),
+      SippedImageTintPreference.intensityStorageKey: .decimal(0.25),
+      WishlistFeaturePreference.storageKey: .boolean(WishlistFeaturePreference.defaultValue),
+      DailyAppearanceController.enabledStorageKey: .boolean(false),
+    ], in: reopened, defaults: defaults)
+    let afterReset = try hydrate()
+    XCTAssertEqual(afterReset.appPreferences.map(\.syncID), beforeReset.appPreferences.map(\.syncID))
+    XCTAssertEqual(afterReset.appPreferences.map(\.revision), beforeReset.appPreferences.map { $0.revision + 1 })
+    XCTAssertEqual(destinationDefaults.string(forKey: SippedThemeMode.storageKey), SippedThemeMode.constant.rawValue)
+    XCTAssertFalse(destinationDefaults.bool(forKey: SippedImageTintPreference.enabledStorageKey))
+    XCTAssertEqual(destinationDefaults.double(forKey: SippedImageTintPreference.intensityStorageKey), 0.25)
+    XCTAssertEqual(destinationDefaults.bool(forKey: WishlistFeaturePreference.storageKey), WishlistFeaturePreference.defaultValue)
+    XCTAssertFalse(DailyAppearanceController(defaults: destinationDefaults).isEnabled)
+    XCTAssertTrue(destinationDefaults.bool(forKey: SippedBackgroundMotionPreference.storageKey))
+  }
+
+  func testPreferencesZIPRestoreStagesManagedRowsAndPublishesOnlyAfterSave() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sipped-portable-restore-\(UUID())")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = directory.appendingPathComponent("preferences.store")
+    let archive = directory.appendingPathComponent("preferences.zip")
+    let preferences = BrandPreferencesController(document: .legacySeedDocument())
+    let layout = FridgeLayoutController(document: .defaultDocument(preferences: preferences.document))
+    let oldDefaults = InMemoryUserDefaults()
+    let incomingDefaults = InMemoryUserDefaults()
+    let appearanceKey = SippedAppearanceMode.storageKey
+    let tintKey = SippedImageTintPreference.enabledStorageKey
+    let brandKey = PortableAppPreferenceKey.brandDefault(brandIDRaw: BrandID.monsterEnergy.rawValue)
+    let removedKey = FlavourTagCloudPreference.storageKey
+    let futureKey = "future-preference"
+    let incomingBrand = BrandDefaultValues(estimatedPrice: 3.75, sizeRaw: CanSize.ml250.rawValue)
+    oldDefaults.set("dark", forKey: appearanceKey)
+    oldDefaults.set(false, forKey: tintKey)
+    oldDefaults.set(false, forKey: removedKey)
+    incomingDefaults.set(true, forKey: tintKey)
+    var incomingDefaultsDocument = BrandDefaultsDocument()
+    try incomingDefaultsDocument.setValues(incomingBrand, for: .monsterEnergy)
+    incomingDefaults.set(try BrandDefaultsStore.encode(incomingDefaultsDocument), forKey: BrandDefaultsStore.storageKey)
+
+    let export = CollectionExporter.makeSnapshot(from: [], tags: [], selection: .preferencesOnly, defaults: incomingDefaults)
+    try CollectionExporter.makeZipData(snapshot: export).write(to: archive)
+    let analysis = try BackupRestorer.analyze(at: archive, existingCans: [])
+    let personalisation = try XCTUnwrap(analysis.export.personalisation)
+    let plan = try analysis.makeCommitPlan(replacingIDs: [], replacingExpeditionPackIDs: [], mode: .replace)
+
+    do {
+      let destination = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+      _ = try SippedV4PortablePreferencesCopy.copy(
+        SippedV4PortablePreferencesSnapshot.capture(preferences: preferences.document,
+          layout: layout.document, defaults: oldDefaults), to: destination
+      )
+      // The replacement must remove known omitted keys and leave a future app's row alone.
+      let future = try PortableAppPreferenceSeed(keyRaw: futureKey, value: .text("retained"))
+      destination.mainContext.insert(SippedSchemaV4.PortableAppPreference(
+        syncID: future.syncID, keyRaw: future.keyRaw, valueData: future.valueData
+      ))
+      try destination.mainContext.save()
+      let original = try SippedV4PortablePreferencesSnapshot.capture(from: destination)
+      let projection = try XCTUnwrap(personalisation.preparePortableAppPreferences(
+        replacingMissing: true, defaults: oldDefaults
+      ))
+
+      // Interrupt at the last save guard, after the worker has staged the complete replacement.
+      let abort = Mutex(false)
+      do {
+        _ = try await BackupRestorer.commitInBackground(plan, container: destination,
+          portablePreferences: projection.changes,
+          willSave: { abort.withLock { $0 = true } },
+          shouldAbort: { abort.withLock { $0 } })
+        XCTFail("The restore should stop before its durable save")
+      } catch BackupRestorer.BackupRestoreError.dataChangedDuringAnalysis {
+        XCTAssertEqual(try SippedV4PortablePreferencesSnapshot.capture(from: destination), original)
+        XCTAssertFalse(oldDefaults.bool(forKey: tintKey))
+        XCTAssertNotNil(oldDefaults.object(forKey: removedKey))
+      }
+
+      _ = try await BackupRestorer.commitInBackground(plan, container: destination,
+        portablePreferences: projection.changes)
+      XCTAssertFalse(oldDefaults.bool(forKey: tintKey), "Staging managed restore does not edit defaults")
+      projection.publish(to: oldDefaults)
+      XCTAssertTrue(oldDefaults.bool(forKey: tintKey))
+      XCTAssertNil(oldDefaults.object(forKey: removedKey))
+      XCTAssertEqual(oldDefaults.string(forKey: appearanceKey), "dark")
+    }
+
+    let reopened = try SippedStoreConfiguration.makeV10RecoveryContainer(at: store)
+    let restored = try SippedV4PortablePreferencesSnapshot.capture(from: reopened)
+    XCTAssertEqual(Set(restored.appPreferences.map(\.keyRaw)), [brandKey, tintKey, futureKey])
+    let afterRelaunch = InMemoryUserDefaults()
+    afterRelaunch.set("light", forKey: appearanceKey)
+    try SippedV4PortablePreferencesHydrator.apply(restored, brandPreferencesController: preferences,
+      fridgeLayoutController: layout, defaults: afterRelaunch)
+    XCTAssertTrue(afterRelaunch.bool(forKey: tintKey))
+    XCTAssertEqual(BrandDefaultsStore.values(for: .monsterEnergy, defaults: afterRelaunch), incomingBrand)
+    XCTAssertNil(afterRelaunch.object(forKey: futureKey))
+    XCTAssertEqual(afterRelaunch.string(forKey: appearanceKey), "light")
   }
 
   func testV4PortableCaptureRejectsInvalidHydratedLayout() throws {

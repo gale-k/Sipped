@@ -71,6 +71,18 @@ enum PortableAppPreferenceKey {
     let value = String(keyRaw.dropFirst(brandDefaultPrefix.count))
     return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
   }
+
+  static func scalarKind(for key: String) -> PortablePreferenceValueDocument.Kind? {
+    guard scalarKeys.contains(key) else { return nil }
+    switch key {
+    case Can.defaultEstimatedPriceKey, SippedImageTintPreference.intensityStorageKey: return .decimal
+    case SippedImageTintPreference.enabledStorageKey, CollectionShelfPreference.storageKey,
+      FlavourTagCloudPreference.storageKey, WishlistFeaturePreference.storageKey,
+      DailyAppearanceController.enabledStorageKey: return .boolean
+    case ContextTagCatalogueStore.storageKey: return .binary
+    default: return .text
+    }
+  }
 }
 
 // The payload is versioned independently from the V4 model. Exactly one typed value is populated,
@@ -230,60 +242,69 @@ enum PortableAppPreferences {
     return records
   }
 
-  // Applying one hydrated record mutates only its owning preference. Device-local keys are neither
-  // recognised nor removed, so iPhone and macOS can retain independent presentation and navigation.
   static func apply(_ record: PortableAppPreferenceSeed, to defaults: UserDefaults) throws {
-    guard record.syncID == SippedPortablePreferenceIdentity.appPreference(record.keyRaw) else {
-      throw PortablePreferenceError.identityMismatch
-    }
-    let value = try PortablePreferenceValueDocument.decode(record.valueData)
+    try prepare([record], defaults: defaults).publish(to: defaults)
+  }
 
-    if let brandIDRaw = PortableAppPreferenceKey.brandIDRaw(from: record.keyRaw) {
-      guard value.kindRaw == PortablePreferenceValueDocument.Kind.brandDefault.rawValue,
-        let brandDefaultValue = value.brandDefaultValue
-      else { throw PortablePreferenceError.invalidValue }
-      var document = try BrandDefaultsStore.decode(
-        defaults.data(forKey: BrandDefaultsStore.storageKey))
-      try document.setValues(brandDefaultValue, for: BrandID(rawValue: brandIDRaw))
-      defaults.set(try BrandDefaultsStore.encode(document), forKey: BrandDefaultsStore.storageKey)
-      return
+  // Decode and assemble both sides before any write. Restore can stage these exact values in the
+  // detached collection transaction, then publish a prevalidated local projection after it commits.
+  static func prepare(
+    _ seeds: [PortableAppPreferenceSeed],
+    removingScalarKeys: Set<String> = [],
+    replacesBrandDefaults: Bool = false,
+    defaults: UserDefaults
+  ) throws -> PortableAppPreferenceProjection {
+    guard Set(seeds.map(\.keyRaw)).count == seeds.count else {
+      throw PortablePreferenceError.duplicateKey
+    }
+    let scalarRemovals = removingScalarKeys.intersection(PortableAppPreferenceKey.scalarKeys)
+    var removedKeys = scalarRemovals
+    var objects: [String: Any] = [:]
+    var supportedSeeds: [PortableAppPreferenceSeed] = []
+    var brandDefaults: BrandDefaultsDocument?
+    if replacesBrandDefaults { removedKeys.insert(BrandDefaultsStore.storageKey) }
+
+    for seed in seeds {
+      let value = try PortablePreferenceValueDocument.decode(seed.valueData)
+      if let brandID = PortableAppPreferenceKey.brandIDRaw(from: seed.keyRaw) {
+        guard let values = value.brandDefaultValue else { throw PortablePreferenceError.invalidValue }
+        if brandDefaults == nil {
+          brandDefaults = try BrandDefaultsStore.decode(
+            replacesBrandDefaults ? nil : defaults.data(forKey: BrandDefaultsStore.storageKey)
+          )
+        }
+        try brandDefaults?.setValues(values, for: BrandID(rawValue: brandID))
+      } else if let kind = PortableAppPreferenceKey.scalarKind(for: seed.keyRaw) {
+        guard value.kindRaw == kind.rawValue else { throw PortablePreferenceError.invalidValue }
+        switch kind {
+        case .boolean: objects[seed.keyRaw] = value.booleanValue
+        case .decimal: objects[seed.keyRaw] = value.decimalValue
+        case .text: objects[seed.keyRaw] = value.textValue
+        case .binary:
+          guard let data = value.binaryValue else { throw PortablePreferenceError.invalidValue }
+          _ = try JSONDecoder().decode(ContextTagCatalogueDocument.self, from: data).validated()
+          objects[seed.keyRaw] = data
+        case .brandDefault: throw PortablePreferenceError.invalidValue
+        }
+      } else {
+        // Unknown future keys may exist in the managed store. They cannot overwrite a local key,
+        // and restoring an older backup must preserve those existing managed rows.
+        continue
+      }
+      supportedSeeds.append(seed)
     }
 
-    guard PortableAppPreferenceKey.scalarKeys.contains(record.keyRaw) else {
-      // A newer app's key remains in SwiftData but cannot mutate an unrelated local preference.
-      return
-    }
-    switch value.kindRaw {
-    case PortablePreferenceValueDocument.Kind.boolean.rawValue:
-      guard let booleanValue = value.booleanValue else {
-        throw PortablePreferenceError.invalidValue
-      }
-      defaults.set(booleanValue, forKey: record.keyRaw)
-    case PortablePreferenceValueDocument.Kind.decimal.rawValue:
-      guard let decimalValue = value.decimalValue else {
-        throw PortablePreferenceError.invalidValue
-      }
-      defaults.set(decimalValue, forKey: record.keyRaw)
-    case PortablePreferenceValueDocument.Kind.text.rawValue:
-      guard let textValue = value.textValue else {
-        throw PortablePreferenceError.invalidValue
-      }
-      defaults.set(textValue, forKey: record.keyRaw)
-    case PortablePreferenceValueDocument.Kind.binary.rawValue:
-      guard let binaryValue = value.binaryValue else {
-        throw PortablePreferenceError.invalidValue
-      }
-      if record.keyRaw == ContextTagCatalogueStore.storageKey {
-        let decoded = try JSONDecoder().decode(
-          ContextTagCatalogueDocument.self,
-          from: binaryValue
-        )
-        _ = try decoded.validated()
-      }
-      defaults.set(binaryValue, forKey: record.keyRaw)
-    default:
-      throw PortablePreferenceError.invalidValue
-    }
+    if let brandDefaults { objects[BrandDefaultsStore.storageKey] = try BrandDefaultsStore.encode(brandDefaults) }
+    removedKeys.subtract(objects.keys)
+    return PortableAppPreferenceProjection(
+      changes: PortableAppPreferenceChanges(
+        seeds: supportedSeeds,
+        removedScalarKeys: scalarRemovals.subtracting(objects.keys),
+        removedKeyPrefix: replacesBrandDefaults ? PortableAppPreferenceKey.brandDefaultPrefix : nil
+      ),
+      removedKeys: removedKeys,
+      objects: objects
+    )
   }
 
   private static func appendBoolean(
@@ -334,78 +355,95 @@ enum PortableAppPreferences {
   }
 }
 
-// Settings that sync through iCloud have two projections: UserDefaults drives the live UI while
-// PortableAppPreference is the CloudKit-backed source reapplied after managed imports. Every manual
-// edit must update the record first so an older imported projection cannot undo the visible choice.
+// UserDefaults stores the live projection. Its values have already been decoded and verified by
+// prepare(), so publishing them cannot fail after the managed transaction has committed.
+@MainActor
+struct PortableAppPreferenceProjection {
+  let changes: PortableAppPreferenceChanges
+  let removedKeys: Set<String>
+  let objects: [String: Any]
+
+  func publish(to defaults: UserDefaults) {
+    for key in removedKeys { defaults.removeObject(forKey: key) }
+    for (key, value) in objects { defaults.set(value, forKey: key) }
+  }
+}
+
+// Value-only managed changes can be staged in either an isolated Settings transaction or the
+// restore worker's collection transaction. A failed save cannot leave a partial preference reset.
+nonisolated struct PortableAppPreferenceChanges: Sendable {
+  let seeds: [PortableAppPreferenceSeed]
+  let removedScalarKeys: Set<String>
+  let removedKeyPrefix: String?
+
+  func stage(in context: ModelContext, at date: Date = .now) throws {
+    guard !seeds.isEmpty || !removedScalarKeys.isEmpty || removedKeyPrefix != nil else { return }
+    let records = try context.fetch(FetchDescriptor<SippedSchemaV4.PortableAppPreference>())
+    let recordsByIdentity = Dictionary(grouping: records, by: \.syncID)
+    let recordsByKey = Dictionary(grouping: records, by: \.keyRaw)
+    let incomingKeys = Set(seeds.map(\.keyRaw))
+    for seed in seeds {
+      let matches = recordsByIdentity[seed.syncID] ?? []
+      guard matches.count <= 1 else { throw PortablePreferenceError.duplicateKey }
+      guard recordsByKey[seed.keyRaw]?.contains(where: { $0.syncID != seed.syncID }) != true else {
+        throw PortablePreferenceError.identityMismatch
+      }
+      if let record = matches.first {
+        guard record.keyRaw.isEmpty || record.keyRaw == seed.keyRaw else {
+          throw PortablePreferenceError.identityMismatch
+        }
+        guard record.keyRaw != seed.keyRaw || record.valueData != seed.valueData else { continue }
+        guard record.revision < .max else { throw PortablePreferenceError.invalidValue }
+        record.keyRaw = seed.keyRaw
+        record.valueData = seed.valueData
+        record.revision += 1
+        record.updatedAt = date
+      } else {
+        context.insert(SippedSchemaV4.PortableAppPreference(
+          syncID: seed.syncID, createdAt: date, updatedAt: date,
+          keyRaw: seed.keyRaw, valueData: seed.valueData
+        ))
+      }
+    }
+    for record in records where !incomingKeys.contains(record.keyRaw) {
+      let isReplacedBrandDefault = removedKeyPrefix.map {
+        record.keyRaw.hasPrefix($0) && record.keyRaw.count > $0.count
+      } == true
+      if removedScalarKeys.contains(record.keyRaw) || isReplacedBrandDefault {
+        context.delete(record)
+      }
+    }
+  }
+}
+
 @MainActor
 enum PortableAppPreferenceStore {
-  static func setText(
-    _ value: String,
-    forKey keyRaw: String,
+  static func save(
+    _ values: [String: PortablePreferenceValueDocument],
     in container: ModelContainer,
+    defaults: UserDefaults = SippedProcessDefaults.current,
     at date: Date = .now
   ) throws {
-    guard PortableAppPreferenceKey.scalarKeys.contains(keyRaw) else {
-      throw PortablePreferenceError.invalidValue
-    }
-    try setValue(.text(value), forKey: keyRaw, in: container, at: date)
+    let seeds = try values.map { try PortableAppPreferenceSeed(keyRaw: $0.key, value: $0.value) }
+    let projection = try PortableAppPreferences.prepare(seeds, defaults: defaults)
+    guard projection.changes.seeds.count == seeds.count else { throw PortablePreferenceError.invalidValue }
+    let context = ModelContext(container)
+    context.autosaveEnabled = false
+    try projection.changes.stage(in: context, at: date)
+    if context.hasChanges { try context.saveWithRollback() }
+    projection.publish(to: defaults)
   }
 
   static func setBrandDefaults(
     _ values: BrandDefaultValues,
     for brandID: BrandID,
     in container: ModelContainer,
+    defaults: UserDefaults = SippedProcessDefaults.current,
     at date: Date = .now
   ) throws {
     // Each brand owns one portable row, including its Edition texture overrides.
     let keyRaw = PortableAppPreferenceKey.brandDefault(brandIDRaw: brandID.rawValue)
-    try setValue(.brandDefault(values), forKey: keyRaw, in: container, at: date)
-  }
-
-  private static func setValue(
-    _ value: PortablePreferenceValueDocument,
-    forKey keyRaw: String,
-    in container: ModelContainer,
-    at date: Date
-  ) throws {
-    let seed = try PortableAppPreferenceSeed(keyRaw: keyRaw, value: value)
-    let context = ModelContext(container)
-    context.autosaveEnabled = false
-    let records = try context.fetch(
-      FetchDescriptor<SippedSchemaV4.PortableAppPreference>()
-    )
-    let identityMatches = records.filter { $0.syncID == seed.syncID }
-    guard identityMatches.count <= 1 else {
-      throw PortablePreferenceError.duplicateKey
-    }
-    // A matching logical key with a different deterministic identity indicates corrupt or only
-    // partially reconciled data; refusing the edit avoids manufacturing a second cloud record.
-    guard !records.contains(where: { $0.keyRaw == keyRaw && $0.syncID != seed.syncID }) else {
-      throw PortablePreferenceError.identityMismatch
-    }
-
-    if let record = identityMatches.first {
-      guard record.keyRaw.isEmpty || record.keyRaw == keyRaw else {
-        throw PortablePreferenceError.identityMismatch
-      }
-      guard record.keyRaw != keyRaw || record.valueData != seed.valueData else { return }
-      record.keyRaw = keyRaw
-      try record.setValue(value, at: date)
-    } else {
-      // New local-only installations may not have captured this optional key yet. Inserting its
-      // deterministic record makes the first explicit choice portable without duplicating it.
-      context.insert(
-        SippedSchemaV4.PortableAppPreference(
-          syncID: seed.syncID,
-          createdAt: date,
-          updatedAt: date,
-          revision: 0,
-          keyRaw: keyRaw,
-          valueData: seed.valueData
-        )
-      )
-    }
-    try context.saveWithRollback()
+    try save([keyRaw: .brandDefault(values)], in: container, defaults: defaults, at: date)
   }
 }
 

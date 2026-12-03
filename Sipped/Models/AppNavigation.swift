@@ -498,6 +498,19 @@ nonisolated struct AppRouteApplicationResult: Equatable, Sendable {
 // presentation, and repeated exact focus remain deterministic unit-testable contracts.
 @MainActor
 enum AppRouteApplicationCoordinator {
+  static func shouldPauseInboundDrain(
+    isStartupCovered: Bool,
+    after source: AppInboundRouteSource,
+    hasPendingPresentation: Bool
+  ) -> Bool {
+    guard isStartupCovered else { return false }
+    // A launch URL can stage the same covered sheet as a shortcut. Let it become dismissible
+    // before claiming another route that might wait for its dismissal.
+    if hasPendingPresentation { return true }
+    if case .appShortcut = source { return true }
+    return false
+  }
+
   static func isAlreadyApplied(
     _ request: AppNavigationRequest,
     selectedTab: AppTab,

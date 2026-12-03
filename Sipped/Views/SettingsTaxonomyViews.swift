@@ -135,9 +135,11 @@ struct ContextTagSelectionView: View {
 }
 
 struct ContextTagsSettingsView: View {
+  @Environment(\.modelContext) private var modelContext
   @AppStorage(ContextTagCatalogueStore.storageKey) private var catalogueData = Data()
 
-  @State private var document = ContextTagCatalogueDocument.builtIn
+  // Render the last committed document, including a managed import while Settings is open.
+  private var document: ContextTagCatalogueDocument { ContextTagCatalogueStore.document(from: catalogueData) }
   @State private var newMoodName = ""
   @State private var newOccasionName = ""
   // Tag types start collapsed to keep the Tags overview compact, then expand independently for
@@ -200,7 +202,6 @@ struct ContextTagsSettingsView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .onAppear { document = ContextTagCatalogueStore.document(from: catalogueData) }
     .confirmationDialog(
       "Delete \(pendingDeletion?.name ?? "this context tag")?",
       isPresented: Binding(
@@ -294,8 +295,9 @@ struct ContextTagsSettingsView: View {
 
   private func addPreset(kind: ContextTagKind, name: Binding<String>) {
     do {
-      try document.add(name: name.wrappedValue, kind: kind)
-      try persist()
+      var draft = document
+      try draft.add(name: name.wrappedValue, kind: kind)
+      try persist(draft)
       name.wrappedValue = ""
     } catch {
       message = error.localizedDescription
@@ -304,8 +306,9 @@ struct ContextTagsSettingsView: View {
 
   private func rename(_ preset: ContextTagPreset) {
     do {
-      try document.rename(id: preset.id, to: editingName)
-      try persist()
+      var draft = document
+      try draft.rename(id: preset.id, to: editingName)
+      try persist(draft)
       editingID = nil
       editingName = ""
     } catch {
@@ -327,15 +330,17 @@ struct ContextTagsSettingsView: View {
 
   private func remove(_ preset: ContextTagPreset) {
     do {
-      try document.remove(id: preset.id)
-      try persist()
+      var draft = document
+      try draft.remove(id: preset.id)
+      try persist(draft)
     } catch {
       message = error.localizedDescription
     }
   }
 
-  private func persist() throws {
-    catalogueData = try ContextTagCatalogueStore.encoded(document)
+  private func persist(_ draft: ContextTagCatalogueDocument) throws {
+    let data = try ContextTagCatalogueStore.encoded(draft)
+    try PortableAppPreferenceStore.save([ContextTagCatalogueStore.storageKey: .binary(data)], in: modelContext.container)
     message = nil
   }
 

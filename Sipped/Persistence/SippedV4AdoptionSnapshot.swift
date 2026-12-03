@@ -139,18 +139,16 @@ enum SippedV4PortablePreferencesHydrator {
       placements: placements
     ).validated()
 
-    // Validate every small value before the first file or defaults mutation.
-    for record in snapshot.appPreferences {
-      _ = try PortablePreferenceValueDocument.decode(record.valueData)
-    }
-    let previousBrands = brandPreferencesController.document
-    let previousLayout = fridgeLayoutController.document
-    let replacedDefaultKeys =
-      PortableAppPreferenceKey.scalarKeys.union([BrandDefaultsStore.storageKey])
-    let defaultsCheckpoint = PortableDefaultsCheckpoint(
-      keys: Array(replacedDefaultKeys),
+    // Missing known rows select the app default. Prepare that complete projection before either
+    // file is changed, and leave all device-local defaults outside the replacement set.
+    let appPreferences = try PortableAppPreferences.prepare(
+      snapshot.appPreferences.map { try $0.seed },
+      removingScalarKeys: PortableAppPreferenceKey.scalarKeys,
+      replacesBrandDefaults: true,
       defaults: defaults
     )
+    let previousBrands = brandPreferencesController.document
+    let previousLayout = fridgeLayoutController.document
     try brandPreferencesController.preflightCommit(expectedSource: previousBrands)
     try fridgeLayoutController.preflightCommit(expectedSource: previousLayout)
 
@@ -173,16 +171,8 @@ enum SippedV4PortablePreferencesHydrator {
         )
         committedLayout = true
       }
-      // Initial hydration applies the complete portable projection. A missing known key means the
-      // cloud source uses the app default; device-local keys are not in this set and remain intact.
-      for key in replacedDefaultKeys {
-        defaults.removeObject(forKey: key)
-      }
-      for record in snapshot.appPreferences {
-        try PortableAppPreferences.apply(try record.seed, to: defaults)
-      }
+      appPreferences.publish(to: defaults)
     } catch {
-      defaultsCheckpoint.restore(to: defaults)
       if committedLayout {
         try? fridgeLayoutController.commit(
           previousLayout,
@@ -201,28 +191,4 @@ enum SippedV4PortablePreferencesHydrator {
     }
   }
 
-  private struct PortableDefaultsCheckpoint {
-    struct Value {
-      let key: String
-      let object: Any?
-    }
-
-    let values: [Value]
-
-    init(keys: [String], defaults: UserDefaults) {
-      values = Set(keys).sorted().map {
-        Value(key: $0, object: defaults.object(forKey: $0))
-      }
-    }
-
-    func restore(to defaults: UserDefaults) {
-      for value in values {
-        if let object = value.object {
-          defaults.set(object, forKey: value.key)
-        } else {
-          defaults.removeObject(forKey: value.key)
-        }
-      }
-    }
-  }
 }

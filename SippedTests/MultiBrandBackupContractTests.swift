@@ -130,6 +130,115 @@ final class MultiBrandBackupContractTests: XCTestCase {
         XCTAssertNil(analysis.export.achievementNotificationHistory)
     }
 
+    func testSelectedBrandRestoreRejectsTagMovedOutsideScopeInBothModes() async throws {
+        let container = try SippedStoreConfiguration.makeV10TestContainer()
+        let original = BrandID.monsterEnergy
+        let destination = BrandID.redBull
+        let context = container.mainContext
+        let tag = Tag(name: "Original", kind: .edition, brandIDRaw: original.rawValue,
+                      caffeineMilligrams: 85)
+        context.insert(tag)
+        try context.save()
+        let tagID = tag.syncID
+        // A real one-brand export includes the detached Edition. No drink identity collision can
+        // mask whether tag ownership itself is checked during restore.
+        let snapshot = CollectionExporter.makeSnapshot(from: [], tags: [tag], selection: .selectedBrand(original))
+        let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let beforeMove = try BackupRestorer.analyze(at: url, existingCans: [], existingTags: [tag])
+        XCTAssertTrue(beforeMove.tagConflicts.isEmpty)
+
+        let controller = BrandPreferencesController(document: .legacySeedDocument())
+        let preferences = controller.document
+        var draft = preferences
+        draft.removeBrand(original)
+        try BrandDataMutationCoordinator.apply(
+            .move(to: destination), sourceID: original, preferencesDraft: draft,
+            expectedPreferences: preferences, controller: controller, container: container
+        )
+        let movedContext = ModelContext(container)
+        let moved = try XCTUnwrap(movedContext.fetch(FetchDescriptor<Tag>()).first)
+        XCTAssertEqual(moved.syncID, tagID)
+        XCTAssertEqual(moved.resolvedBrandID, destination)
+        moved.caffeineMilligrams = 145
+        let destinationDrink = Can(name: "Destination drink", brandIDRaw: destination.rawValue)
+        movedContext.insert(destinationDrink)
+        destinationDrink.editionTags = [moved]
+        try movedContext.save()
+
+        XCTAssertThrowsError(try BackupRestorer.analyze(
+            at: url, existingCans: [destinationDrink], existingTags: [moved]
+        )) { error in
+            XCTAssertTrue(error.localizedDescription.contains("now belongs to another brand"))
+        }
+        // Both commit modes must also stop when the tag moves after analysis. This exercises the
+        // production worker as well as the preview against the same app-produced ZIP.
+        for mode in [BackupRestoreMode.merge, .replace] {
+            let plan = try beforeMove.makeCommitPlan(replacingIDs: [], replacingExpeditionPackIDs: [], mode: mode)
+            do {
+                _ = try await BackupRestorer.commitInBackground(plan, container: container)
+                XCTFail("A selected-brand restore must not rewrite a moved tag in \(mode).")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("now belongs to another brand"))
+            }
+            let fresh = ModelContext(container)
+            let saved = try XCTUnwrap(fresh.fetch(FetchDescriptor<Can>()).first)
+            let savedTag = try XCTUnwrap(saved.editionTags.first)
+            XCTAssertEqual(savedTag.syncID, tagID)
+            XCTAssertEqual(savedTag.resolvedBrandID, destination)
+            XCTAssertEqual(saved.caffeineMilligrams, 145)
+            XCTAssertEqual(try fresh.fetchCount(FetchDescriptor<Tag>()), 1)
+        }
+    }
+
+    func testSameBrandTagMergeKeepsNewerDefinitionUntilExplicitlyReplaced() async throws {
+        let brand = BrandID.redBull.rawValue
+        let archived = Tag(name: "Original", kind: .edition, brandIDRaw: brand, caffeineMilligrams: 85)
+        let incoming = Can(name: "Archived drink", brandIDRaw: brand, editionTags: [archived])
+        let snapshot = CollectionExporter.makeSnapshot(from: [incoming], tags: [archived], selection: .selectedBrand(.redBull))
+        let url = try writeZip(CollectionExporter.makeZipData(snapshot: snapshot))
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let destination = try SippedStoreConfiguration.makeV10TestContainer()
+        let context = destination.mainContext
+        let newer = Tag(syncID: archived.syncID, revision: 3, name: "Original Plus", kind: .edition,
+                        brandIDRaw: brand, caffeineMilligrams: 145)
+        let existing = Can(name: "Newer drink", brandIDRaw: brand)
+        context.insert(newer)
+        context.insert(existing)
+        existing.editionTags = [newer]
+        try context.save()
+
+        let analysis = try BackupRestorer.analyze(at: url, existingCans: [existing], existingTags: [newer])
+        let conflict = try XCTUnwrap(analysis.tagConflicts.first)
+        XCTAssertEqual(analysis.tagConflicts.count, 1)
+        XCTAssertEqual(conflict.existing.caffeineMilligrams, 145)
+        XCTAssertEqual(conflict.incoming.caffeineMilligrams, 85)
+        let keep = try analysis.makeCommitPlan(replacingIDs: [], replacingExpeditionPackIDs: [], mode: .merge)
+        _ = try await BackupRestorer.commitInBackground(keep, container: destination)
+
+        let afterSkip = ModelContext(destination)
+        let skippedCans = try afterSkip.fetch(FetchDescriptor<Can>())
+        let skippedTags = try afterSkip.fetch(FetchDescriptor<Tag>())
+        XCTAssertEqual(skippedCans.count, 2)
+        // Restoring the incoming drink must resolve the old name to the retained record even
+        // though the later rename would otherwise make the legacy name lookup create a new tag.
+        XCTAssertTrue(skippedCans.allSatisfy { $0.editionTags.first?.syncID == newer.syncID && $0.caffeineMilligrams == 145 })
+        XCTAssertEqual(skippedTags.map(\.name), ["Original Plus"])
+        XCTAssertEqual(skippedTags.map(\.revision), [3])
+
+        let updatedAnalysis = try BackupRestorer.analyze(at: url, existingCans: skippedCans, existingTags: skippedTags)
+        let replace = try updatedAnalysis.makeCommitPlan(
+            replacingIDs: [], replacingExpeditionPackIDs: [], replacingTagConflictIDs: [conflict.id], mode: .merge
+        )
+        _ = try await BackupRestorer.commitInBackground(replace, container: destination)
+        let afterReplace = ModelContext(destination)
+        let replacedCans = try afterReplace.fetch(FetchDescriptor<Can>())
+        XCTAssertEqual(replacedCans.count, 2)
+        XCTAssertTrue(replacedCans.allSatisfy { $0.editionTags.first?.syncID == newer.syncID && $0.caffeineMilligrams == 85 })
+        XCTAssertEqual(try afterReplace.fetch(FetchDescriptor<Tag>()).map(\.name), ["Original"])
+    }
+
     func testPreferencesOnlyExportExcludesCollectionExpeditionsAndHistory() throws {
         let fixture = makeTwoBrandFixture()
         let settings = makeAppSettings()

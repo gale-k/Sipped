@@ -552,6 +552,7 @@ actor BrandCollectionResultsRepository {
     let components: [ComponentKey]
     let filter: BrandCollectionFilter
     let searchText: String
+    let searchBrandNames: [BrandID: String]
     let wishlistFeaturesEnabled: Bool
     let preservesCriteria: Bool
     // A daily rule reuses results within its window, then invalidates at the local boundary.
@@ -579,6 +580,14 @@ actor BrandCollectionResultsRepository {
   ) async -> BrandCollectionComputedResults {
     let startedAt = CFAbsoluteTimeGetCurrent()
     let brandIDs = includedBrandIDs(scope: scope, preferences: preferences, records: records)
+    let hasSearch = !BrandSearchNormaliser.text(searchText).isEmpty
+    // Names affect search results but not the cached overlay of records and stable identities.
+    let includedIDs = Set(brandIDs)
+    let searchBrandNames = hasSearch ? Dictionary(
+      preferences.brands.filter { $0.hasUserManagedIdentity && includedIDs.contains($0.id) }
+        .map { ($0.id, $0.resolvedDisplayName()) },
+      uniquingKeysWith: { first, _ in first }
+    ) : [:]
     let componentInputs = brandIDs.map { brandID in
       let brandRecords = records.filter { $0.brandID == brandID }
       let pack = cataloguePacks[brandID]
@@ -603,6 +612,7 @@ actor BrandCollectionResultsRepository {
       components: componentInputs.map(\.key),
       filter: filter,
       searchText: searchText,
+      searchBrandNames: searchBrandNames,
       wishlistFeaturesEnabled: wishlistFeaturesEnabled,
       preservesCriteria: preservesCriteria,
       dateWindow: filter.rollingDateRule.flatMap { dates.window(for: $0) },
@@ -713,13 +723,14 @@ actor BrandCollectionResultsRepository {
     let activeBrandID: BrandID? = if case .brand(let brandID) = scope { brandID } else { nil }
     let searchResponse: BrandSearchResponse
     let visible: [BrandCollectionEntry]
-    if BrandSearchNormaliser.text(searchText).isEmpty {
+    if !hasSearch {
       searchResponse = .empty
       visible = filtered
     } else {
       let documents = entries.map {
         BrandSearchDocument(
           entry: $0,
+          savedBrandName: searchBrandNames[$0.brandID],
           wishlistFeaturesEnabled: wishlistFeaturesEnabled
         )
       }

@@ -22,6 +22,7 @@ struct RootView: View {
     // notification observer so feature visibility changes stay coherent across open windows.
     @AppStorage(WishlistFeaturePreference.storageKey) private var wishlistFeaturesEnabled =
         WishlistFeaturePreference.defaultValue
+    @AppStorage(DailyAppearanceController.enabledStorageKey) private var dailyAppearanceEnabled = false
     @StateObject private var sipLogAnimator = SipLoggingAnimationCoordinator()
     @StateObject private var achievementNotificationService = AchievementNotificationService()
     @StateObject private var routeInbox = AppRouteInbox.shared
@@ -125,8 +126,9 @@ struct RootView: View {
             routeInbox.wakeConsumer(routeConsumerID)
             await collectionDerivedRecords.warmDeferredThumbnails()
         }
-        .task {
-            dailyAppearanceController.refresh(profile: dailyAccessibilityProfile)
+        .onChange(of: dailyAppearanceEnabled, initial: true) { _, _ in
+            // Managed launch and remote imports republish enablement without calling Settings.
+            dailyAppearanceController.reloadFromDefaults(profile: dailyAccessibilityProfile)
         }
         .task(id: routeInbox.revision) {
             // This task is owned by the RootView lifetime. Revisions cancel stale awaits, whose
@@ -1013,9 +1015,7 @@ struct RootView: View {
                 // before SwiftUI mounts a newly requested sheet. No unsaved screen is dismissed.
                 do {
                     while scenePhase != .active || !shortcutPresentationGate.isReady
-                        || newDrinkRequest != nil || scanBarcodeRequestID != nil
-                        || presentedFridgeFeature != nil || isSettingsBrandEditorPresented
-                        || showingMissingNewDrinkBrandAlert {
+                        || hasPendingShortcutBlockingPresentation {
                         try await Task.sleep(for: .milliseconds(100))
                     }
                     try Task.checkCancellation()
@@ -1074,11 +1074,17 @@ struct RootView: View {
                     routeRecovery = recovery
                 }
             }
-            // Resolve the first cold invocation under the same launch cover as ordinary URLs.
-            // Sheet bindings already defer presentation until uncovering; leave later invocations
-            // queued so an awaited modal cannot prevent startupDidRestore from removing the cover.
-            if isStartupCovered, case .appShortcut = envelope.source { return }
+            if AppRouteApplicationCoordinator.shouldPauseInboundDrain(
+                isStartupCovered: isStartupCovered,
+                after: envelope.source,
+                hasPendingPresentation: hasPendingShortcutBlockingPresentation
+            ) { return }
         }
+    }
+
+    private var hasPendingShortcutBlockingPresentation: Bool {
+        newDrinkRequest != nil || scanBarcodeRequestID != nil || presentedFridgeFeature != nil
+            || isSettingsBrandEditorPresented || showingMissingNewDrinkBrandAlert
     }
 
     @MainActor
